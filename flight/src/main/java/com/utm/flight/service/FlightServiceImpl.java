@@ -72,6 +72,11 @@ public class FlightServiceImpl implements FlightService {
     private static final double EARTH_RADIUS_M = 6_371_000.0;
     private static final double HUB_ANCHOR_THRESHOLD_M = 30.0;
     private static final double DEFAULT_CRUISING_ALT_AGL = 50.0;
+    private static final double TAKEOFF_SAFE_CLEARANCE_M = 20.0;
+    private static final double SLANT_CLIMB_GRADIENT = 0.30;
+    private static final double MIN_SLANT_LEG_DISTANCE_M = 80.0;
+    private static final double MAX_WAYPOINT_SLANT_FRACTION = 0.45;
+    private static final double MAX_DIRECT_HUB_SLANT_FRACTION = 0.38;
     private static final List<FlightStatus> SCHEDULE_CONFLICT_STATUSES = List.of(
             FlightStatus.PLANNED,
             FlightStatus.SCHEDULED,
@@ -982,13 +987,47 @@ public class FlightServiceImpl implements FlightService {
             target.setCruisingAltitudeM(clampedAlt);
             List<List<Double>> existingCoords = parseRouteCoordinates(target.getPlannedRoute());
             if (!existingCoords.isEmpty()) {
-                List<List<Double>> updatedCoords = new ArrayList<>(existingCoords.size());
-                for (List<Double> coord : existingCoords) {
+                int n = existingCoords.size();
+                boolean hasTwoPhaseDep = n >= 4
+                        && existingCoords.get(0) != null && existingCoords.get(0).size() >= 3
+                        && existingCoords.get(1) != null && existingCoords.get(1).size() >= 3
+                        && existingCoords.get(2) != null && existingCoords.get(2).size() >= 3
+                        && existingCoords.get(0).get(2) != null && existingCoords.get(0).get(2) <= 1.0
+                        && existingCoords.get(1).get(2) != null
+                        && Math.abs(existingCoords.get(1).get(2) - TAKEOFF_SAFE_CLEARANCE_M) <= 0.5
+                        && existingCoords.get(2).get(2) != null
+                        && existingCoords.get(2).get(2) > TAKEOFF_SAFE_CLEARANCE_M + 0.5
+                        && haversineMeters(
+                                existingCoords.get(0).get(1), existingCoords.get(0).get(0),
+                                existingCoords.get(1).get(1), existingCoords.get(1).get(0)) <= 2.0;
+                boolean hasTwoPhaseArr = n >= 4
+                        && existingCoords.get(n - 1) != null && existingCoords.get(n - 1).size() >= 3
+                        && existingCoords.get(n - 2) != null && existingCoords.get(n - 2).size() >= 3
+                        && existingCoords.get(n - 3) != null && existingCoords.get(n - 3).size() >= 3
+                        && existingCoords.get(n - 1).get(2) != null && existingCoords.get(n - 1).get(2) <= 1.0
+                        && existingCoords.get(n - 2).get(2) != null
+                        && Math.abs(existingCoords.get(n - 2).get(2) - TAKEOFF_SAFE_CLEARANCE_M) <= 0.5
+                        && existingCoords.get(n - 3).get(2) != null
+                        && existingCoords.get(n - 3).get(2) > TAKEOFF_SAFE_CLEARANCE_M + 0.5
+                        && haversineMeters(
+                                existingCoords.get(n - 1).get(1), existingCoords.get(n - 1).get(0),
+                                existingCoords.get(n - 2).get(1), existingCoords.get(n - 2).get(0)) <= 2.0;
+
+                List<List<Double>> updatedCoords = new ArrayList<>(n);
+                for (int idx = 0; idx < n; idx++) {
+                    List<Double> coord = existingCoords.get(idx);
                     if (coord != null && coord.size() >= 2) {
                         double lon = coord.get(0);
                         double lat = coord.get(1);
                         double z = coord.size() >= 3 && coord.get(2) != null ? coord.get(2) : clampedAlt;
-                        double updatedZ = z > 1.0 ? clampedAlt : z;
+                        double updatedZ;
+                        if (z <= 1.0) {
+                            updatedZ = z;
+                        } else if ((idx == 1 && hasTwoPhaseDep) || (idx == n - 2 && hasTwoPhaseArr)) {
+                            updatedZ = Math.min(TAKEOFF_SAFE_CLEARANCE_M, clampedAlt);
+                        } else {
+                            updatedZ = clampedAlt;
+                        }
                         updatedCoords.add(List.of(lon, lat, updatedZ));
                     }
                 }
@@ -1322,19 +1361,8 @@ public class FlightServiceImpl implements FlightService {
             }
         }
 
-        double cruiseAlt = postVm.cruisingAltitudeM() != null && postVm.cruisingAltitudeM() > 0
-                ? postVm.cruisingAltitudeM()
-                : DEFAULT_CRUISING_ALT_AGL;
-        List<List<Double>> fallbackCoords = new ArrayList<>();
-        if (hasValidCoordinates(depHub)) {
-            fallbackCoords.add(List.of(depHub.location().lng(), depHub.location().lat(), 0.0));
-            fallbackCoords.add(List.of(depHub.location().lng(), depHub.location().lat(), cruiseAlt));
-        }
-        if (hasValidCoordinates(arrHub)) {
-            fallbackCoords.add(List.of(arrHub.location().lng(), arrHub.location().lat(), cruiseAlt));
-            fallbackCoords.add(List.of(arrHub.location().lng(), arrHub.location().lat(), 0.0));
-        }
-
+        List<List<Double>> fallbackCoords = anchorWaypointsWithHubs(
+                List.of(), depHub, arrHub, postVm.cruisingAltitudeM());
         return GeoJsonLineString.of(fallbackCoords);
     }
 
@@ -1363,10 +1391,12 @@ public class FlightServiceImpl implements FlightService {
         boolean hasDepHub = hasValidCoordinates(depHub);
         boolean hasArrHub = hasValidCoordinates(arrHub);
 
+        double expectedDepSafe = Math.min(TAKEOFF_SAFE_CLEARANCE_M, effectiveCruiseAlt);
         boolean alreadyHasDepShaft = pts.size() >= 2
                 && haversineMeters(pts.get(0).get(1), pts.get(0).get(0), pts.get(1).get(1), pts.get(1).get(0)) <= 2.0
                 && pts.get(0).get(2) <= 1.0
                 && pts.get(1).get(2) >= 5.0
+                && pts.get(1).get(2) <= expectedDepSafe + 1.0
                 && (!hasDepHub || haversineMeters(
                         depHub.location().lat(), depHub.location().lng(), pts.get(0).get(1), pts.get(0).get(0)) <= HUB_ANCHOR_THRESHOLD_M);
 
@@ -1376,81 +1406,45 @@ public class FlightServiceImpl implements FlightService {
                         pts.getLast().get(1), pts.getLast().get(0)) <= 2.0
                 && pts.getLast().get(2) <= 1.0
                 && pts.get(pts.size() - 2).get(2) >= 5.0
+                && pts.get(pts.size() - 2).get(2) <= expectedDepSafe + 1.0
                 && (!hasArrHub || haversineMeters(
                         arrHub.location().lat(), arrHub.location().lng(), pts.getLast().get(1), pts.getLast().get(0)) <= HUB_ANCHOR_THRESHOLD_M);
 
-        boolean firstIsDepHubEndpoint = !alreadyHasDepShaft && hasDepHub
-                && haversineMeters(
-                        depHub.location().lat(), depHub.location().lng(), pts.getFirst().get(1), pts.getFirst().get(0)) <= HUB_ANCHOR_THRESHOLD_M;
-        boolean lastIsArrHubEndpoint = !alreadyHasArrShaft && hasArrHub && pts.size() >= 2
-                && haversineMeters(
-                        arrHub.location().lat(), arrHub.location().lng(), pts.getLast().get(1), pts.getLast().get(0)) <= HUB_ANCHOR_THRESHOLD_M;
+        if (alreadyHasDepShaft && alreadyHasArrShaft) {
+            return GeoJsonLineString.of(pts);
+        }
 
-        int airSearchStart = alreadyHasDepShaft ? 1 : (firstIsDepHubEndpoint ? 1 : 0);
-        int airSearchEndExclusive = alreadyHasArrShaft
-                ? (pts.size() - 1)
-                : (lastIsArrHubEndpoint ? (pts.size() - 1) : pts.size());
-
-        Double firstAirAlt = null;
-        Double lastAirAlt = null;
-        for (int i = airSearchStart; i < airSearchEndExclusive; i++) {
-            double z = pts.get(i).get(2);
-            if (z > 5.0) {
-                if (firstAirAlt == null) {
-                    firstAirAlt = z;
-                }
-                lastAirAlt = z;
+        List<FlightWaypointVm> intermediateWaypoints = new ArrayList<>();
+        for (int i = 0; i < pts.size(); i++) {
+            List<Double> p = pts.get(i);
+            boolean atDep = hasDepHub && haversineMeters(
+                    depHub.location().lat(), depHub.location().lng(), p.get(1), p.get(0)) <= HUB_ANCHOR_THRESHOLD_M;
+            boolean atArr = hasArrHub && haversineMeters(
+                    arrHub.location().lat(), arrHub.location().lng(), p.get(1), p.get(0)) <= HUB_ANCHOR_THRESHOLD_M;
+            if ((i <= 1 && atDep)
+                    || (i >= pts.size() - 2 && atArr)) {
+                continue;
             }
+            intermediateWaypoints.add(new FlightWaypointVm(
+                    intermediateWaypoints.size() + 1,
+                    "WP-" + (intermediateWaypoints.size() + 1),
+                    p.get(1),
+                    p.get(0),
+                    p.get(2),
+                    null,
+                    null));
         }
 
-        double firstCruiseAlt = firstAirAlt != null ? firstAirAlt : effectiveCruiseAlt;
-        double lastCruiseAlt = lastAirAlt != null ? lastAirAlt : firstCruiseAlt;
-
-        List<List<Double>> anchored = new ArrayList<>();
-        int bodyStart = 0;
-        int bodyEndExclusive = pts.size();
-
-        if (alreadyHasDepShaft) {
-            anchored.add(pts.get(0));
-            anchored.add(pts.get(1));
-            bodyStart = 2;
-        } else if (hasDepHub) {
-            double depLon = depHub.location().lng();
-            double depLat = depHub.location().lat();
-            anchored.add(List.of(depLon, depLat, 0.0));
-            anchored.add(List.of(depLon, depLat, firstCruiseAlt));
-            if (firstIsDepHubEndpoint) {
-                bodyStart = 1;
-            }
-        }
-
-        if (alreadyHasArrShaft) {
-            bodyEndExclusive = Math.max(bodyStart, pts.size() - 2);
-        } else if (hasArrHub && lastIsArrHubEndpoint) {
-            bodyEndExclusive = Math.max(bodyStart, pts.size() - 1);
-        }
-
-        for (int i = bodyStart; i < bodyEndExclusive; i++) {
-            anchored.add(pts.get(i));
-        }
-
-        if (alreadyHasArrShaft) {
-            anchored.add(pts.get(pts.size() - 2));
-            anchored.add(pts.getLast());
-        } else if (hasArrHub) {
-            double arrLon = arrHub.location().lng();
-            double arrLat = arrHub.location().lat();
-            anchored.add(List.of(arrLon, arrLat, lastCruiseAlt));
-            anchored.add(List.of(arrLon, arrLat, 0.0));
-        }
-
-        return GeoJsonLineString.of(anchored);
+        List<List<Double>> rebuilt = anchorWaypointsWithHubs(
+                intermediateWaypoints, depHub, arrHub, effectiveCruiseAlt);
+        return rebuilt.size() >= 2 ? GeoJsonLineString.of(rebuilt) : GeoJsonLineString.of(pts);
     }
 
     /**
-     * Vertical Climb / Vertical Descent AGL hub anchoring: climbs vertically at the departure Vertiport pad
-     * from 0m AGL to the first airborne waypoint altitude and descends vertically at the arrival Vertiport pad
-     * so trajectories never slice diagonally below airspace corridor floors.
+     * Two-Phase VTOL Takeoff & Landing AGL hub anchoring:
+     * 1) Takeoff: vertical pad clearance 0m -> H_safe (20m) at departure hub, then slant climb to TOC at cruise altitude.
+     * 2) Landing: slant descent from TOD at cruise altitude to H_safe (20m) over arrival hub, then vertical landing 20m -> 0m.
+     * Ensures trajectories clear near-ground obstacles and stay >= 20m AGL across corridor floors.
      */
     private List<List<Double>> anchorWaypointsWithHubs(
             List<FlightWaypointVm> waypoints,
@@ -1462,74 +1456,156 @@ public class FlightServiceImpl implements FlightService {
                 ? cruisingAltitudeM
                 : DEFAULT_CRUISING_ALT_AGL;
 
-        List<List<Double>> rawPoints = new ArrayList<>();
+        boolean hasDep = hasValidCoordinates(depHub);
+        boolean hasArr = hasValidCoordinates(arrHub);
+
+        List<List<Double>> filteredPoints = new ArrayList<>();
         Double firstAirAlt = null;
         Double lastAirAlt = null;
 
-        for (FlightWaypointVm wp : waypoints) {
-            if (wp != null && wp.longitude() != null && wp.latitude() != null) {
+        if (waypoints != null) {
+            for (int i = 0; i < waypoints.size(); i++) {
+                FlightWaypointVm wp = waypoints.get(i);
+                if (wp == null || wp.longitude() == null || wp.latitude() == null) {
+                    continue;
+                }
+                double lon = wp.longitude();
+                double lat = wp.latitude();
                 double alt = wp.altitude() != null ? Math.max(0.0, wp.altitude()) : fallbackAlt;
+
+                boolean nearDep = hasDep
+                        && haversineMeters(depHub.location().lat(), depHub.location().lng(), lat, lon) <= HUB_ANCHOR_THRESHOLD_M;
+                boolean nearArr = hasArr
+                        && haversineMeters(arrHub.location().lat(), arrHub.location().lng(), lat, lon) <= HUB_ANCHOR_THRESHOLD_M;
+
+                if (i == 0 && nearDep && alt <= TAKEOFF_SAFE_CLEARANCE_M) {
+                    continue;
+                }
+                if (i == waypoints.size() - 1 && nearArr && alt <= TAKEOFF_SAFE_CLEARANCE_M) {
+                    continue;
+                }
+
                 if (alt > 0.0) {
                     if (firstAirAlt == null) {
                         firstAirAlt = alt;
                     }
                     lastAirAlt = alt;
                 }
-                rawPoints.add(List.of(wp.longitude(), wp.latitude(), alt));
+                filteredPoints.add(List.of(lon, lat, alt));
             }
         }
 
         double depCruiseAlt = firstAirAlt != null ? firstAirAlt : fallbackAlt;
         double arrCruiseAlt = lastAirAlt != null ? lastAirAlt : depCruiseAlt;
+        boolean hasIntermediates = !filteredPoints.isEmpty();
 
         List<List<Double>> coords = new ArrayList<>();
 
-        if (hasValidCoordinates(depHub)) {
+        if (hasDep) {
             double depLat = depHub.location().lat();
             double depLon = depHub.location().lng();
+            double hSafeDep = Math.min(TAKEOFF_SAFE_CLEARANCE_M, depCruiseAlt);
             coords.add(List.of(depLon, depLat, 0.0));
-            coords.add(List.of(depLon, depLat, depCruiseAlt));
+            coords.add(List.of(depLon, depLat, hSafeDep));
+
+            Double targetLon = hasIntermediates
+                    ? filteredPoints.getFirst().get(0)
+                    : (hasArr ? arrHub.location().lng() : null);
+            Double targetLat = hasIntermediates
+                    ? filteredPoints.getFirst().get(1)
+                    : (hasArr ? arrHub.location().lat() : null);
+
+            if (targetLon != null && targetLat != null) {
+                double distToTarget = haversineMeters(depLat, depLon, targetLat, targetLon);
+                if (distToTarget <= 2.0) {
+                    if (depCruiseAlt > hSafeDep + 0.5) {
+                        coords.add(List.of(depLon, depLat, depCruiseAlt));
+                    }
+                } else if (depCruiseAlt > hSafeDep + 0.5 && distToTarget >= MIN_SLANT_LEG_DISTANCE_M) {
+                    double maxFrac = hasIntermediates ? MAX_WAYPOINT_SLANT_FRACTION : MAX_DIRECT_HUB_SLANT_FRACTION;
+                    double desiredSlantM = (depCruiseAlt - hSafeDep) / SLANT_CLIMB_GRADIENT;
+                    double tocDistM = Math.min(desiredSlantM, distToTarget * maxFrac);
+                    double frac = tocDistM / distToTarget;
+                    double tocLon = roundCoord(depLon + frac * (targetLon - depLon));
+                    double tocLat = roundCoord(depLat + frac * (targetLat - depLat));
+                    coords.add(List.of(tocLon, tocLat, depCruiseAlt));
+                } else if (!hasIntermediates && depCruiseAlt > hSafeDep + 0.5) {
+                    double midLon = roundCoord((depLon + targetLon) / 2.0);
+                    double midLat = roundCoord((depLat + targetLat) / 2.0);
+                    coords.add(List.of(midLon, midLat, depCruiseAlt));
+                }
+            } else if (depCruiseAlt > hSafeDep + 0.5) {
+                coords.add(List.of(depLon, depLat, depCruiseAlt));
+            }
         }
 
-        for (int i = 0; i < rawPoints.size(); i++) {
-            List<Double> pt = rawPoints.get(i);
-            boolean nearDep = hasValidCoordinates(depHub)
-                    && haversineMeters(depHub.location().lat(), depHub.location().lng(), pt.get(1), pt.get(0)) <= HUB_ANCHOR_THRESHOLD_M;
-            boolean nearArr = hasValidCoordinates(arrHub)
-                    && haversineMeters(arrHub.location().lat(), arrHub.location().lng(), pt.get(1), pt.get(0)) <= HUB_ANCHOR_THRESHOLD_M;
-
-            if (i == 0 && nearDep && pt.get(2) <= 0.0) {
-                continue;
-            }
-            if (i == rawPoints.size() - 1 && nearArr && pt.get(2) <= 0.0) {
-                continue;
-            }
+        for (int i = 0; i < filteredPoints.size(); i++) {
+            List<Double> pt = filteredPoints.get(i);
             if (pt.get(2) <= 0.0) {
                 double transitionAlt = !coords.isEmpty() && coords.getLast().get(2) > 0.0
                         ? coords.getLast().get(2)
                         : depCruiseAlt;
-                coords.add(List.of(pt.get(0), pt.get(1), transitionAlt));
+                double stopSafeAlt = Math.min(TAKEOFF_SAFE_CLEARANCE_M, transitionAlt);
+                coords.add(List.of(pt.get(0), pt.get(1), stopSafeAlt));
                 coords.add(List.of(pt.get(0), pt.get(1), 0.0));
-                if (i < rawPoints.size() - 1) {
-                    double nextAlt = rawPoints.get(i + 1).get(2) > 0.0 ? rawPoints.get(i + 1).get(2) : arrCruiseAlt;
-                    coords.add(List.of(pt.get(0), pt.get(1), nextAlt));
+                if (i < filteredPoints.size() - 1) {
+                    double nextAlt = filteredPoints.get(i + 1).get(2) > 0.0
+                            ? filteredPoints.get(i + 1).get(2)
+                            : arrCruiseAlt;
+                    coords.add(List.of(pt.get(0), pt.get(1), Math.min(TAKEOFF_SAFE_CLEARANCE_M, nextAlt)));
                 }
             } else {
                 coords.add(pt);
             }
         }
 
-        if (hasValidCoordinates(arrHub)) {
+        if (hasArr) {
             double arrLat = arrHub.location().lat();
             double arrLon = arrHub.location().lng();
-            if (coords.isEmpty() || coords.getLast().get(2) > 0.0
+            if (coords.isEmpty()
+                    || coords.getLast().get(2) > 0.0
                     || haversineMeters(arrLat, arrLon, coords.getLast().get(1), coords.getLast().get(0)) > HUB_ANCHOR_THRESHOLD_M) {
-                coords.add(List.of(arrLon, arrLat, arrCruiseAlt));
+                double hSafeArr = Math.min(TAKEOFF_SAFE_CLEARANCE_M, arrCruiseAlt);
+
+                Double originLon = hasIntermediates
+                        ? filteredPoints.getLast().get(0)
+                        : (hasDep ? depHub.location().lng() : null);
+                Double originLat = hasIntermediates
+                        ? filteredPoints.getLast().get(1)
+                        : (hasDep ? depHub.location().lat() : null);
+
+                if (originLon != null && originLat != null) {
+                    double distFromOrigin = haversineMeters(originLat, originLon, arrLat, arrLon);
+                    if (distFromOrigin <= 2.0) {
+                        boolean alreadyAtArrCruise = !coords.isEmpty()
+                                && haversineMeters(arrLat, arrLon, coords.getLast().get(1), coords.getLast().get(0)) <= 1.0
+                                && Math.abs(coords.getLast().get(2) - arrCruiseAlt) <= 0.5;
+                        if (arrCruiseAlt > hSafeArr + 0.5 && !alreadyAtArrCruise) {
+                            coords.add(List.of(arrLon, arrLat, arrCruiseAlt));
+                        }
+                    } else if (arrCruiseAlt > hSafeArr + 0.5 && distFromOrigin >= MIN_SLANT_LEG_DISTANCE_M) {
+                        double maxFrac = hasIntermediates ? MAX_WAYPOINT_SLANT_FRACTION : MAX_DIRECT_HUB_SLANT_FRACTION;
+                        double desiredSlantM = (arrCruiseAlt - hSafeArr) / SLANT_CLIMB_GRADIENT;
+                        double todDistFromArrM = Math.min(desiredSlantM, distFromOrigin * maxFrac);
+                        double fracFromArr = todDistFromArrM / distFromOrigin;
+                        double todLon = roundCoord(arrLon + fracFromArr * (originLon - arrLon));
+                        double todLat = roundCoord(arrLat + fracFromArr * (originLat - arrLat));
+                        coords.add(List.of(todLon, todLat, arrCruiseAlt));
+                    }
+                } else if (arrCruiseAlt > hSafeArr + 0.5) {
+                    coords.add(List.of(arrLon, arrLat, arrCruiseAlt));
+                }
+
+                coords.add(List.of(arrLon, arrLat, hSafeArr));
                 coords.add(List.of(arrLon, arrLat, 0.0));
             }
         }
 
         return coords;
+    }
+
+    private static double roundCoord(double value) {
+        return Math.round(value * 1e7) / 1e7;
     }
 
     private boolean hasValidCoordinates(HubBriefVm hub) {

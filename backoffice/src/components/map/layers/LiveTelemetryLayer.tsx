@@ -5,7 +5,7 @@ import type { CustomDataSource } from "cesium";
 import type { Flight, TelemetryRecord } from "@/types";
 import { useCesium } from "../CesiumContext";
 import { getCesium } from "../cesiumLoader";
-import { fitCameraToBounds } from "../cesiumUtils";
+import { fitCameraToBounds, LIVE_TELEMETRY_DATASOURCE_NAME } from "../cesiumUtils";
 import { deleteLiveInterpolatedPosition } from "../livePositionRegistry";
 import { reconcileDroneTracks } from "./live-telemetry/droneTrackEntities";
 import { bindPreUpdateInterpolation } from "./live-telemetry/interpolationLoop";
@@ -98,7 +98,7 @@ export const LiveTelemetryLayer = memo(function LiveTelemetryLayer({
             // render above Hub/Airspace/Flight billboards in viewer.entities in both 2D and 3D.
             let ds = dataSourceRef.current;
             if (!ds) {
-                ds = new Cesium.CustomDataSource("utm-live-telemetry");
+                ds = new Cesium.CustomDataSource(LIVE_TELEMETRY_DATASOURCE_NAME);
                 await viewer.dataSources.add(ds);
                 if (viewer.isDestroyed()) return;
                 if (dataSourceRef.current || cancelled) {

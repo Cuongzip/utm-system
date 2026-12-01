@@ -1079,4 +1079,68 @@ class SimulationCommandReactionTest {
             assertThat(frame.flightMode()).isEqualTo("CONTINGENCY");
         });
     }
+
+    @Test
+    @DisplayName("handleDroneCommand TAKEOFF preserves 2-phase takeoff (0m -> 20m vertical -> slant climb to TOC) without overwriting to vertical cruise shaft")
+    void handleDroneCommand_takeoffPreservesTwoPhaseVerticalAndSlantClimb() {
+        String sessionId = "sim-2phase-tkof";
+        String flightId = "flt-2phase-tkof";
+        String droneId = "drn-2phase-tkof";
+
+        GeoJsonLineStringVm route = new GeoJsonLineStringVm("LineString", List.of(
+                List.of(106.7000, 10.7700, 0.0),
+                List.of(106.7000, 10.7700, 20.0),
+                List.of(106.7030, 10.7700, 100.0),
+                List.of(106.7150, 10.7700, 100.0),
+                List.of(106.7180, 10.7700, 20.0),
+                List.of(106.7180, 10.7700, 0.0)));
+        FlightDetailVm activeFlight = new FlightDetailVm(
+                flightId, "FLT-2PH-01", droneId, "hub-dep", "hub-arr", 100.0, route, 6,
+                Collections.emptyList(), "active");
+        SimulationSession entity = SimulationSession.builder()
+                .id(sessionId)
+                .flightId(flightId)
+                .droneId(droneId)
+                .status(SimulationStatus.RUNNING)
+                .speed(16.0)
+                .timeScale(1.0)
+                .currentBattery(98.0)
+                .build();
+        SimulationSessionVm vm = new SimulationSessionVm(
+                sessionId, flightId, droneId, SimulationStatus.RUNNING, 16.0, 1.0,
+                10.7700, 106.7000, 0.0, 90.0, 98.0, 0.0, 2000.0, 0.0, 0, null,
+                ZonedDateTime.now(), ZonedDateTime.now());
+        SimulationSessionCreateVm createVm = new SimulationSessionCreateVm(flightId, 16.0, 1.0, 98.0);
+
+        when(flightClientService.getFlightDetail(flightId)).thenReturn(activeFlight);
+        when(sessionRepository.existsByDroneIdAndStatusIn(eq(droneId), anyList())).thenReturn(false);
+        when(sessionRepository.existsByFlightIdAndStatusIn(eq(flightId), anyList())).thenReturn(false);
+        when(simulationMapper.toEntity(createVm)).thenReturn(entity);
+        when(sessionRepository.saveAndFlush(entity)).thenReturn(entity);
+        when(simulationMapper.toVm(entity)).thenReturn(vm);
+        when(sessionRepository.findById(sessionId)).thenReturn(Optional.of(entity));
+        when(sessionRepository.save(entity)).thenReturn(entity);
+        when(simulationMapper.toEventEntity(eq(sessionId), anyString(), any(), anyString(), anyString(), any()))
+                .thenReturn(SimulationEvent.builder().id("evt-2ph").sessionId(sessionId).build());
+        when(eventRepository.save(any(SimulationEvent.class)))
+                .thenReturn(SimulationEvent.builder().id("evt-2ph").sessionId(sessionId).build());
+
+        simulationService.createSession(createVm);
+        simulationService.handleDroneCommand(new DroneCommandEvent(
+                "cmd-tkof-2ph", droneId, flightId, "TAKEOFF", 2, "{}", "PENDING", ZonedDateTime.now()));
+
+        // After 5 ticks (0m -> 20m vertical at 4 m/s), drone reaches 20m at pad
+        for (int i = 0; i < 5; i++) {
+            simulationService.stepSessionOnce(sessionId);
+        }
+        assertThat(entity.getCurrentAlt()).isCloseTo(20.0, org.assertj.core.data.Offset.offset(0.5));
+        assertThat(entity.getCurrentLon()).isCloseTo(106.7000, org.assertj.core.data.Offset.offset(1e-4));
+
+        // Next 10 ticks: drone slant-climbs horizontally eastward while ascending toward TOC (100m)
+        for (int i = 0; i < 10; i++) {
+            simulationService.stepSessionOnce(sessionId);
+        }
+        assertThat(entity.getCurrentAlt()).isBetween(45.0, 95.0);
+        assertThat(entity.getCurrentLon()).isGreaterThan(106.7008);
+    }
 }

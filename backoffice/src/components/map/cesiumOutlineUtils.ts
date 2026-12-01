@@ -146,12 +146,26 @@ export function addRouteCurtainWall(
     const positions: CesiumType.Cartesian3[] = [];
     const maximumHeights: number[] = [];
     const minimumHeights: number[] = [];
+    let prevLng = Number.NaN;
+    let prevLat = Number.NaN;
 
     for (const pt of options.points) {
         if (!Number.isFinite(pt.lng) || !Number.isFinite(pt.lat)) continue;
+        const clampedTop = Math.max(pt.alt, 2);
+        if (
+            positions.length > 0 &&
+            Math.abs(pt.lng - prevLng) < 1e-7 &&
+            Math.abs(pt.lat - prevLat) < 1e-7
+        ) {
+            const lastIdx = maximumHeights.length - 1;
+            maximumHeights[lastIdx] = Math.max(maximumHeights[lastIdx], clampedTop);
+            continue;
+        }
         positions.push(Cesium.Cartesian3.fromDegrees(pt.lng, pt.lat, 0));
-        maximumHeights.push(Math.max(pt.alt, 2));
+        maximumHeights.push(clampedTop);
         minimumHeights.push(0);
+        prevLng = pt.lng;
+        prevLat = pt.lat;
     }
 
     if (positions.length < 2) return null;

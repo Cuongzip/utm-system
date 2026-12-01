@@ -365,5 +365,53 @@ class ResponseExecutorServiceTest {
             assertThat(incident.getActionSuccess()).isTrue();
             verify(droneClient, never()).sendEmergencyCommand(any(), any(), any(), any());
         }
+
+        @Test
+        @DisplayName("executeResponse backfills [-5m, +2m] telemetry series into blackbox without duplicates")
+        void executeResponse_backfillsTelemetrySeriesWindowWithoutDuplicates() {
+            ZonedDateTime detectedAt = ZonedDateTime.now(ZoneOffset.UTC);
+            EmergencyIncident incident = EmergencyIncident.builder()
+                    .id("inc-exec-bf")
+                    .droneId("drone-bf")
+                    .flightId("flight-bf")
+                    .status(IncidentStatus.ACTIVE)
+                    .detectedAt(detectedAt)
+                    .build();
+
+            TelemetryStreamVm s1 = new TelemetryStreamVm(
+                    "drone-bf", "flight-bf", 10.760, 106.680, 100.0, 14.0, 90.0, 28.0, detectedAt.minusMinutes(4));
+            TelemetryStreamVm s2 = new TelemetryStreamVm(
+                    "drone-bf", "flight-bf", 10.765, 106.685, 100.0, 13.5, 90.0, 19.0, detectedAt.minusMinutes(1));
+            TelemetryStreamVm s2Dup = new TelemetryStreamVm(
+                    "drone-bf", "flight-bf", 10.765, 106.685, 100.0, 13.5, 90.0, 19.0, detectedAt.minusMinutes(1).plusNanos(100_000_000));
+            TelemetryStreamVm s3 = new TelemetryStreamVm(
+                    "drone-bf", "flight-bf", 10.770, 106.690, 96.0, 8.0, 90.0, 14.0, detectedAt);
+
+            when(telemetryClient.getFlightHistory(
+                    eq("flight-bf"),
+                    eq(detectedAt.minusMinutes(5)),
+                    eq(detectedAt.plusMinutes(2))))
+                    .thenReturn(List.of(s3, s2Dup, s1, s2));
+            when(telemetryClient.getLatestByDroneId("drone-bf")).thenReturn(Optional.of(s3));
+            when(blackboxRepo.findByIncidentIdOrderByTimestampAsc("inc-exec-bf")).thenReturn(List.of());
+            when(droneClient.sendEmergencyCommand("drone-bf", "LAND", "flight-bf", "inc-exec-bf")).thenReturn(true);
+            when(blackboxMapper.toBackfillEntity(eq(incident), any(TelemetryStreamVm.class), any()))
+                    .thenCallRealMethod();
+            when(blackboxMapper.blankToNull(any())).thenCallRealMethod();
+            when(blackboxRepo.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
+
+            responseExecutorService.executeResponse(incident, ResponseAction.LAND, ResponseAction.HOVER);
+
+            @SuppressWarnings("unchecked")
+            org.mockito.ArgumentCaptor<List<BlackboxEntry>> batchCaptor =
+                    org.mockito.ArgumentCaptor.forClass(List.class);
+            verify(blackboxRepo).saveAll(batchCaptor.capture());
+            List<BlackboxEntry> savedEntries = batchCaptor.getValue();
+            assertThat(savedEntries).hasSize(3);
+            assertThat(savedEntries.get(0).getTimestamp()).isEqualTo(s1.timestamp());
+            assertThat(savedEntries.get(1).getTimestamp()).isEqualTo(s2.timestamp());
+            assertThat(savedEntries.get(2).getTimestamp()).isEqualTo(s3.timestamp());
+            assertThat(savedEntries.get(2).getCommandExecuted()).isEqualTo("LAND");
+        }
     }
 }

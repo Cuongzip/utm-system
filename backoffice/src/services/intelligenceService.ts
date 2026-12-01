@@ -5,6 +5,8 @@ import type {
     ForesightAdvisePayload,
     ForesightAdvice,
     SimulateResolutionPayload,
+    ApplyForesightResolutionPayload,
+    ForesightDemoState,
     CopilotMessage,
     CopilotChatResponse,
     FlightBriefing,
@@ -38,6 +40,30 @@ export const intelligenceService = {
         return apiClient<ForesightPrediction>(API_ENDPOINTS.INTELLIGENCE.FORESIGHT_SIMULATE, {
             method: "POST",
             body: JSON.stringify(payload),
+        });
+    },
+
+    applyForesightResolution: async (
+        payload: ApplyForesightResolutionPayload
+    ): Promise<ForesightPrediction> => {
+        return apiClient<ForesightPrediction>(
+            API_ENDPOINTS.INTELLIGENCE.FORESIGHT_APPLY_RESOLUTION,
+            {
+                method: "POST",
+                body: JSON.stringify(payload),
+            }
+        );
+    },
+
+    startForesightDemo: async (): Promise<ForesightDemoState> => {
+        return apiClient<ForesightDemoState>(API_ENDPOINTS.INTELLIGENCE.FORESIGHT_DEMO_START, {
+            method: "POST",
+        });
+    },
+
+    resetForesightDemo: async (): Promise<ForesightDemoState> => {
+        return apiClient<ForesightDemoState>(API_ENDPOINTS.INTELLIGENCE.FORESIGHT_DEMO_RESET, {
+            method: "POST",
         });
     },
 

@@ -80,8 +80,19 @@ public final class IntelligenceDtos {
             String model,
             String status,
             String currentHubId,
-            String homeHubId
+            String homeHubId,
+            String ownerId
     ) {
+        public DroneClientVm(
+                String id,
+                String registrationNumber,
+                String model,
+                String status,
+                String currentHubId,
+                String homeHubId
+        ) {
+            this(id, registrationNumber, model, status, currentHubId, homeHubId, null);
+        }
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
@@ -97,7 +108,66 @@ public final class IntelligenceDtos {
             Double altitude,
             Double speed,
             Double heading,
-            Double verticalSpeed
+            Double verticalSpeed,
+            String flightMode
+    ) {
+        public TelemetryClientVm(
+                String flightId,
+                String droneId,
+                Double latitude,
+                Double longitude,
+                Double altitude,
+                Double speed,
+                Double heading,
+                Double verticalSpeed
+        ) {
+            this(flightId, droneId, latitude, longitude, altitude, speed, heading, verticalSpeed, null);
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record SimulationSessionClientVm(
+            String id,
+            String flightId,
+            String droneId,
+            String status
+    ) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record SimulationSessionListClientVm(
+            List<SimulationSessionClientVm> items,
+            long total
+    ) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record AlertClientVm(
+            String id,
+            String flightId,
+            String droneId,
+            String conflictId,
+            String status
+    ) {
+    }
+
+    public record DemoFlightLaunchSpec(
+            String flightNumberPrefix,
+            String droneRegistration,
+            String departureHubId,
+            String arrivalHubId,
+            double cruisingAltitudeM,
+            double speedMps,
+            List<RoutePointVm> waypoints
+    ) {
+    }
+
+    public record LaunchedDemoFlightVm(
+            String flightId,
+            String flightNumber,
+            String droneId,
+            String departureHubId,
+            String simulationSessionId
     ) {
     }
 
@@ -354,6 +424,15 @@ public final class IntelligenceDtos {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
+    public record ForesightApplyPostVm(
+            ResolutionManeuverVm maneuver,
+            String conflictId,
+            Integer horizon,
+            Integer step
+    ) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
     public record DirectorOptionVm(
             String kind,
             String label,
@@ -376,7 +455,10 @@ public final class IntelligenceDtos {
     ) {
     }
 
-    public record DemoStateVm(boolean active) {
+    public record DemoStateVm(boolean active, List<String> flightIds) {
+        public DemoStateVm(boolean active) {
+            this(active, List.of());
+        }
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)

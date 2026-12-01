@@ -5,6 +5,12 @@ import { isDuplicateCoord } from "@/utils/geo";
 export const CHART_PADDING = { top: 20, bottom: 22, left: 44, right: 20 } as const;
 export const CHART_HEIGHT = 112;
 
+export const TAKEOFF_SAFE_CLEARANCE_M = 20;
+export const SLANT_CLIMB_GRADIENT = 0.3;
+export const MIN_SLANT_LEG_DISTANCE_M = 80;
+const MAX_WAYPOINT_SLANT_FRACTION = 0.45;
+const MAX_DIRECT_HUB_SLANT_FRACTION = 0.38;
+
 export interface BaseAltitudeWaypoint {
     id?: string;
     tempId?: string;
@@ -31,6 +37,13 @@ export interface ProfileSegment {
     point: ProfilePoint;
     distance: number;
     isSyntheticShaftCorner?: boolean;
+    isTransitionPoint?: boolean;
+}
+
+export interface TwoPhaseRouteEntry {
+    point: ProfilePoint;
+    isSyntheticShaftCorner?: boolean;
+    isTransitionPoint?: boolean;
 }
 
 interface ProfileGeometry {
@@ -49,52 +62,40 @@ interface ComputeProfileGeometryInput {
     fullTrace?: LiveAltitudeTracePoint[];
 }
 
-export function computeProfileGeometry({
+function roundCoord(value: number): number {
+    return Math.round(value * 1e7) / 1e7;
+}
+
+export function buildTwoPhaseHubRouteEntries({
     waypoints,
     departureHub,
     arrivalHub,
     cruisingAltitudeM,
-    liveProgress,
-    fullTrace,
-}: ComputeProfileGeometryInput): ProfileGeometry {
+}: {
+    waypoints: BaseAltitudeWaypoint[];
+    departureHub?: Hub | null;
+    arrivalHub?: Hub | null;
+    cruisingAltitudeM?: number | null;
+}): TwoPhaseRouteEntry[] {
     const sorted = [...waypoints].sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0));
-    const rawEntries: Array<{ point: ProfilePoint; isSyntheticShaftCorner?: boolean }> = [];
+    const entries: TwoPhaseRouteEntry[] = [];
 
     const hasDep =
         departureHub?.location?.latitude !== undefined &&
         departureHub?.location?.longitude !== undefined;
-    const hasArr =
+    const rawHasArr =
         arrivalHub?.location?.latitude !== undefined &&
         arrivalHub?.location?.longitude !== undefined;
 
-    const defaultCruise = Math.max(20, cruisingAltitudeM ?? 120);
-    const firstAirborneWp = sorted.find((w) => (w.altitude ?? 0) > 15);
-    const firstCruiseAlt = firstAirborneWp?.altitude ?? defaultCruise;
+    const defaultCruise = Math.max(TAKEOFF_SAFE_CLEARANCE_M, cruisingAltitudeM ?? 120);
 
-    if (hasDep) {
-        const depLat = departureHub.location!.latitude;
-        const depLng = departureHub.location!.longitude;
-        rawEntries.push({
-            point: {
-                id: "hub-dep",
-                label: departureHub.code || departureHub.name || "DEP",
-                altitude: 0,
-                latitude: depLat,
-                longitude: depLng,
-                isDeparture: true,
-            },
-        });
-        rawEntries.push({
-            point: {
-                id: "hub-dep-top",
-                label: "",
-                altitude: firstCruiseAlt,
-                latitude: depLat,
-                longitude: depLng,
-            },
-            isSyntheticShaftCorner: true,
-        });
-    }
+    const filteredWps: Array<{
+        wp: BaseAltitudeWaypoint;
+        idx: number;
+        lat: number;
+        lng: number;
+        alt: number;
+    }> = [];
 
     sorted.forEach((wp, idx) => {
         if (wp.latitude === undefined || wp.longitude === undefined) return;
@@ -103,21 +104,137 @@ export function computeProfileGeometry({
         const alt = wp.altitude ?? defaultCruise;
 
         const isAtDep =
-            hasDep && isDuplicateCoord(departureHub.location!, { latitude: lat, longitude: lng });
+            hasDep && isDuplicateCoord(departureHub!.location!, { latitude: lat, longitude: lng });
         const isAtArr =
-            hasArr && isDuplicateCoord(arrivalHub.location!, { latitude: lat, longitude: lng });
-        if ((isAtDep || isAtArr) && alt <= 15) {
+            rawHasArr && isDuplicateCoord(arrivalHub!.location!, { latitude: lat, longitude: lng });
+
+        const isBoundaryDep = idx <= 1 && isAtDep;
+        const isBoundaryArr = idx >= sorted.length - 2 && isAtArr;
+
+        if ((isBoundaryDep || isBoundaryArr) && alt <= TAKEOFF_SAFE_CLEARANCE_M) {
             return;
         }
+        filteredWps.push({ wp, idx, lat, lng, alt });
+    });
 
-        const last = rawEntries[rawEntries.length - 1]?.point;
+    const hasArr = rawHasArr && (arrivalHub!.id !== departureHub?.id || filteredWps.length > 0);
+    const hasIntermediates = filteredWps.length > 0;
+
+    const firstAirborne = filteredWps.find((item) => item.alt > 0);
+    const lastAirborne = [...filteredWps].reverse().find((item) => item.alt > 0);
+    const firstCruiseAlt = firstAirborne?.alt ?? defaultCruise;
+    const lastCruiseAlt = lastAirborne?.alt ?? firstCruiseAlt;
+
+    if (hasDep) {
+        const depLat = departureHub!.location!.latitude;
+        const depLng = departureHub!.location!.longitude;
+        const hSafeDep = Math.min(TAKEOFF_SAFE_CLEARANCE_M, firstCruiseAlt);
+
+        entries.push({
+            point: {
+                id: "hub-dep",
+                label: departureHub!.code || departureHub!.name || "DEP",
+                altitude: 0,
+                latitude: depLat,
+                longitude: depLng,
+                isDeparture: true,
+            },
+        });
+        entries.push({
+            point: {
+                id: "hub-dep-safe",
+                label: "",
+                altitude: hSafeDep,
+                latitude: depLat,
+                longitude: depLng,
+            },
+            isSyntheticShaftCorner: true,
+        });
+
+        const targetLat = hasIntermediates
+            ? filteredWps[0].lat
+            : hasArr
+              ? arrivalHub!.location!.latitude
+              : undefined;
+        const targetLng = hasIntermediates
+            ? filteredWps[0].lng
+            : hasArr
+              ? arrivalHub!.location!.longitude
+              : undefined;
+
+        if (targetLat !== undefined && targetLng !== undefined) {
+            const distToTarget = calculateDistance(
+                { lat: depLat, lng: depLng },
+                { lat: targetLat, lng: targetLng }
+            );
+            if (distToTarget <= 2) {
+                if (firstCruiseAlt > hSafeDep + 0.5) {
+                    entries.push({
+                        point: {
+                            id: "hub-dep-top",
+                            label: "",
+                            altitude: firstCruiseAlt,
+                            latitude: depLat,
+                            longitude: depLng,
+                        },
+                        isSyntheticShaftCorner: true,
+                    });
+                }
+            } else if (
+                firstCruiseAlt > hSafeDep + 0.5 &&
+                distToTarget >= MIN_SLANT_LEG_DISTANCE_M
+            ) {
+                const maxFrac = hasIntermediates
+                    ? MAX_WAYPOINT_SLANT_FRACTION
+                    : MAX_DIRECT_HUB_SLANT_FRACTION;
+                const desiredSlantM = (firstCruiseAlt - hSafeDep) / SLANT_CLIMB_GRADIENT;
+                const tocDistM = Math.min(desiredSlantM, distToTarget * maxFrac);
+                const frac = tocDistM / distToTarget;
+                entries.push({
+                    point: {
+                        id: "hub-dep-toc",
+                        label: "TOC",
+                        altitude: firstCruiseAlt,
+                        latitude: roundCoord(depLat + frac * (targetLat - depLat)),
+                        longitude: roundCoord(depLng + frac * (targetLng - depLng)),
+                    },
+                    isTransitionPoint: true,
+                });
+            } else if (!hasIntermediates && firstCruiseAlt > hSafeDep + 0.5) {
+                entries.push({
+                    point: {
+                        id: "hub-dep-toc",
+                        label: "TOC",
+                        altitude: firstCruiseAlt,
+                        latitude: roundCoord((depLat + targetLat) / 2),
+                        longitude: roundCoord((depLng + targetLng) / 2),
+                    },
+                    isTransitionPoint: true,
+                });
+            }
+        } else if (firstCruiseAlt > hSafeDep + 0.5) {
+            entries.push({
+                point: {
+                    id: "hub-dep-top",
+                    label: "",
+                    altitude: firstCruiseAlt,
+                    latitude: depLat,
+                    longitude: depLng,
+                },
+                isSyntheticShaftCorner: true,
+            });
+        }
+    }
+
+    filteredWps.forEach(({ wp, idx, lat, lng, alt }) => {
+        const last = entries[entries.length - 1]?.point;
         const isDupSameAlt =
             last &&
             isDuplicateCoord(last, { latitude: lat, longitude: lng }) &&
             Math.abs(last.altitude - alt) < 2;
 
         if (!isDupSameAlt) {
-            rawEntries.push({
+            entries.push({
                 point: {
                     id: String(wp.id || wp.tempId || idx),
                     label: String(wp.sequence ?? idx + 1),
@@ -131,19 +248,62 @@ export function computeProfileGeometry({
     });
 
     if (hasArr) {
-        const arrLat = arrivalHub.location!.latitude;
-        const arrLng = arrivalHub.location!.longitude;
-        const lastEntry = rawEntries[rawEntries.length - 1];
-        const lastCruiseAlt =
-            lastEntry && lastEntry.point.altitude > 15 ? lastEntry.point.altitude : firstCruiseAlt;
+        const arrLat = arrivalHub!.location!.latitude;
+        const arrLng = arrivalHub!.location!.longitude;
+        const hSafeArr = Math.min(TAKEOFF_SAFE_CLEARANCE_M, lastCruiseAlt);
 
-        const isLastAtArrTop =
-            lastEntry &&
-            isDuplicateCoord(lastEntry.point, { latitude: arrLat, longitude: arrLng }) &&
-            Math.abs(lastEntry.point.altitude - lastCruiseAlt) < 2;
+        const originLat = hasIntermediates
+            ? filteredWps[filteredWps.length - 1].lat
+            : hasDep
+              ? departureHub!.location!.latitude
+              : undefined;
+        const originLng = hasIntermediates
+            ? filteredWps[filteredWps.length - 1].lng
+            : hasDep
+              ? departureHub!.location!.longitude
+              : undefined;
 
-        if (!isLastAtArrTop) {
-            rawEntries.push({
+        if (originLat !== undefined && originLng !== undefined) {
+            const distFromOrigin = calculateDistance(
+                { lat: originLat, lng: originLng },
+                { lat: arrLat, lng: arrLng }
+            );
+            if (distFromOrigin <= 2) {
+                if (lastCruiseAlt > hSafeArr + 0.5) {
+                    entries.push({
+                        point: {
+                            id: "hub-arr-top",
+                            label: "",
+                            altitude: lastCruiseAlt,
+                            latitude: arrLat,
+                            longitude: arrLng,
+                        },
+                        isSyntheticShaftCorner: true,
+                    });
+                }
+            } else if (
+                lastCruiseAlt > hSafeArr + 0.5 &&
+                distFromOrigin >= MIN_SLANT_LEG_DISTANCE_M
+            ) {
+                const maxFrac = hasIntermediates
+                    ? MAX_WAYPOINT_SLANT_FRACTION
+                    : MAX_DIRECT_HUB_SLANT_FRACTION;
+                const desiredSlantM = (lastCruiseAlt - hSafeArr) / SLANT_CLIMB_GRADIENT;
+                const todDistFromArrM = Math.min(desiredSlantM, distFromOrigin * maxFrac);
+                const fracFromArr = todDistFromArrM / distFromOrigin;
+                entries.push({
+                    point: {
+                        id: "hub-arr-tod",
+                        label: "TOD",
+                        altitude: lastCruiseAlt,
+                        latitude: roundCoord(arrLat + fracFromArr * (originLat - arrLat)),
+                        longitude: roundCoord(arrLng + fracFromArr * (originLng - arrLng)),
+                    },
+                    isTransitionPoint: true,
+                });
+            }
+        } else if (lastCruiseAlt > hSafeArr + 0.5) {
+            entries.push({
                 point: {
                     id: "hub-arr-top",
                     label: "",
@@ -155,10 +315,20 @@ export function computeProfileGeometry({
             });
         }
 
-        rawEntries.push({
+        entries.push({
+            point: {
+                id: "hub-arr-safe",
+                label: "",
+                altitude: hSafeArr,
+                latitude: arrLat,
+                longitude: arrLng,
+            },
+            isSyntheticShaftCorner: true,
+        });
+        entries.push({
             point: {
                 id: "hub-arr",
-                label: arrivalHub.code || arrivalHub.name || "ARR",
+                label: arrivalHub!.code || arrivalHub!.name || "ARR",
                 altitude: 0,
                 latitude: arrLat,
                 longitude: arrLng,
@@ -166,6 +336,24 @@ export function computeProfileGeometry({
             },
         });
     }
+
+    return entries;
+}
+
+export function computeProfileGeometry({
+    waypoints,
+    departureHub,
+    arrivalHub,
+    cruisingAltitudeM,
+    liveProgress,
+    fullTrace,
+}: ComputeProfileGeometryInput): ProfileGeometry {
+    const rawEntries = buildTwoPhaseHubRouteEntries({
+        waypoints,
+        departureHub,
+        arrivalHub,
+        cruisingAltitudeM,
+    });
 
     if (rawEntries.length === 0) {
         return { minAlt: 0, maxAlt: 100, totalDistance: 0, segments: [] };
@@ -185,6 +373,7 @@ export function computeProfileGeometry({
             point: entry.point,
             distance: cumDistance,
             isSyntheticShaftCorner: entry.isSyntheticShaftCorner,
+            isTransitionPoint: entry.isTransitionPoint,
         };
     });
 

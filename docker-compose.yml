@@ -598,10 +598,13 @@ services:
       - FLIGHT_SERVICE_URL=http://flight:8086
       - AIRSPACE_SERVICE_URL=http://airspace:8087
       - TELEMETRY_SERVICE_URL=http://telemetry:8089
+      - SIMULATION_SERVICE_URL=http://simulation:8090
       - CONFLICT_SERVICE_URL=http://conflict:8092
+      - ALERT_SERVICE_URL=http://alert:8093
       - EMERGENCY_SERVICE_URL=http://emergency:8096
       - WEATHER_AIS_SERVICE_URL=http://weather-ais:8097
       - FLEET_SERVICE_URL=http://fleet:8098
+      - ORGANIZATION_SERVICE_URL=http://organization:8083
       - UTM_SYSTEM_AUTH_CLIENT_ID=${UTM_SYSTEM_AUTH_CLIENT_ID:-backoffice-bff}
       - UTM_SYSTEM_AUTH_CLIENT_SECRET=${UTM_SYSTEM_AUTH_CLIENT_SECRET:-${KEYCLOAK_CLIENT_SECRET:-}}
       - UTM_SYSTEM_AUTH_PASSWORD=${UTM_SYSTEM_AUTH_PASSWORD:-}

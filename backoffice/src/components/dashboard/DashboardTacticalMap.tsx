@@ -1,7 +1,8 @@
 "use client";
 
-import { useState, useEffect, useRef, useMemo } from "react";
+import { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { useTranslations } from "next-intl";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { RotateCcw } from "lucide-react";
 import {
     TacticalMapContainer,
@@ -16,6 +17,8 @@ import {
 } from "@/components/map";
 import { ForesightControls, AirTrafficDirectorPanel } from "@/components/foresight";
 import { useAdsbAircraft, useForesightPrediction } from "@/hooks";
+import { QUERY_KEYS } from "@/hooks/useQueryKeys";
+import { intelligenceService } from "@/services";
 import { cn } from "@/lib";
 import {
     AIRSPACE_ZONE_STATUS,
@@ -110,6 +113,8 @@ export function DashboardTacticalMap({
 }: DashboardTacticalMapProps) {
     const t = useTranslations("dashboard");
     const tc = useTranslations("controlCenter");
+    const tf = useTranslations("foresight");
+    const queryClient = useQueryClient();
     const [filterTraffic, setFilterTraffic] = useState(true);
     const [filterAirspace, setFilterAirspace] = useState(true);
     const [filterHubs, setFilterHubs] = useState(true);
@@ -118,9 +123,9 @@ export function DashboardTacticalMap({
     const [horizonSec, setHorizonSec] = useState(300);
     const [frameIndex, setFrameIndex] = useState(0);
     const [isPlaying, setIsPlaying] = useState(false);
-    const [selectedConflict, setSelectedConflict] = useState<ForesightPredictedConflict | null>(
-        null
-    );
+    const [selectedConflictId, setSelectedConflictId] = useState<string | null>(null);
+    const [dismissedConflictId, setDismissedConflictId] = useState<string | null>(null);
+    const [isResolved, setIsResolved] = useState(false);
     const [simulatedPrediction, setSimulatedPrediction] = useState<ForesightPrediction | null>(
         null
     );
@@ -146,6 +151,68 @@ export function DashboardTacticalMap({
     const activeForesight = simulatedPrediction ?? foresightData ?? null;
     const totalFrames = activeForesight?.frames?.length ?? 0;
 
+    const selectedConflict: ForesightPredictedConflict | null = useMemo(() => {
+        const list = activeForesight?.predictedConflicts ?? [];
+        if (list.length === 0) return null;
+        if (selectedConflictId) {
+            const explicit = list.find((c) => c.id === selectedConflictId);
+            if (explicit) return explicit;
+        }
+        if (isResolved || simulatedPrediction) return null;
+        const first = list[0];
+        if (first && first.id && first.id === dismissedConflictId) {
+            return null;
+        }
+        return first ?? null;
+    }, [activeForesight, selectedConflictId, dismissedConflictId, isResolved, simulatedPrediction]);
+
+    const refreshLiveOperationalState = useCallback(async () => {
+        await Promise.all([
+            queryClient.invalidateQueries({ queryKey: QUERY_KEYS.flights }),
+            queryClient.invalidateQueries({ queryKey: QUERY_KEYS.drones }),
+            queryClient.invalidateQueries({ queryKey: QUERY_KEYS.conflicts }),
+            queryClient.invalidateQueries({ queryKey: QUERY_KEYS.alertsActive }),
+            queryClient.invalidateQueries({ queryKey: QUERY_KEYS.simulation }),
+            queryClient.invalidateQueries({ queryKey: ["intelligence", "foresight"] }),
+        ]);
+    }, [queryClient]);
+
+    const runDemoMutation = useMutation({
+        mutationFn: () => intelligenceService.startForesightDemo(),
+        meta: { defaultErrorMessage: tf("demoStartFailed") },
+        onSuccess: async () => {
+            setFilterTraffic(true);
+            setSimulatedPrediction(null);
+            setIsResolved(false);
+            setSelectedConflictId(null);
+            setDismissedConflictId(null);
+            setFrameIndex(0);
+            await refreshLiveOperationalState();
+            await refetchForesight();
+            toast.success(tf("demoStartedToast"));
+            setTimeout(() => {
+                void refreshLiveOperationalState();
+                void refetchForesight();
+            }, 1600);
+        },
+    });
+
+    const resetDemoMutation = useMutation({
+        mutationFn: () => intelligenceService.resetForesightDemo(),
+        meta: { defaultErrorMessage: tf("demoResetFailed") },
+        onSuccess: async () => {
+            setIsPlaying(false);
+            setSimulatedPrediction(null);
+            setIsResolved(false);
+            setSelectedConflictId(null);
+            setDismissedConflictId(null);
+            setFrameIndex(0);
+            await refreshLiveOperationalState();
+            await refetchForesight();
+            toast.info(tf("demoResetToast"));
+        },
+    });
+
     useEffect(() => {
         if (!isPlaying || !foresightOpen || totalFrames <= 1) return;
         const timer = setInterval(() => {
@@ -164,7 +231,8 @@ export function DashboardTacticalMap({
             const next = !prev;
             if (!next) {
                 setIsPlaying(false);
-                setSelectedConflict(null);
+                setSelectedConflictId(null);
+                setDismissedConflictId(null);
                 setSimulatedPrediction(null);
             }
             return next;
@@ -317,7 +385,31 @@ export function DashboardTacticalMap({
                                     })
                                 );
                             }}
-                            onClose={() => setSelectedConflict(null)}
+                            onAppliedResolution={(updated) => {
+                                setSimulatedPrediction(null);
+                                setFrameIndex(0);
+                                queryClient.setQueryData(
+                                    QUERY_KEYS.foresightPredict(horizonSec, 10),
+                                    updated
+                                );
+                                const cleared = (updated.predictedConflicts?.length ?? 0) === 0;
+                                setIsResolved(cleared);
+                                if (cleared) {
+                                    setSelectedConflictId(null);
+                                    toast.success(tf("director.appliedResolvedToast"));
+                                } else {
+                                    setSelectedConflictId(
+                                        updated.predictedConflicts?.[0]?.id ?? null
+                                    );
+                                }
+                                void refreshLiveOperationalState();
+                            }}
+                            onClose={() => {
+                                if (selectedConflict.id) {
+                                    setDismissedConflictId(selectedConflict.id);
+                                }
+                                setSelectedConflictId(null);
+                            }}
                         />
                     )}
 
@@ -337,8 +429,23 @@ export function DashboardTacticalMap({
                             isPlaying={isPlaying}
                             onTogglePlay={() => setIsPlaying((p) => !p)}
                             onRefresh={() => refetchForesight()}
+                            onRunDemo={() => runDemoMutation.mutate()}
+                            onResetDemo={() => resetDemoMutation.mutate()}
+                            isRunningDemo={runDemoMutation.isPending}
+                            isResettingDemo={resetDemoMutation.isPending}
+                            isResolved={isResolved}
                             selectedConflict={selectedConflict}
-                            onSelectConflict={setSelectedConflict}
+                            onSelectConflict={(conflict) => {
+                                if (conflict) {
+                                    setDismissedConflictId(null);
+                                    setSelectedConflictId(conflict.id ?? null);
+                                } else {
+                                    if (selectedConflict?.id) {
+                                        setDismissedConflictId(selectedConflict.id);
+                                    }
+                                    setSelectedConflictId(null);
+                                }
+                            }}
                             onClearSimulation={() => setSimulatedPrediction(null)}
                             onClose={handleToggleForesight}
                         />

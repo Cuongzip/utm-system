@@ -7,11 +7,16 @@ import com.utm.intelligence.viewmodel.IntelligenceDtos.ChatMessageVm;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.CopilotChatPostVm;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.CopilotChatResponseVm;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.DirectorAdviceVm;
+import com.utm.intelligence.viewmodel.IntelligenceDtos.DemoFlightLaunchSpec;
+import com.utm.intelligence.viewmodel.IntelligenceDtos.DemoStateVm;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.FlightAssessmentVm;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.FlightBriefingVm;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.FlightClientVm;
+import com.utm.intelligence.viewmodel.IntelligenceDtos.ForesightApplyPostVm;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.ForesightTimelineVm;
+import com.utm.intelligence.viewmodel.IntelligenceDtos.GeoJsonRouteVm;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.HubClientVm;
+import com.utm.intelligence.viewmodel.IntelligenceDtos.LaunchedDemoFlightVm;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.PredictedConflictVm;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.ResolutionManeuverVm;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.WeatherGoNoGoClientVm;
@@ -107,6 +112,76 @@ class IntelligenceServicesTest {
         ForesightTimelineVm resolvedTimeline = foresightService.predict(600, 5, List.of(maneuver));
         assertThat(resolvedTimeline.predictedConflicts()).isEmpty();
         foresightService.resetDemo();
+    }
+
+    @Test
+    @DisplayName("ForesightService - real-flight demo launches 2 flights, detects 4D CPA, applies C2 resolution, and cleans up on reset")
+    void foresightService_realFlightDemoStartApplyAndReset() {
+        HubClientVm d1 = new HubClientVm("hub-d1", "HUB-SGN-D1", "Saigon Central", "ACTIVE", 10.7769, 106.7009);
+        HubClientVm tt = new HubClientVm("hub-tt", "HUB-SGN-TT", "Thu Thiem", "ACTIVE", 10.7850, 106.7350);
+        HubClientVm d7 = new HubClientVm("hub-d7", "HUB-SGN-D7", "Phu My Hung", "ACTIVE", 10.7290, 106.7210);
+        when(interopClient.getAllHubs()).thenReturn(List.of(d1, tt, d7));
+
+        org.mockito.Mockito.doAnswer(inv -> {
+            DemoFlightLaunchSpec spec = inv.getArgument(0);
+            String fid = spec.flightNumberPrefix().endsWith("1") ? "flt-demo-1" : "flt-demo-2";
+            String did = spec.flightNumberPrefix().endsWith("1") ? "drn-demo-1" : "drn-demo-2";
+            return Optional.of(new LaunchedDemoFlightVm(
+                    fid, spec.flightNumberPrefix() + "-1001", did, spec.departureHubId(), "sim-" + fid));
+        }).when(interopClient).createAndLaunchDemoFlight(org.mockito.ArgumentMatchers.any(DemoFlightLaunchSpec.class));
+
+        DemoStateVm started = foresightService.startDemo();
+        assertThat(started.active()).isTrue();
+        assertThat(started.flightIds()).containsExactly("flt-demo-1", "flt-demo-2");
+
+        FlightClientVm f1 = new FlightClientVm(
+                "flt-demo-1", "FL-DEMO-FS1-1001", "drn-demo-1", "hub-d1", "hub-d7",
+                "active", 100.0, 120.0,
+                new GeoJsonRouteVm("LineString", List.of(
+                        List.of(106.7009, 10.7769, 0.0),
+                        List.of(106.7009, 10.7769, 20.0),
+                        List.of(106.72053, 10.77047, 100.0),
+                        List.of(106.7210, 10.7290, 0.0))));
+        FlightClientVm f2 = new FlightClientVm(
+                "flt-demo-2", "FL-DEMO-FS2-1001", "drn-demo-2", "hub-tt", "hub-d7",
+                "active", 100.0, 120.0,
+                new GeoJsonRouteVm("LineString", List.of(
+                        List.of(106.7350, 10.7850, 0.0),
+                        List.of(106.7350, 10.7850, 20.0),
+                        List.of(106.72053, 10.77047, 100.0),
+                        List.of(106.7210, 10.7290, 0.0))));
+
+        when(interopClient.getFlights("active", null)).thenReturn(List.of(f1, f2));
+        when(interopClient.getFlights("diverted", null)).thenReturn(List.of());
+        when(interopClient.getLatestTelemetryByFlight("flt-demo-1")).thenReturn(Optional.empty());
+        when(interopClient.getLatestTelemetryByFlight("flt-demo-2")).thenReturn(Optional.empty());
+        when(interopClient.getAdsbAircraft()).thenReturn(List.of());
+        when(interopClient.getFlightById("flt-demo-1")).thenReturn(Optional.of(f1));
+
+        ForesightTimelineVm timeline = foresightService.predict(300, 5, List.of());
+        assertThat(timeline.objects()).hasSize(2);
+        assertThat(timeline.predictedConflicts()).hasSize(1);
+
+        PredictedConflictVm cpa = timeline.predictedConflicts().getFirst();
+        DirectorAdviceVm advice = foresightService.advise(cpa);
+        var altOpt = advice.options().get(advice.recommendedIndex());
+
+        ForesightTimelineVm afterApply = foresightService.applyResolution(new ForesightApplyPostVm(
+                new ResolutionManeuverVm(altOpt.objectId(), altOpt.kind(), altOpt.delaySec(),
+                        altOpt.altitudeDeltaM(), altOpt.lateralOffsetM()),
+                cpa.id(), 300, 5));
+        assertThat(afterApply.predictedConflicts()).isEmpty();
+        org.mockito.Mockito.verify(interopClient).sendDroneCommand(
+                org.mockito.ArgumentMatchers.eq("drn-demo-1"),
+                org.mockito.ArgumentMatchers.eq("flt-demo-1"),
+                org.mockito.ArgumentMatchers.eq("SET_ALTITUDE"),
+                org.mockito.ArgumentMatchers.eq(1),
+                org.mockito.ArgumentMatchers.anyMap());
+
+        DemoStateVm afterReset = foresightService.resetDemo();
+        assertThat(afterReset.active()).isFalse();
+        org.mockito.Mockito.verify(interopClient, org.mockito.Mockito.atLeastOnce())
+                .cleanupDemoScenario(org.mockito.ArgumentMatchers.anyCollection(), org.mockito.ArgumentMatchers.anyMap());
     }
 
     @Test

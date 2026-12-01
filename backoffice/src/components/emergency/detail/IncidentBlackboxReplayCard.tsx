@@ -49,7 +49,14 @@ export function IncidentBlackboxReplayCard({
     const [isMapFullscreen, setIsMapFullscreen] = useState(false);
 
     const frameCount = blackboxEntries.length;
+    const isReplayDisabled = frameCount <= 1;
     const currentFrame = blackboxEntries[safeIndex] ?? null;
+
+    useEffect(() => {
+        if (isReplayDisabled && isPlaying) {
+            setIsPlaying(false);
+        }
+    }, [isReplayDisabled, isPlaying, setIsPlaying]);
 
     useEffect(() => {
         if (!isPlaying || frameCount <= 1) return;
@@ -115,7 +122,7 @@ export function IncidentBlackboxReplayCard({
                         />
                     )}
 
-                    {frameCount > 0 && (
+                    {(frameCount > 0 || hasCoordinates) && (
                         <div className="flex flex-col gap-3 pt-1">
                             <div className="flex items-center gap-3">
                                 <input
@@ -123,12 +130,13 @@ export function IncidentBlackboxReplayCard({
                                     min={0}
                                     max={Math.max(0, frameCount - 1)}
                                     value={safeIndex}
+                                    disabled={isReplayDisabled}
                                     onChange={(e) => {
                                         setIsPlaying(false);
                                         setPlaybackIndex(Number(e.target.value));
                                     }}
                                     aria-label={t("detail.timelineAria")}
-                                    className="flex-1 accent-slate-800 cursor-pointer"
+                                    className="flex-1 accent-slate-800 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                                 />
                                 <span className="text-xs font-mono text-slate-600 tabular-nums shrink-0">
                                     {currentFrame ? formatTime(currentFrame.timestamp) : "—"}
@@ -140,6 +148,7 @@ export function IncidentBlackboxReplayCard({
                                     <ChamferButton
                                         variant="outline"
                                         size="xs"
+                                        disabled={isReplayDisabled}
                                         onClick={() => {
                                             setIsPlaying(false);
                                             setPlaybackIndex(0);
@@ -152,7 +161,9 @@ export function IncidentBlackboxReplayCard({
                                     <ChamferButton
                                         variant="dark"
                                         size="xs"
+                                        disabled={isReplayDisabled}
                                         onClick={() => {
+                                            if (isReplayDisabled) return;
                                             if (safeIndex >= frameCount - 1) {
                                                 setPlaybackIndex(0);
                                             }
@@ -174,6 +185,7 @@ export function IncidentBlackboxReplayCard({
                                     <ChamferButton
                                         variant="outline"
                                         size="xs"
+                                        disabled={isReplayDisabled}
                                         onClick={() => {
                                             setIsPlaying(false);
                                             setPlaybackIndex(Math.max(0, frameCount - 1));
@@ -194,6 +206,17 @@ export function IncidentBlackboxReplayCard({
                                     />
                                 </div>
                             </div>
+
+                            {isReplayDisabled && (
+                                <p
+                                    role="status"
+                                    className="text-xs font-mono text-amber-700 bg-amber-50/80 border border-amber-200/80 rounded px-3 py-2"
+                                >
+                                    {frameCount === 1
+                                        ? t("detail.singleFrameReplayNote")
+                                        : t("detail.noBlackboxDesc")}
+                                </p>
+                            )}
                         </div>
                     )}
                 </div>

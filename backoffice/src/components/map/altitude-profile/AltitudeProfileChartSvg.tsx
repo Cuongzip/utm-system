@@ -217,6 +217,55 @@ export function AltitudeProfileChartSvg<T extends BaseAltitudeWaypoint = BaseAlt
 
                     const x = getX(seg.distance);
                     const y = getY(seg.point.altitude);
+                    const isTransition = Boolean(seg.isTransitionPoint);
+
+                    if (isTransition) {
+                        const prevNamed = [...segments.slice(0, idx)]
+                            .reverse()
+                            .find((s) => !s.isSyntheticShaftCorner && !s.isTransitionPoint);
+                        const nextNamed = segments
+                            .slice(idx + 1)
+                            .find((s) => !s.isSyntheticShaftCorner && !s.isTransitionPoint);
+                        const closeToNeighbor =
+                            (prevNamed && Math.abs(x - getX(prevNamed.distance)) < 26) ||
+                            (nextNamed && Math.abs(x - getX(nextNamed.distance)) < 26);
+
+                        return (
+                            <g
+                                key={seg.point.id || idx}
+                                className="cursor-pointer group"
+                                onClick={(ev) => {
+                                    if (!onSeekDistance) {
+                                        ev.stopPropagation();
+                                    }
+                                    onPointClick(seg.point);
+                                }}
+                            >
+                                <title>{`${seg.point.label} (${formatAltitude(seg.point.altitude)})`}</title>
+                                <circle
+                                    cx={x}
+                                    cy={y}
+                                    r={3}
+                                    fill={isDark ? "#38bdf8" : "#0284c7"}
+                                    stroke={isDark ? "#0f172a" : "#ffffff"}
+                                    strokeWidth={1.25}
+                                />
+                                {!closeToNeighbor && seg.point.label && (
+                                    <text
+                                        x={x}
+                                        y={y - 7}
+                                        textAnchor="middle"
+                                        className={cn(
+                                            "text-[9px] font-semibold font-mono pointer-events-none",
+                                            isDark ? "fill-sky-400/90" : "fill-sky-700/90"
+                                        )}
+                                    >
+                                        {seg.point.label}
+                                    </text>
+                                )}
+                            </g>
+                        );
+                    }
                     const isSelected =
                         selectedWaypointId &&
                         (seg.point.id === selectedWaypointId ||

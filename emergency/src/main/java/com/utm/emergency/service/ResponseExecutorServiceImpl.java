@@ -29,6 +29,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -342,8 +343,16 @@ public class ResponseExecutorServiceImpl implements ResponseExecutorService {
         });
     }
 
+    private static final long BLACKBOX_DEDUP_TOLERANCE_MS = 500L;
+
     private void recordEmergencyBlackbox(EmergencyIncident incident, ResponseAction action) {
         try {
+            List<TelemetryStreamVm> windowSamples = fetchIncidentTelemetryWindow(incident);
+            if (!windowSamples.isEmpty()) {
+                persistBackfilledBlackboxWindow(incident, action, windowSamples);
+                return;
+            }
+
             Optional<TelemetryStreamVm> latestTelemetry = telemetryClient != null
                     ? telemetryClient.getLatestByDroneId(incident.getDroneId())
                     : Optional.empty();
@@ -351,13 +360,174 @@ public class ResponseExecutorServiceImpl implements ResponseExecutorService {
                     ? blackboxMapper.toEmergencyEntity(incident, action, latestTelemetry.get())
                     : blackboxMapper.toEmergencyEntity(incident, action);
             BlackboxEntry saved = blackboxRepo.save(entry);
-            if (incident.getId() != null) {
+            if (incident.getId() != null && saved != null) {
                 var bbVm = blackboxMapper.toVm(saved);
                 String incidentId = incident.getId();
                 runAfterCommit(() -> messagingTemplate.convertAndSend("/topic/emergency/blackbox/" + incidentId, bbVm));
             }
         } catch (Exception e) {
             log.error("Failed to record emergency blackbox entry: {}", e.getMessage());
+        }
+    }
+
+    private List<TelemetryStreamVm> fetchIncidentTelemetryWindow(EmergencyIncident incident) {
+        if (telemetryClient == null || incident == null) {
+            return List.of();
+        }
+        ZonedDateTime anchor = incident.getDetectedAt() != null ? incident.getDetectedAt() : ZonedDateTime.now();
+        ZonedDateTime windowStart = anchor.minusMinutes(5);
+        ZonedDateTime windowEnd = anchor.plusMinutes(2);
+
+        String flightId = incident.getFlightId() != null && !incident.getFlightId().isBlank()
+                ? incident.getFlightId().trim()
+                : null;
+        String droneId = incident.getDroneId() != null && !incident.getDroneId().isBlank()
+                ? incident.getDroneId().trim()
+                : null;
+
+        List<TelemetryStreamVm> raw = List.of();
+        if (flightId != null) {
+            raw = telemetryClient.getFlightHistory(flightId, windowStart, windowEnd);
+        }
+        if ((raw == null || raw.isEmpty()) && droneId != null) {
+            List<TelemetryStreamVm> droneRaw = telemetryClient.getDroneHistory(droneId, windowStart, windowEnd);
+            if (droneRaw != null && !droneRaw.isEmpty()) {
+                raw = droneRaw.stream()
+                        .filter(s -> s != null && (flightId == null
+                                || s.flightId() == null
+                                || s.flightId().isBlank()
+                                || flightId.equals(s.flightId().trim())))
+                        .toList();
+            }
+        }
+        if (raw == null || raw.isEmpty()) {
+            return List.of();
+        }
+
+        List<TelemetryStreamVm> validSorted = new ArrayList<>();
+        for (TelemetryStreamVm s : raw) {
+            if (s == null || s.timestamp() == null || s.latitude() == null || s.longitude() == null) {
+                continue;
+            }
+            if (s.timestamp().isBefore(windowStart) || s.timestamp().isAfter(windowEnd)) {
+                continue;
+            }
+            validSorted.add(s);
+        }
+
+        if (droneId != null) {
+            telemetryClient.getLatestByDroneId(droneId).ifPresent(latest -> {
+                if (latest.timestamp() != null
+                        && latest.latitude() != null
+                        && latest.longitude() != null
+                        && !latest.timestamp().isBefore(windowStart)
+                        && !latest.timestamp().isAfter(windowEnd)
+                        && (flightId == null || latest.flightId() == null || latest.flightId().isBlank()
+                                || flightId.equals(latest.flightId().trim()))) {
+                    validSorted.add(latest);
+                }
+            });
+        }
+
+        validSorted.sort(Comparator.comparing(s -> s.timestamp().toInstant()));
+
+        List<TelemetryStreamVm> deduped = new ArrayList<>();
+        for (TelemetryStreamVm s : validSorted) {
+            long tsMs = s.timestamp().toInstant().toEpochMilli();
+            boolean duplicate = deduped.stream().anyMatch(
+                    prev -> Math.abs(prev.timestamp().toInstant().toEpochMilli() - tsMs) < BLACKBOX_DEDUP_TOLERANCE_MS);
+            if (!duplicate) {
+                deduped.add(s);
+            }
+        }
+        return deduped;
+    }
+
+    private void persistBackfilledBlackboxWindow(
+            EmergencyIncident incident,
+            ResponseAction action,
+            List<TelemetryStreamVm> samples
+    ) {
+        List<BlackboxEntry> existing = incident.getId() != null
+                ? blackboxRepo.findByIncidentIdOrderByTimestampAsc(incident.getId())
+                : List.of();
+        if (existing == null) {
+            existing = List.of();
+        }
+
+        long actionTargetEpochMs = ZonedDateTime.now().toInstant().toEpochMilli();
+        int actionSampleIdx = samples.size() - 1;
+        long bestDelta = Long.MAX_VALUE;
+        for (int i = 0; i < samples.size(); i++) {
+            long delta = Math.abs(samples.get(i).timestamp().toInstant().toEpochMilli() - actionTargetEpochMs);
+            if (delta <= bestDelta) {
+                bestDelta = delta;
+                actionSampleIdx = i;
+            }
+        }
+
+        List<BlackboxEntry> toSave = new ArrayList<>();
+        List<Long> occupiedEpochs = new ArrayList<>();
+        for (BlackboxEntry ex : existing) {
+            if (ex != null && ex.getTimestamp() != null) {
+                occupiedEpochs.add(ex.getTimestamp().toInstant().toEpochMilli());
+            }
+        }
+
+        for (int i = 0; i < samples.size(); i++) {
+            TelemetryStreamVm sample = samples.get(i);
+            long sampleMs = sample.timestamp().toInstant().toEpochMilli();
+            ResponseAction sampleAction = (i == actionSampleIdx) ? action : null;
+
+            BlackboxEntry collidingExisting = null;
+            for (BlackboxEntry ex : existing) {
+                if (ex != null && ex.getTimestamp() != null
+                        && Math.abs(ex.getTimestamp().toInstant().toEpochMilli() - sampleMs) < BLACKBOX_DEDUP_TOLERANCE_MS) {
+                    collidingExisting = ex;
+                    break;
+                }
+            }
+
+            if (collidingExisting != null) {
+                if (sampleAction != null && (collidingExisting.getCommandExecuted() == null
+                        || collidingExisting.getCommandExecuted().isBlank())) {
+                    collidingExisting.setCommandExecuted(sampleAction.name());
+                    toSave.add(collidingExisting);
+                }
+                continue;
+            }
+
+            boolean collidesWithNew = occupiedEpochs.stream()
+                    .anyMatch(ms -> Math.abs(ms - sampleMs) < BLACKBOX_DEDUP_TOLERANCE_MS);
+            if (collidesWithNew) {
+                continue;
+            }
+
+            BlackboxEntry mapped = blackboxMapper.toBackfillEntity(incident, sample, sampleAction);
+            if (mapped != null) {
+                toSave.add(mapped);
+                occupiedEpochs.add(sampleMs);
+            }
+        }
+
+        BlackboxEntry latestSaved = null;
+        if (!toSave.isEmpty()) {
+            List<BlackboxEntry> savedBatch = blackboxRepo.saveAll(toSave);
+            if (savedBatch != null && !savedBatch.isEmpty()) {
+                latestSaved = savedBatch.getLast();
+            } else {
+                latestSaved = toSave.getLast();
+            }
+        } else if (!existing.isEmpty()) {
+            latestSaved = existing.getLast();
+        }
+
+        if (incident.getId() != null && latestSaved != null) {
+            var bbVm = blackboxMapper.toVm(latestSaved);
+            String incidentId = incident.getId();
+            if (bbVm != null) {
+                runAfterCommit(() -> messagingTemplate.convertAndSend("/topic/emergency/blackbox/" + incidentId, bbVm));
+            }
         }
     }
 

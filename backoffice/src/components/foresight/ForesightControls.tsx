@@ -1,7 +1,16 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { Play, Pause, RefreshCw, AlertTriangle, X } from "lucide-react";
+import {
+    Play,
+    Pause,
+    RefreshCw,
+    RotateCcw,
+    AlertTriangle,
+    CheckCircle2,
+    Loader2,
+    X,
+} from "lucide-react";
 import type { ForesightPrediction, ForesightPredictedConflict } from "@/types";
 
 interface ForesightControlsProps {
@@ -15,6 +24,11 @@ interface ForesightControlsProps {
     isPlaying: boolean;
     onTogglePlay: () => void;
     onRefresh: () => void;
+    onRunDemo: () => void;
+    onResetDemo: () => void;
+    isRunningDemo?: boolean;
+    isResettingDemo?: boolean;
+    isResolved?: boolean;
     selectedConflict: ForesightPredictedConflict | null;
     onSelectConflict: (conflict: ForesightPredictedConflict | null) => void;
     onClearSimulation: () => void;
@@ -32,6 +46,11 @@ export function ForesightControls({
     isPlaying,
     onTogglePlay,
     onRefresh,
+    onRunDemo,
+    onResetDemo,
+    isRunningDemo = false,
+    isResettingDemo = false,
+    isResolved = false,
     selectedConflict,
     onSelectConflict,
     onClearSimulation,
@@ -44,11 +63,12 @@ export function ForesightControls({
     const safeIndex = Math.min(frameIndex, maxIndex);
     const currentOffset = frames[safeIndex]?.tOffsetSec ?? 0;
     const conflicts = activeData?.predictedConflicts ?? [];
+    const demoBusy = isRunningDemo || isResettingDemo;
 
     return (
-        <div className="absolute bottom-4 left-4 right-4 sm:right-36 lg:max-w-[580px] z-30 chamfer-sm bg-slate-900/94 border border-slate-700/80 backdrop-blur-md shadow-xl p-3 text-slate-100 flex flex-col gap-2.5 pointer-events-auto">
+        <div className="absolute bottom-4 left-4 right-4 sm:right-36 lg:max-w-[640px] z-30 chamfer-sm bg-slate-900/94 border border-slate-700/80 backdrop-blur-md shadow-xl p-3 text-slate-100 flex flex-col gap-2.5 pointer-events-auto">
             <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                     <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-white">
                         {t("title")}
                     </span>
@@ -71,7 +91,35 @@ export function ForesightControls({
                     )}
                 </div>
 
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                        type="button"
+                        onClick={onRunDemo}
+                        disabled={demoBusy}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded bg-sky-600/90 hover:bg-sky-500 border border-sky-400/40 text-[10px] font-mono font-bold text-white transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-sky-300"
+                    >
+                        {isRunningDemo ? (
+                            <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
+                        ) : (
+                            <Play className="w-3 h-3" aria-hidden="true" />
+                        )}
+                        <span>{t("runDemo")}</span>
+                    </button>
+
+                    <button
+                        type="button"
+                        onClick={onResetDemo}
+                        disabled={demoBusy}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-600 text-[10px] font-mono font-semibold text-slate-200 transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-slate-400"
+                    >
+                        {isResettingDemo ? (
+                            <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
+                        ) : (
+                            <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                        )}
+                        <span>{t("resetDemo")}</span>
+                    </button>
+
                     <div className="flex items-center rounded bg-slate-800 p-0.5 border border-slate-700 text-[10px] font-mono">
                         {[180, 300, 600].map((h) => (
                             <button
@@ -150,6 +198,13 @@ export function ForesightControls({
                     T+{currentOffset}s
                 </span>
             </div>
+
+            {isResolved && conflicts.length === 0 && (
+                <div className="flex items-center justify-center gap-1.5 rounded bg-emerald-500/15 border border-emerald-500/40 px-2.5 py-1 text-[11px] font-mono font-bold text-emerald-300">
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>{t("resolvedBanner")}</span>
+                </div>
+            )}
 
             {conflicts.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-800">

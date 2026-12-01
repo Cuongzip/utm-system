@@ -95,6 +95,106 @@ public interface BlackboxEntryMapper {
                 .build();
     }
 
+    default BlackboxEntry toBackfillEntity(
+            EmergencyIncident incident,
+            TelemetryStreamVm sample,
+            ResponseAction commandAction
+    ) {
+        String resolvedFlightId = blankToNull(incident.getFlightId());
+        if (resolvedFlightId == null && sample != null) {
+            resolvedFlightId = blankToNull(sample.flightId());
+        }
+        String resolvedDroneId = incident.getDroneId() != null && !incident.getDroneId().isBlank()
+                ? incident.getDroneId()
+                : (sample != null ? sample.droneId() : null);
+
+        ZonedDateTime ts = sample != null && sample.timestamp() != null
+                ? sample.timestamp()
+                : (incident.getDetectedAt() != null ? incident.getDetectedAt() : ZonedDateTime.now());
+        boolean isEmergencyMomentOrAfter = incident.getDetectedAt() == null
+                || !ts.isBefore(incident.getDetectedAt().minusSeconds(1));
+
+        double lat = sample != null && sample.latitude() != null
+                ? sample.latitude()
+                : (incident.getLatitude() != null ? incident.getLatitude() : 0.0);
+        double lon = sample != null && sample.longitude() != null
+                ? sample.longitude()
+                : (incident.getLongitude() != null ? incident.getLongitude() : 0.0);
+        double alt = sample != null && sample.altitude() != null
+                ? sample.altitude()
+                : (incident.getAltitude() != null ? incident.getAltitude() : 0.0);
+        double speed = sample != null && sample.speed() != null ? sample.speed() : 0.0;
+        double heading = sample != null && sample.heading() != null ? sample.heading() : 0.0;
+        double battery = sample != null && sample.batteryPercentage() != null
+                ? sample.batteryPercentage()
+                : extractBattery(incident.getDetectionData());
+        double signal = resolveSignalStrength(incident, sample, isEmergencyMomentOrAfter);
+
+        return BlackboxEntry.builder()
+                .droneId(resolvedDroneId)
+                .flightId(resolvedFlightId)
+                .incidentId(incident.getId())
+                .timestamp(ts)
+                .latitude(lat)
+                .longitude(lon)
+                .altitudeMsl(alt)
+                .groundSpeed(speed)
+                .heading(heading)
+                .batteryLevel(battery)
+                .signalStrength(signal)
+                .commandExecuted(commandAction != null ? commandAction.name() : null)
+                .emergencyActive(isEmergencyMomentOrAfter)
+                .emergencyType(isEmergencyMomentOrAfter ? incident.getEmergencyType() : null)
+                .emergencySeverity(isEmergencyMomentOrAfter ? incident.getSeverity() : null)
+                .isEmergencyRecording(true)
+                .build();
+    }
+
+    default BlackboxEntryVm toBackfillVm(EmergencyIncident incident, TelemetryStreamVm sample) {
+        BlackboxEntry entity = toBackfillEntity(incident, sample, null);
+        long epochMs = entity.getTimestamp() != null ? entity.getTimestamp().toInstant().toEpochMilli() : 0L;
+        String syntheticId = "bb-tel-" + (incident.getId() != null ? incident.getId() : "inc") + "-" + epochMs;
+        return new BlackboxEntryVm(
+                syntheticId,
+                entity.getFlightId(),
+                entity.getDroneId(),
+                entity.getIncidentId(),
+                entity.getTimestamp(),
+                entity.getLatitude(),
+                entity.getLongitude(),
+                entity.getAltitudeMsl(),
+                entity.getGroundSpeed(),
+                entity.getHeading(),
+                entity.getBatteryLevel(),
+                entity.getSignalStrength(),
+                entity.getCommandExecuted(),
+                entity.isEmergencyActive(),
+                entity.getEmergencyType(),
+                entity.getEmergencySeverity(),
+                entity.isEmergencyRecording(),
+                entity.getTimestamp()
+        );
+    }
+
+    private static double resolveSignalStrength(
+            EmergencyIncident incident,
+            TelemetryStreamVm sample,
+            boolean isEmergencyMomentOrAfter
+    ) {
+        if (sample != null && sample.signalStrength() != null) {
+            return sample.signalStrength();
+        }
+        if (isEmergencyMomentOrAfter) {
+            if (incident.getEmergencyType() == EmergencyType.SIGNAL_LOST) {
+                return 0.0;
+            }
+            if (incident.getEmergencyType() == EmergencyType.SIGNAL_WEAK) {
+                return 35.0;
+            }
+        }
+        return 100.0;
+    }
+
     @Named("blackboxBlankToNull")
     default String blankToNull(String value) {
         return (value == null || value.isBlank()) ? null : value.trim();

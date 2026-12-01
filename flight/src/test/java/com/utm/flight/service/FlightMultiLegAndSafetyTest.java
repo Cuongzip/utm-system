@@ -467,7 +467,7 @@ class FlightMultiLegAndSafetyTest {
     }
 
     @Test
-    @DisplayName("createFlight with client-provided unanchored plannedRoute anchors 3D VTOL vertical shafts at departure and arrival hubs")
+    @DisplayName("createFlight with client-provided unanchored plannedRoute anchors 2-phase VTOL takeoff and landing at hubs")
     void createFlight_withClientUnanchoredPlannedRoute_anchorsVerticalHubShafts() {
         ZonedDateTime dep = ZonedDateTime.parse("2026-11-28T09:00:00Z");
         ZonedDateTime arr = dep.plusMinutes(25);
@@ -503,12 +503,19 @@ class FlightMultiLegAndSafetyTest {
 
         flightService.createFlight(postVm);
 
-        assertThat(entity.getPlannedRoute().coordinates()).containsExactly(
-                List.of(106.7000, 10.7700, 0.0),
-                List.of(106.7000, 10.7700, 120.0),
-                List.of(106.7150, 10.7850, 120.0),
-                List.of(106.7300, 10.8000, 120.0),
-                List.of(106.7300, 10.8000, 0.0));
+        List<List<Double>> coords = entity.getPlannedRoute().coordinates();
+        assertThat(coords).hasSize(7);
+        assertThat(coords.get(0)).containsExactly(106.7000, 10.7700, 0.0);
+        assertThat(coords.get(1)).containsExactly(106.7000, 10.7700, 20.0);
+        assertThat(coords.get(2).get(2)).isEqualTo(120.0);
+        assertThat(coords.get(2).get(0)).isBetween(106.7000, 106.7150);
+        assertThat(coords.get(2).get(1)).isBetween(10.7700, 10.7850);
+        assertThat(coords.get(3)).containsExactly(106.7150, 10.7850, 120.0);
+        assertThat(coords.get(4).get(2)).isEqualTo(120.0);
+        assertThat(coords.get(4).get(0)).isBetween(106.7150, 106.7300);
+        assertThat(coords.get(4).get(1)).isBetween(10.7850, 10.8000);
+        assertThat(coords.get(5)).containsExactly(106.7300, 10.8000, 20.0);
+        assertThat(coords.get(6)).containsExactly(106.7300, 10.8000, 0.0);
     }
 
     @Test

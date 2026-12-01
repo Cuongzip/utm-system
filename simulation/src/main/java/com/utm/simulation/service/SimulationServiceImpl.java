@@ -76,6 +76,9 @@ public class SimulationServiceImpl implements SimulationService {
     private static final double EARTH_RADIUS_METERS = 6371000.0;
     private static final double MAX_CONTROLLED_CLIMB_MPS = 4.0;
     private static final double MAX_CONTROLLED_DESCENT_MPS = 3.5;
+    private static final double TAKEOFF_SAFE_CLEARANCE_M = 20.0;
+    private static final double SLANT_CLIMB_GRADIENT = 0.30;
+    private static final double MIN_SLANT_LEG_DISTANCE_M = 80.0;
     private static final Set<String> NON_SIMULATABLE_FLIGHT_STATUSES = Set.of(
             "planned", "scheduled", "completed", "cancelled", "rejected", "emergency_landing");
 
@@ -954,22 +957,69 @@ public class SimulationServiceImpl implements SimulationService {
                         runtime.takeoffClimbActive = true;
                         runtime.ackPendingOnNextTick = false;
                         List<WaypointVm> climbAndCruise = new ArrayList<>();
-                        climbAndCruise.add(new WaypointVm(runtime.currentLat, runtime.currentLon, runtime.currentAlt, 4.0, 0, null));
-                        climbAndCruise.add(new WaypointVm(runtime.currentLat, runtime.currentLon, targetClimbAlt, 4.0, 0, null));
-                        for (int i = 1; i < runtime.originalWaypoints.size(); i++) {
-                            WaypointVm origWp = runtime.originalWaypoints.get(i);
-                            if (i == 1
-                                    && calculateHaversineDistance(
-                                            runtime.currentLat, runtime.currentLon, origWp.lat(), origWp.lon()) <= 2.0
-                                    && origWp.alt() > 2.0) {
-                                continue;
+                        climbAndCruise.add(new WaypointVm(
+                                runtime.currentLat, runtime.currentLon, runtime.currentAlt, 4.0, 0, null));
+
+                        boolean canFollowPlannedTakeoff = requestedAlt == null
+                                && runtime.originalWaypoints.size() >= 2
+                                && calculateHaversineDistance(
+                                        runtime.currentLat, runtime.currentLon,
+                                        runtime.originalWaypoints.getFirst().lat(),
+                                        runtime.originalWaypoints.getFirst().lon()) <= 5.0;
+
+                        if (canFollowPlannedTakeoff) {
+                            for (int i = 1; i < runtime.originalWaypoints.size(); i++) {
+                                WaypointVm origWp = runtime.originalWaypoints.get(i);
+                                double horiz = calculateHaversineDistance(
+                                        runtime.currentLat, runtime.currentLon, origWp.lat(), origWp.lon());
+                                if (horiz <= 2.0 && origWp.alt() <= runtime.currentAlt + 0.5) {
+                                    continue;
+                                }
+                                climbAndCruise.add(origWp);
                             }
-                            climbAndCruise.add(origWp);
+                        } else {
+                            double hSafe = Math.min(TAKEOFF_SAFE_CLEARANCE_M, targetClimbAlt);
+                            if (runtime.currentAlt < hSafe - 0.5) {
+                                climbAndCruise.add(new WaypointVm(
+                                        runtime.currentLat, runtime.currentLon, hSafe, 4.0, 0, null));
+                            }
+                            int firstDistantIdx = -1;
+                            for (int i = 0; i < runtime.originalWaypoints.size(); i++) {
+                                WaypointVm wp = runtime.originalWaypoints.get(i);
+                                if (calculateHaversineDistance(
+                                        runtime.currentLat, runtime.currentLon, wp.lat(), wp.lon()) > 2.0) {
+                                    firstDistantIdx = i;
+                                    break;
+                                }
+                            }
+                            if (firstDistantIdx >= 0 && targetClimbAlt > hSafe + 0.5) {
+                                WaypointVm targetWp = runtime.originalWaypoints.get(firstDistantIdx);
+                                double dist = calculateHaversineDistance(
+                                        runtime.currentLat, runtime.currentLon, targetWp.lat(), targetWp.lon());
+                                if (dist >= MIN_SLANT_LEG_DISTANCE_M) {
+                                    double tocDist = Math.min(
+                                            (targetClimbAlt - hSafe) / SLANT_CLIMB_GRADIENT, dist * 0.38);
+                                    double frac = tocDist / dist;
+                                    double tocLat = runtime.currentLat + frac * (targetWp.lat() - runtime.currentLat);
+                                    double tocLon = runtime.currentLon + frac * (targetWp.lon() - runtime.currentLon);
+                                    climbAndCruise.add(new WaypointVm(
+                                            tocLat, tocLon, targetClimbAlt, runtime.cruiseSpeed, 0, null));
+                                } else {
+                                    climbAndCruise.add(new WaypointVm(
+                                            runtime.currentLat, runtime.currentLon, targetClimbAlt, 4.0, 0, null));
+                                }
+                                for (int i = firstDistantIdx; i < runtime.originalWaypoints.size(); i++) {
+                                    climbAndCruise.add(runtime.originalWaypoints.get(i));
+                                }
+                            } else {
+                                climbAndCruise.add(new WaypointVm(
+                                        runtime.currentLat, runtime.currentLon, targetClimbAlt, 4.0, 0, null));
+                            }
                         }
                         runtime.reroutePath(climbAndCruise);
                         runtime.speed = runtime.cruiseSpeed;
                         eventMessage = String.format(Locale.US,
-                                "C2 command TAKEOFF applied: ascending from %.1fm to %.1fm cruise altitude",
+                                "C2 command TAKEOFF applied: two-phase ascent from %.1fm via 20m pad clearance to %.1fm cruise altitude",
                                 runtime.currentAlt, targetClimbAlt);
                     } else {
                         runtime.takeoffClimbActive = false;
@@ -1465,8 +1515,35 @@ public class SimulationServiceImpl implements SimulationService {
         }
 
         List<WaypointVm> result = new ArrayList<>();
+        double hSafe = Math.min(TAKEOFF_SAFE_CLEARANCE_M, targetClimbAlt);
         result.add(new WaypointVm(startLat, startLon, 0.0, 4.0, 0, null));
-        result.add(new WaypointVm(startLat, startLon, targetClimbAlt, 4.0, 0, null));
+        result.add(new WaypointVm(startLat, startLon, hSafe, 4.0, 0, null));
+
+        int firstAirborneIdx = -1;
+        for (int i = 0; i < waypoints.size(); i++) {
+            WaypointVm wp = waypoints.get(i);
+            if (calculateHaversineDistance(startLat, startLon, wp.lat(), wp.lon()) > 2.0) {
+                firstAirborneIdx = i;
+                break;
+            }
+        }
+
+        if (firstAirborneIdx >= 0 && targetClimbAlt > hSafe + 0.5) {
+            WaypointVm nextWp = waypoints.get(firstAirborneIdx);
+            double dist = calculateHaversineDistance(startLat, startLon, nextWp.lat(), nextWp.lon());
+            if (dist >= MIN_SLANT_LEG_DISTANCE_M) {
+                double tocDist = Math.min((targetClimbAlt - hSafe) / SLANT_CLIMB_GRADIENT, dist * 0.38);
+                double frac = tocDist / dist;
+                double tocLat = startLat + frac * (nextWp.lat() - startLat);
+                double tocLon = startLon + frac * (nextWp.lon() - startLon);
+                result.add(new WaypointVm(tocLat, tocLon, targetClimbAlt, null, 0, null));
+            } else {
+                result.add(new WaypointVm(startLat, startLon, targetClimbAlt, 4.0, 0, null));
+            }
+        } else if (targetClimbAlt > hSafe + 0.5) {
+            result.add(new WaypointVm(startLat, startLon, targetClimbAlt, 4.0, 0, null));
+        }
+
         for (int i = 0; i < waypoints.size(); i++) {
             WaypointVm wp = waypoints.get(i);
             if (i == 0 && calculateHaversineDistance(startLat, startLon, wp.lat(), wp.lon()) <= 2.0) {
@@ -1836,7 +1913,19 @@ public class SimulationServiceImpl implements SimulationService {
                         segVertSpeed = Math.abs(altDelta) > 0.5 ? Math.signum(altDelta) * vertRate : 0.0;
                     }
 
-                    boolean isTerminalVerticalDescent = !runtime.takeoffClimbActive
+                    boolean isTwoPhaseTerminalDescent = !runtime.takeoffClimbActive
+                            && !runtime.rtlActive
+                            && !runtime.divertLandingActive
+                            && runtime.waypoints.size() >= 4
+                            && runtime.currentSegment == runtime.waypoints.size() - 3
+                            && runtime.waypoints.getLast().alt() <= 2.0
+                            && runtime.waypoints.get(runtime.waypoints.size() - 2).alt() <= TAKEOFF_SAFE_CLEARANCE_M + 0.5
+                            && calculateHaversineDistance(
+                                    runtime.waypoints.get(runtime.waypoints.size() - 2).lat(),
+                                    runtime.waypoints.get(runtime.waypoints.size() - 2).lon(),
+                                    runtime.waypoints.getLast().lat(),
+                                    runtime.waypoints.getLast().lon()) <= 2.0;
+                    boolean isTerminalVerticalDescent = (!runtime.takeoffClimbActive
                             && !runtime.rtlActive
                             && !runtime.divertLandingActive
                             && runtime.waypoints.size() >= 2
@@ -1846,7 +1935,8 @@ public class SimulationServiceImpl implements SimulationService {
                                     runtime.waypoints.get(runtime.currentSegment).lat(),
                                     runtime.waypoints.get(runtime.currentSegment).lon(),
                                     runtime.waypoints.getLast().lat(),
-                                    runtime.waypoints.getLast().lon()) <= 2.0;
+                                    runtime.waypoints.getLast().lon()) <= 2.0)
+                            || isTwoPhaseTerminalDescent;
                     boolean isChangingAltitude = !runtime.forcedDescentActive
                             && !runtime.rtlActive
                             && !runtime.divertLandingActive
@@ -2215,14 +2305,24 @@ public class SimulationServiceImpl implements SimulationService {
                             } else {
                                 int prevSegment = runtime.currentSegment;
                                 runtime.advance(stepDist);
-                                double climbTargetAlt = (runtime.waypoints.size() >= 2
+                                boolean hasTwoPhaseTakeoff = runtime.waypoints.size() >= 3
                                         && calculateHaversineDistance(
                                                 runtime.waypoints.get(0).lat(), runtime.waypoints.get(0).lon(),
-                                                runtime.waypoints.get(1).lat(), runtime.waypoints.get(1).lon()) <= 2.0)
-                                                        ? runtime.waypoints.get(1).alt()
-                                                        : runtime.defaultCruiseAlt;
+                                                runtime.waypoints.get(1).lat(), runtime.waypoints.get(1).lon()) <= 2.0
+                                        && runtime.waypoints.get(1).alt() <= TAKEOFF_SAFE_CLEARANCE_M + 0.5
+                                        && runtime.waypoints.get(2).alt() > runtime.waypoints.get(1).alt() + 1.0;
+                                int climbEndSegment = hasTwoPhaseTakeoff ? 2 : 1;
+                                double climbTargetAlt = hasTwoPhaseTakeoff
+                                        ? runtime.waypoints.get(2).alt()
+                                        : ((runtime.waypoints.size() >= 2
+                                                && calculateHaversineDistance(
+                                                        runtime.waypoints.get(0).lat(), runtime.waypoints.get(0).lon(),
+                                                        runtime.waypoints.get(1).lat(), runtime.waypoints.get(1).lon()) <= 2.0)
+                                                                ? runtime.waypoints.get(1).alt()
+                                                                : runtime.defaultCruiseAlt);
                                 if (runtime.takeoffClimbActive
-                                        && (runtime.currentSegment >= 1 || runtime.currentAlt >= climbTargetAlt - 0.5)) {
+                                        && (runtime.currentSegment >= climbEndSegment
+                                                || runtime.currentAlt >= climbTargetAlt - 0.5)) {
                                     runtime.takeoffClimbActive = false;
                                     snapshotToPersist = runtime.snapshot();
                                     if ("TAKEOFF".equals(runtime.activeCommandType)) {
@@ -2794,11 +2894,22 @@ public class SimulationServiceImpl implements SimulationService {
             double progressFraction = oldSegLen > 0.001
                     ? Math.min(1.0, distanceInSegment / oldSegLen)
                     : 0.0;
-            for (int i = Math.max(0, currentSegment); i < waypoints.size(); i++) {
+            int n = waypoints.size();
+            boolean hasTwoPhaseArr = n >= 4
+                    && waypoints.get(n - 1).alt() <= 1.0
+                    && Math.abs(waypoints.get(n - 2).alt() - TAKEOFF_SAFE_CLEARANCE_M) <= 0.5
+                    && waypoints.get(n - 3).alt() > TAKEOFF_SAFE_CLEARANCE_M + 0.5
+                    && calculateHaversineDistance(
+                            waypoints.get(n - 2).lat(), waypoints.get(n - 2).lon(),
+                            waypoints.get(n - 1).lat(), waypoints.get(n - 1).lon()) <= 2.0;
+            for (int i = Math.max(0, currentSegment); i < n; i++) {
                 WaypointVm wp = waypoints.get(i);
                 if (wp != null && wp.alt() > 1.0) {
+                    double nextAlt = (hasTwoPhaseArr && i == n - 2)
+                            ? Math.min(TAKEOFF_SAFE_CLEARANCE_M, clampedAlt)
+                            : clampedAlt;
                     waypoints.set(i, new WaypointVm(
-                            wp.lat(), wp.lon(), clampedAlt, wp.speed(), wp.hoverDurationSec(), wp.headingAtWaypoint()));
+                            wp.lat(), wp.lon(), nextAlt, wp.speed(), wp.hoverDurationSec(), wp.headingAtWaypoint()));
                 }
             }
             rebuildSegments();

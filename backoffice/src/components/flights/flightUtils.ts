@@ -1,6 +1,6 @@
 import { createFlightBody, updateFlightBody } from "@/generated/flight";
 import { validateSchema } from "@/utils";
-import { calculatePathDistance, isDuplicateCoord } from "@/utils/geo";
+import { calculatePathDistance } from "@/utils/geo";
 import {
     FEASIBILITY_VERDICT,
     WAYPOINT_ACTION_TYPE,
@@ -11,9 +11,8 @@ import {
     type Hub,
     type ProfilePoint,
     type UpdateFlightPayload,
-    type Waypoint,
 } from "@/types";
-import { buildMissionRoutePoints } from "@/components/missions/missionUtils";
+import { buildTwoPhaseHubRouteEntries } from "@/components/map/altitude-profile/computeProfileGeometry";
 import type { FlightWaypoint } from "./useFlightRoute";
 
 function buildFlightRoutePoints(
@@ -22,16 +21,12 @@ function buildFlightRoutePoints(
     arrivalHub?: Hub | null,
     defaultAltitude = 120
 ): ProfilePoint[] {
-    const normalized: Waypoint[] = waypoints.map((wp) => ({
-        id: wp.id,
-        tempId: wp.tempId,
-        sequence: wp.sequence,
-        name: wp.name,
-        latitude: wp.latitude,
-        longitude: wp.longitude,
-        altitude: wp.altitude,
-    }));
-    return buildMissionRoutePoints(normalized, departureHub, arrivalHub, defaultAltitude);
+    return buildTwoPhaseHubRouteEntries({
+        waypoints,
+        departureHub,
+        arrivalHub,
+        cruisingAltitudeM: defaultAltitude,
+    }).map((entry) => entry.point);
 }
 
 export function calculateFlightDistance(
@@ -50,45 +45,18 @@ export function convertWaypointsToLineString(
     arrivalHub?: Hub | null,
     cruisingAltitude = 120
 ): { type: "LineString"; coordinates: number[][] } | null {
-    const coords: number[][] = [];
-
-    if (
-        departureHub?.location?.longitude !== undefined &&
-        departureHub?.location?.latitude !== undefined
-    ) {
-        coords.push([
-            departureHub.location.longitude,
-            departureHub.location.latitude,
-            departureHub.altitudeMsl ?? 0,
-        ]);
-    }
-
-    const sorted = [...waypoints].sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0));
-    sorted.forEach((wp) => {
-        coords.push([wp.longitude, wp.latitude, wp.altitude ?? cruisingAltitude]);
+    const entries = buildTwoPhaseHubRouteEntries({
+        waypoints,
+        departureHub,
+        arrivalHub,
+        cruisingAltitudeM: cruisingAltitude,
     });
 
-    if (
-        arrivalHub?.location?.longitude !== undefined &&
-        arrivalHub?.location?.latitude !== undefined
-    ) {
-        const last = coords[coords.length - 1];
-        const isSame =
-            last &&
-            isDuplicateCoord(
-                { lng: last[0], lat: last[1] },
-                { lng: arrivalHub.location.longitude, lat: arrivalHub.location.latitude },
-                0.00001
-            );
-
-        if (!isSame || coords.length === 1) {
-            coords.push([
-                arrivalHub.location.longitude,
-                arrivalHub.location.latitude,
-                arrivalHub.altitudeMsl ?? 0,
-            ]);
-        }
-    }
+    const coords = entries.map((entry) => [
+        entry.point.longitude,
+        entry.point.latitude,
+        entry.point.altitude,
+    ]);
 
     if (coords.length < 2) return null;
 
@@ -235,21 +203,7 @@ export function buildFlightSavePayload({
 
     let plannedRoute = computedGeoJsonLineString;
     if (!plannedRoute && departureHub?.location && arrivalHub?.location) {
-        plannedRoute = {
-            type: "LineString",
-            coordinates: [
-                [
-                    departureHub.location.longitude,
-                    departureHub.location.latitude,
-                    departureHub.altitudeMsl ?? 0,
-                ],
-                [
-                    arrivalHub.location.longitude,
-                    arrivalHub.location.latitude,
-                    arrivalHub.altitudeMsl ?? 0,
-                ],
-            ],
-        };
+        plannedRoute = convertWaypointsToLineString(waypoints, departureHub, arrivalHub, alt);
     }
 
     const basePayload: Record<string, unknown> = {

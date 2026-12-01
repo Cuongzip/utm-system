@@ -21,6 +21,26 @@ export type ForesightResolutionOption = NonNullable<
 >;
 export type SimulateResolutionPayload = zod.infer<typeof simulateResolutionBody>;
 
+export interface ForesightResolutionManeuver {
+    objectId?: string;
+    kind?: string;
+    delaySec?: number;
+    altitudeDeltaM?: number;
+    lateralOffsetM?: number;
+}
+
+export interface ApplyForesightResolutionPayload {
+    maneuver: ForesightResolutionManeuver;
+    conflictId?: string;
+    horizon?: number;
+    step?: number;
+}
+
+export interface ForesightDemoState {
+    active: boolean;
+    flightIds?: string[];
+}
+
 type CopilotChatPayload = zod.infer<typeof chatBody>;
 export type CopilotMessage = NonNullable<NonNullable<CopilotChatPayload["messages"]>[number]>;
 export type CopilotChatResponse = NonNullable<zod.infer<typeof chatResponse>>;

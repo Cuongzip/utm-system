@@ -262,6 +262,7 @@ export function useForesightPrediction(horizonSec: number, stepSec = 10, enabled
         queryKey: QUERY_KEYS.foresightPredict(horizonSec, stepSec),
         queryFn: () => intelligenceService.predictForesight(horizonSec, stepSec),
         enabled,
-        staleTime: 1000 * 10,
+        staleTime: 1000 * 3,
+        refetchInterval: enabled ? 4000 : false,
     });
 }

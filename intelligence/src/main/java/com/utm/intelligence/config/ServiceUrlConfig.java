@@ -16,10 +16,13 @@ public class ServiceUrlConfig {
     private String flight = "http://flight:8086";
     private String airspace = "http://airspace:8087";
     private String telemetry = "http://telemetry:8089";
+    private String simulation = "http://simulation:8090";
     private String conflict = "http://conflict:8092";
+    private String alert = "http://alert:8093";
     private String emergency = "http://emergency:8096";
     private String weatherAis = "http://weather-ais:8097";
     private String fleet = "http://fleet:8098";
+    private String organization = "http://organization:8083";
 
     public String getHubUrl() {
         return normalize(hub, "/hub");
@@ -41,8 +44,16 @@ public class ServiceUrlConfig {
         return normalize(telemetry, "/telemetry");
     }
 
+    public String getSimulationUrl() {
+        return normalize(simulation, "/simulation");
+    }
+
     public String getConflictUrl() {
         return normalize(conflict, "/conflict");
+    }
+
+    public String getAlertUrl() {
+        return normalize(alert, "/alert");
     }
 
     public String getEmergencyUrl() {
@@ -55,6 +66,10 @@ public class ServiceUrlConfig {
 
     public String getFleetUrl() {
         return normalize(fleet, "/fleet");
+    }
+
+    public String getOrganizationUrl() {
+        return normalize(organization, "/organization");
     }
 
     private String normalize(String base, String contextPath) {

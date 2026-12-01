@@ -2,11 +2,15 @@ package com.utm.emergency.service;
 
 import com.utm.emergency.mapper.BlackboxEntryMapper;
 import com.utm.emergency.model.BlackboxEntry;
+import com.utm.emergency.model.EmergencyIncident;
 import com.utm.emergency.model.enumeration.EmergencySeverity;
 import com.utm.emergency.model.enumeration.EmergencyType;
 import com.utm.emergency.repository.BlackboxEntryRepository;
+import com.utm.emergency.repository.EmergencyIncidentRepository;
+import com.utm.emergency.service.client.TelemetryClientService;
 import com.utm.emergency.viewmodel.blackbox.BlackboxEntryPostVm;
 import com.utm.emergency.viewmodel.blackbox.BlackboxEntryVm;
+import com.utm.emergency.viewmodel.client.TelemetryStreamVm;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -205,6 +209,61 @@ class BlackboxServiceImplTest {
 
             assertThat(results).isEmpty();
             verify(blackboxRepo).findByIncidentIdOrderByTimestampAsc(incidentId);
+        }
+
+        @Test
+        @DisplayName("getIncidentBlackbox backfills [-5m, +2m] telemetry sorted ascending without duplicates")
+        void getIncidentBlackbox_backfillsTelemetryWindowSortedAndDeduped() {
+            EmergencyIncidentRepository incidentRepo = org.mockito.Mockito.mock(EmergencyIncidentRepository.class);
+            TelemetryClientService telemetryClient = org.mockito.Mockito.mock(TelemetryClientService.class);
+            BlackboxServiceImpl serviceWithBackfill = new BlackboxServiceImpl(
+                    blackboxRepo, blackboxMapper, messagingTemplate, incidentRepo, telemetryClient);
+
+            String incidentId = "inc-backfill-1";
+            ZonedDateTime detectedAt = ZonedDateTime.parse("2026-04-01T10:00:00Z");
+            EmergencyIncident incident = EmergencyIncident.builder()
+                    .id(incidentId)
+                    .flightId("flight-bf")
+                    .droneId("drone-bf")
+                    .emergencyType(EmergencyType.BATTERY_CRITICAL)
+                    .severity(EmergencySeverity.CRITICAL)
+                    .detectedAt(detectedAt)
+                    .build();
+
+            BlackboxEntry storedAtIncident = createSampleEntry("bb-stored", "flight-bf", "drone-bf", incidentId);
+            storedAtIncident.setTimestamp(detectedAt);
+            BlackboxEntryVm storedVm = new BlackboxEntryVm(
+                    "bb-stored", "flight-bf", "drone-bf", incidentId, detectedAt,
+                    10.7700, 106.6900, 95.0, 11.0, 90.0, 12.0, 95.0,
+                    "LAND", true, EmergencyType.BATTERY_CRITICAL, EmergencySeverity.CRITICAL, true, detectedAt);
+
+            ZonedDateTime tMinus3m = detectedAt.minusMinutes(3);
+            ZonedDateTime tPlus1m = detectedAt.plusMinutes(1);
+            TelemetryStreamVm preSample = new TelemetryStreamVm(
+                    "drone-bf", "flight-bf", 10.7650, 106.6850, 100.0, 14.0, 88.0, 22.0, tMinus3m);
+            TelemetryStreamVm dupSample = new TelemetryStreamVm(
+                    "drone-bf", "flight-bf", 10.7700, 106.6900, 95.0, 11.0, 90.0, 12.0, detectedAt.plusNanos(200_000_000));
+            TelemetryStreamVm postSample = new TelemetryStreamVm(
+                    "drone-bf", "flight-bf", 10.7710, 106.6910, 40.0, 2.0, 90.0, 10.0, tPlus1m);
+
+            when(blackboxRepo.findByIncidentIdOrderByTimestampAsc(incidentId)).thenReturn(List.of(storedAtIncident));
+            when(blackboxMapper.toVmList(List.of(storedAtIncident))).thenReturn(List.of(storedVm));
+            when(incidentRepo.findById(incidentId)).thenReturn( java.util.Optional.of(incident));
+            when(telemetryClient.getFlightHistory("flight-bf", detectedAt.minusMinutes(5), detectedAt.plusMinutes(2)))
+                    .thenReturn(List.of(postSample, dupSample, preSample));
+            when(blackboxMapper.toBackfillVm(eq(incident), any(TelemetryStreamVm.class)))
+                    .thenCallRealMethod();
+            when(blackboxMapper.toBackfillEntity(eq(incident), any(TelemetryStreamVm.class), any()))
+                    .thenCallRealMethod();
+            when(blackboxMapper.blankToNull(any())).thenCallRealMethod();
+
+            List<BlackboxEntryVm> results = serviceWithBackfill.getIncidentBlackbox(incidentId, null, null);
+
+            assertThat(results).hasSize(3);
+            assertThat(results.get(0).timestamp()).isEqualTo(tMinus3m);
+            assertThat(results.get(1).id()).isEqualTo("bb-stored");
+            assertThat(results.get(1).commandExecuted()).isEqualTo("LAND");
+            assertThat(results.get(2).timestamp()).isEqualTo(tPlus1m);
         }
     }
 

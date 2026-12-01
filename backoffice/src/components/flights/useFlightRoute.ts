@@ -3,8 +3,14 @@
 import { useMemo, useCallback, useEffect, useRef } from "react";
 import { useTranslations } from "next-intl";
 import { WAYPOINT_ACTION_TYPE, type Hub, type FlightWaypoint } from "@/types";
+import { calculateDistance } from "@/utils";
 import { useWaypointManager } from "@/hooks/useWaypointManager";
 import { extractIntermediateWaypoints } from "@/components/waypoints";
+import {
+    MIN_SLANT_LEG_DISTANCE_M,
+    SLANT_CLIMB_GRADIENT,
+    TAKEOFF_SAFE_CLEARANCE_M,
+} from "@/components/map/altitude-profile/computeProfileGeometry";
 import { calculateFlightDistance, convertWaypointsToLineString } from "./flightUtils";
 
 export type { FlightWaypoint };
@@ -22,6 +28,40 @@ interface UseFlightRouteOptions {
     cruisingAltitude?: number;
     isReadOnly?: boolean;
     onClearErrors?: () => void;
+}
+
+function isSyntheticSlantTransition(
+    anchorLng: number,
+    anchorLat: number,
+    candidate: number[],
+    targetLng: number,
+    targetLat: number,
+    targetAlt: number,
+    hasIntermediates: boolean
+): boolean {
+    if (!Array.isArray(candidate) || candidate.length < 2) return false;
+    const candLng = candidate[0];
+    const candLat = candidate[1];
+    const candAlt = candidate[2] ?? targetAlt;
+    if (Math.abs(candAlt - targetAlt) > 1.5 || candAlt <= TAKEOFF_SAFE_CLEARANCE_M + 0.5) {
+        return false;
+    }
+    const legDistM = calculateDistance(anchorLat, anchorLng, targetLat, targetLng);
+    if (legDistM <= 2) return false;
+
+    const hSafe = Math.min(TAKEOFF_SAFE_CLEARANCE_M, candAlt);
+    let expectedFrac = 0.5;
+    if (legDistM >= MIN_SLANT_LEG_DISTANCE_M) {
+        const maxFrac = hasIntermediates ? 0.45 : 0.38;
+        const desiredSlantM = (candAlt - hSafe) / SLANT_CLIMB_GRADIENT;
+        expectedFrac = Math.min(desiredSlantM, legDistM * maxFrac) / legDistM;
+    } else if (hasIntermediates) {
+        return false;
+    }
+
+    const expectedLng = anchorLng + expectedFrac * (targetLng - anchorLng);
+    const expectedLat = anchorLat + expectedFrac * (targetLat - anchorLat);
+    return calculateDistance(candLat, candLng, expectedLat, expectedLng) <= 5;
 }
 
 function parseInitialRouteWaypoints(
@@ -51,23 +91,119 @@ function parseInitialRouteWaypoints(
     const coords = route.coordinates as number[][];
     const parsedWaypoints: FlightWaypoint[] = [];
 
-    const isStartDep =
-        departureHub?.location &&
-        departureHub.location.longitude !== undefined &&
-        departureHub.location.latitude !== undefined &&
-        Math.abs(coords[0][0] - departureHub.location.longitude) < 0.0001 &&
-        Math.abs(coords[0][1] - departureHub.location.latitude) < 0.0001;
+    const hasDep =
+        departureHub?.location?.longitude !== undefined &&
+        departureHub?.location?.latitude !== undefined;
+    const hasArr =
+        arrivalHub?.location?.longitude !== undefined &&
+        arrivalHub?.location?.latitude !== undefined;
 
-    const isEndArr =
-        arrivalHub?.location &&
-        arrivalHub.location.longitude !== undefined &&
-        arrivalHub.location.latitude !== undefined &&
-        coords.length > 1 &&
-        Math.abs(coords[coords.length - 1][0] - arrivalHub.location.longitude) < 0.0001 &&
-        Math.abs(coords[coords.length - 1][1] - arrivalHub.location.latitude) < 0.0001;
+    let startIndex = 0;
+    while (
+        hasDep &&
+        startIndex < coords.length &&
+        Array.isArray(coords[startIndex]) &&
+        coords[startIndex].length >= 2 &&
+        Math.abs(coords[startIndex][0] - departureHub!.location!.longitude) < 0.0002 &&
+        Math.abs(coords[startIndex][1] - departureHub!.location!.latitude) < 0.0002
+    ) {
+        startIndex++;
+    }
 
-    const startIndex = isStartDep ? 1 : 0;
-    const endIndex = isEndArr ? coords.length - 1 : coords.length;
+    let endIndex = coords.length;
+    while (
+        hasArr &&
+        endIndex > startIndex &&
+        Array.isArray(coords[endIndex - 1]) &&
+        coords[endIndex - 1].length >= 2 &&
+        Math.abs(coords[endIndex - 1][0] - arrivalHub!.location!.longitude) < 0.0002 &&
+        Math.abs(coords[endIndex - 1][1] - arrivalHub!.location!.latitude) < 0.0002
+    ) {
+        endIndex--;
+    }
+
+    if (hasDep && startIndex > 0 && startIndex < endIndex) {
+        const depLng = departureHub!.location!.longitude;
+        const depLat = departureHub!.location!.latitude;
+        const hasMoreBeforeArr = startIndex + 1 < endIndex;
+        const nextPt = hasMoreBeforeArr ? coords[startIndex + 1] : null;
+        if (
+            hasArr &&
+            endIndex - startIndex === 2 &&
+            isSyntheticSlantTransition(
+                depLng,
+                depLat,
+                coords[startIndex],
+                arrivalHub!.location!.longitude,
+                arrivalHub!.location!.latitude,
+                coords[startIndex][2] ?? cruisingAltitude,
+                false
+            ) &&
+            isSyntheticSlantTransition(
+                arrivalHub!.location!.longitude,
+                arrivalHub!.location!.latitude,
+                coords[endIndex - 1],
+                depLng,
+                depLat,
+                coords[endIndex - 1][2] ?? cruisingAltitude,
+                false
+            )
+        ) {
+            startIndex++;
+            endIndex--;
+        } else if (
+            nextPt &&
+            Array.isArray(nextPt) &&
+            nextPt.length >= 2 &&
+            isSyntheticSlantTransition(
+                depLng,
+                depLat,
+                coords[startIndex],
+                nextPt[0],
+                nextPt[1],
+                nextPt[2] ?? cruisingAltitude,
+                true
+            )
+        ) {
+            startIndex++;
+        } else if (
+            !hasMoreBeforeArr &&
+            hasArr &&
+            isSyntheticSlantTransition(
+                depLng,
+                depLat,
+                coords[startIndex],
+                arrivalHub!.location!.longitude,
+                arrivalHub!.location!.latitude,
+                coords[startIndex][2] ?? cruisingAltitude,
+                false
+            )
+        ) {
+            startIndex++;
+        }
+    }
+
+    if (hasArr && endIndex < coords.length && endIndex > startIndex) {
+        const arrLng = arrivalHub!.location!.longitude;
+        const arrLat = arrivalHub!.location!.latitude;
+        const prevPt = endIndex - 2 >= startIndex ? coords[endIndex - 2] : null;
+        if (
+            prevPt &&
+            Array.isArray(prevPt) &&
+            prevPt.length >= 2 &&
+            isSyntheticSlantTransition(
+                arrLng,
+                arrLat,
+                coords[endIndex - 1],
+                prevPt[0],
+                prevPt[1],
+                prevPt[2] ?? cruisingAltitude,
+                true
+            )
+        ) {
+            endIndex--;
+        }
+    }
 
     for (let i = startIndex; i < endIndex; i++) {
         const pt = coords[i];

@@ -657,6 +657,45 @@ class FlightServiceImplTest {
             verify(flightRepository).saveAndFlush(flightCaptor.capture());
             assertThat(flightCaptor.getValue().getFlightNumber()).startsWith("FLT-");
         }
+
+        @Test
+        @DisplayName("Should build 2-phase takeoff (0m -> 20m -> TOC) and landing (TOD -> 20m -> 0m) plannedRoute")
+        void createFlight_buildsTwoPhaseTakeoffAndLandingPlannedRoute() {
+            List<com.utm.flight.viewmodel.flight.FlightWaypointVm> wps = List.of(
+                    new com.utm.flight.viewmodel.flight.FlightWaypointVm(
+                            1, "WP-1", 10.7680, 106.6820, 100.0, null, null));
+            FlightPostVm postVm = new FlightPostVm(
+                    "FL-2PHASE", "drone-123", "hub-dep", "hub-arr", "PILOT-1",
+                    ZonedDateTime.now().plusHours(1), ZonedDateTime.now().plusHours(2),
+                    100.0, "Two-phase route", null, null, null, Verdict.GO, wps);
+
+            when(flightRepository.existsByFlightNumber("FL-2PHASE")).thenReturn(false);
+            when(droneClientService.checkDroneExists("drone-123")).thenReturn(true);
+            when(hubClientService.getHubById("hub-dep")).thenReturn(Optional.of(depHub));
+            when(hubClientService.getHubById("hub-arr")).thenReturn(Optional.of(arrHub));
+            when(flightMapper.toEntity(postVm)).thenReturn(testFlight);
+            when(flightRepository.saveAndFlush(any(Flight.class))).thenAnswer(inv -> inv.getArgument(0));
+            when(flightMapper.toVm(testFlight)).thenReturn(createTestFlightVm(testFlight));
+
+            flightService.createFlight(postVm);
+
+            List<List<Double>> coords = testFlight.getPlannedRoute().coordinates();
+            assertThat(coords).hasSize(7);
+            // Phase 1 vertical takeoff at depHub: 0m -> 20m
+            assertThat(coords.get(0)).containsExactly(106.7009, 10.7769, 0.0);
+            assertThat(coords.get(1)).containsExactly(106.7009, 10.7769, 20.0);
+            // Phase 2 slant climb to TOC at 100m between depHub and WP-1
+            assertThat(coords.get(2).get(2)).isEqualTo(100.0);
+            assertThat(coords.get(2).get(0)).isBetween(106.6820, 106.7009);
+            assertThat(coords.get(2).get(1)).isBetween(10.7680, 10.7769);
+            // Cruise waypoint WP-1
+            assertThat(coords.get(3)).containsExactly(106.6820, 10.7680, 100.0);
+            // Symmetric TOD at 100m -> 20m above arrHub -> 0m touchdown
+            assertThat(coords.get(4).get(2)).isEqualTo(100.0);
+            assertThat(coords.get(4).get(0)).isBetween(106.6598, 106.6820);
+            assertThat(coords.get(5)).containsExactly(106.6598, 10.7554, 20.0);
+            assertThat(coords.get(6)).containsExactly(106.6598, 10.7554, 0.0);
+        }
     }
 
     @Nested

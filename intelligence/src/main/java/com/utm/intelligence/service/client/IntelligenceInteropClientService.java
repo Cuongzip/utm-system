@@ -3,15 +3,18 @@ package com.utm.intelligence.service.client;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.AdsbAircraftClientVm;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.AirspaceCheckPathClientVm;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.ConflictClientVm;
+import com.utm.intelligence.viewmodel.IntelligenceDtos.DemoFlightLaunchSpec;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.DroneClientVm;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.EmergencyIncidentClientVm;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.FlightClientVm;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.HubClientVm;
+import com.utm.intelligence.viewmodel.IntelligenceDtos.LaunchedDemoFlightVm;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.NotamItemClientVm;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.RoutePointVm;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.TelemetryClientVm;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.WeatherGoNoGoClientVm;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -43,4 +46,25 @@ public interface IntelligenceInteropClientService {
     List<EmergencyIncidentClientVm> getEmergencyIncidents(boolean activeOnly);
 
     Map<String, Object> getFleetOverview();
+
+    default Optional<LaunchedDemoFlightVm> createAndLaunchDemoFlight(DemoFlightLaunchSpec spec) {
+        return Optional.empty();
+    }
+
+    default boolean sendDroneCommand(
+            String droneId,
+            String flightId,
+            String commandType,
+            int priority,
+            Map<String, Object> parameters) {
+        return false;
+    }
+
+    default void resolveConflictsForFlight(String flightId, String strategy, Map<String, Object> actions) {
+    }
+
+    default void cleanupDemoScenario(
+            Collection<String> trackedFlightIds,
+            Map<String, String> trackedDroneHubs) {
+    }
 }

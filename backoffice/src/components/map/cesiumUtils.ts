@@ -179,6 +179,31 @@ export function syncViewerTrackedEntity(
     }
 }
 
+export const LIVE_TELEMETRY_DATASOURCE_NAME = "utm-live-telemetry";
+
+export function raiseMarkerDataSource(
+    viewer: Cesium.Viewer | null | undefined,
+    dataSource: Cesium.CustomDataSource | null | undefined
+): void {
+    if (!viewer || viewer.isDestroyed() || !dataSource) return;
+    const dataSources = viewer.dataSources;
+    if (!dataSources.contains(dataSource)) return;
+
+    if (dataSources.length > 1 && dataSources.indexOf(dataSource) !== dataSources.length - 1) {
+        dataSources.raiseToTop(dataSource);
+    }
+
+    for (let i = 0; i < dataSources.length; i++) {
+        const candidate = dataSources.get(i);
+        if (candidate !== dataSource && candidate.name === LIVE_TELEMETRY_DATASOURCE_NAME) {
+            if (dataSources.indexOf(candidate) !== dataSources.length - 1) {
+                dataSources.raiseToTop(candidate);
+            }
+            break;
+        }
+    }
+}
+
 export function setViewerCanvasCursor(
     viewer: Cesium.Viewer | null | undefined,
     cursor: string

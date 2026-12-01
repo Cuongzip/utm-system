@@ -43,12 +43,14 @@ export function useDeckTelemetryTrails({
     const remainingPositionsRef = useRef<Cartesian3[]>([]);
     const liveTrailScratchRef = useRef<Cartesian3[]>([]);
     const liveTipScratchRef = useRef<Cartesian3 | null>(null);
+    const latestSampleCartesianRef = useRef<Cartesian3 | null>(null);
 
     const trailCursorRef = useRef<{
         flightId: string;
         isReplay: boolean;
         sceneRevision: number;
         firstKey: string;
+        lastCommittedKey: string;
         processedCount: number;
         lastKeptLat: number;
         lastKeptLng: number;
@@ -58,6 +60,7 @@ export function useDeckTelemetryTrails({
         isReplay: false,
         sceneRevision: -1,
         firstKey: "",
+        lastCommittedKey: "",
         processedCount: 0,
         lastKeptLat: Number.NaN,
         lastKeptLng: Number.NaN,
@@ -114,20 +117,26 @@ export function useDeckTelemetryTrails({
                         }
                         if (base.length === 0) return [];
                         const live = getLiveInterpolatedPosition(flightId);
-                        if (!live) {
+                        let tip: Cartesian3 | null = null;
+                        if (live) {
+                            const tipAlt =
+                                !viewer.isDestroyed() &&
+                                viewer.scene.mode === Cesium.SceneMode.SCENE3D
+                                    ? Math.max(2, live.alt)
+                                    : 6.5;
+                            tip = Cesium.Cartesian3.fromDegrees(
+                                live.lng,
+                                live.lat,
+                                tipAlt,
+                                undefined,
+                                liveTipScratchRef.current ?? undefined
+                            );
+                        } else {
+                            tip = latestSampleCartesianRef.current;
+                        }
+                        if (!tip) {
                             return base.length >= 2 ? base : [];
                         }
-                        const tipAlt =
-                            !viewer.isDestroyed() && viewer.scene.mode === Cesium.SceneMode.SCENE3D
-                                ? Math.max(2, live.alt)
-                                : 6.5;
-                        const tip = Cesium.Cartesian3.fromDegrees(
-                            live.lng,
-                            live.lat,
-                            tipAlt,
-                            undefined,
-                            liveTipScratchRef.current ?? undefined
-                        );
                         const scratch = liveTrailScratchRef.current;
                         scratch.length = base.length + 1;
                         for (let i = 0; i < base.length; i++) {
@@ -180,6 +189,32 @@ export function useDeckTelemetryTrails({
             if (!viewer || viewer.isDestroyed() || cancelled) return;
 
             const is3D = viewer.scene.mode === Cesium.SceneMode.SCENE3D;
+            // In live mode, hold back the newest sample (visibleTrail[length - 1]) because the
+            // drone icon is still interpolating toward it; only commit already-traversed history
+            // up to length - 2 and let the CallbackProperty connect smoothly to livePos.
+            const commitEnd = isReplay ? visibleTrail.length : Math.max(0, visibleTrail.length - 1);
+
+            if (!isReplay && visibleTrail.length >= 2) {
+                const latest = visibleTrail[visibleTrail.length - 1];
+                if (
+                    latest &&
+                    typeof latest.latitude === "number" &&
+                    typeof latest.longitude === "number" &&
+                    isValidGeoPoint(latest.latitude, latest.longitude)
+                ) {
+                    const latestAlt = is3D ? Math.max(2, latest.altitude ?? 50) : 6.5;
+                    latestSampleCartesianRef.current = Cesium.Cartesian3.fromDegrees(
+                        latest.longitude,
+                        latest.latitude,
+                        latestAlt
+                    );
+                } else {
+                    latestSampleCartesianRef.current = null;
+                }
+            } else {
+                latestSampleCartesianRef.current = null;
+            }
+
             const firstKey = sampleKey(visibleTrail[0]);
             const cur = trailCursorRef.current;
             const canAppend =
@@ -189,11 +224,12 @@ export function useDeckTelemetryTrails({
                 cur.sceneRevision === sceneRevision &&
                 cur.firstKey === firstKey &&
                 cur.processedCount > 0 &&
-                visibleTrail.length >= cur.processedCount;
+                commitEnd >= cur.processedCount &&
+                sampleKey(visibleTrail[cur.processedCount - 1]) === cur.lastCommittedKey;
 
             if (canAppend) {
                 const pts = flownPositionsRef.current;
-                for (let i = cur.processedCount; i < visibleTrail.length; i++) {
+                for (let i = cur.processedCount; i < commitEnd; i++) {
                     const s = visibleTrail[i];
                     if (
                         typeof s.latitude !== "number" ||
@@ -203,8 +239,7 @@ export function useDeckTelemetryTrails({
                         continue;
                     }
                     const alt = is3D ? Math.max(2, s.altitude ?? 50) : 6.5;
-                    const isLast = i === visibleTrail.length - 1;
-                    if (!isLast && Number.isFinite(cur.lastKeptLat)) {
+                    if (Number.isFinite(cur.lastKeptLat)) {
                         const distM =
                             Math.hypot(
                                 (s.latitude - cur.lastKeptLat) * 111320,
@@ -217,14 +252,15 @@ export function useDeckTelemetryTrails({
                     cur.lastKeptLng = s.longitude;
                     cur.lastKeptAlt = alt;
                 }
-                cur.processedCount = visibleTrail.length;
+                cur.processedCount = commitEnd;
+                cur.lastCommittedKey = commitEnd > 0 ? sampleKey(visibleTrail[commitEnd - 1]) : "";
             } else {
                 const nextPts: Cartesian3[] = [];
                 let lastLat = Number.NaN;
                 let lastLng = Number.NaN;
                 let lastAlt = Number.NaN;
 
-                for (let i = 0; i < visibleTrail.length; i++) {
+                for (let i = 0; i < commitEnd; i++) {
                     const s = visibleTrail[i];
                     if (
                         typeof s.latitude !== "number" ||
@@ -234,8 +270,8 @@ export function useDeckTelemetryTrails({
                         continue;
                     }
                     const alt = is3D ? Math.max(2, s.altitude ?? 50) : 6.5;
-                    const isEndpoint = i === 0 || i === visibleTrail.length - 1;
-                    if (!isEndpoint && Number.isFinite(lastLat)) {
+                    const isReplayEnd = isReplay && i === commitEnd - 1;
+                    if (!isReplayEnd && Number.isFinite(lastLat)) {
                         const distM =
                             Math.hypot(
                                 (s.latitude - lastLat) * 111320,
@@ -255,7 +291,8 @@ export function useDeckTelemetryTrails({
                     isReplay,
                     sceneRevision,
                     firstKey,
-                    processedCount: visibleTrail.length,
+                    lastCommittedKey: commitEnd > 0 ? sampleKey(visibleTrail[commitEnd - 1]) : "",
+                    processedCount: commitEnd,
                     lastKeptLat: lastLat,
                     lastKeptLng: lastLng,
                     lastKeptAlt: lastAlt,

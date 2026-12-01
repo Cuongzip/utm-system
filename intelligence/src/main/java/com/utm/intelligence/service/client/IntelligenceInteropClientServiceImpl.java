@@ -1,10 +1,14 @@
 package com.utm.intelligence.service.client;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.utm.commonlibrary.service.SystemTokenService;
 import com.utm.intelligence.config.ServiceUrlConfig;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.AdsbAircraftClientVm;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.AdsbResponseClientVm;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.AirspaceCheckPathClientVm;
+import com.utm.intelligence.viewmodel.IntelligenceDtos.AlertClientVm;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.ConflictClientVm;
+import com.utm.intelligence.viewmodel.IntelligenceDtos.DemoFlightLaunchSpec;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.DroneClientVm;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.DroneListClientVm;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.EmergencyIncidentClientVm;
@@ -13,31 +17,77 @@ import com.utm.intelligence.viewmodel.IntelligenceDtos.FlightClientVm;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.FlightListClientVm;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.HubClientVm;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.HubListClientVm;
+import com.utm.intelligence.viewmodel.IntelligenceDtos.LaunchedDemoFlightVm;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.NotamItemClientVm;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.NotamResponseClientVm;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.RoutePointVm;
+import com.utm.intelligence.viewmodel.IntelligenceDtos.SimulationSessionClientVm;
+import com.utm.intelligence.viewmodel.IntelligenceDtos.SimulationSessionListClientVm;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.TelemetryClientVm;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.WeatherGoNoGoClientVm;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 
+import java.time.ZonedDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.Consumer;
 
 @Service
-@RequiredArgsConstructor
 @Slf4j
 public class IntelligenceInteropClientServiceImpl implements IntelligenceInteropClientService {
 
+    private static final String DEFAULT_DEMO_OWNER_ID = "f110bb18-c585-459d-adc2-d3f023c93aa3";
+
     private final RestClient restClient;
     private final ServiceUrlConfig serviceUrlConfig;
+    private final ObjectProvider<SystemTokenService> systemTokenServiceProvider;
+    private final ObjectMapper objectMapper;
+
+    public IntelligenceInteropClientServiceImpl(RestClient restClient, ServiceUrlConfig serviceUrlConfig) {
+        this(restClient, serviceUrlConfig, null, new ObjectMapper());
+    }
+
+    @Autowired
+    public IntelligenceInteropClientServiceImpl(
+            RestClient restClient,
+            ServiceUrlConfig serviceUrlConfig,
+            ObjectProvider<SystemTokenService> systemTokenServiceProvider,
+            @Autowired(required = false) ObjectMapper objectMapper) {
+        this.restClient = restClient;
+        this.serviceUrlConfig = serviceUrlConfig;
+        this.systemTokenServiceProvider = systemTokenServiceProvider;
+        this.objectMapper = objectMapper != null ? objectMapper : new ObjectMapper();
+    }
+
+    private Consumer<HttpHeaders> systemAuthHeaders() {
+        return headers -> {
+            if (systemTokenServiceProvider != null) {
+                SystemTokenService svc = systemTokenServiceProvider.getIfAvailable();
+                if (svc != null) {
+                    String token = svc.getSystemToken();
+                    if (token != null && !token.isBlank()) {
+                        headers.setBearerAuth(token);
+                    }
+                }
+            }
+        };
+    }
 
     @Override
     public Optional<FlightClientVm> getFlightById(String flightId) {
@@ -238,6 +288,523 @@ public class IntelligenceInteropClientServiceImpl implements IntelligenceInterop
             return map != null ? map : Map.of("status", "unavailable");
         } catch (Exception ex) {
             return Map.of("status", "unavailable");
+        }
+    }
+
+    @Override
+    public Optional<LaunchedDemoFlightVm> createAndLaunchDemoFlight(DemoFlightLaunchSpec spec) {
+        if (spec == null || spec.departureHubId() == null || spec.arrivalHubId() == null
+                || spec.waypoints() == null || spec.waypoints().isEmpty()) {
+            return Optional.empty();
+        }
+        try {
+            String droneId = ensureDemoDrone(spec.droneRegistration(), spec.departureHubId());
+            if (droneId == null || droneId.isBlank()) {
+                log.warn("Could not provision demo drone {} at hub {}", spec.droneRegistration(), spec.departureHubId());
+                return Optional.empty();
+            }
+
+            String flightNumber = spec.flightNumberPrefix() + "-"
+                    + String.format(Locale.US, "%04d", ThreadLocalRandom.current().nextInt(1000, 9999));
+            ZonedDateTime depTime = ZonedDateTime.now();
+            ZonedDateTime arrTime = depTime.plusMinutes(25);
+
+            List<Map<String, Object>> waypointPayloads = new ArrayList<>();
+            for (int i = 0; i < spec.waypoints().size(); i++) {
+                RoutePointVm pt = spec.waypoints().get(i);
+                Map<String, Object> wp = new LinkedHashMap<>();
+                wp.put("sequence", i + 1);
+                wp.put("name", "WP-" + (i + 1));
+                wp.put("latitude", pt.lat());
+                wp.put("longitude", pt.lon());
+                wp.put("altitude", pt.alt());
+                waypointPayloads.add(wp);
+            }
+
+            Map<String, Object> flightBody = new LinkedHashMap<>();
+            flightBody.put("flightNumber", flightNumber);
+            flightBody.put("droneId", droneId);
+            flightBody.put("departureHubId", spec.departureHubId());
+            flightBody.put("arrivalHubId", spec.arrivalHubId());
+            flightBody.put("pilotId", "PLT-DEMO-FS");
+            flightBody.put("scheduledDeparture", depTime.toString());
+            flightBody.put("scheduledArrival", arrTime.toString());
+            flightBody.put("cruisingAltitudeM", spec.cruisingAltitudeM());
+            flightBody.put("feasibilityOverride",
+                    "FORESIGHT_4D_DEMO: Authorized controlled 4D converging traffic scenario");
+            flightBody.put("notes", "4D Foresight live conflict demonstration flight");
+            flightBody.put("waypoints", waypointPayloads);
+
+            FlightClientVm created = restClient.post()
+                    .uri(serviceUrlConfig.getFlightUrl() + "/api/v1/flights")
+                    .headers(systemAuthHeaders())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(flightBody)
+                    .retrieve()
+                    .body(FlightClientVm.class);
+            if (created == null || created.id() == null || created.id().isBlank()) {
+                return Optional.empty();
+            }
+
+            String flightId = created.id();
+            restClient.post()
+                    .uri(serviceUrlConfig.getFlightUrl() + "/api/v1/flights/{id}/authorize", flightId)
+                    .headers(systemAuthHeaders())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .retrieve()
+                    .toBodilessEntity();
+
+            String sessionId = null;
+            try {
+                Map<String, Object> simBody = new LinkedHashMap<>();
+                simBody.put("flightId", flightId);
+                simBody.put("speed", spec.speedMps());
+                simBody.put("timeScale", 1.0);
+                simBody.put("initialBattery", 100.0);
+                simBody.put("tickRate", 1.0);
+
+                SimulationSessionClientVm sim = restClient.post()
+                        .uri(serviceUrlConfig.getSimulationUrl() + "/api/v1/simulation/sessions")
+                        .headers(systemAuthHeaders())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body(simBody)
+                        .retrieve()
+                        .body(SimulationSessionClientVm.class);
+                if (sim != null) {
+                    sessionId = sim.id();
+                }
+            } catch (Exception simEx) {
+                log.debug("Direct simulation session bootstrap for demo flight {} fell back to active lookup: {}",
+                        flightId, simEx.getMessage());
+                sessionId = findActiveSimulationSessionId(flightId);
+            }
+
+            log.info("Launched real 4D Foresight demo flight {} (id={}, drone={}, simSession={})",
+                    created.flightNumber(), flightId, droneId, sessionId);
+            return Optional.of(new LaunchedDemoFlightVm(
+                    flightId,
+                    created.flightNumber() != null ? created.flightNumber() : flightNumber,
+                    droneId,
+                    spec.departureHubId(),
+                    sessionId));
+        } catch (Exception ex) {
+            log.error("Failed to create and launch 4D Foresight demo flight {}: {}",
+                    spec.flightNumberPrefix(), ex.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    @Override
+    public boolean sendDroneCommand(
+            String droneId,
+            String flightId,
+            String commandType,
+            int priority,
+            Map<String, Object> parameters) {
+        if (droneId == null || droneId.isBlank() || commandType == null || commandType.isBlank()) {
+            return false;
+        }
+        try {
+            String paramsJson = parameters != null && !parameters.isEmpty()
+                    ? objectMapper.writeValueAsString(parameters)
+                    : "{}";
+            Map<String, Object> cmdBody = new LinkedHashMap<>();
+            cmdBody.put("commandType", commandType.trim().toUpperCase(Locale.ROOT));
+            if (flightId != null && !flightId.isBlank()) {
+                cmdBody.put("flightId", flightId.trim());
+            }
+            cmdBody.put("priority", priority);
+            cmdBody.put("parameters", paramsJson);
+
+            restClient.post()
+                    .uri(serviceUrlConfig.getDroneUrl() + "/api/v1/drones/{droneId}/commands", droneId.trim())
+                    .headers(systemAuthHeaders())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(cmdBody)
+                    .retrieve()
+                    .toBodilessEntity();
+            log.info("Dispatched Foresight resolution C2 command {} to drone {} (flight={})",
+                    commandType, droneId, flightId);
+            return true;
+        } catch (Exception ex) {
+            log.warn("Failed to send C2 command {} to drone {}: {}", commandType, droneId, ex.getMessage());
+            return false;
+        }
+    }
+
+    @Override
+    public void resolveConflictsForFlight(String flightId, String strategy, Map<String, Object> actions) {
+        if (flightId == null || flightId.isBlank()) {
+            return;
+        }
+        String cleanFlightId = flightId.trim();
+        String resolvedStrategy = (strategy != null && !strategy.isBlank()) ? strategy.trim() : "auto_cleared";
+        try {
+            List<ConflictClientVm> activeConflicts = getActiveConflicts();
+            for (ConflictClientVm c : activeConflicts) {
+                if (c != null && c.id() != null
+                        && (cleanFlightId.equals(c.primaryFlightId())
+                                || cleanFlightId.equals(c.secondaryFlightId()))) {
+                    Map<String, Object> body = new LinkedHashMap<>();
+                    body.put("strategy", "auto_cleared");
+                    Map<String, Object> actionMeta = new LinkedHashMap<>();
+                    actionMeta.put("appliedForesightStrategy", resolvedStrategy);
+                    if (actions != null) {
+                        actionMeta.putAll(actions);
+                    }
+                    body.put("actions", actionMeta);
+                    try {
+                        restClient.post()
+                                .uri(serviceUrlConfig.getConflictUrl() + "/api/v1/conflicts/{id}/resolve", c.id())
+                                .headers(systemAuthHeaders())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .body(body)
+                                .retrieve()
+                                .toBodilessEntity();
+                    } catch (Exception inner) {
+                        log.debug("Could not resolve tactical conflict {}: {}", c.id(), inner.getMessage());
+                    }
+                }
+            }
+        } catch (Exception ex) {
+            log.debug("Failed to scan conflicts for flight {}: {}", cleanFlightId, ex.getMessage());
+        }
+    }
+
+    @Override
+    public void cleanupDemoScenario(
+            Collection<String> trackedFlightIds,
+            Map<String, String> trackedDroneHubs) {
+        Set<String> targetFlightIds = new LinkedHashSet<>();
+        if (trackedFlightIds != null) {
+            for (String fid : trackedFlightIds) {
+                if (fid != null && !fid.isBlank()) {
+                    targetFlightIds.add(fid.trim());
+                }
+            }
+        }
+
+        Map<String, String> targetDrones = new LinkedHashMap<>();
+        if (trackedDroneHubs != null) {
+            targetDrones.putAll(trackedDroneHubs);
+        }
+
+        for (String status : List.of("active", "diverted", "authorized", "scheduled")) {
+            for (FlightClientVm f : getFlights(status, null)) {
+                if (f != null && f.id() != null && f.flightNumber() != null
+                        && f.flightNumber().toUpperCase(Locale.ROOT).startsWith("FL-DEMO-")) {
+                    targetFlightIds.add(f.id());
+                    if (f.droneId() != null && f.departureHubId() != null) {
+                        targetDrones.putIfAbsent(f.droneId(), f.departureHubId());
+                    }
+                }
+            }
+        }
+
+        for (DroneClientVm d : searchDrones("VN-DEMO-FS")) {
+            if (d != null && d.id() != null && d.registrationNumber() != null
+                    && d.registrationNumber().toUpperCase(Locale.ROOT).startsWith("VN-DEMO-FS")) {
+                String hubId = d.homeHubId() != null ? d.homeHubId() : d.currentHubId();
+                if (hubId != null && !hubId.isBlank()) {
+                    targetDrones.putIfAbsent(d.id(), hubId);
+                }
+            }
+        }
+
+        for (String flightId : targetFlightIds) {
+            stopSimulationSessionsByFlight(flightId);
+            abortFlightIfNonTerminal(flightId);
+        }
+
+        stopSimulationSessionsByDrones(targetDrones.keySet());
+
+        for (Map.Entry<String, String> entry : targetDrones.entrySet()) {
+            resetDemoDroneToHub(entry.getKey(), entry.getValue());
+        }
+
+        for (String flightId : targetFlightIds) {
+            resolveConflictsForFlight(flightId, "auto_cleared", Map.of("reason", "4D Foresight demo reset"));
+        }
+
+        resolveAlertsForDemoTargets(targetFlightIds, targetDrones.keySet());
+    }
+
+    private String ensureDemoDrone(String registrationNumber, String hubId) {
+        List<DroneClientVm> matches = searchDrones(registrationNumber);
+        for (DroneClientVm existing : matches) {
+            if (existing != null && existing.id() != null
+                    && registrationNumber.equalsIgnoreCase(existing.registrationNumber())) {
+                stopSimulationSessionsByDrones(Set.of(existing.id()));
+                cancelNonTerminalFlightsByDrone(existing.id());
+                resetDemoDroneToHub(existing.id(), hubId);
+                return existing.id();
+            }
+        }
+
+        String ownerId = resolveActiveOwnerId();
+        Map<String, Object> createBody = new LinkedHashMap<>();
+        createBody.put("registrationNumber", registrationNumber);
+        createBody.put("manufacturer", "DJI");
+        createBody.put("model", "Matrice 350 RTK");
+        createBody.put("ownerId", ownerId);
+        createBody.put("homeHubId", hubId);
+        createBody.put("currentHubId", hubId);
+        createBody.put("batteryCapacityWh", 588.0);
+        createBody.put("maxPayload", 2.7);
+        createBody.put("currentBatteryPct", 100.0);
+        createBody.put("hoverPowerW", 340.0);
+        createBody.put("cruisePowerW", 275.0);
+        createBody.put("cruiseSpeedMs", 16.0);
+        createBody.put("batteryHealthPct", 99.0);
+        createBody.put("windToleranceMs", 12.0);
+        createBody.put("maxFlightTimeMin", 55);
+        createBody.put("maxRangeM", 25000.0);
+
+        try {
+            DroneClientVm created = restClient.post()
+                    .uri(serviceUrlConfig.getDroneUrl() + "/api/v1/drones")
+                    .headers(systemAuthHeaders())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(createBody)
+                    .retrieve()
+                    .body(DroneClientVm.class);
+            if (created != null && created.id() != null && !created.id().isBlank()) {
+                return created.id();
+            }
+        } catch (Exception ex) {
+            log.debug("Initial POST /drones for {} encountered {}, re-checking registry",
+                    registrationNumber, ex.getMessage());
+        }
+
+        for (DroneClientVm retryMatch : searchDrones(registrationNumber)) {
+            if (retryMatch != null && retryMatch.id() != null
+                    && registrationNumber.equalsIgnoreCase(retryMatch.registrationNumber())) {
+                resetDemoDroneToHub(retryMatch.id(), hubId);
+                return retryMatch.id();
+            }
+        }
+        return null;
+    }
+
+    private String resolveActiveOwnerId() {
+        for (DroneClientVm d : getAllDrones()) {
+            if (d != null && d.ownerId() != null && !d.ownerId().isBlank()) {
+                return d.ownerId();
+            }
+        }
+        return DEFAULT_DEMO_OWNER_ID;
+    }
+
+    private List<DroneClientVm> searchDrones(String search) {
+        try {
+            DroneListClientVm res = restClient.get()
+                    .uri(serviceUrlConfig.getDroneUrl() + "/api/v1/drones?limit=20&search={search}", search)
+                    .headers(systemAuthHeaders())
+                    .retrieve()
+                    .body(DroneListClientVm.class);
+            return res != null && res.items() != null ? res.items() : Collections.emptyList();
+        } catch (Exception ex) {
+            return Collections.emptyList();
+        }
+    }
+
+    private void cancelNonTerminalFlightsByDrone(String droneId) {
+        try {
+            FlightListClientVm res = restClient.get()
+                    .uri(serviceUrlConfig.getFlightUrl() + "/api/v1/flights?limit=20&droneId={droneId}", droneId)
+                    .headers(systemAuthHeaders())
+                    .retrieve()
+                    .body(FlightListClientVm.class);
+            if (res == null || res.items() == null) {
+                return;
+            }
+            for (FlightClientVm f : res.items()) {
+                if (f != null && f.id() != null) {
+                    stopSimulationSessionsByFlight(f.id());
+                    abortFlightIfNonTerminal(f.id());
+                }
+            }
+        } catch (Exception ex) {
+            log.debug("Could not clean up flights for demo drone {}: {}", droneId, ex.getMessage());
+        }
+    }
+
+    private String findActiveSimulationSessionId(String flightId) {
+        try {
+            SimulationSessionListClientVm list = restClient.get()
+                    .uri(serviceUrlConfig.getSimulationUrl()
+                            + "/api/v1/simulation/sessions?limit=5&flightId={flightId}", flightId)
+                    .headers(systemAuthHeaders())
+                    .retrieve()
+                    .body(SimulationSessionListClientVm.class);
+            if (list != null && list.items() != null) {
+                for (SimulationSessionClientVm s : list.items()) {
+                    if (s != null && s.id() != null
+                            && ("running".equalsIgnoreCase(s.status()) || "paused".equalsIgnoreCase(s.status()))) {
+                        return s.id();
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
+    private void stopSimulationSessionsByFlight(String flightId) {
+        try {
+            SimulationSessionListClientVm list = restClient.get()
+                    .uri(serviceUrlConfig.getSimulationUrl()
+                            + "/api/v1/simulation/sessions?limit=10&flightId={flightId}", flightId)
+                    .headers(systemAuthHeaders())
+                    .retrieve()
+                    .body(SimulationSessionListClientVm.class);
+            if (list == null || list.items() == null) {
+                return;
+            }
+            for (SimulationSessionClientVm s : list.items()) {
+                if (s != null && s.id() != null
+                        && ("running".equalsIgnoreCase(s.status()) || "paused".equalsIgnoreCase(s.status()))) {
+                    try {
+                        restClient.post()
+                                .uri(serviceUrlConfig.getSimulationUrl()
+                                        + "/api/v1/simulation/sessions/{id}/stop", s.id())
+                                .headers(systemAuthHeaders())
+                                .retrieve()
+                                .toBodilessEntity();
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+        } catch (Exception ex) {
+            log.debug("Could not stop simulation sessions for flight {}: {}", flightId, ex.getMessage());
+        }
+    }
+
+    private void stopSimulationSessionsByDrones(Set<String> droneIds) {
+        if (droneIds == null || droneIds.isEmpty()) {
+            return;
+        }
+        try {
+            List<SimulationSessionClientVm> active = restClient.get()
+                    .uri(serviceUrlConfig.getSimulationUrl() + "/api/v1/simulation/sessions/active")
+                    .headers(systemAuthHeaders())
+                    .retrieve()
+                    .body(new ParameterizedTypeReference<List<SimulationSessionClientVm>>() {
+                    });
+            if (active == null) {
+                return;
+            }
+            for (SimulationSessionClientVm s : active) {
+                if (s != null && s.id() != null && s.droneId() != null && droneIds.contains(s.droneId())) {
+                    try {
+                        restClient.post()
+                                .uri(serviceUrlConfig.getSimulationUrl()
+                                        + "/api/v1/simulation/sessions/{id}/stop", s.id())
+                                .headers(systemAuthHeaders())
+                                .retrieve()
+                                .toBodilessEntity();
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void abortFlightIfNonTerminal(String flightId) {
+        try {
+            Optional<FlightClientVm> flightOpt = getFlightById(flightId);
+            if (flightOpt.isEmpty()) {
+                return;
+            }
+            String st = flightOpt.get().status();
+            if (st != null) {
+                String lower = st.trim().toLowerCase(Locale.ROOT);
+                if ("completed".equals(lower) || "cancelled".equals(lower) || "emergency_landing".equals(lower)) {
+                    return;
+                }
+            }
+            restClient.post()
+                    .uri(serviceUrlConfig.getFlightUrl() + "/api/v1/flights/{id}/abort", flightId)
+                    .headers(systemAuthHeaders())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(Map.of("reason", "4D Foresight demo scenario reset"))
+                    .retrieve()
+                    .toBodilessEntity();
+        } catch (Exception ex) {
+            log.debug("Could not abort demo flight {}: {}", flightId, ex.getMessage());
+        }
+    }
+
+    private void resetDemoDroneToHub(String droneId, String hubId) {
+        if (droneId == null || droneId.isBlank()) {
+            return;
+        }
+        try {
+            restClient.put()
+                    .uri(serviceUrlConfig.getDroneUrl() + "/api/v1/drones/{id}", droneId)
+                    .headers(systemAuthHeaders())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(Map.of("status", "available", "currentBatteryPct", 100.0))
+                    .retrieve()
+                    .toBodilessEntity();
+
+            if (hubId != null && !hubId.isBlank()) {
+                Map<String, Object> hubReset = new LinkedHashMap<>();
+                hubReset.put("homeHubId", hubId);
+                hubReset.put("currentHubId", hubId);
+                hubReset.put("status", "available");
+                hubReset.put("currentBatteryPct", 100.0);
+                restClient.put()
+                        .uri(serviceUrlConfig.getDroneUrl() + "/api/v1/drones/{id}", droneId)
+                        .headers(systemAuthHeaders())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body(hubReset)
+                        .retrieve()
+                        .toBodilessEntity();
+            }
+        } catch (Exception ex) {
+            log.debug("Could not reset demo drone {} to hub {}: {}", droneId, hubId, ex.getMessage());
+        }
+    }
+
+    private void resolveAlertsForDemoTargets(Set<String> flightIds, Set<String> droneIds) {
+        if ((flightIds == null || flightIds.isEmpty()) && (droneIds == null || droneIds.isEmpty())) {
+            return;
+        }
+        try {
+            List<AlertClientVm> activeAlerts = restClient.get()
+                    .uri(serviceUrlConfig.getAlertUrl() + "/api/v1/alerts/active")
+                    .headers(systemAuthHeaders())
+                    .retrieve()
+                    .body(new ParameterizedTypeReference<List<AlertClientVm>>() {
+                    });
+            if (activeAlerts == null) {
+                return;
+            }
+            for (AlertClientVm alert : activeAlerts) {
+                if (alert == null || alert.id() == null) {
+                    continue;
+                }
+                boolean matchesFlight = flightIds != null && alert.flightId() != null
+                        && flightIds.contains(alert.flightId());
+                boolean matchesDrone = droneIds != null && alert.droneId() != null
+                        && droneIds.contains(alert.droneId());
+                if (matchesFlight || matchesDrone) {
+                    try {
+                        restClient.post()
+                                .uri(serviceUrlConfig.getAlertUrl() + "/api/v1/alerts/{id}/resolve", alert.id())
+                                .headers(systemAuthHeaders())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .body(Map.of("resolutionNotes", "4D Foresight demo scenario reset"))
+                                .retrieve()
+                                .toBodilessEntity();
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+        } catch (Exception ex) {
+            log.debug("Could not resolve demo alerts: {}", ex.getMessage());
         }
     }
 }

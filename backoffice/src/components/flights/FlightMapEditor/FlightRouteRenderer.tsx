@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import type { CustomDataSource } from "cesium";
 import {
     useCesium,
     getCesium,
@@ -9,10 +10,14 @@ import {
     createTacticalLabel,
     addAltitudeDropLine,
     addRouteCurtainWall,
+    raiseMarkerDataSource,
 } from "@/components/map";
+import { buildTwoPhaseHubRouteEntries } from "@/components/map/altitude-profile/computeProfileGeometry";
 import { calculateDistance } from "@/utils";
 import type { Hub } from "@/types";
 import type { FlightWaypoint } from "../useFlightRoute";
+
+const FLIGHT_MARKER_DATASOURCE_NAME = "utm-flight-route-markers";
 
 interface FlightRouteRendererProps {
     departureHub: Hub | null;
@@ -41,6 +46,9 @@ export function FlightRouteRenderer({
 }: FlightRouteRendererProps) {
     const { viewer, isLoaded } = useCesium();
     const entityIdsRef = useRef<string[]>([]);
+    const markerDataSourceRef = useRef<CustomDataSource | null>(null);
+    const markerDataSourcePromiseRef = useRef<Promise<CustomDataSource | null> | null>(null);
+    const mountTokenRef = useRef<{ active: boolean }>({ active: false });
     const [sceneRevision, setSceneRevision] = useState(0);
 
     useEffect(() => {
@@ -55,12 +63,79 @@ export function FlightRouteRenderer({
 
     useEffect(() => {
         if (!viewer || !isLoaded || viewer.isDestroyed()) return;
+        const token = { active: true };
+        mountTokenRef.current = token;
+
+        return () => {
+            token.active = false;
+            markerDataSourcePromiseRef.current = null;
+            const ds = markerDataSourceRef.current;
+            markerDataSourceRef.current = null;
+            if (ds && !viewer.isDestroyed() && viewer.dataSources.contains(ds)) {
+                viewer.dataSources.remove(ds, true);
+                viewer.scene.requestRender();
+            }
+        };
+    }, [viewer, isLoaded]);
+
+    useEffect(() => {
+        if (!viewer || !isLoaded || viewer.isDestroyed()) return;
 
         let cancelled = false;
+
+        async function ensureMarkerDataSource(
+            Cesium: typeof import("cesium")
+        ): Promise<CustomDataSource | null> {
+            if (!viewer || viewer.isDestroyed()) return null;
+            if (
+                markerDataSourceRef.current &&
+                viewer.dataSources.contains(markerDataSourceRef.current)
+            ) {
+                return markerDataSourceRef.current;
+            }
+            if (markerDataSourcePromiseRef.current) {
+                return markerDataSourcePromiseRef.current;
+            }
+
+            const token = mountTokenRef.current;
+            const pending = (async () => {
+                const ds = new Cesium.CustomDataSource(FLIGHT_MARKER_DATASOURCE_NAME);
+                await viewer.dataSources.add(ds);
+                if (viewer.isDestroyed()) {
+                    return null;
+                }
+                if (
+                    !token.active ||
+                    mountTokenRef.current !== token ||
+                    markerDataSourceRef.current
+                ) {
+                    if (viewer.dataSources.contains(ds)) {
+                        viewer.dataSources.remove(ds, true);
+                    }
+                    return token.active && mountTokenRef.current === token
+                        ? markerDataSourceRef.current
+                        : null;
+                }
+                markerDataSourceRef.current = ds;
+                return ds;
+            })();
+
+            markerDataSourcePromiseRef.current = pending;
+            try {
+                return await pending;
+            } finally {
+                if (markerDataSourcePromiseRef.current === pending) {
+                    markerDataSourcePromiseRef.current = null;
+                }
+            }
+        }
 
         async function renderRoute() {
             const Cesium = await getCesium();
             if (!viewer || viewer.isDestroyed() || cancelled) return;
+
+            const markerDs = await ensureMarkerDataSource(Cesium);
+            if (!viewer || viewer.isDestroyed() || cancelled || !markerDs) return;
 
             entityIdsRef.current.forEach((id) => {
                 const entity = viewer.entities.getById(id);
@@ -77,27 +152,12 @@ export function FlightRouteRenderer({
                 departureHub?.location?.latitude !== undefined &&
                 departureHub?.location?.longitude !== undefined
             ) {
-                const depAlt = departureHub.altitudeMsl ?? 10;
-                const pos = Cesium.Cartesian3.fromDegrees(
+                depPos = Cesium.Cartesian3.fromDegrees(
                     departureHub.location.longitude,
                     departureHub.location.latitude,
-                    depAlt
+                    0
                 );
-                depPos = pos;
-                routePositions.push(pos);
-                routeCoordList.push({
-                    lng: departureHub.location.longitude,
-                    lat: departureHub.location.latitude,
-                    alt: depAlt,
-                });
             }
-
-            waypoints.forEach((wp) => {
-                const alt = wp.altitude ?? cruisingAltitude;
-                const pos = Cesium.Cartesian3.fromDegrees(wp.longitude, wp.latitude, alt);
-                routePositions.push(pos);
-                routeCoordList.push({ lng: wp.longitude, lat: wp.latitude, alt });
-            });
 
             let arrPos: import("cesium").Cartesian3 | null = null;
             if (
@@ -105,23 +165,52 @@ export function FlightRouteRenderer({
                 arrivalHub?.location?.longitude !== undefined &&
                 arrivalHub.id !== departureHub?.id
             ) {
-                const arrAlt = arrivalHub.altitudeMsl ?? 10;
-                const pos = Cesium.Cartesian3.fromDegrees(
+                arrPos = Cesium.Cartesian3.fromDegrees(
                     arrivalHub.location.longitude,
                     arrivalHub.location.latitude,
-                    arrAlt
+                    0
                 );
-                arrPos = pos;
-                routePositions.push(pos);
-                routeCoordList.push({
-                    lng: arrivalHub.location.longitude,
-                    lat: arrivalHub.location.latitude,
-                    alt: arrAlt,
-                });
             }
 
+            const is3D = viewer.scene.mode === Cesium.SceneMode.SCENE3D;
+            const twoPhaseEntries = buildTwoPhaseHubRouteEntries({
+                waypoints,
+                departureHub,
+                arrivalHub,
+                cruisingAltitudeM: cruisingAltitude,
+            });
+
+            twoPhaseEntries.forEach((entry, idx) => {
+                const { longitude, latitude, altitude, id } = entry.point;
+                const prev = routeCoordList[routeCoordList.length - 1];
+                const sameHorizontal =
+                    prev &&
+                    Math.abs(prev.lng - longitude) < 1e-6 &&
+                    Math.abs(prev.lat - latitude) < 1e-6;
+
+                if (!is3D && sameHorizontal) {
+                    prev.alt = Math.max(prev.alt, altitude);
+                } else if (!is3D || !sameHorizontal || Math.abs(prev.alt - altitude) >= 0.5) {
+                    routePositions.push(
+                        Cesium.Cartesian3.fromDegrees(longitude, latitude, is3D ? altitude : 5)
+                    );
+                    routeCoordList.push({ lng: longitude, lat: latitude, alt: altitude });
+                }
+
+                if (entry.isTransitionPoint && altitude > 0) {
+                    const transDropId = addAltitudeDropLine(Cesium, viewer, {
+                        id: `drop-transition-${id || idx}`,
+                        lng: longitude,
+                        lat: latitude,
+                        altitudeM: altitude,
+                        colorCss: "#06b6d4",
+                        alpha: 0.28,
+                    });
+                    if (transDropId) newEntityIds.push(transDropId);
+                }
+            });
+
             if (routePositions.length >= 2) {
-                const is3D = viewer.scene.mode === Cesium.SceneMode.SCENE3D;
                 const routeArcType = is3D ? Cesium.ArcType.NONE : Cesium.ArcType.GEODESIC;
                 const lineId = "flight-planned-corridor";
                 viewer.entities.add({
@@ -132,7 +221,7 @@ export function FlightRouteRenderer({
                         width: 3.6,
                         material: new Cesium.PolylineOutlineMaterialProperty({
                             color: Cesium.Color.fromCssColorString("#06b6d4"),
-                            outlineColor: Cesium.Color.fromCssColorString("#071328").withAlpha(0.8),
+                            outlineColor: Cesium.Color.fromCssColorString("#071328"),
                             outlineWidth: 1.2,
                         }),
                         clampToGround: false,
@@ -180,106 +269,114 @@ export function FlightRouteRenderer({
                 if (curtainId) newEntityIds.push(curtainId);
             }
 
-            if (depPos && departureHub) {
-                const depId = "flight-dep-hub";
-                const isSameHub = arrivalHub?.id === departureHub.id;
-                viewer.entities.add({
-                    id: depId,
-                    position: depPos,
-                    billboard: {
-                        image: getHubIconUri(
-                            isSameHub ? "#06b6d4" : "#10b981",
-                            false,
-                            isSameHub ? "default" : "departure"
-                        ),
-                        width: 32,
-                        height: 32,
-                        eyeOffset: new Cesium.Cartesian3(0, 0, -20),
-                        disableDepthTestDistance: Number.POSITIVE_INFINITY,
-                    },
-                    label: createTacticalLabel(Cesium, {
-                        text: isSameHub
-                            ? `HUB: ${departureHub.code || departureHub.name}`
-                            : `DEP: ${departureHub.code || departureHub.name}`,
-                        variant: "hub",
-                        accentColor: isSameHub ? "#06b6d4" : "#10b981",
-                        pixelOffset: new Cesium.Cartesian2(0, -22),
-                    }),
-                });
-                newEntityIds.push(depId);
-            }
+            markerDs.entities.suspendEvents();
+            try {
+                markerDs.entities.removeAll();
 
-            if (arrPos && arrivalHub && arrivalHub.id !== departureHub?.id) {
-                const arrId = "flight-arr-hub";
-                viewer.entities.add({
-                    id: arrId,
-                    position: arrPos,
-                    billboard: {
-                        image: getHubIconUri("#06b6d4", false, "arrival"),
-                        width: 32,
-                        height: 32,
-                        eyeOffset: new Cesium.Cartesian3(0, 0, -20),
-                        disableDepthTestDistance: Number.POSITIVE_INFINITY,
-                    },
-                    label: createTacticalLabel(Cesium, {
-                        text: `ARR: ${arrivalHub.code || arrivalHub.name}`,
-                        variant: "hub",
-                        accentColor: "#06b6d4",
-                        pixelOffset: new Cesium.Cartesian2(0, -22),
-                    }),
-                });
-                newEntityIds.push(arrId);
-            }
-
-            waypoints.forEach((wp, index) => {
-                const isSelected =
-                    selectedWaypointId === wp.id ||
-                    selectedWaypointId === wp.tempId ||
-                    selectedWaypointId === `wp-${wp.id}`;
-
-                if (
-                    !isSelected &&
-                    (isCoincidentWithHub(wp, departureHub) || isCoincidentWithHub(wp, arrivalHub))
-                ) {
-                    return;
+                if (depPos && departureHub) {
+                    const depId = "flight-dep-hub";
+                    const isSameHub = arrivalHub?.id === departureHub.id;
+                    markerDs.entities.add({
+                        id: depId,
+                        position: depPos,
+                        billboard: {
+                            image: getHubIconUri(
+                                isSameHub ? "#06b6d4" : "#10b981",
+                                false,
+                                isSameHub ? "default" : "departure"
+                            ),
+                            width: 32,
+                            height: 32,
+                            eyeOffset: new Cesium.Cartesian3(0, 0, -25),
+                            disableDepthTestDistance: Number.POSITIVE_INFINITY,
+                        },
+                        label: createTacticalLabel(Cesium, {
+                            text: isSameHub
+                                ? `HUB: ${departureHub.code || departureHub.name}`
+                                : `DEP: ${departureHub.code || departureHub.name}`,
+                            variant: "hub",
+                            accentColor: isSameHub ? "#06b6d4" : "#10b981",
+                            pixelOffset: new Cesium.Cartesian2(0, -22),
+                            eyeOffset: new Cesium.Cartesian3(0, 0, -25),
+                        }),
+                    });
                 }
 
-                const alt = wp.altitude ?? cruisingAltitude;
-                const pos = Cesium.Cartesian3.fromDegrees(wp.longitude, wp.latitude, alt);
-                const wpId = `flight-wp-${wp.id || wp.tempId || index}`;
+                if (arrPos && arrivalHub && arrivalHub.id !== departureHub?.id) {
+                    const arrId = "flight-arr-hub";
+                    markerDs.entities.add({
+                        id: arrId,
+                        position: arrPos,
+                        billboard: {
+                            image: getHubIconUri("#06b6d4", false, "arrival"),
+                            width: 32,
+                            height: 32,
+                            eyeOffset: new Cesium.Cartesian3(0, 0, -25),
+                            disableDepthTestDistance: Number.POSITIVE_INFINITY,
+                        },
+                        label: createTacticalLabel(Cesium, {
+                            text: `ARR: ${arrivalHub.code || arrivalHub.name}`,
+                            variant: "hub",
+                            accentColor: "#06b6d4",
+                            pixelOffset: new Cesium.Cartesian2(0, -22),
+                            eyeOffset: new Cesium.Cartesian3(0, 0, -25),
+                        }),
+                    });
+                }
 
-                viewer.entities.add({
-                    id: wpId,
-                    position: pos,
-                    billboard: {
-                        image: getWaypointIconUri(wp.sequence ?? index + 1, isSelected),
-                        width: isSelected ? 32 : 26,
-                        height: isSelected ? 32 : 26,
-                        verticalOrigin: Cesium.VerticalOrigin.CENTER,
-                        eyeOffset: new Cesium.Cartesian3(0, 0, -20),
-                        disableDepthTestDistance: Number.POSITIVE_INFINITY,
-                    },
-                    label: createTacticalLabel(Cesium, {
-                        text: `WP${wp.sequence ?? index + 1} (${alt}m)`,
-                        isSelected,
-                        accentColor: "#00e5ff",
-                        pixelOffset: new Cesium.Cartesian2(0, isSelected ? -22 : -18),
-                        eyeOffset: new Cesium.Cartesian3(0, 0, -20),
-                    }),
+                waypoints.forEach((wp, index) => {
+                    const isSelected =
+                        selectedWaypointId === wp.id ||
+                        selectedWaypointId === wp.tempId ||
+                        selectedWaypointId === `wp-${wp.id}`;
+
+                    if (
+                        !isSelected &&
+                        (isCoincidentWithHub(wp, departureHub) ||
+                            isCoincidentWithHub(wp, arrivalHub))
+                    ) {
+                        return;
+                    }
+
+                    const alt = wp.altitude ?? cruisingAltitude;
+                    const pos = Cesium.Cartesian3.fromDegrees(wp.longitude, wp.latitude, alt);
+                    const wpId = `flight-wp-${wp.id || wp.tempId || index}`;
+
+                    markerDs.entities.add({
+                        id: wpId,
+                        position: pos,
+                        billboard: {
+                            image: getWaypointIconUri(wp.sequence ?? index + 1, isSelected),
+                            width: isSelected ? 32 : 26,
+                            height: isSelected ? 32 : 26,
+                            verticalOrigin: Cesium.VerticalOrigin.CENTER,
+                            eyeOffset: new Cesium.Cartesian3(0, 0, -25),
+                            disableDepthTestDistance: Number.POSITIVE_INFINITY,
+                        },
+                        label: createTacticalLabel(Cesium, {
+                            text: `WP${wp.sequence ?? index + 1} (${alt}m)`,
+                            isSelected,
+                            accentColor: "#00e5ff",
+                            pixelOffset: new Cesium.Cartesian2(0, isSelected ? -22 : -18),
+                            eyeOffset: new Cesium.Cartesian3(0, 0, -25),
+                        }),
+                    });
+
+                    const dropId = addAltitudeDropLine(Cesium, viewer, {
+                        id: `drop-${wpId}`,
+                        lng: wp.longitude,
+                        lat: wp.latitude,
+                        altitudeM: alt,
+                        colorCss: isSelected ? "#00e5ff" : "#38bdf8",
+                        alpha: isSelected ? 0.65 : 0.42,
+                    });
+                    if (dropId) newEntityIds.push(dropId);
                 });
-                newEntityIds.push(wpId);
+            } finally {
+                markerDs.entities.resumeEvents();
+            }
 
-                const dropId = addAltitudeDropLine(Cesium, viewer, {
-                    id: `drop-${wpId}`,
-                    lng: wp.longitude,
-                    lat: wp.latitude,
-                    altitudeM: alt,
-                    colorCss: isSelected ? "#00e5ff" : "#38bdf8",
-                    alpha: isSelected ? 0.65 : 0.42,
-                });
-                if (dropId) newEntityIds.push(dropId);
-            });
-
+            raiseMarkerDataSource(viewer, markerDs);
             entityIdsRef.current = newEntityIds;
             viewer.scene.requestRender();
         }
@@ -293,6 +390,9 @@ export function FlightRouteRenderer({
                     const entity = viewer.entities.getById(id);
                     if (entity) viewer.entities.remove(entity);
                 });
+                if (markerDataSourceRef.current) {
+                    markerDataSourceRef.current.entities.removeAll();
+                }
                 viewer.scene.requestRender();
             }
             entityIdsRef.current = [];

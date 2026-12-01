@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { useMutation } from "@tanstack/react-query";
-import { X, Loader2, ShieldAlert, CheckCircle2, Eye, RefreshCw } from "lucide-react";
+import { X, Loader2, ShieldAlert, ShieldCheck, CheckCircle2, Eye, RefreshCw } from "lucide-react";
 import { intelligenceService } from "@/services";
 import type {
     ForesightPredictedConflict,
@@ -15,6 +15,7 @@ interface AirTrafficDirectorPanelProps {
     conflict: ForesightPredictedConflict;
     horizonSec: number;
     onPreviewSimulated: (sim: ForesightPrediction) => void;
+    onAppliedResolution: (updated: ForesightPrediction) => void;
     onClose: () => void;
 }
 
@@ -22,10 +23,21 @@ export function AirTrafficDirectorPanel({
     conflict,
     horizonSec,
     onPreviewSimulated,
+    onAppliedResolution,
     onClose,
 }: AirTrafficDirectorPanelProps) {
     const t = useTranslations("foresight");
     const tCommon = useTranslations("common");
+    const [applyingIndex, setApplyingIndex] = useState<number | null>(null);
+    const [previewingIndex, setPreviewingIndex] = useState<number | null>(null);
+    const [statusNoteState, setStatusNoteState] = useState<{
+        conflictId: string | undefined;
+        message: string;
+    } | null>(null);
+    const statusNote =
+        statusNoteState !== null && statusNoteState.conflictId === conflict.id
+            ? statusNoteState.message
+            : null;
 
     const adviseMutation = useMutation({
         mutationFn: () => intelligenceService.adviseForesight({ conflict }),
@@ -33,7 +45,7 @@ export function AirTrafficDirectorPanel({
     });
 
     const simulateMutation = useMutation({
-        mutationFn: (option: ForesightResolutionOption) =>
+        mutationFn: ({ option }: { option: ForesightResolutionOption; idx: number }) =>
             intelligenceService.simulateResolution({
                 maneuvers: [
                     {
@@ -48,8 +60,56 @@ export function AirTrafficDirectorPanel({
                 step: 10,
             }),
         meta: { defaultErrorMessage: t("director.simulateFailed") },
+        onMutate: ({ idx }) => {
+            setPreviewingIndex(idx);
+            setStatusNoteState(null);
+        },
         onSuccess: (sim) => {
             onPreviewSimulated(sim);
+        },
+        onSettled: () => {
+            setPreviewingIndex(null);
+        },
+    });
+
+    const applyMutation = useMutation({
+        mutationFn: ({ option }: { option: ForesightResolutionOption; idx: number }) =>
+            intelligenceService.applyForesightResolution({
+                maneuver: {
+                    objectId: option.objectId ?? conflict.primary?.id,
+                    kind: option.kind,
+                    delaySec: option.delaySec,
+                    altitudeDeltaM: option.altitudeDeltaM,
+                    lateralOffsetM: option.lateralOffsetM,
+                },
+                conflictId: conflict.id,
+                horizon: horizonSec,
+                step: 10,
+            }),
+        meta: { defaultErrorMessage: t("director.applyFailed") },
+        onMutate: ({ idx }) => {
+            setApplyingIndex(idx);
+            setStatusNoteState(null);
+        },
+        onSuccess: (updated) => {
+            const remaining = updated.predictedConflicts ?? [];
+            onAppliedResolution(updated);
+            if (remaining.length > 0) {
+                const sep = Math.round(remaining[0]?.minSeparationM ?? 0);
+                setStatusNoteState({
+                    conflictId: conflict.id,
+                    message: t("director.appliedRemainingNote", { sep }),
+                });
+            }
+        },
+        onError: () => {
+            setStatusNoteState({
+                conflictId: conflict.id,
+                message: t("director.applyFailed"),
+            });
+        },
+        onSettled: () => {
+            setApplyingIndex(null);
         },
     });
 
@@ -59,9 +119,10 @@ export function AirTrafficDirectorPanel({
     }, [conflict.id, adviseTrigger]);
 
     const advice = adviseMutation.data;
+    const isMutating = simulateMutation.isPending || applyMutation.isPending;
 
     return (
-        <div className="absolute top-16 right-4 z-30 w-[340px] max-w-[calc(100%-2rem)] max-h-[calc(100%-7.5rem)] chamfer-sm bg-slate-900/95 border border-slate-700 shadow-2xl text-slate-100 flex flex-col overflow-hidden pointer-events-auto">
+        <div className="absolute top-16 right-4 z-30 w-[356px] max-w-[calc(100%-2rem)] max-h-[calc(100%-7.5rem)] chamfer-sm bg-slate-900/95 border border-slate-700 shadow-2xl text-slate-100 flex flex-col overflow-hidden pointer-events-auto">
             <div className="px-3.5 py-2.5 border-b border-slate-800 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
                     <ShieldAlert className="w-4 h-4 text-red-400 shrink-0" />
@@ -130,6 +191,8 @@ export function AirTrafficDirectorPanel({
                             </span>
                             {(advice.options ?? []).map((opt, idx) => {
                                 const isRecommended = advice.recommendedIndex === idx;
+                                const isThisPreviewing = previewingIndex === idx;
+                                const isThisApplying = applyingIndex === idx;
                                 return (
                                     <div
                                         key={idx}
@@ -148,7 +211,7 @@ export function AirTrafficDirectorPanel({
                                                     })}
                                             </span>
                                             {isRecommended && (
-                                                <span className="inline-flex items-center gap-1 text-[10px] font-mono font-bold text-emerald-400">
+                                                <span className="inline-flex items-center gap-1 text-[10px] font-mono font-bold text-emerald-400 shrink-0">
                                                     <CheckCircle2 className="w-3 h-3" />
                                                     {t("director.recBadge")}
                                                 </span>
@@ -164,25 +227,48 @@ export function AirTrafficDirectorPanel({
                                                 {t("director.tradeOff", { text: opt.sideEffects })}
                                             </p>
                                         )}
-                                        <div className="flex justify-end pt-1">
+                                        <div className="flex items-center justify-end gap-1.5 pt-1">
                                             <button
                                                 type="button"
-                                                disabled={simulateMutation.isPending}
-                                                onClick={() => simulateMutation.mutate(opt)}
-                                                className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-700 hover:bg-slate-600 text-[10px] font-mono font-bold text-white transition-colors cursor-pointer disabled:opacity-50"
+                                                disabled={isMutating}
+                                                onClick={() =>
+                                                    simulateMutation.mutate({ option: opt, idx })
+                                                }
+                                                className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-700 hover:bg-slate-600 text-[10px] font-mono font-semibold text-slate-200 transition-colors cursor-pointer disabled:opacity-50"
                                             >
-                                                {simulateMutation.isPending ? (
+                                                {isThisPreviewing ? (
                                                     <Loader2 className="w-3 h-3 animate-spin" />
                                                 ) : (
                                                     <Eye className="w-3 h-3" />
                                                 )}
                                                 <span>{t("director.preview4d")}</span>
                                             </button>
+                                            <button
+                                                type="button"
+                                                disabled={isMutating}
+                                                onClick={() =>
+                                                    applyMutation.mutate({ option: opt, idx })
+                                                }
+                                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-[10px] font-mono font-bold text-white transition-colors cursor-pointer disabled:opacity-50"
+                                            >
+                                                {isThisApplying ? (
+                                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                                ) : (
+                                                    <ShieldCheck className="w-3 h-3" />
+                                                )}
+                                                <span>{t("director.confirm")}</span>
+                                            </button>
                                         </div>
                                     </div>
                                 );
                             })}
                         </div>
+
+                        {statusNote && (
+                            <p className="rounded bg-amber-500/15 border border-amber-500/40 px-2.5 py-1.5 text-[11px] font-medium text-amber-200">
+                                {statusNote}
+                            </p>
+                        )}
                     </>
                 ) : (
                     <div className="py-5 flex flex-col items-center gap-2.5 text-center text-slate-400 font-mono">

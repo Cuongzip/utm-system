@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import type { CustomDataSource } from "cesium";
 import { useCesium } from "../CesiumContext";
 import { getCesium } from "../cesiumLoader";
 import { useSceneMorphRevision } from "../useSceneMorphRevision";
@@ -8,8 +9,11 @@ import { WAYPOINT_TYPE, type Waypoint, type Hub } from "@/types";
 import { getHubIconUri, getWaypointIconUri } from "../mapIcons";
 import { createTacticalLabel } from "../mapLabels";
 import { addAltitudeDropLine, addRouteCurtainWall } from "../cesiumOutlineUtils";
+import { raiseMarkerDataSource } from "../cesiumUtils";
 import { buildMissionRoutePoints } from "@/components/missions";
 import { calculateDistance, formatAltitude } from "@/utils";
+
+const MISSION_MARKER_DATASOURCE_NAME = "utm-mission-markers";
 
 interface MissionLayerProps {
     waypoints?: Waypoint[];
@@ -29,16 +33,86 @@ export function MissionLayer({
     const routeColor = "#00a3bf";
     const { viewer, isLoaded } = useCesium();
     const entityIdsRef = useRef<string[]>([]);
+    const markerDataSourceRef = useRef<CustomDataSource | null>(null);
+    const markerDataSourcePromiseRef = useRef<Promise<CustomDataSource | null> | null>(null);
+    const mountTokenRef = useRef<{ active: boolean }>({ active: false });
     const sceneRevision = useSceneMorphRevision(viewer, isLoaded);
+
+    useEffect(() => {
+        if (!viewer || !isLoaded || viewer.isDestroyed()) return;
+        const token = { active: true };
+        mountTokenRef.current = token;
+
+        return () => {
+            token.active = false;
+            markerDataSourcePromiseRef.current = null;
+            const ds = markerDataSourceRef.current;
+            markerDataSourceRef.current = null;
+            if (ds && !viewer.isDestroyed() && viewer.dataSources.contains(ds)) {
+                viewer.dataSources.remove(ds, true);
+                viewer.scene.requestRender();
+            }
+        };
+    }, [viewer, isLoaded]);
 
     useEffect(() => {
         if (!viewer || !isLoaded || viewer.isDestroyed()) return;
 
         let cancelled = false;
 
+        async function ensureMarkerDataSource(
+            Cesium: typeof import("cesium")
+        ): Promise<CustomDataSource | null> {
+            if (!viewer || viewer.isDestroyed()) return null;
+            if (
+                markerDataSourceRef.current &&
+                viewer.dataSources.contains(markerDataSourceRef.current)
+            ) {
+                return markerDataSourceRef.current;
+            }
+            if (markerDataSourcePromiseRef.current) {
+                return markerDataSourcePromiseRef.current;
+            }
+
+            const token = mountTokenRef.current;
+            const pending = (async () => {
+                const ds = new Cesium.CustomDataSource(MISSION_MARKER_DATASOURCE_NAME);
+                await viewer.dataSources.add(ds);
+                if (viewer.isDestroyed()) {
+                    return null;
+                }
+                if (
+                    !token.active ||
+                    mountTokenRef.current !== token ||
+                    markerDataSourceRef.current
+                ) {
+                    if (viewer.dataSources.contains(ds)) {
+                        viewer.dataSources.remove(ds, true);
+                    }
+                    return token.active && mountTokenRef.current === token
+                        ? markerDataSourceRef.current
+                        : null;
+                }
+                markerDataSourceRef.current = ds;
+                return ds;
+            })();
+
+            markerDataSourcePromiseRef.current = pending;
+            try {
+                return await pending;
+            } finally {
+                if (markerDataSourcePromiseRef.current === pending) {
+                    markerDataSourcePromiseRef.current = null;
+                }
+            }
+        }
+
         async function renderMissionRoute() {
             const Cesium = await getCesium();
             if (!viewer || viewer.isDestroyed() || cancelled) return;
+
+            const markerDs = await ensureMarkerDataSource(Cesium);
+            if (!viewer || viewer.isDestroyed() || cancelled || !markerDs) return;
 
             entityIdsRef.current.forEach((id) => {
                 const entity = viewer.entities.getById(id);
@@ -47,74 +121,6 @@ export function MissionLayer({
             entityIdsRef.current = [];
 
             const newEntityIds: string[] = [];
-
-            if (
-                departureHub?.location?.latitude !== undefined &&
-                departureHub.location?.longitude !== undefined
-            ) {
-                const depId = "hub-dep-marker";
-                const lng = departureHub.location.longitude;
-                const lat = departureHub.location.latitude;
-
-                const isSameHub = arrivalHub?.id === departureHub.id;
-                const labelText = isSameHub
-                    ? `HUB: ${departureHub.code || departureHub.name}`
-                    : `DEP: ${departureHub.code || departureHub.name}`;
-
-                const entity = viewer.entities.add({
-                    id: depId,
-                    name: `Departure: ${departureHub.name}`,
-                    position: Cesium.Cartesian3.fromDegrees(lng, lat, 10),
-                    billboard: {
-                        image: getHubIconUri(
-                            isSameHub ? "#06b6d4" : "#10b981",
-                            false,
-                            isSameHub ? "default" : "departure"
-                        ),
-                        width: 32,
-                        height: 32,
-                        eyeOffset: new Cesium.Cartesian3(0, 0, -20),
-                        disableDepthTestDistance: Number.POSITIVE_INFINITY,
-                    },
-                    label: createTacticalLabel(Cesium, {
-                        text: labelText,
-                        variant: "hub",
-                        accentColor: isSameHub ? "#06b6d4" : "#10b981",
-                        pixelOffset: new Cesium.Cartesian2(0, -22),
-                    }),
-                });
-                newEntityIds.push(entity.id);
-            }
-
-            if (
-                arrivalHub?.location?.latitude !== undefined &&
-                arrivalHub.location?.longitude !== undefined &&
-                arrivalHub.id !== departureHub?.id
-            ) {
-                const arrId = "hub-arr-marker";
-                const lng = arrivalHub.location.longitude;
-                const lat = arrivalHub.location.latitude;
-
-                const entity = viewer.entities.add({
-                    id: arrId,
-                    name: `Arrival: ${arrivalHub.name}`,
-                    position: Cesium.Cartesian3.fromDegrees(lng, lat, 10),
-                    billboard: {
-                        image: getHubIconUri("#06b6d4", false, "arrival"),
-                        width: 32,
-                        height: 32,
-                        eyeOffset: new Cesium.Cartesian3(0, 0, -20),
-                        disableDepthTestDistance: Number.POSITIVE_INFINITY,
-                    },
-                    label: createTacticalLabel(Cesium, {
-                        text: `ARR: ${arrivalHub.code || arrivalHub.name}`,
-                        variant: "hub",
-                        accentColor: "#06b6d4",
-                        pixelOffset: new Cesium.Cartesian2(0, -22),
-                    }),
-                });
-                newEntityIds.push(entity.id);
-            }
 
             const sortedWaypoints = [...waypoints].sort(
                 (a, b) => (a.sequence ?? 0) - (b.sequence ?? 0)
@@ -144,7 +150,7 @@ export function MissionLayer({
                         width: 3.6,
                         material: new Cesium.PolylineOutlineMaterialProperty({
                             color: Cesium.Color.fromCssColorString(routeColor),
-                            outlineColor: Cesium.Color.fromCssColorString("#071328").withAlpha(0.8),
+                            outlineColor: Cesium.Color.fromCssColorString("#071328"),
                             outlineWidth: 1.2,
                         }),
                         clampToGround: false,
@@ -191,71 +197,148 @@ export function MissionLayer({
                 if (curtainId) newEntityIds.push(curtainId);
             }
 
-            sortedWaypoints.forEach((wp, idx) => {
-                const isHubNode = wp.waypointType === WAYPOINT_TYPE.HUB || Boolean(wp.hubId);
+            markerDs.entities.suspendEvents();
+            try {
+                markerDs.entities.removeAll();
+
                 if (
-                    isHubNode &&
-                    ((idx === 0 && departureHub?.id && wp.hubId === departureHub.id) ||
-                        (idx === sortedWaypoints.length - 1 &&
-                            arrivalHub?.id &&
-                            wp.hubId === arrivalHub.id))
+                    departureHub?.location?.latitude !== undefined &&
+                    departureHub.location?.longitude !== undefined
                 ) {
-                    return;
+                    const depId = "hub-dep-marker";
+                    const lng = departureHub.location.longitude;
+                    const lat = departureHub.location.latitude;
+
+                    const isSameHub = arrivalHub?.id === departureHub.id;
+                    const labelText = isSameHub
+                        ? `HUB: ${departureHub.code || departureHub.name}`
+                        : `DEP: ${departureHub.code || departureHub.name}`;
+
+                    markerDs.entities.add({
+                        id: depId,
+                        name: `Departure: ${departureHub.name}`,
+                        position: Cesium.Cartesian3.fromDegrees(lng, lat, 10),
+                        billboard: {
+                            image: getHubIconUri(
+                                isSameHub ? "#06b6d4" : "#10b981",
+                                false,
+                                isSameHub ? "default" : "departure"
+                            ),
+                            width: 32,
+                            height: 32,
+                            eyeOffset: new Cesium.Cartesian3(0, 0, -25),
+                            disableDepthTestDistance: Number.POSITIVE_INFINITY,
+                        },
+                        label: createTacticalLabel(Cesium, {
+                            text: labelText,
+                            variant: "hub",
+                            accentColor: isSameHub ? "#06b6d4" : "#10b981",
+                            pixelOffset: new Cesium.Cartesian2(0, -22),
+                            eyeOffset: new Cesium.Cartesian3(0, 0, -25),
+                        }),
+                    });
                 }
 
-                const wpId = `wp-${wp.id || wp.tempId || idx}`;
-                const isSelected = Boolean(
-                    (selectedWaypointId && wp.id === selectedWaypointId) ||
-                    (selectedWaypointId && wp.tempId === selectedWaypointId)
-                );
-                const seqNum = wp.sequence ?? idx + 1;
-                const altVal = isHubNode ? Math.max(10, wp.altitude ?? 0) : (wp.altitude ?? 50);
-                const altText =
-                    wp.altitude !== undefined && wp.altitude !== null
-                        ? formatAltitude(wp.altitude)
-                        : "";
-                const compactHubLabel = wp.hub?.code || wp.name || "HUB";
-                const labelText = isHubNode
-                    ? `STOP #${seqNum}: ${compactHubLabel}`
-                    : `WP${seqNum} ${altText}`.trim();
+                if (
+                    arrivalHub?.location?.latitude !== undefined &&
+                    arrivalHub.location?.longitude !== undefined &&
+                    arrivalHub.id !== departureHub?.id
+                ) {
+                    const arrId = "hub-arr-marker";
+                    const lng = arrivalHub.location.longitude;
+                    const lat = arrivalHub.location.latitude;
 
-                const wpLng = wp.longitude ?? 0;
-                const wpLat = wp.latitude ?? 0;
+                    markerDs.entities.add({
+                        id: arrId,
+                        name: `Arrival: ${arrivalHub.name}`,
+                        position: Cesium.Cartesian3.fromDegrees(lng, lat, 10),
+                        billboard: {
+                            image: getHubIconUri("#06b6d4", false, "arrival"),
+                            width: 32,
+                            height: 32,
+                            eyeOffset: new Cesium.Cartesian3(0, 0, -25),
+                            disableDepthTestDistance: Number.POSITIVE_INFINITY,
+                        },
+                        label: createTacticalLabel(Cesium, {
+                            text: `ARR: ${arrivalHub.code || arrivalHub.name}`,
+                            variant: "hub",
+                            accentColor: "#06b6d4",
+                            pixelOffset: new Cesium.Cartesian2(0, -22),
+                            eyeOffset: new Cesium.Cartesian3(0, 0, -25),
+                        }),
+                    });
+                }
 
-                const entity = viewer.entities.add({
-                    id: wpId,
-                    name: wp.name || `Waypoint ${seqNum}`,
-                    position: Cesium.Cartesian3.fromDegrees(wpLng, wpLat, altVal),
-                    billboard: {
-                        image: isHubNode
-                            ? getHubIconUri("#f59e0b", isSelected, "stop")
-                            : getWaypointIconUri(seqNum, isSelected),
-                        width: isSelected ? 34 : isHubNode ? 30 : 26,
-                        height: isSelected ? 34 : isHubNode ? 30 : 26,
-                        eyeOffset: new Cesium.Cartesian3(0, 0, -20),
-                        disableDepthTestDistance: Number.POSITIVE_INFINITY,
-                    },
-                    label: createTacticalLabel(Cesium, {
-                        text: labelText,
-                        isSelected,
-                        variant: isHubNode ? "hub" : "default",
-                        accentColor: isSelected ? "#00e5ff" : isHubNode ? "#f59e0b" : undefined,
-                        pixelOffset: new Cesium.Cartesian2(0, isSelected ? -22 : -18),
-                    }),
+                sortedWaypoints.forEach((wp, idx) => {
+                    const isHubNode = wp.waypointType === WAYPOINT_TYPE.HUB || Boolean(wp.hubId);
+                    if (
+                        isHubNode &&
+                        ((idx === 0 && departureHub?.id && wp.hubId === departureHub.id) ||
+                            (idx === sortedWaypoints.length - 1 &&
+                                arrivalHub?.id &&
+                                wp.hubId === arrivalHub.id))
+                    ) {
+                        return;
+                    }
+
+                    const wpId = `wp-${wp.id || wp.tempId || idx}`;
+                    const isSelected = Boolean(
+                        (selectedWaypointId && wp.id === selectedWaypointId) ||
+                        (selectedWaypointId && wp.tempId === selectedWaypointId)
+                    );
+                    const seqNum = wp.sequence ?? idx + 1;
+                    const altVal = isHubNode ? Math.max(10, wp.altitude ?? 0) : (wp.altitude ?? 50);
+                    const altText =
+                        wp.altitude !== undefined && wp.altitude !== null
+                            ? formatAltitude(wp.altitude)
+                            : "";
+                    const compactHubLabel = wp.hub?.code || wp.name || "HUB";
+                    const labelText = isHubNode
+                        ? `STOP #${seqNum}: ${compactHubLabel}`
+                        : `WP${seqNum} ${altText}`.trim();
+
+                    const wpLng = wp.longitude ?? 0;
+                    const wpLat = wp.latitude ?? 0;
+
+                    markerDs.entities.add({
+                        id: wpId,
+                        name: wp.name || `Waypoint ${seqNum}`,
+                        position: Cesium.Cartesian3.fromDegrees(wpLng, wpLat, altVal),
+                        billboard: {
+                            image: isHubNode
+                                ? getHubIconUri("#f59e0b", isSelected, "stop")
+                                : getWaypointIconUri(seqNum, isSelected),
+                            width: isSelected ? 34 : isHubNode ? 30 : 26,
+                            height: isSelected ? 34 : isHubNode ? 30 : 26,
+                            verticalOrigin: Cesium.VerticalOrigin.CENTER,
+                            eyeOffset: new Cesium.Cartesian3(0, 0, -25),
+                            disableDepthTestDistance: Number.POSITIVE_INFINITY,
+                        },
+                        label: createTacticalLabel(Cesium, {
+                            text: labelText,
+                            isSelected,
+                            variant: isHubNode ? "hub" : "default",
+                            accentColor: isSelected ? "#00e5ff" : isHubNode ? "#f59e0b" : undefined,
+                            pixelOffset: new Cesium.Cartesian2(0, isSelected ? -22 : -18),
+                            eyeOffset: new Cesium.Cartesian3(0, 0, -25),
+                        }),
+                    });
+
+                    const dropId = addAltitudeDropLine(Cesium, viewer, {
+                        id: `drop-${wpId}`,
+                        lng: wpLng,
+                        lat: wpLat,
+                        altitudeM: altVal,
+                        colorCss: isSelected ? "#00e5ff" : "#38bdf8",
+                        alpha: isSelected ? 0.65 : 0.42,
+                    });
+                    if (dropId) newEntityIds.push(dropId);
                 });
-                newEntityIds.push(entity.id);
+            } finally {
+                markerDs.entities.resumeEvents();
+            }
 
-                const dropId = addAltitudeDropLine(Cesium, viewer, {
-                    id: `drop-${wpId}`,
-                    lng: wpLng,
-                    lat: wpLat,
-                    altitudeM: altVal,
-                    colorCss: isSelected ? "#00e5ff" : "#38bdf8",
-                    alpha: isSelected ? 0.65 : 0.42,
-                });
-                if (dropId) newEntityIds.push(dropId);
-            });
-
+            raiseMarkerDataSource(viewer, markerDs);
             entityIdsRef.current = newEntityIds;
             viewer.scene.requestRender();
         }
@@ -269,6 +352,9 @@ export function MissionLayer({
                     const entity = viewer.entities.getById(id);
                     if (entity) viewer.entities.remove(entity);
                 });
+                if (markerDataSourceRef.current) {
+                    markerDataSourceRef.current.entities.removeAll();
+                }
                 viewer.scene.requestRender();
             }
             entityIdsRef.current = [];

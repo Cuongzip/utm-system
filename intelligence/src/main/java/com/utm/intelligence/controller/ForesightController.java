@@ -4,6 +4,7 @@ import com.utm.intelligence.service.ForesightService;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.DemoStateVm;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.DirectorAdviceVm;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.ForesightAdvisePostVm;
+import com.utm.intelligence.viewmodel.IntelligenceDtos.ForesightApplyPostVm;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.ForesightSimulatePostVm;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.ForesightTimelineVm;
 import io.swagger.v3.oas.annotations.Operation;
@@ -51,6 +52,14 @@ public class ForesightController {
                 postVm != null ? postVm.horizon() : null,
                 postVm != null ? postVm.step() : null,
                 postVm != null && postVm.maneuvers() != null ? postVm.maneuvers() : List.of()));
+    }
+
+    @PostMapping("/apply-resolution")
+    @PreAuthorize("hasAnyRole('pilot', 'hub_operator', 'atc', 'admin')")
+    @Operation(summary = "Apply chosen deconfliction maneuver to live flight/simulation and return updated 4D timeline")
+    public ResponseEntity<ForesightTimelineVm> applyResolution(
+            @RequestBody(required = false) ForesightApplyPostVm postVm) {
+        return ResponseEntity.ok(foresightService.applyResolution(postVm));
     }
 
     @PostMapping("/demo/start")
