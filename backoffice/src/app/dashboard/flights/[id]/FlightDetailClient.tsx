@@ -35,7 +35,6 @@ export function FlightDetailClient() {
             toast.success(t("toasts.updated"));
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.flights });
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.flightDetail(flightId) });
-            router.push("/dashboard/flights");
         },
         meta: { defaultErrorMessage: t("toasts.updateFailed") },
     });

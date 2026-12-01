@@ -44,6 +44,7 @@ interface TacticalMapContainerProps {
     hideBottomHud?: boolean;
     frameless?: boolean;
     className?: string;
+    onFullscreenChange?: (isFullscreen: boolean) => void;
 }
 
 export function TacticalMapContainer({
@@ -61,6 +62,7 @@ export function TacticalMapContainer({
     hideBottomHud = false,
     frameless = false,
     className,
+    onFullscreenChange,
 }: TacticalMapContainerProps) {
     const t = useTranslations("map");
     const {
@@ -77,12 +79,102 @@ export function TacticalMapContainer({
     const [hasIonToken, setHasIonToken] = useState(false);
     const [isFullscreen, setIsFullscreen] = useState(false);
     const [isLayersOpen, setIsLayersOpen] = useState(false);
+    const containerRef = useRef<HTMLDivElement>(null);
+    const usingNativeFullscreenRef = useRef(false);
     const layersRef = useRef<HTMLDivElement>(null);
 
     const handleViewerReady = useCallback((v: Viewer | null, ionAvailable: boolean) => {
         setActiveViewer(v);
         setHasIonToken(ionAvailable);
     }, []);
+
+    useEffect(() => {
+        onFullscreenChange?.(isFullscreen);
+    }, [isFullscreen, onFullscreenChange]);
+
+    useEffect(() => {
+        const handleFullscreenChange = () => {
+            const activeEl = document.fullscreenElement;
+            if (activeEl) {
+                const isThisContainer = activeEl === containerRef.current;
+                usingNativeFullscreenRef.current = isThisContainer;
+                setIsFullscreen(isThisContainer);
+            } else if (usingNativeFullscreenRef.current) {
+                usingNativeFullscreenRef.current = false;
+                setIsFullscreen(false);
+            }
+        };
+
+        document.addEventListener("fullscreenchange", handleFullscreenChange);
+        return () => {
+            document.removeEventListener("fullscreenchange", handleFullscreenChange);
+        };
+    }, []);
+
+    useEffect(() => {
+        if (!activeViewer || activeViewer.isDestroyed()) return;
+
+        const syncViewerSize = () => {
+            if (!activeViewer.isDestroyed()) {
+                activeViewer.resize();
+                activeViewer.scene.requestRender();
+            }
+        };
+
+        const rafId = requestAnimationFrame(() => {
+            syncViewerSize();
+            requestAnimationFrame(syncViewerSize);
+        });
+        const timeoutId = window.setTimeout(syncViewerSize, 120);
+
+        const containerEl = containerRef.current;
+        let observer: ResizeObserver | null = null;
+        if (containerEl && typeof ResizeObserver !== "undefined") {
+            observer = new ResizeObserver(() => {
+                syncViewerSize();
+            });
+            observer.observe(containerEl);
+        }
+
+        return () => {
+            cancelAnimationFrame(rafId);
+            window.clearTimeout(timeoutId);
+            observer?.disconnect();
+        };
+    }, [activeViewer, isFullscreen]);
+
+    const handleToggleFullscreen = useCallback(async () => {
+        const target = containerRef.current;
+        if (!target) return;
+
+        if (isFullscreen) {
+            if (
+                document.fullscreenElement === target &&
+                typeof document.exitFullscreen === "function"
+            ) {
+                try {
+                    await document.exitFullscreen();
+                    return;
+                } catch {
+                    // Fall back to resetting local state if exitFullscreen fails
+                }
+            }
+            usingNativeFullscreenRef.current = false;
+            setIsFullscreen(false);
+            return;
+        }
+
+        if (typeof target.requestFullscreen === "function") {
+            try {
+                usingNativeFullscreenRef.current = true;
+                await target.requestFullscreen();
+                return;
+            } catch {
+                usingNativeFullscreenRef.current = false;
+            }
+        }
+        setIsFullscreen(true);
+    }, [isFullscreen]);
 
     useEffect(() => {
         if (!isLayersOpen && !isFullscreen) return;
@@ -99,7 +191,8 @@ export function TacticalMapContainer({
             if (e.key === "Escape") {
                 if (isLayersOpen) {
                     setIsLayersOpen(false);
-                } else if (isFullscreen) {
+                } else if (isFullscreen && !document.fullscreenElement) {
+                    usingNativeFullscreenRef.current = false;
                     setIsFullscreen(false);
                 }
             }
@@ -176,7 +269,7 @@ export function TacticalMapContainer({
 
                     <button
                         type="button"
-                        onClick={() => setIsFullscreen(!isFullscreen)}
+                        onClick={handleToggleFullscreen}
                         aria-label={isFullscreen ? t("exitFullscreen") : t("fullscreen")}
                         aria-pressed={isFullscreen}
                         className="h-8 w-8 inline-flex items-center justify-center rounded-md bg-slate-950/88 border border-slate-700/80 text-slate-300 hover:text-white hover:bg-slate-800 backdrop-blur-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70 transition-colors shadow-sm pointer-events-auto cursor-pointer"
@@ -223,10 +316,12 @@ export function TacticalMapContainer({
     if (frameless) {
         return (
             <div
+                ref={containerRef}
                 className={cn(
                     "w-full flex-1 flex flex-col min-h-0 overflow-hidden",
-                    isFullscreen ? "fixed inset-0 z-50 h-screen w-screen" : "h-full",
-                    className
+                    isFullscreen
+                        ? "fixed inset-0 z-50 h-screen w-screen bg-slate-900"
+                        : cn("h-full", className)
                 )}
             >
                 {mapContentBody}
@@ -236,13 +331,14 @@ export function TacticalMapContainer({
 
     return (
         <ChamferCard
+            ref={containerRef}
             size="lg"
+            flat={isFullscreen}
             className={cn(
                 "w-full transition-shadow",
                 isFullscreen
                     ? "fixed inset-0 z-50 h-screen w-screen rounded-none"
-                    : "h-full min-h-[420px]",
-                className
+                    : cn("h-full min-h-[420px]", className)
             )}
         >
             {mapContentBody}

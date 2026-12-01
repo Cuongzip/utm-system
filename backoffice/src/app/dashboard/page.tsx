@@ -2,8 +2,7 @@
 
 import { useMemo } from "react";
 import { useTranslations } from "next-intl";
-import { ArrowRight } from "lucide-react";
-import { ChamferButton, PageHeader, StatusBadge, TacticalCallout } from "@/components/ui";
+import { PageHeader, StatusBadge } from "@/components/ui";
 import {
     DashboardKpiStrip,
     DashboardTacticalMap,
@@ -110,36 +109,6 @@ export default function DashboardPage() {
                 activeTelemetryCount={activeTelemetryCount}
                 isLoading={isLoadingFlights || isLoadingHubs}
             />
-
-            {activeConflicts.length > 0 && (
-                <TacticalCallout
-                    tone="critical"
-                    title={
-                        <span className="inline-flex flex-wrap items-center gap-2.5">
-                            <StatusBadge status="critical" label={t("conflictBadge")} />
-                            <span>
-                                {activeConflicts.length === 1
-                                    ? t("conflictCalloutSingle")
-                                    : t("conflictCalloutPlural", {
-                                          count: activeConflicts.length,
-                                      })}
-                            </span>
-                        </span>
-                    }
-                    rightSlot={
-                        <ChamferButton
-                            variant="outline"
-                            size="xs"
-                            clip="xs"
-                            href="/dashboard/conflicts"
-                            innerClassName="font-mono uppercase tracking-wider text-[11px]"
-                        >
-                            <span>{t("resolveAction")}</span>
-                            <ArrowRight className="w-3 h-3" aria-hidden="true" />
-                        </ChamferButton>
-                    }
-                />
-            )}
 
             <DashboardTacticalMap
                 activeFlights={activeFlights}

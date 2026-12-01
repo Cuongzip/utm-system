@@ -365,11 +365,17 @@ html[lang="vi"] .uppercase {
 
 [data-sonner-toaster] [data-sonner-toast].utm-chamfer-toast {
     isolation: isolate;
+    padding: 12px 44px 12px 12px !important;
     border: none !important;
     border-radius: 0 !important;
     background: var(--color-border-strong) !important;
     clip-path: var(--chamfer-clip-sm);
     box-shadow: none !important;
+}
+
+[data-sonner-toaster] [data-sonner-toast].utm-chamfer-toast [data-content] {
+    min-width: 0;
+    flex: 1;
 }
 
 [data-sonner-toaster] [data-sonner-toast].utm-chamfer-toast::before {

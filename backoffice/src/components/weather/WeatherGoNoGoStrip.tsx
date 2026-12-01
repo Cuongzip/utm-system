@@ -16,6 +16,9 @@ interface WeatherGoNoGoStripProps {
     loadingHubs: boolean;
 }
 
+const REDUNDANT_FLIGHT_CATEGORY_RE =
+    /^(?:aerodrome\s+flight\s+category\s+is|phân\s+loại\s+điều\s+kiện\s+bay(?:\s+tại)?\s+sân\s+bay)\b/i;
+
 export function WeatherGoNoGoStrip({
     hubs,
     selectedHubId,
@@ -102,15 +105,20 @@ export function WeatherGoNoGoStrip({
                         data?.visibilityM != null
                             ? (data.visibilityM / 1000).toFixed(1)
                             : undefined;
-                    const rawReason =
+                    const alertReason =
                         verdict !== "GO" && data?.reasons && data.reasons.length > 0
-                            ? data.reasons.find(
-                                  (r) => !/^aerodrome flight category is\b/i.test(r.trim())
-                              )
+                            ? data.reasons
+                                  .map((r) => ({
+                                      raw: r.trim(),
+                                      localized: localizeServerText(r, locale).trim(),
+                                  }))
+                                  .find(
+                                      ({ raw, localized }) =>
+                                          raw.length > 0 &&
+                                          !REDUNDANT_FLIGHT_CATEGORY_RE.test(raw) &&
+                                          !REDUNDANT_FLIGHT_CATEGORY_RE.test(localized)
+                                  )?.localized
                             : undefined;
-                    const alertReason = rawReason
-                        ? localizeServerText(rawReason, locale)
-                        : undefined;
 
                     return (
                         <ChamferCard
@@ -163,7 +171,7 @@ export function WeatherGoNoGoStrip({
 
                                 {alertReason && (
                                     <div
-                                        className="text-[10px] text-amber-700 font-medium truncate w-full"
+                                        className="text-[10px] text-slate-500 font-medium truncate w-full"
                                         title={alertReason}
                                     >
                                         {alertReason}

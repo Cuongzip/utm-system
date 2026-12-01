@@ -23,7 +23,7 @@ export function Toaster() {
             }}
             toastOptions={{
                 classNames: {
-                    toast: "utm-chamfer-toast p-3 pr-10 text-xs flex items-center gap-2.5 w-[356px] max-w-[calc(100vw-2rem)] text-slate-900",
+                    toast: "utm-chamfer-toast p-3 pr-11 text-xs flex items-center gap-2.5 w-[356px] max-w-[calc(100vw-2rem)] text-slate-900",
                     title: "text-xs font-semibold text-slate-900 leading-tight",
                     description: "text-[11px] text-slate-500 mt-0.5",
                     closeButton: "utm-toast-close",

@@ -48,11 +48,10 @@ export function EditMissionClient() {
                 arrHub
             );
         },
-        onSuccess: () => {
+        onSuccess: async () => {
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.missions });
-            queryClient.invalidateQueries({ queryKey: QUERY_KEYS.missionDetail(missionId) });
+            await queryClient.invalidateQueries({ queryKey: QUERY_KEYS.missionDetail(missionId) });
             toast.success(t("toasts.updated"));
-            router.push("/dashboard/missions");
         },
         meta: { defaultErrorMessage: t("toasts.saveFailed") },
     });

@@ -46,6 +46,7 @@ export function IncidentBlackboxReplayCard({
 }: IncidentBlackboxReplayCardProps) {
     const t = useTranslations("emergency");
     const [playbackSpeed, setPlaybackSpeed] = useState(1);
+    const [isMapFullscreen, setIsMapFullscreen] = useState(false);
 
     const frameCount = blackboxEntries.length;
     const currentFrame = blackboxEntries[safeIndex] ?? null;
@@ -73,7 +74,7 @@ export function IncidentBlackboxReplayCard({
 
     return (
         <>
-            <ChamferCard size="lg" className="w-full">
+            <ChamferCard size="lg" flat={isMapFullscreen} className="w-full">
                 <div className="p-5 flex flex-col gap-4">
                     <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
                         <span className="text-xs font-mono font-bold uppercase tracking-wider text-slate-900">
@@ -91,7 +92,10 @@ export function IncidentBlackboxReplayCard({
 
                     {hasCoordinates ? (
                         <div className="h-[420px] w-full">
-                            <TacticalMapContainer initialLayerType="satellite-hybrid">
+                            <TacticalMapContainer
+                                initialLayerType="satellite-hybrid"
+                                onFullscreenChange={setIsMapFullscreen}
+                            >
                                 <IncidentReplayLayer
                                     incidentLat={incident.latitude}
                                     incidentLng={incident.longitude}

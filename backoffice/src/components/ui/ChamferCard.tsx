@@ -1,15 +1,18 @@
 "use client";
 
+import type { MouseEventHandler, ReactNode, Ref } from "react";
 import { cn } from "@/lib";
 
 type ChamferSize = "sm" | "md" | "lg";
 
 interface ChamferCardProps {
+    ref?: Ref<HTMLDivElement>;
     size?: ChamferSize;
+    flat?: boolean;
     className?: string;
     innerClassName?: string;
-    onClick?: React.MouseEventHandler<HTMLDivElement>;
-    children: React.ReactNode;
+    onClick?: MouseEventHandler<HTMLDivElement>;
+    children: ReactNode;
 }
 
 const SIZE_CLASSES: Record<ChamferSize, string> = {
@@ -19,7 +22,9 @@ const SIZE_CLASSES: Record<ChamferSize, string> = {
 };
 
 export function ChamferCard({
+    ref,
     size = "lg",
+    flat = false,
     className,
     innerClassName,
     onClick,
@@ -27,17 +32,19 @@ export function ChamferCard({
 }: ChamferCardProps) {
     return (
         <div
+            ref={ref}
             onClick={onClick}
             className={cn(
-                "bg-[var(--color-border-strong)] p-[1.5px] relative drop-shadow-sm flex flex-col min-h-0",
-                SIZE_CLASSES[size],
+                "relative flex flex-col min-h-0",
+                !flat && "bg-[var(--color-border-strong)] p-[1.5px] drop-shadow-sm",
+                !flat && SIZE_CLASSES[size],
                 className
             )}
         >
             <div
                 className={cn(
                     "bg-[var(--color-surface-panel)] flex-1 w-full flex flex-col min-h-0",
-                    SIZE_CLASSES[size],
+                    !flat && SIZE_CLASSES[size],
                     innerClassName
                 )}
             >

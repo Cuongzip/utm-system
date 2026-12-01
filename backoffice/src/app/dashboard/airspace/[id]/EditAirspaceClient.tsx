@@ -28,8 +28,8 @@ export function EditAirspaceClient() {
             airspaceService.updateZone(zoneId, payload),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.airspace });
+            queryClient.invalidateQueries({ queryKey: QUERY_KEYS.airspaceDetail(zoneId) });
             toast.success(t("updatedToast"));
-            router.push("/dashboard/airspace");
         },
         meta: { defaultErrorMessage: t("updateFailed") },
     });

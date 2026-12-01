@@ -74,20 +74,13 @@ export function MissionEditor({
     const [droneId, setDroneId] = useState(initialData?.droneId || "");
     const [isExecuteOpen, setIsExecuteOpen] = useState(false);
 
-    const [prevMissionId, setPrevMissionId] = useState(initialData?.id);
+    const [prevInitialData, setPrevInitialData] = useState(initialData);
     const [persistedWaypoints, setPersistedWaypoints] = useState<Waypoint[]>(
         () => initialData?.waypoints ?? []
     );
     const [formData, setFormData] = useState<MissionFormPayload>(() =>
         getInitialMissionFormPayload(initialData)
     );
-
-    if (initialData?.id !== prevMissionId) {
-        setPrevMissionId(initialData?.id);
-        setFormData(getInitialMissionFormPayload(initialData));
-        setDroneId(initialData?.droneId || "");
-        setPersistedWaypoints(initialData?.waypoints ?? []);
-    }
 
     const [activeSidebarTab, setActiveSidebarTab] = useState<"details" | "waypoints" | "schedule">(
         "details"
@@ -155,6 +148,40 @@ export function MissionEditor({
         arrivalHub: selectedArrivalHub,
         onClearWaypointErrors,
     });
+
+    if (initialData !== prevInitialData) {
+        const isDifferentMission = initialData?.id !== prevInitialData?.id;
+        setPrevInitialData(initialData);
+        const nextFormData = getInitialMissionFormPayload(initialData);
+        const nextDepartureHub = hubs.find((h) => h.id === nextFormData.departureHubId) || null;
+        const nextArrivalHub =
+            hubs.find((h) => h.id === (nextFormData.arrivalHubId || nextFormData.departureHubId)) ||
+            null;
+        const nextServerWaypoints: Waypoint[] = initialData?.waypoints ?? [];
+        const nextIntermediateWaypoints: Waypoint[] = extractIntermediateWaypoints(
+            nextServerWaypoints,
+            nextDepartureHub,
+            nextArrivalHub
+        );
+        setFormData(nextFormData);
+        setDroneId(initialData?.droneId || "");
+        setPersistedWaypoints(nextServerWaypoints);
+        setWaypoints(nextIntermediateWaypoints);
+        if (initialData?.waypoints?.[0]?.altitude !== undefined) {
+            setDefaultAltitude(initialData.waypoints[0].altitude);
+        } else if (isDifferentMission) {
+            setDefaultAltitude(50);
+        }
+        setSelectedWaypointId((prevSelected) => {
+            if (!prevSelected) return null;
+            const stillExists = nextIntermediateWaypoints.some(
+                (w) =>
+                    (w.id && (w.id === prevSelected || `wp-${w.id}` === prevSelected)) ||
+                    (w.tempId && w.tempId === prevSelected)
+            );
+            return stillExists ? prevSelected : null;
+        });
+    }
 
     const autoPlanHubsMutation = useMutation({
         mutationFn: async () => {

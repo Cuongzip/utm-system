@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useTranslations } from "next-intl";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -18,6 +18,7 @@ import {
     useFlightConformance,
     useFlightFeasibility,
     useFlightsAll,
+    usePermissions,
 } from "@/hooks";
 import { flightService } from "@/services/flightService";
 import { cn } from "@/lib";
@@ -67,18 +68,32 @@ export function FlightDetailsTab({
     const t = useTranslations("flights");
     const queryClient = useQueryClient();
     const { data: currentUser } = useCurrentUser();
+    const { isPilot } = usePermissions();
     const { data: allFlights = [] } = useFlightsAll();
     const selectedDrone = drones.find((d) => d.id === formData.droneId) || null;
+    const hasAutoFilledPilotRef = useRef(false);
 
     const myPilotId = currentUser?.username || "";
+
+    useEffect(() => {
+        if (hasAutoFilledPilotRef.current) return;
+        if (isPilot && mode === "create" && myPilotId) {
+            hasAutoFilledPilotRef.current = true;
+            if (!formData.pilotId?.trim()) {
+                onFormChange("pilotId", myPilotId);
+                onClearFieldError("pilotId");
+            }
+        }
+    }, [isPilot, mode, myPilotId, formData.pilotId, onFormChange, onClearFieldError]);
+
     const pilotSuggestions = useMemo(() => {
         const ids = new Set<string>();
-        if (myPilotId) ids.add(myPilotId);
         for (const flight of allFlights) {
             const pid = flight.pilotId?.trim();
-            if (pid) ids.add(pid);
+            if (pid && pid !== myPilotId) ids.add(pid);
         }
-        return Array.from(ids).sort((a, b) => a.localeCompare(b));
+        const sortedOthers = Array.from(ids).sort((a, b) => a.localeCompare(b));
+        return myPilotId ? [myPilotId, ...sortedOthers] : sortedOthers;
     }, [allFlights, myPilotId]);
     const { data: conformance } = useFlightConformance(
         flightId,
@@ -220,20 +235,6 @@ export function FlightDetailsTab({
                         }}
                         placeholder={t("details.pilotPlaceholder")}
                         error={fieldErrors.pilotId}
-                        labelRight={
-                            !isReadOnly && myPilotId && formData.pilotId !== myPilotId ? (
-                                <button
-                                    type="button"
-                                    onClick={() => {
-                                        onFormChange("pilotId", myPilotId);
-                                        onClearFieldError("pilotId");
-                                    }}
-                                    className="text-[11px] font-mono font-semibold text-slate-600 hover:text-slate-900 underline underline-offset-2 whitespace-nowrap shrink-0 mb-1.5 cursor-pointer"
-                                >
-                                    {t("details.useMine")}
-                                </button>
-                            ) : null
-                        }
                     />
                     {pilotSuggestions.length > 0 && (
                         <datalist id="pilot-id-options">
