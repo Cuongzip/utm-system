@@ -1,7 +1,6 @@
 package com.utm.conflict.viewmodel.client;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import com.fasterxml.jackson.databind.JsonNode;
 
 import java.time.ZonedDateTime;
 
@@ -16,7 +15,7 @@ public record FlightBriefVm(
         Double cruisingAltitudeM,
         ZonedDateTime scheduledDeparture,
         ZonedDateTime scheduledArrival,
-        JsonNode plannedRoute
+        GeoJsonLineStringVm plannedRoute
 ) {
     public FlightBriefVm(
             String id,
@@ -27,7 +26,7 @@ public record FlightBriefVm(
             Double cruisingAltitudeM,
             ZonedDateTime scheduledDeparture,
             ZonedDateTime scheduledArrival,
-            JsonNode plannedRoute) {
+            GeoJsonLineStringVm plannedRoute) {
         this(id, flightNumber, droneId, departureHubId, null, status, cruisingAltitudeM,
                 scheduledDeparture, scheduledArrival, plannedRoute);
     }

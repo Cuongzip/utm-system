@@ -1,8 +1,10 @@
 package com.utm.conflict.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.utm.commonlibrary.ai.LlmReasoningClient;
 import com.utm.commonlibrary.exception.BadRequestException;
 import com.utm.commonlibrary.exception.NotFoundException;
+import com.utm.conflict.config.ServiceUrlConfig;
 import com.utm.conflict.mapper.ConflictMapper;
 import com.utm.conflict.model.Conflict;
 import com.utm.conflict.model.enumeration.ConflictSeverity;
@@ -10,7 +12,10 @@ import com.utm.conflict.model.enumeration.ConflictStatus;
 import com.utm.conflict.model.enumeration.ConflictType;
 import com.utm.conflict.model.enumeration.ResolutionStrategy;
 import com.utm.conflict.repository.ConflictRepository;
+import com.utm.conflict.viewmodel.client.AirspaceCheckResponseVm;
+import com.utm.conflict.viewmodel.client.FlightBriefVm;
 import com.utm.conflict.viewmodel.client.LocationVm;
+import com.utm.conflict.viewmodel.client.TelemetryBriefVm;
 import com.utm.conflict.viewmodel.conflict.ConflictPostVm;
 import com.utm.conflict.viewmodel.conflict.ConflictResolvePostVm;
 import com.utm.conflict.viewmodel.conflict.ConflictVm;
@@ -114,6 +119,8 @@ class ConflictServiceImplTest {
                 "system",
                 ZonedDateTime.now(),
                 "system");
+        org.mockito.Mockito.lenient().doCallRealMethod()
+                .when(conflictMapper).markResolved(any(), any(), any(), any(), any());
     }
 
     @Nested
@@ -446,6 +453,73 @@ class ConflictServiceImplTest {
 
             verify(conflictRepository, never()).save(any(Conflict.class));
         }
+
+        @Test
+        @DisplayName("whenUnsupportedStrategy_throwsBadRequestException")
+        void whenUnsupportedStrategy_throwsBadRequestException() {
+            ConflictResolvePostVm invalidVm = new ConflictResolvePostVm("invalid_strategy_xyz", Map.of());
+            when(conflictRepository.findById(CONFLICT_ID)).thenReturn(Optional.of(testConflict));
+
+            assertThatThrownBy(() -> conflictService.resolveConflict(CONFLICT_ID, invalidVm, "atc_supervisor"))
+                    .isInstanceOf(BadRequestException.class);
+            verify(conflictRepository, never()).save(any(Conflict.class));
+        }
+
+        @Test
+        @DisplayName("whenTacticalResolution_registersGraceWindowAndResolvesLinkedEmergencyIncidents")
+        void whenTacticalResolution_registersGraceWindowAndResolvesLinkedEmergencyIncidents() {
+            var mockRest = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.class);
+            var getUriSpec = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.RequestHeadersUriSpec.class);
+            var getHdrSpec = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.RequestHeadersSpec.class);
+            var getResp = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.ResponseSpec.class);
+            var postUriSpec = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.RequestBodyUriSpec.class);
+            var postSpec = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.RequestBodySpec.class);
+            var postResp = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.ResponseSpec.class);
+            var mockDetector = org.mockito.Mockito.mock(ConflictDetectionService.class);
+
+            var urlCfg = new ServiceUrlConfig(
+                    "http://flight:8086",
+                    "http://telemetry:8089",
+                    "http://drone:8085",
+                    "http://hub:8084",
+                    "http://airspace:8087",
+                    "http://alert:8093",
+                    "http://emergency:8096");
+
+            org.mockito.Mockito.doReturn(getUriSpec).when(mockRest).get();
+            org.mockito.Mockito.doReturn(getHdrSpec).when(getUriSpec).uri(org.mockito.ArgumentMatchers.anyString());
+            org.mockito.Mockito.doReturn(getResp).when(getHdrSpec).retrieve();
+            when(getResp.body(FlightBriefVm.class)).thenReturn(
+                    new FlightBriefVm(PRIMARY_FLIGHT_ID, "FL-001", "drn-1", HUB_ID));
+
+            org.mockito.Mockito.doReturn(postUriSpec).when(mockRest).post();
+            org.mockito.Mockito.doAnswer(inv -> postSpec).when(postUriSpec).uri(org.mockito.ArgumentMatchers.anyString());
+            org.mockito.Mockito.doAnswer(inv -> postSpec).when(postSpec).contentType(any());
+            org.mockito.Mockito.doAnswer(inv -> postSpec).when(postSpec).body(any(Object.class));
+            org.mockito.Mockito.doAnswer(inv -> postResp).when(postSpec).retrieve();
+            org.mockito.Mockito.doReturn(org.springframework.http.ResponseEntity.ok().build()).when(postResp).toBodilessEntity();
+
+            ConflictServiceImpl fullService = new ConflictServiceImpl(
+                    conflictRepository, conflictMapper, new ObjectMapper(), mockRest, urlCfg, null, mockDetector);
+            try {
+                when(conflictRepository.findById(CONFLICT_ID)).thenReturn(Optional.of(testConflict));
+                when(conflictRepository.save(testConflict)).thenReturn(testConflict);
+                when(conflictMapper.toVm(testConflict)).thenReturn(testConflictVm);
+
+                fullService.resolveConflict(
+                        CONFLICT_ID,
+                        new ConflictResolvePostVm("altitude_change", Map.of("targetAltitude", 130.0)),
+                        "atc_supervisor");
+
+                verify(mockDetector).registerResolutionGraceWindow(
+                        eq(PRIMARY_FLIGHT_ID), eq(SECONDARY_FLIGHT_ID), org.mockito.ArgumentMatchers.anyLong());
+                verify(postUriSpec).uri(urlCfg.getDroneUrl() + "/api/v1/drones/drn-1/commands");
+                verify(postUriSpec).uri(urlCfg.getAlertUrl() + "/api/v1/alerts/resolve-by-conflict/" + CONFLICT_ID);
+                verify(postUriSpec).uri(urlCfg.getEmergencyUrl() + "/api/v1/emergency/incidents/resolve-by-conflict/" + CONFLICT_ID);
+            } finally {
+                fullService.shutdownScheduler();
+            }
+        }
     }
 
     @Nested
@@ -482,6 +556,87 @@ class ConflictServiceImplTest {
             assertThat(advice.options()).hasSize(3);
             assertThat(advice.options().getFirst().strategy()).isEqualTo("reroute");
             assertThat(advice.options().getFirst().commandType()).isEqualTo("GOTO");
+        }
+
+        @Test
+        @DisplayName("whenHeadingAndSecondaryTelemetryAvailable_computesPerpendicularBypassAwayFromTrafficAndAiRefinement")
+        void whenHeadingAndSecondaryTelemetryAvailable_computesPerpendicularBypassAndAiRefinement() {
+            var restClient = org.springframework.web.client.RestClient.class;
+            var mockRest = org.mockito.Mockito.mock(restClient);
+            var uriSpec = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.RequestHeadersUriSpec.class);
+            var hdrSpec = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.RequestHeadersSpec.class);
+            var getResp = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.ResponseSpec.class);
+            var postUriSpec = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.RequestBodyUriSpec.class);
+            var postSpec = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.RequestBodySpec.class);
+            var postResp = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.ResponseSpec.class);
+
+            var urlCfg = new ServiceUrlConfig(
+                    "http://flight:8086",
+                    "http://telemetry:8089",
+                    "http://drone:8085",
+                    "http://hub:8084",
+                    "http://airspace:8087",
+                    "http://alert:8093",
+                    "http://emergency:8096");
+
+            org.mockito.Mockito.doReturn(uriSpec).when(mockRest).get();
+            org.mockito.Mockito.doReturn(hdrSpec).when(uriSpec).uri(org.mockito.ArgumentMatchers.anyString());
+            org.mockito.Mockito.doReturn(getResp).when(hdrSpec).retrieve();
+
+            TelemetryBriefVm primaryTel = new TelemetryBriefVm(
+                    PRIMARY_FLIGHT_ID, "drn-1", 10.7769, 106.7009, 60.0, 15.0, 0.0, 0.0);
+            TelemetryBriefVm secondaryTel = new TelemetryBriefVm(
+                    SECONDARY_FLIGHT_ID, "drn-2", 10.7785, 106.7035, 65.0, 15.0, 270.0, 0.0);
+            when(getResp.body(FlightBriefVm.class)).thenReturn(
+                    new FlightBriefVm(PRIMARY_FLIGHT_ID, "FL-001", "drn-1", HUB_ID));
+            when(getResp.body(TelemetryBriefVm.class))
+                    .thenReturn(primaryTel)
+                    .thenReturn(secondaryTel);
+
+            org.mockito.Mockito.doReturn(postUriSpec).when(mockRest).post();
+            org.mockito.Mockito.doAnswer(inv -> postSpec).when(postUriSpec).uri(org.mockito.ArgumentMatchers.anyString());
+            org.mockito.Mockito.doAnswer(inv -> postSpec).when(postSpec).contentType(any());
+            org.mockito.Mockito.doAnswer(inv -> postSpec).when(postSpec).body(any(Object.class));
+            org.mockito.Mockito.doAnswer(inv -> postResp).when(postSpec).retrieve();
+            when(postResp.body(AirspaceCheckResponseVm.class))
+                    .thenReturn(new AirspaceCheckResponseVm(true, List.of()));
+
+            LlmReasoningClient mockLlm = org.mockito.Mockito.mock(LlmReasoningClient.class);
+            when(mockLlm.isEnabled()).thenReturn(true);
+            var localMapper = new ObjectMapper();
+            org.mockito.Mockito.doAnswer(inv -> {
+                Class<?> targetClass = inv.getArgument(2);
+                String json = """
+                        {
+                          "summary": "AI verified convergence summary.",
+                          "options": [{"rank": 1, "rationale": "Climb away from conflicting drone altitude."}]
+                        }
+                        """;
+                return Optional.of(localMapper.readValue(json, targetClass));
+            }).when(mockLlm).generateStructuredJson(
+                    org.mockito.ArgumentMatchers.anyString(),
+                    org.mockito.ArgumentMatchers.anyString(),
+                    org.mockito.ArgumentMatchers.any(),
+                    org.mockito.ArgumentMatchers.anyInt());
+
+            ConflictServiceImpl geometryService = new ConflictServiceImpl(
+                    conflictRepository, conflictMapper, objectMapper, mockRest, urlCfg, mockLlm);
+
+            testConflict.setConflictType(ConflictType.CONVERGENCE);
+            when(conflictRepository.findById(CONFLICT_ID)).thenReturn(Optional.of(testConflict));
+
+            var advice = geometryService.getResolutionAdvice(CONFLICT_ID);
+
+            assertThat(advice.source()).isEqualTo("ai");
+            assertThat(advice.summary()).isEqualTo("AI verified convergence summary.");
+            var altOpt = advice.options().getFirst();
+            assertThat(altOpt.recommendedActions()).containsKeys("targetAltitude", "targetAltitudeM");
+            assertThat(altOpt.rationale()).isEqualTo("Climb away from conflicting drone altitude.");
+
+            // Primary flies North (0 deg), secondary is to the East -> bypass chooses West (< 106.7009)
+            var rerouteOpt = advice.options().get(2);
+            double chosenLon = ((Number) rerouteOpt.recommendedActions().get("longitude")).doubleValue();
+            assertThat(chosenLon).isLessThan(106.7009);
         }
     }
 

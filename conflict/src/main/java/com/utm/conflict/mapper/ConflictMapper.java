@@ -2,7 +2,9 @@ package com.utm.conflict.mapper;
 
 import com.utm.conflict.model.Conflict;
 import com.utm.conflict.model.enumeration.ConflictSeverity;
+import com.utm.conflict.model.enumeration.ConflictStatus;
 import com.utm.conflict.model.enumeration.ConflictType;
+import com.utm.conflict.model.enumeration.ResolutionStrategy;
 import com.utm.conflict.viewmodel.client.LocationVm;
 import com.utm.conflict.viewmodel.conflict.ConflictPostVm;
 import com.utm.conflict.viewmodel.conflict.ConflictVm;
@@ -14,6 +16,7 @@ import org.mapstruct.Named;
 import org.mapstruct.NullValuePropertyMappingStrategy;
 import org.mapstruct.ReportingPolicy;
 
+import java.time.ZonedDateTime;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -119,6 +122,22 @@ public abstract class ConflictMapper {
     @Named("mapResolutionActions")
     protected Map<String, Object> mapResolutionActions(Map<String, Object> actions) {
         return actions != null ? actions : Collections.emptyMap();
+    }
+
+    public void markResolved(
+            @MappingTarget Conflict target,
+            ResolutionStrategy strategy,
+            Map<String, Object> actions,
+            String resolvedBy,
+            ZonedDateTime resolvedAt) {
+        if (target == null) {
+            return;
+        }
+        target.setStatus(ConflictStatus.RESOLVED);
+        target.setResolutionStrategy(strategy);
+        target.setResolutionActions(actions != null && !actions.isEmpty() ? actions : null);
+        target.setResolvedAt(resolvedAt != null ? resolvedAt : ZonedDateTime.now());
+        target.setResolvedBy(resolvedBy != null && !resolvedBy.isBlank() ? resolvedBy : "operator");
     }
 }
 

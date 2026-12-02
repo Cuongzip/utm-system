@@ -199,8 +199,8 @@ class FlightConformanceServiceImplTest {
     }
 
     @Test
-    @DisplayName("evaluateFlightConformance - when telemetry is late beyond warning timeout marks NON_CONFORMING and triggers C2_LINK_LOST conflict")
-    void evaluateFlightConformance_whenTelemetryLate15s_marksNonConformingAndTriggersConflict() {
+    @DisplayName("evaluateFlightConformance - when telemetry is late beyond warning timeout marks NON_CONFORMING and reports signal_weak emergency without conflict bloat")
+    void evaluateFlightConformance_whenTelemetryLate15s_marksNonConformingAndReportsSignalWeakEmergency() {
         TelemetryBriefVm lateTelemetry = new TelemetryBriefVm(
                 10.7769, 106.7009, 100.0, 15.0, 45.0, 85.0, ZonedDateTime.now().minusSeconds(15)
         );
@@ -214,13 +214,13 @@ class FlightConformanceServiceImplTest {
         conformanceService.evaluateFlightConformance(FLIGHT_ID);
 
         assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.NON_CONFORMING);
-        verify(conflictClientService).reportConformanceConflict(
-                eq(testFlight), eq(testConformance), eq(lateTelemetry), anyString(),
-                eq("equipment_failure"), eq("C2_LINK_LOST"));
+        verify(conflictClientService, never()).reportConformanceConflict(any(), any(), any(), anyString(), any(), any());
+        verify(emergencyClientService).reportIncident(
+                eq(testFlight), eq("signal_weak"), eq("warning"), anyString(), eq(lateTelemetry), any());
     }
 
     @Test
-    @DisplayName("evaluateFlightConformance - when telemetry is late beyond contingent timeout marks CONTINGENT and triggers emergency")
+    @DisplayName("evaluateFlightConformance - when telemetry is late beyond contingent timeout marks CONTINGENT and triggers emergency without conflict bloat")
     void evaluateFlightConformance_whenTelemetryLate30s_marksContingentAndTriggersEmergency() {
         TelemetryBriefVm lostTelemetry = new TelemetryBriefVm(
                 10.7769, 106.7009, 100.0, 15.0, 45.0, 85.0, ZonedDateTime.now().minusSeconds(30)
@@ -235,9 +235,7 @@ class FlightConformanceServiceImplTest {
         conformanceService.evaluateFlightConformance(FLIGHT_ID);
 
         assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONTINGENT);
-        verify(conflictClientService).reportConformanceConflict(
-                eq(testFlight), eq(testConformance), eq(lostTelemetry), anyString(),
-                eq("equipment_failure"), eq("C2_LINK_LOST_CONTINGENT"));
+        verify(conflictClientService, never()).reportConformanceConflict(any(), any(), any(), anyString(), any(), any());
         verify(emergencyClientService).reportIncident(eq(testFlight), eq("signal_lost"), eq("critical"), anyString(), eq(lostTelemetry), any());
     }
 
@@ -436,5 +434,47 @@ class FlightConformanceServiceImplTest {
         );
         String json = realMapper.violationsToJson(mixed);
         assertThat(json).contains("CORRIDOR_BREACH").contains("Vertical deviation 14.0m");
+    }
+
+    @Test
+    @DisplayName("evaluateFlightConformance - honors commanded SET_ALTITUDE override until cleared by RESUME")
+    void evaluateFlightConformance_whenCommandedAltitudeOverrideActive_marksConformantUntilCleared() {
+        TelemetryBriefVm acasShiftedTelemetry = new TelemetryBriefVm(
+                10.7769, 106.7009, 130.0, 15.0, 45.0, 85.0, ZonedDateTime.now()
+        );
+
+        when(flightRepository.findById(FLIGHT_ID)).thenReturn(Optional.of(testFlight));
+        when(conformanceRepository.findByFlightId(FLIGHT_ID)).thenReturn(Optional.of(testConformance));
+        when(telemetryClientService.getLatestFlightTelemetry(FLIGHT_ID)).thenReturn(Optional.of(acasShiftedTelemetry));
+        when(conformanceRepository.save(testConformance)).thenReturn(testConformance);
+        when(conformanceMapper.toVm(testConformance)).thenReturn(testConformanceVm);
+
+        conformanceService.recordCommandedAltitudeOverride(FLIGHT_ID, 130.0);
+        TelemetryBriefVm midClimbTelemetry = new TelemetryBriefVm(
+                10.7769, 106.7009, 118.0, 15.0, 45.0, 85.0, ZonedDateTime.now()
+        );
+        when(telemetryClientService.getLatestFlightTelemetry(FLIGHT_ID)).thenReturn(Optional.of(midClimbTelemetry));
+        conformanceService.evaluateFlightConformance(FLIGHT_ID);
+        assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONFORMANT);
+        assertThat(testConformance.getVerticalErrorM()).isEqualTo(0.0);
+
+        when(telemetryClientService.getLatestFlightTelemetry(FLIGHT_ID)).thenReturn(Optional.of(acasShiftedTelemetry));
+        conformanceService.evaluateFlightConformance(FLIGHT_ID);
+
+        assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONFORMANT);
+        assertThat(testConformance.getVerticalErrorM()).isEqualTo(0.0);
+        verify(conflictClientService, never()).reportConformanceConflict(any(), any(), any(), anyString(), any(), any());
+
+        conformanceService.releaseCommandedAltitudeOverrideWithGrace(FLIGHT_ID, 25L);
+        conformanceService.evaluateFlightConformance(FLIGHT_ID);
+        assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONFORMANT);
+
+        conformanceService.clearCommandedAltitudeOverride(FLIGHT_ID);
+        conformanceService.evaluateFlightConformance(FLIGHT_ID);
+
+        assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.NON_CONFORMING);
+        verify(conflictClientService).reportConformanceConflict(
+                eq(testFlight), eq(testConformance), eq(acasShiftedTelemetry), anyString(),
+                eq("geofence_violation"), eq("VERTICAL_ALTITUDE_BREACH"));
     }
 }

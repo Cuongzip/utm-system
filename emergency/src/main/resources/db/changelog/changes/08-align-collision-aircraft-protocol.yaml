@@ -1,0 +1,24 @@
+databaseChangeLog:
+  - changeSet:
+      id: 08-align-collision-aircraft-protocol
+      author: utm-system
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              UPDATE emergency_protocols
+              SET response_action = 'DESCEND',
+                  fallback_action = 'LAND',
+                  description = 'Immediate controlled descent to yield airspace upon manned aircraft proximity'
+              WHERE (id = '10000000-0000-4000-8000-000000000001' OR emergency_type = 'COLLISION_AIRCRAFT')
+                AND is_system_default = true;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              UPDATE emergency_protocols
+              SET response_action = 'HOVER',
+                  fallback_action = 'DESCEND',
+                  description = 'Immediate hover and vertical separation upon imminent aircraft collision'
+              WHERE (id = '10000000-0000-4000-8000-000000000001' OR emergency_type = 'COLLISION_AIRCRAFT')
+                AND is_system_default = true;

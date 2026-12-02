@@ -14,4 +14,7 @@ public interface ConflictDetectionService {
     default StrategicTrajectoryCheckResultVm checkTrajectory4D(StrategicTrajectoryCheckPostVm request) {
         throw new UnsupportedOperationException("checkTrajectory4D not implemented");
     }
+
+    default void registerResolutionGraceWindow(String primaryFlightId, String secondaryFlightId, long durationSeconds) {
+    }
 }

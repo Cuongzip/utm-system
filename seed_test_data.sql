@@ -1915,7 +1915,7 @@ INSERT INTO emergency_protocols (
   is_active, is_system_default, created_on, last_modified_on, created_by
 )
 VALUES
-  ('10000000-0000-4000-8000-000000000001', 'System Default - Aircraft Collision Avoidance', 'Immediate hover and vertical separation upon imminent aircraft collision', 'COLLISION_AIRCRAFT', 'EMERGENCY', 'HOVER', 'DESCEND', false, 10, true, 1, true, true, NOW(), NOW(), 'system'),
+  ('10000000-0000-4000-8000-000000000001', 'System Default - Aircraft Collision Avoidance', 'Immediate controlled descent to yield airspace upon manned aircraft proximity', 'COLLISION_AIRCRAFT', 'EMERGENCY', 'DESCEND', 'LAND', false, 10, true, 1, true, true, NOW(), NOW(), 'system'),
   ('10000000-0000-4000-8000-000000000002', 'System Default - Obstacle Collision Avoidance', 'Immediate hover and climb clearance upon obstacle proximity', 'COLLISION_OBSTACLE', 'EMERGENCY', 'HOVER', 'CLIMB', false, 10, true, 2, true, true, NOW(), NOW(), 'system'),
   ('10000000-0000-4000-8000-000000000003', 'System Default - Motor Failure Failsafe', 'Immediate controlled landing or emergency stop on propulsion loss', 'MOTOR_FAILURE', 'CRITICAL', 'LAND', 'ESTOP', false, 10, true, 10, true, true, NOW(), NOW(), 'system'),
   ('10000000-0000-4000-8000-000000000004', 'System Default - Motor Anomaly Advisory', 'Divert to nearest active hub upon motor vibration or thermal anomaly', 'MOTOR_ANOMALY', 'WARNING', 'DIVERT', 'RTH', true, 20, true, 15, true, true, NOW(), NOW(), 'system'),

@@ -1,6 +1,5 @@
 package com.utm.conflict.service;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.utm.conflict.config.ServiceUrlConfig;
 import com.utm.conflict.mapper.ConflictDetectionMapper;
 import com.utm.conflict.model.Conflict;
@@ -11,7 +10,9 @@ import com.utm.conflict.repository.ConflictRepository;
 import com.utm.conflict.viewmodel.client.AirspaceCheckResponseVm;
 import com.utm.conflict.viewmodel.client.FlightBriefVm;
 import com.utm.conflict.viewmodel.client.FlightListBriefVm;
+import com.utm.conflict.viewmodel.client.GeoJsonLineStringVm;
 import com.utm.conflict.viewmodel.client.TelemetryBriefVm;
+import tools.jackson.databind.json.JsonMapper;
 import com.utm.conflict.viewmodel.conflict.ConflictScanResultVm;
 import com.utm.conflict.viewmodel.conflict.StrategicTrajectoryCheckPostVm;
 import com.utm.conflict.viewmodel.conflict.StrategicTrajectoryCheckResultVm;
@@ -221,11 +222,12 @@ class ConflictDetectionServiceImplTest {
 
                 @Test
                 @DisplayName("whenCorridorFloorWarningDuringAuthorizedTerminalPhase_skipsFalseBreachButFlagsCeilingViolationAsHigh")
-                void whenCorridorFloorWarningDuringAuthorizedTerminalPhase_skipsFalseBreachButFlagsCeilingViolationAsHigh()
-                                throws Exception {
-                        var mapper = new ObjectMapper();
-                        var routeNode = mapper.readTree(
-                                        "{\"type\":\"LineString\",\"coordinates\":[[106.7009,10.7769,0.0],[106.7009,10.7769,110.0],[106.7350,10.7850,110.0],[106.7350,10.7850,0.0]]}");
+                void whenCorridorFloorWarningDuringAuthorizedTerminalPhase_skipsFalseBreachButFlagsCeilingViolationAsHigh() {
+                        GeoJsonLineStringVm routeNode = GeoJsonLineStringVm.of(List.of(
+                                        List.of(106.7009, 10.7769, 0.0),
+                                        List.of(106.7009, 10.7769, 110.0),
+                                        List.of(106.7350, 10.7850, 110.0),
+                                        List.of(106.7350, 10.7850, 0.0)));
                         FlightBriefVm activeFlight = new FlightBriefVm(
                                         FLIGHT_1_ID, "FL-2026-006", DRONE_1_ID, HUB_ID, "hub-bravo-uuid",
                                         "active", 110.0, null, null, routeNode);
@@ -288,6 +290,168 @@ class ConflictDetectionServiceImplTest {
                                         eq(223.0),
                                         org.mockito.ArgumentMatchers.contains("exceeds ceiling limit (150.0m)"));
                         verify(conflictRepository).save(ceilingConflict);
+                }
+
+                @Test
+                @DisplayName("whenConvergingFlightsWithin1000mAnd90sTcpa_createsPredictedConflictEarly")
+                void whenConvergingFlightsWithin1000mAnd90sTcpa_createsPredictedConflictEarly() {
+                        TelemetryBriefVm northBound = new TelemetryBriefVm(
+                                        FLIGHT_1_ID, DRONE_1_ID, 10.7700, 106.7000, 100.0, 15.0, 0.0);
+                        TelemetryBriefVm southBound = new TelemetryBriefVm(
+                                        FLIGHT_2_ID, DRONE_2_ID, 10.7763, 106.7000, 100.0, 15.0, 180.0);
+
+                        when(postResponseSpec.body(AirspaceCheckResponseVm.class))
+                                        .thenReturn(new AirspaceCheckResponseVm(true, Collections.emptyList()));
+                        when(responseSpec.body(FlightListBriefVm.class))
+                                        .thenReturn(new FlightListBriefVm(List.of(flight1, flight2), 2));
+                        when(conflictRepository.findActiveBetweenFlights(eq(FLIGHT_1_ID), eq(FLIGHT_2_ID), anyList()))
+                                        .thenReturn(Collections.emptyList());
+
+                        Conflict earlyConflict = Conflict.builder()
+                                        .id("early-cpa-uuid")
+                                        .primaryFlightId(FLIGHT_1_ID)
+                                        .secondaryFlightId(FLIGHT_2_ID)
+                                        .status(ConflictStatus.DETECTED)
+                                        .severity(ConflictSeverity.HIGH)
+                                        .maxSeverity(ConflictSeverity.HIGH)
+                                        .conflictType(ConflictType.HEAD_ON)
+                                        .build();
+                        when(conflictDetectionMapper.toLiveEntity(
+                                        eq(FLIGHT_1_ID), eq(flight2), eq(ConflictType.HEAD_ON),
+                                        eq(ConflictSeverity.HIGH), eq(HUB_ID), any(), any(), any(), any(), any(),
+                                        any()))
+                                        .thenReturn(earlyConflict);
+                        when(conflictRepository.save(earlyConflict)).thenReturn(earlyConflict);
+
+                        conflictDetectionService.evaluateLiveTelemetry(southBound);
+                        conflictDetectionService.evaluateLiveTelemetry(northBound);
+
+                        verify(conflictDetectionMapper).toLiveEntity(
+                                        eq(FLIGHT_1_ID), eq(flight2), eq(ConflictType.HEAD_ON),
+                                        eq(ConflictSeverity.HIGH), eq(HUB_ID), any(), any(), any(), any(), any(),
+                                        any());
+                        verify(conflictRepository).save(earlyConflict);
+                        verify(requestBodyUriSpec).uri("http://localhost:8086/alert/api/v1/alerts");
+                }
+
+                @Test
+                @DisplayName("whenExistingConflictEscalatesFromMediumToCritical_triggersAlertAndCollisionEmergency")
+                void whenExistingConflictEscalatesFromMediumToCritical_triggersAlertAndCollisionEmergency() {
+                        when(serviceUrlConfig.getEmergencyUrl()).thenReturn("http://localhost:8096/emergency");
+                        TelemetryBriefVm close1 = new TelemetryBriefVm(
+                                        FLIGHT_1_ID, DRONE_1_ID, 10.7769, 106.7009, 100.0, 15.0, 0.0);
+                        TelemetryBriefVm close2 = new TelemetryBriefVm(
+                                        FLIGHT_2_ID, DRONE_2_ID, 10.7770, 106.7010, 100.0, 15.0, 180.0);
+
+                        Conflict existingMedium = Conflict.builder()
+                                        .id("esc-conflict-1")
+                                        .primaryFlightId(FLIGHT_1_ID)
+                                        .secondaryFlightId(FLIGHT_2_ID)
+                                        .status(ConflictStatus.DETECTED)
+                                        .severity(ConflictSeverity.MEDIUM)
+                                        .maxSeverity(ConflictSeverity.MEDIUM)
+                                        .conflictType(ConflictType.HEAD_ON)
+                                        .build();
+
+                        when(postResponseSpec.body(AirspaceCheckResponseVm.class))
+                                        .thenReturn(new AirspaceCheckResponseVm(true, Collections.emptyList()));
+                        when(responseSpec.body(FlightListBriefVm.class))
+                                        .thenReturn(new FlightListBriefVm(List.of(flight1, flight2), 2));
+                        when(conflictRepository.findActiveBetweenFlights(anyString(), anyString(), anyList()))
+                                        .thenReturn(List.of(existingMedium));
+                        when(conflictRepository.save(existingMedium)).thenReturn(existingMedium);
+
+                        conflictDetectionService.evaluateLiveTelemetry(close2);
+                        conflictDetectionService.evaluateLiveTelemetry(close1);
+
+                        verify(conflictDetectionMapper).updateSeparation(
+                                        eq(existingMedium), any(), any(), any(), any(), any(), any(),
+                                        eq(ConflictSeverity.CRITICAL));
+                        verify(requestBodyUriSpec).uri("http://localhost:8086/alert/api/v1/alerts");
+                        verify(requestBodyUriSpec, org.mockito.Mockito.times(2))
+                                        .uri("http://localhost:8096/emergency/api/v1/emergency/incidents");
+                }
+
+                @Test
+                @DisplayName("whenConvergingFlightsReachAcasRaHorizon_dispatchesOppositeVerticalSeparationWithoutEmergency")
+                void whenConvergingFlightsReachAcasRaHorizon_dispatchesOppositeVerticalSeparationWithoutEmergency() {
+                        when(serviceUrlConfig.getDroneUrl()).thenReturn("http://localhost:8085/drone");
+                        when(serviceUrlConfig.getEmergencyUrl()).thenReturn("http://localhost:8096/emergency");
+
+                        TelemetryBriefVm northBound = new TelemetryBriefVm(
+                                        FLIGHT_1_ID, DRONE_1_ID, 10.7740, 106.7000, 100.0, 15.0, 0.0);
+                        TelemetryBriefVm southBound = new TelemetryBriefVm(
+                                        FLIGHT_2_ID, DRONE_2_ID, 10.7767, 106.7000, 100.0, 15.0, 180.0);
+
+                        Conflict detectedConflict = Conflict.builder()
+                                        .id("acas-conflict-1")
+                                        .primaryFlightId(FLIGHT_1_ID)
+                                        .secondaryFlightId(FLIGHT_2_ID)
+                                        .status(ConflictStatus.DETECTED)
+                                        .severity(ConflictSeverity.HIGH)
+                                        .maxSeverity(ConflictSeverity.HIGH)
+                                        .conflictType(ConflictType.HEAD_ON)
+                                        .build();
+
+                        when(postResponseSpec.body(AirspaceCheckResponseVm.class))
+                                        .thenReturn(new AirspaceCheckResponseVm(true, Collections.emptyList()));
+                        when(responseSpec.body(FlightListBriefVm.class))
+                                        .thenReturn(new FlightListBriefVm(List.of(flight1, flight2), 2));
+                        when(conflictRepository.findActiveBetweenFlights(anyString(), anyString(), anyList()))
+                                        .thenReturn(List.of(detectedConflict));
+                        when(conflictRepository.save(detectedConflict)).thenReturn(detectedConflict);
+
+                        conflictDetectionService.evaluateLiveTelemetry(southBound);
+                        conflictDetectionService.evaluateLiveTelemetry(northBound);
+
+                        verify(conflictDetectionMapper).markAcasResolving(eq(detectedConflict), any());
+                        verify(requestBodyUriSpec).uri("http://localhost:8085/drone/api/v1/drones/" + DRONE_1_ID + "/commands");
+                        verify(requestBodyUriSpec).uri("http://localhost:8085/drone/api/v1/drones/" + DRONE_2_ID + "/commands");
+                        verify(requestBodyUriSpec, never()).uri("http://localhost:8096/emergency/api/v1/emergency/incidents");
+                }
+
+                @Test
+                @DisplayName("whenAcasResolvingFlightsDivergePastSafeBuffer_dispatchesResumeAndResolvesLinkedIncidents")
+                void whenAcasResolvingFlightsDivergePastSafeBuffer_dispatchesResumeAndResolvesLinkedIncidents() {
+                        when(serviceUrlConfig.getDroneUrl()).thenReturn("http://localhost:8085/drone");
+                        when(serviceUrlConfig.getEmergencyUrl()).thenReturn("http://localhost:8096/emergency");
+
+                        TelemetryBriefVm passedNorth = new TelemetryBriefVm(
+                                        FLIGHT_1_ID, DRONE_1_ID, 10.7790, 106.7000, 130.0, 15.0, 0.0);
+                        TelemetryBriefVm passedSouth = new TelemetryBriefVm(
+                                        FLIGHT_2_ID, DRONE_2_ID, 10.7760, 106.7000, 70.0, 15.0, 180.0);
+
+                        Conflict resolvingConflict = Conflict.builder()
+                                        .id("coc-conflict-1")
+                                        .primaryFlightId(FLIGHT_1_ID)
+                                        .secondaryFlightId(FLIGHT_2_ID)
+                                        .status(ConflictStatus.RESOLVING)
+                                        .severity(ConflictSeverity.CRITICAL)
+                                        .conflictType(ConflictType.HEAD_ON)
+                                        .resolutionActions(java.util.Map.of(
+                                                        "mode", "ACAS_COORDINATED_VERTICAL",
+                                                        "climberFlightId", FLIGHT_1_ID,
+                                                        "climberDroneId", DRONE_1_ID,
+                                                        "descenderFlightId", FLIGHT_2_ID,
+                                                        "descenderDroneId", DRONE_2_ID))
+                                        .build();
+
+                        when(postResponseSpec.body(AirspaceCheckResponseVm.class))
+                                        .thenReturn(new AirspaceCheckResponseVm(true, Collections.emptyList()));
+                        when(responseSpec.body(FlightListBriefVm.class))
+                                        .thenReturn(new FlightListBriefVm(List.of(flight1, flight2), 2));
+                        when(conflictRepository.findActiveBetweenFlights(anyString(), anyString(), anyList()))
+                                        .thenReturn(List.of(resolvingConflict));
+                        when(conflictRepository.save(resolvingConflict)).thenReturn(resolvingConflict);
+
+                        conflictDetectionService.evaluateLiveTelemetry(passedSouth);
+                        conflictDetectionService.evaluateLiveTelemetry(passedNorth);
+
+                        verify(conflictDetectionMapper).resolveConflictAuto(resolvingConflict, "SYSTEM_AUTO");
+                        verify(requestBodyUriSpec).uri("http://localhost:8085/drone/api/v1/drones/" + DRONE_1_ID + "/commands");
+                        verify(requestBodyUriSpec).uri("http://localhost:8085/drone/api/v1/drones/" + DRONE_2_ID + "/commands");
+                        verify(requestBodyUriSpec)
+                                        .uri("http://localhost:8096/emergency/api/v1/emergency/incidents/resolve-by-conflict/coc-conflict-1");
                 }
         }
 
@@ -502,15 +666,14 @@ class ConflictDetectionServiceImplTest {
         @DisplayName("checkTrajectory4D")
         class CheckTrajectory4D {
 
-                private final ObjectMapper mapper = new ObjectMapper();
-
                 @Test
                 @DisplayName("whenIntersectingInSpaceAndTime_reportsStrategicConflict")
-                void whenIntersectingInSpaceAndTime_reportsStrategicConflict() throws Exception {
+                void whenIntersectingInSpaceAndTime_reportsStrategicConflict() {
                         ZonedDateTime departure = ZonedDateTime.parse("2026-11-24T09:00:00Z");
                         ZonedDateTime arrival = departure.plusMinutes(5);
-                        var otherRoute = mapper.readTree(
-                                        "{\"type\":\"LineString\",\"coordinates\":[[106.7000,10.7700,60.0],[106.7100,10.7700,60.0]]}");
+                        GeoJsonLineStringVm otherRoute = GeoJsonLineStringVm.of(List.of(
+                                        List.of(106.7000, 10.7700, 60.0),
+                                        List.of(106.7100, 10.7700, 60.0)));
                         FlightBriefVm scheduledFlight = new FlightBriefVm(
                                         FLIGHT_2_ID, "FL-SCHED-02", DRONE_2_ID, HUB_ID, "scheduled", 60.0,
                                         departure, arrival, otherRoute);
@@ -537,11 +700,12 @@ class ConflictDetectionServiceImplTest {
 
                 @Test
                 @DisplayName("whenSeparatedVerticallyOrInTime_returnsClearTrue")
-                void whenSeparatedVerticallyOrInTime_returnsClearTrue() throws Exception {
+                void whenSeparatedVerticallyOrInTime_returnsClearTrue() {
                         ZonedDateTime departure = ZonedDateTime.parse("2026-11-24T09:00:00Z");
                         ZonedDateTime arrival = departure.plusMinutes(5);
-                        var otherRoute = mapper.readTree(
-                                        "{\"type\":\"LineString\",\"coordinates\":[[106.7000,10.7700,110.0],[106.7100,10.7700,110.0]]}");
+                        GeoJsonLineStringVm otherRoute = GeoJsonLineStringVm.of(List.of(
+                                        List.of(106.7000, 10.7700, 110.0),
+                                        List.of(106.7100, 10.7700, 110.0)));
                         FlightBriefVm scheduledFlight = new FlightBriefVm(
                                         FLIGHT_2_ID, "FL-SCHED-03", DRONE_2_ID, HUB_ID, "authorized", 110.0,
                                         departure, arrival, otherRoute);
@@ -561,6 +725,59 @@ class ConflictDetectionServiceImplTest {
 
                         assertThat(result.clear()).isTrue();
                         assertThat(result.conflicts()).isEmpty();
+                }
+
+                @Test
+                @DisplayName("flightListBriefVm_deserializesFullFlightServicePayloadWithJackson3")
+                void flightListBriefVm_deserializesFullFlightServicePayloadWithJackson3() {
+                        JsonMapper jackson3Mapper = JsonMapper.builder().build();
+                        String flightServiceJson = """
+                                        {
+                                          "items": [
+                                            {
+                                              "id": "cf54484c-90d6-44c5-a008-7d4b4e586161",
+                                              "flightNumber": "FL-DEMO-FS1-3375",
+                                              "droneId": "7cd69246-fbc3-4987-8fdb-799177b30bb2",
+                                              "departureHubId": "76a06ff8-4ca7-418f-8077-c6c656fba3f5",
+                                              "arrivalHubId": "c854d502-2c9b-4e4a-93c2-b8759521e962",
+                                              "pilotId": "PLT-DEMO-FS",
+                                              "status": "active",
+                                              "cruisingAltitudeM": 100.0,
+                                              "scheduledDeparture": "2026-12-01T23:43:11.378964Z",
+                                              "scheduledArrival": "2026-12-02T00:08:11.378964Z",
+                                              "plannedRoute": {
+                                                "type": "LineString",
+                                                "coordinates": [
+                                                  [106.7009, 10.7769, 0.0],
+                                                  [106.720529, 10.770472, 100.0],
+                                                  [106.771, 10.849, 0.0]
+                                                ]
+                                              },
+                                              "actualRoute": {
+                                                "type": "LineString",
+                                                "coordinates": []
+                                              },
+                                              "weatherConditions": {
+                                                "verdict": "GO",
+                                                "windSpeedMs": 1.5
+                                              }
+                                            }
+                                          ],
+                                          "total": 1
+                                        }
+                                        """;
+
+                        FlightListBriefVm parsed = jackson3Mapper.readValue(flightServiceJson, FlightListBriefVm.class);
+
+                        assertThat(parsed.total()).isEqualTo(1);
+                        assertThat(parsed.items()).hasSize(1);
+                        FlightBriefVm item = parsed.items().getFirst();
+                        assertThat(item.id()).isEqualTo("cf54484c-90d6-44c5-a008-7d4b4e586161");
+                        assertThat(item.plannedRoute()).isNotNull();
+                        assertThat(item.plannedRoute().type()).isEqualTo("LineString");
+                        assertThat(item.plannedRoute().coordinates()).hasSize(3);
+                        assertThat(item.plannedRoute().coordinates().get(1))
+                                        .containsExactly(106.720529, 10.770472, 100.0);
                 }
         }
 }

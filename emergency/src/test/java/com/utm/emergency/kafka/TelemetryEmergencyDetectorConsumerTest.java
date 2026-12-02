@@ -143,4 +143,21 @@ class TelemetryEmergencyDetectorConsumerTest {
 
         verify(emergencyIncidentService, never()).createIncident(any(), any());
     }
+
+    @Test
+    @DisplayName("triggers BATTERY_LOW warning only at or below 20% threshold")
+    void onTelemetryReceived_lowBatteryThresholdAlignedAt20Percent() {
+        ZonedDateTime t0 = ZonedDateTime.parse("2026-11-23T10:20:00Z");
+
+        consumer.onTelemetryReceived("drone-10", new TelemetryStreamVm(
+                "drone-10", "flight-10", 10.77, 106.70, 60.0, 14.0, 90.0, 23.0, t0));
+        verify(emergencyIncidentService, never()).createIncident(any(), any());
+
+        consumer.onTelemetryReceived("drone-11", new TelemetryStreamVm(
+                "drone-11", "flight-11", 10.77, 106.70, 60.0, 14.0, 90.0, 19.5, t0));
+        ArgumentCaptor<EmergencyIncidentPostVm> captor = ArgumentCaptor.forClass(EmergencyIncidentPostVm.class);
+        verify(emergencyIncidentService, times(1)).createIncident(captor.capture(), eq("telemetry-detector"));
+        assertThat(captor.getValue().emergencyType()).isEqualTo(EmergencyType.BATTERY_LOW);
+        assertThat(captor.getValue().severity()).isEqualTo(EmergencySeverity.WARNING);
+    }
 }

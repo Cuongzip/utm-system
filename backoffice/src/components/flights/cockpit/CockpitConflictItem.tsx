@@ -5,13 +5,12 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { StatusBadge } from "@/components/ui";
-import { conflictService, droneService } from "@/services";
+import { conflictService } from "@/services";
 import { QUERY_KEYS, useConflictAdvice } from "@/hooks";
 import type { AppLocale } from "@/i18n";
 import { localizeResponseAction, localizeServerText } from "@/utils";
 import {
     RESOLUTION_STRATEGY,
-    type CommandType,
     type Conflict,
     type Flight,
     type ResolutionAdviceOption,
@@ -33,16 +32,6 @@ export function CockpitConflictItem({ conflict, flight, entityMap }: CockpitConf
 
     const applyAdviceMutation = useMutation({
         mutationFn: async (opt: ResolutionAdviceOption) => {
-            if (flight.droneId && opt.commandType) {
-                const normalizedCmd = opt.commandType.toLowerCase() as CommandType;
-                await droneService.sendCommand(flight.droneId, {
-                    commandType: normalizedCmd,
-                    flightId: flight.id,
-                    parameters: opt.recommendedActions
-                        ? JSON.stringify(opt.recommendedActions)
-                        : undefined,
-                });
-            }
             const strategy = opt.strategy?.toLowerCase() || RESOLUTION_STRATEGY.ALTITUDE_CHANGE;
             return conflictService.resolve(conflict.id, {
                 strategy,

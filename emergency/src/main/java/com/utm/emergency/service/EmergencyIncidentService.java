@@ -24,6 +24,10 @@ public interface EmergencyIncidentService {
 
     EmergencyIncidentVm resolveIncident(String id, String resolvedBy, String resolutionNotes);
 
+    default int resolveIncidentsByConflict(String conflictId, String resolutionNotes) {
+        return 0;
+    }
+
     EmergencyIncidentVm updateRootCause(String id, RootCauseVm rootCauseVm);
 
     EmergencyStatsVm getStats(ZonedDateTime from, ZonedDateTime to);

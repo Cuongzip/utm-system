@@ -366,6 +366,36 @@ class EmergencyIncidentServiceImplTest {
             assertThatThrownBy(() -> incidentService.resolveIncident("inc-res-2", "atc_hanoi", "Duplicate resolve"))
                     .isInstanceOf(BadRequestException.class);
         }
+
+        @Test
+        @DisplayName("resolveIncidentsByConflict auto-resolves matching open incidents and leaves unrelated incidents open")
+        void resolveIncidentsByConflict_resolvesMatchingIncidentsOnly() {
+            EmergencyIncident matching = createSampleIncident("inc-conf-match", EmergencyType.COLLISION_AIRCRAFT,
+                    EmergencySeverity.CRITICAL, IncidentStatus.EXECUTING);
+            matching.setDetectionData(java.util.Map.of("conflictId", "conflict-xyz", "delegatedFromConflict", true));
+
+            EmergencyIncident other = createSampleIncident("inc-conf-other", EmergencyType.BATTERY_LOW,
+                    EmergencySeverity.WARNING, IncidentStatus.PENDING_CONFIRMATION);
+            other.setDetectionData(java.util.Map.of("batteryPercentage", 18.0));
+
+            EmergencyIncidentVm resolvedVm = createSampleIncidentVm("inc-conf-match", EmergencyType.COLLISION_AIRCRAFT,
+                    EmergencySeverity.CRITICAL, IncidentStatus.RESOLVED);
+
+            when(incidentRepo.findByStatusInOrderByDetectedAtDesc(EmergencyIncidentServiceImpl.OPEN_STATUSES))
+                    .thenReturn(List.of(matching, other));
+            when(incidentRepo.save(matching)).thenReturn(matching);
+            when(incidentMapper.toVm(matching)).thenReturn(resolvedVm);
+
+            int count = incidentService.resolveIncidentsByConflict("conflict-xyz", "Flights cleared safe separation buffer");
+
+            assertThat(count).isEqualTo(1);
+            assertThat(matching.getStatus()).isEqualTo(IncidentStatus.RESOLVED);
+            assertThat(matching.getResolvedBy()).isEqualTo("conflict-acas");
+            assertThat(other.getStatus()).isEqualTo(IncidentStatus.PENDING_CONFIRMATION);
+            verify(decisionEngine).cancelPendingConfirmation("inc-conf-match");
+            verify(alertClient).resolveAlertsByIncident("inc-conf-match", "Flights cleared safe separation buffer");
+            verify(messagingTemplate).convertAndSend(eq("/topic/emergency/incidents"), eq(resolvedVm));
+        }
     }
 
     @Nested

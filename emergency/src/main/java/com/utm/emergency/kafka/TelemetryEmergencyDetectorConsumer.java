@@ -162,7 +162,7 @@ public class TelemetryEmergencyDetectorConsumer extends BaseCdcConsumer<String, 
                 reportIncidentSafely(droneId, telemetry, EmergencyType.BATTERY_CRITICAL, EmergencySeverity.CRITICAL,
                         String.format("Critical low battery threshold breached: %.1f%% remaining", batt),
                         Map.of("batteryPercentage", batt));
-            } else if (batt <= 25.0 && batt > 10.0 && !isOnCooldown(droneId + ":BATTERY_LOW", sampleTime)) {
+            } else if (batt <= 20.0 && batt > 10.0 && !isOnCooldown(droneId + ":BATTERY_LOW", sampleTime)) {
                 reportIncidentSafely(droneId, telemetry, EmergencyType.BATTERY_LOW, EmergencySeverity.WARNING,
                         String.format("Low battery warning: %.1f%% remaining", batt),
                         Map.of("batteryPercentage", batt));

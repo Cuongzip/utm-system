@@ -121,7 +121,8 @@ public class EmergencyIncidentServiceImpl implements EmergencyIncidentService {
             entity.setFlightId(null);
         }
         entity.setIncidentNumber(incidentNumber);
-        entity.setStatus(decisionEngine.getMode() == OperationMode.SUPERVISED
+        boolean delegatedFromConflict = isDelegatedFromConflict(entity.getDetectionData());
+        entity.setStatus((!delegatedFromConflict && decisionEngine.getMode() == OperationMode.SUPERVISED)
                 ? IncidentStatus.PENDING_CONFIRMATION
                 : IncidentStatus.ACTIVE);
         entity.setCreatedBy(reportedBy != null && !reportedBy.isBlank() ? reportedBy : "system");
@@ -236,6 +237,65 @@ public class EmergencyIncidentServiceImpl implements EmergencyIncidentService {
             alertClient.resolveAlertsByIncident(saved.getId(), notes);
         }
         return vm;
+    }
+
+    @Override
+    @Transactional
+    public int resolveIncidentsByConflict(String conflictId, String resolutionNotes) {
+        if (conflictId == null || conflictId.isBlank()) {
+            return 0;
+        }
+        String targetConflictId = conflictId.trim();
+        String notes = (resolutionNotes != null && !resolutionNotes.isBlank())
+                ? resolutionNotes.trim()
+                : "Clear of conflict: safe separation restored";
+        List<EmergencyIncident> openIncidents = incidentRepo.findByStatusInOrderByDetectedAtDesc(OPEN_STATUSES);
+        int resolvedCount = 0;
+        for (EmergencyIncident incident : openIncidents) {
+            Map<String, Object> data = incident.getDetectionData();
+            if (data == null || !targetConflictId.equals(String.valueOf(data.get("conflictId")).trim())) {
+                continue;
+            }
+            decisionEngine.cancelPendingConfirmation(incident.getId());
+            ZonedDateTime now = ZonedDateTime.now();
+            incident.setStatus(IncidentStatus.RESOLVED);
+            incident.setResolvedAt(now);
+            incident.setResolvedBy("conflict-acas");
+            incident.setResolutionNotes(notes);
+            List<IncidentTimelineEntry> timeline = incident.getTimeline() != null
+                    ? new ArrayList<>(incident.getTimeline())
+                    : new ArrayList<>();
+            timeline.add(new IncidentTimelineEntry(
+                    now.toString(),
+                    "incident_resolved",
+                    Map.of("resolvedBy", "conflict-acas", "conflictId", targetConflictId, "notes", notes)));
+            incident.setTimeline(timeline);
+            EmergencyIncident saved = incidentRepo.save(incident);
+            EmergencyIncidentVm vm = incidentMapper.toVm(saved);
+            if (emergencyEventPublisher != null) {
+                emergencyEventPublisher.publishStateEvent(EmergencyStateEvent.INCIDENT_RESOLVED, saved);
+            }
+            broadcastIncidentAfterCommit(vm, saved.getDroneId(), saved.getFlightId());
+            if (alertClient != null && saved.getId() != null) {
+                alertClient.resolveAlertsByIncident(saved.getId(), notes);
+            }
+            resolvedCount++;
+        }
+        if (resolvedCount > 0) {
+            log.info("Auto-resolved {} emergency incident(s) linked to conflict {}", resolvedCount, targetConflictId);
+        }
+        return resolvedCount;
+    }
+
+    private static boolean isDelegatedFromConflict(Map<String, Object> detectionData) {
+        if (detectionData == null || detectionData.isEmpty()) {
+            return false;
+        }
+        Object val = detectionData.get("delegatedFromConflict");
+        if (val instanceof Boolean b) {
+            return b;
+        }
+        return val instanceof String s && "true".equalsIgnoreCase(s.trim());
     }
 
     @Override

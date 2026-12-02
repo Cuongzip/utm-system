@@ -197,25 +197,24 @@ ATC hoặc điều hành viên tiếp nhận xử lý xung đột.
   }
   ```
 - **Logic xử lý cốt lõi**:
-  1. Cập nhật `status = 'RESOLVED'`.
-  2. Lưu `resolutionStrategy = resolveVm.strategy()`.
-  3. Tuần tự hóa `actions` thành chuỗi JSON lưu vào `resolution_actions`.
-  4. Đánh dấu `resolvedAt = now()` và `resolvedBy = current_user`.
+  1. Cập nhật `status = 'RESOLVED'`, lưu `resolutionStrategy = resolveVm.strategy()`, `resolution_actions`, `resolvedAt = now()` và `resolvedBy = current_user`.
+  2. Đăng ký cửa sổ ân hạn chống lặp (`registerResolutionGraceWindow`) cho cặp chuyến bay để tránh phát sinh lại xung đột ngay trong lúc tàu đang cơ động né tránh.
+  3. Phát lệnh C2 khép kín (`SET_ALTITUDE`, `HOVER`, `GOTO`, `RTL`) tới Drone chủ thể và tự động lên lịch lệnh thu hồi Clear of Conflict (`RESUME`) sau thời gian tách an toàn đối với các chiến lược tạm thời (`hold`/`hover`, `reroute`, `altitude_change`/`divert_altitude`), đồng thời tự động đóng các `Alert` và `EmergencyIncident` liên kết.
 - **Phản hồi thành công**: `200 OK` - Model: `ConflictVm`.
 
 ---
 
 ### 9.4.7 `POST /api/v1/conflicts/evaluate`
-Kích hoạt chu kỳ quét phát hiện xung đột không gian tức thời trên toàn bộ các chuyến bay đang hoạt động (`ACTIVE`).
+Kích hoạt chu kỳ quét phát hiện xung đột không gian tức thời trên toàn bộ các chuyến bay đang bay (`ACTIVE`) (cùng cơ chế với luồng viễn trắc thời gian thực `evaluateLiveTelemetry`).
 
 - **Chỉ định role**: `admin, atc, hub_operator`
 - **Logic xử lý cốt lõi**:
-  1. Truy vấn danh sách chuyến bay đang bay (`FlightBriefVm`) từ `flight` service.
-  2. Lấy telemetry mới nhất (`TelemetryBriefVm`) từ `telemetry` service.
-  3. Kiểm tra xâm phạm không phận cấm qua `airspace` service (`POST /api/v1/airspace/check`).
-  4. Phân tích ma trận cặp chuyến bay: tính khoảng cách Haversine ngang, độ lệch đứng và thời gian tới va chạm (`TCPA`).
-  5. Nếu mất phân cách: Tự động tạo bản ghi `Conflict`, chụp `ConflictSnapshot`, và phát cảnh báo sang `alert` service nếu mức `HIGH`/`CRITICAL`.
-  6. Nếu cặp xung đột đã tách xa vượt ngưỡng an toàn: Tự động chuyển `status = 'RESOLVED'` với chiến lược `AUTO_CLEARED`.
+  1. Truy vấn danh sách chuyến bay đang bay (`FlightBriefVm`) từ `flight` service và lấy telemetry mới nhất.
+  2. Kiểm tra xâm phạm không phận cấm qua `airspace` service (`POST /api/v1/airspace/check`).
+  3. Phân tích ma trận cặp chuyến bay: phân biệt **dự báo hội tụ 4D** (`Predicted 4D convergence` khi `150m <= distHoriz < 1000m`, `TCPA <= 90s`, `DCPA < 150m`) và **mất phân cách thực tế** (`Loss of separation` khi `distHoriz < 150m` và `distVert < 30m`).
+  4. **ACAS sXu Last-Resort Auto-Avoidance**: Khi cặp tàu bay tiến sát ngưỡng nguy cấp (`TCPA <= 18s`, `DCPA < 50m`, `projectedVertDist < 15m`, `distHoriz < 500m`) mà chưa được giải tỏa, `conflict` tự động chuyển trạng thái `RESOLVING` (`resolvedBy = 'ACAS_AUTO'`) và phát đồng thời hai lệnh `SET_ALTITUDE` ưu tiên `P0` ngược chiều (một tàu leo lên `<= 145m`, tàu kia hạ xuống `>= 35m`, tạo đệm đứng `>= 40–60m`) thay vì đứng treo `HOVER` giữa giao lộ.
+  5. **Ủy quyền ghi hộp đen NMAC**: Chỉ khi hai tàu thực sự vi phạm vùng NMAC vật lý (`distHoriz < 50m` và `distVert < 15m`), `conflict` mới gửi báo cáo kiểm toán sang `emergency` (`delegatedFromConflict: true`, `conflictId`, `executedAction`) để ghi hộp đen 10Hz mà không cho phép `emergency` phát chồng lệnh `HOVER` hay nhân đôi Alert.
+  6. **Clear of Conflict (CoC)**: Khi hai tàu đã vượt qua điểm cắt và tách ngang an toàn (`distHoriz > 200m` và `tcpa <= 0 || dcpa >= 150m`), hệ thống tự động chuyển `status = 'RESOLVED'`, phát lệnh `RESUME` cho cả hai tàu trở về độ cao hành trình gốc, và tự động đóng các `Alert` cùng `EmergencyIncident` liên kết.
 - **Phản hồi thành công**: `200 OK` - Model: `ConflictScanResultVm` (thống kê số chuyến bay, số cặp kiểm tra, số xung đột phát hiện mới, cập nhật, tự động giải quyết).
 
 ---

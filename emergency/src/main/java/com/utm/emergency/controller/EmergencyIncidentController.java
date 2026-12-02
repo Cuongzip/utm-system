@@ -109,6 +109,17 @@ public class EmergencyIncidentController {
         return ResponseEntity.ok(incidentService.resolveIncident(id, userId, notes));
     }
 
+    @PostMapping("/resolve-by-conflict/{conflictId}")
+    @PreAuthorize("hasAnyRole('admin', 'atc', 'pilot', 'operator', 'hub_operator')")
+    @Operation(summary = "Auto-resolve open emergency incidents linked to a conflict")
+    public ResponseEntity<java.util.Map<String, Object>> resolveByConflict(
+            @PathVariable String conflictId,
+            @RequestBody(required = false) ResolveIncidentVm body) {
+        String notes = body != null ? body.resolutionNotes() : null;
+        int resolvedCount = incidentService.resolveIncidentsByConflict(conflictId, notes);
+        return ResponseEntity.ok(java.util.Map.of("conflictId", conflictId, "resolvedCount", resolvedCount));
+    }
+
     @PutMapping("/{id}/root-cause")
     @PreAuthorize("hasAnyRole('atc', 'admin')")
     @Operation(summary = "Update post-incident investigation root cause analysis")

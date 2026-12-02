@@ -26,6 +26,23 @@ public record ConflictResolutionAdviceVm(
         List<ResolutionAdviceOptionVm> options,
 
         @Schema(description = "Timestamp when this advisory was generated")
-        ZonedDateTime generatedAt
+        ZonedDateTime generatedAt,
+
+        @Schema(description = "Advisory engine source (ai or deterministic)", example = "deterministic")
+        String source,
+
+        @Schema(description = "Concise tactical summary of the conflict geometry")
+        String summary
 ) {
+    public ConflictResolutionAdviceVm(
+            String conflictId,
+            String primaryFlightId,
+            String secondaryFlightId,
+            String conflictType,
+            String severity,
+            List<ResolutionAdviceOptionVm> options,
+            ZonedDateTime generatedAt) {
+        this(conflictId, primaryFlightId, secondaryFlightId, conflictType, severity, options,
+                generatedAt, "deterministic", null);
+    }
 }

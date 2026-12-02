@@ -55,6 +55,10 @@ function ResolveConflictModalBody({
     const [targetAltitudeM, setTargetAltitudeM] = useState<string>("");
     const [targetSpeed, setTargetSpeed] = useState<string>("");
     const [selectedAdviceRank, setSelectedAdviceRank] = useState<number | null>(null);
+    const [selectedRecommendedActions, setSelectedRecommendedActions] = useState<Record<
+        string,
+        unknown
+    > | null>(null);
 
     const strategyOptions = useMemo(
         () =>
@@ -105,7 +109,12 @@ function ResolveConflictModalBody({
         );
 
         const actions = option.recommendedActions || {};
-        const altCandidate = actions.targetAltitudeM ?? actions.altitudeM ?? actions.newAltitudeM;
+        setSelectedRecommendedActions(actions);
+        const altCandidate =
+            actions.targetAltitude ??
+            actions.targetAltitudeM ??
+            actions.altitudeM ??
+            actions.newAltitudeM;
         setTargetAltitudeM(altCandidate != null ? String(altCandidate) : "");
 
         const speedCandidate = actions.targetSpeed ?? actions.speedMs ?? actions.targetSpeedMs;
@@ -116,12 +125,15 @@ function ResolveConflictModalBody({
         e.preventDefault();
 
         const actions: Record<string, unknown> = {
+            ...(selectedRecommendedActions ?? {}),
             notes: notes.trim() || undefined,
             appliedAt: new Date().toISOString(),
         };
 
         if (isAltitudeStrategy && targetAltitudeM !== "") {
-            actions.targetAltitudeM = Number(targetAltitudeM);
+            const numericAlt = Number(targetAltitudeM);
+            actions.targetAltitude = numericAlt;
+            actions.targetAltitudeM = numericAlt;
         }
 
         if (isSpeedStrategy && targetSpeed !== "") {
@@ -177,15 +189,33 @@ function ResolveConflictModalBody({
 
             {(adviceLoading || adviceOptions.length > 0) && (
                 <div className="space-y-2">
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5 font-mono text-[11px] font-bold uppercase tracking-wider text-slate-800">
                             <Compass className="w-3.5 h-3.5 text-slate-600" />
                             <span>{t("modal.advisorTitle")}</span>
+                            {advice && (
+                                <span
+                                    className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-bold tracking-wider ${
+                                        advice.source === "ai"
+                                            ? "bg-cyan-50 text-cyan-700 border border-cyan-200"
+                                            : "bg-slate-100 text-slate-600 border border-slate-200"
+                                    }`}
+                                >
+                                    {advice.source === "ai"
+                                        ? t("modal.sourceAi")
+                                        : t("modal.sourceGeometry")}
+                                </span>
+                            )}
                         </div>
                         <span className="font-mono text-[10px] text-slate-500 uppercase">
                             {t("modal.selectManeuver")}
                         </span>
                     </div>
+                    {advice?.summary && (
+                        <p className="text-[11px] text-slate-600 leading-snug">
+                            {localizeServerText(advice.summary, locale, { entityMap })}
+                        </p>
+                    )}
 
                     {adviceLoading ? (
                         <div
@@ -270,6 +300,7 @@ function ResolveConflictModalBody({
                     onValueChange={(val: string) => {
                         setStrategy(val as ResolutionStrategy);
                         setSelectedAdviceRank(null);
+                        setSelectedRecommendedActions(null);
                     }}
                     options={strategyOptions}
                     placeholder={t("modal.strategyPlaceholder")}

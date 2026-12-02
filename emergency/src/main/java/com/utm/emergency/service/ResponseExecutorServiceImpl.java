@@ -220,6 +220,26 @@ public class ResponseExecutorServiceImpl implements ResponseExecutorService {
                 incident.getId());
     }
 
+    @Override
+    @Transactional
+    public void recordDelegatedConflictAudit(EmergencyIncident incident, ResponseAction executedAction) {
+        ResponseAction recordedAction = executedAction != null ? executedAction : ResponseAction.NONE;
+        ZonedDateTime now = ZonedDateTime.now();
+        incident.setStatus(IncidentStatus.EXECUTING);
+        incident.setResponseAction(recordedAction);
+        incident.setActionStartedAt(now);
+        incident.setActionCompletedAt(now);
+        incident.setActionSuccess(true);
+        appendTimeline(incident, "conflict_acas_maneuver_recorded", Map.of(
+                "action", recordedAction.name(),
+                "delegatedBy", "conflict-acas"));
+        incidentRepo.save(incident);
+        recordEmergencyBlackbox(incident, recordedAction);
+        broadcastIncident(incident);
+        log.info("Recorded delegated ACAS maneuver {} and 10Hz blackbox audit for incident {} without duplicate C2 dispatch",
+                recordedAction, incident.getId());
+    }
+
     private void hydrateIncidentCoordinatesIfMissing(EmergencyIncident incident) {
         if (incident == null || (incident.getLatitude() != null && incident.getLongitude() != null)) {
             return;

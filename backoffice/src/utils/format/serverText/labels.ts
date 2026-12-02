@@ -89,6 +89,10 @@ export const TIMELINE_EVENT_LABELS: Record<string, { en: string; vi: string }> =
         en: "Acknowledged",
         vi: "Đã ghi nhận",
     },
+    conflict_acas_maneuver_recorded: {
+        en: "ACAS Avoidance Maneuver Recorded",
+        vi: "Đã ghi nhận cơ động tránh ACAS",
+    },
 };
 
 export const FLIGHT_LIFECYCLE_EVENT_LABELS: Record<string, { en: string; vi: string }> = {
@@ -134,6 +138,8 @@ export const TIMELINE_DATA_KEY_LABELS: Record<string, { en: string; vi: string }
     operator: { en: "Operator", vi: "Trực ban" },
     notes: { en: "Notes", vi: "Ghi chú" },
     timeoutSeconds: { en: "Timeout", vi: "Thời gian chờ" },
+    delegatedBy: { en: "Source", vi: "Nguồn ủy quyền" },
+    conflictId: { en: "Conflict", vi: "Mã xung đột" },
 };
 
 export const ONBOARD_DIAGNOSTIC_LABELS: Record<string, { en: string; vi: string }> = {

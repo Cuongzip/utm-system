@@ -413,5 +413,39 @@ class ResponseExecutorServiceTest {
             assertThat(savedEntries.get(2).getTimestamp()).isEqualTo(s3.timestamp());
             assertThat(savedEntries.get(2).getCommandExecuted()).isEqualTo("LAND");
         }
+
+        @Test
+        @DisplayName("recordDelegatedConflictAudit records ACAS action and blackbox without sending duplicate drone command")
+        void recordDelegatedConflictAudit_recordsTimelineAndBlackboxWithoutDroneDispatch() {
+            ZonedDateTime detectedAt = ZonedDateTime.now(ZoneOffset.UTC);
+            EmergencyIncident incident = EmergencyIncident.builder()
+                    .id("inc-delegated-audit")
+                    .droneId("drone-acas")
+                    .flightId("flight-acas")
+                    .status(IncidentStatus.ACTIVE)
+                    .detectedAt(detectedAt)
+                    .build();
+
+            TelemetryStreamVm latest = new TelemetryStreamVm(
+                    "drone-acas", "flight-acas", 10.770, 106.700, 118.0, 15.0, 45.0, 82.0, detectedAt);
+            BlackboxEntry bbEntry = new BlackboxEntry();
+            bbEntry.setId("bb-1");
+
+            when(telemetryClient.getFlightHistory(any(), any(), any())).thenReturn(Collections.emptyList());
+            when(telemetryClient.getLatestByDroneId("drone-acas")).thenReturn(Optional.of(latest));
+            when(blackboxMapper.toEmergencyEntity(incident, ResponseAction.CLIMB, latest)).thenReturn(bbEntry);
+            when(blackboxRepo.save(bbEntry)).thenReturn(bbEntry);
+            when(incidentRepo.save(incident)).thenReturn(incident);
+
+            responseExecutorService.recordDelegatedConflictAudit(incident, ResponseAction.CLIMB);
+
+            assertThat(incident.getStatus()).isEqualTo(IncidentStatus.EXECUTING);
+            assertThat(incident.getResponseAction()).isEqualTo(ResponseAction.CLIMB);
+            assertThat(incident.getActionSuccess()).isTrue();
+            verify(incidentRepo).save(incident);
+            verify(blackboxRepo).save(bbEntry);
+            verify(droneClient, never()).sendEmergencyCommand(any(), any(), any(), any());
+            verify(droneClient, never()).sendEmergencyCommand(any(), any(), any(), any(), any());
+        }
     }
 }

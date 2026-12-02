@@ -153,6 +153,22 @@ export function buildEmergencyRules(): readonly PhraseRule[] {
 export function buildConflictRules(): readonly PhraseRule[] {
     return [
         [
+            /Predicted 4D convergence between flight\s+(\S+)\s+and\s+(\S+)\s*\(horiz:\s*(\d+(?:\.\d+)?)m,\s*TCPA:\s*(\d+)s\)/gi,
+            "Dự báo hội tụ quỹ đạo 4D giữa chuyến bay $1 và $2 (ngang: $3m, TCPA: $4s)",
+        ],
+        [
+            /ACAS RA active:\s*(\S+)\s+climbing to\s+(\d+(?:\.\d+)?)m,\s*(\S+)\s+descending to\s+(\d+(?:\.\d+)?)m/gi,
+            "ACAS RA kích hoạt: $1 leo lên $2m, $3 hạ xuống $4m",
+        ],
+        [
+            /^Clear of conflict:\s*safe separation restored$/i,
+            "Đã thoát xung đột (CoC): khoảng cách phân cách an toàn đã được khôi phục",
+        ],
+        [
+            /^Conflicting flight completed or exited airspace$/i,
+            "Chuyến bay giao cắt đã hoàn tất hoặc rời khỏi không phận",
+        ],
+        [
             /Loss of separation between flight\s+(\S+)\s+and\s+(\S+)\s*\(horiz:\s*(\d+(?:\.\d+)?)m,\s*vert:\s*(\d+(?:\.\d+)?)m\)/gi,
             "Mất phân cách giữa chuyến bay $1 và $2 (ngang: $3m, đứng: $4m)",
         ],

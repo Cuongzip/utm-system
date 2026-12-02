@@ -31,6 +31,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -70,6 +71,10 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
     private final Map<String, Set<String>> reportedEmergencyTypes = new ConcurrentHashMap<>();
     private final Map<String, Integer> lastReachedWaypointIndex = new ConcurrentHashMap<>();
     private final Map<String, Double> lastKnownBatteryPct = new ConcurrentHashMap<>();
+    private final Map<String, AltitudeOverrideState> commandedAltitudeOverrides = new ConcurrentHashMap<>();
+
+    private record AltitudeOverrideState(double targetAltitudeM, Instant expiresAt) {
+    }
 
     public FlightConformanceServiceImpl(
             FlightRepository flightRepository,
@@ -163,6 +168,7 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
             reportedEmergencyTypes.clear();
             lastReachedWaypointIndex.clear();
             lastKnownBatteryPct.clear();
+            commandedAltitudeOverrides.clear();
             return;
         }
 
@@ -175,6 +181,7 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
         reportedEmergencyTypes.keySet().retainAll(activeIds);
         lastReachedWaypointIndex.keySet().retainAll(activeIds);
         lastKnownBatteryPct.keySet().retainAll(activeIds);
+        commandedAltitudeOverrides.keySet().retainAll(activeIds);
 
         log.debug("Running 4D conformance watchdog for {} active/diverted flight(s)", activeFlights.size());
         for (Flight flight : activeFlights) {
@@ -198,6 +205,38 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
                 log.error("Failed to evaluate conformance for flight '{}': {}", flight.getId(), ex.getMessage(), ex);
             }
         }
+    }
+
+    @Override
+    public void recordCommandedAltitudeOverride(String flightId, Double targetAltitudeM) {
+        if (flightId == null || flightId.isBlank() || targetAltitudeM == null) {
+            return;
+        }
+        double clamped = Math.max(10.0, Math.min(500.0, targetAltitudeM));
+        commandedAltitudeOverrides.put(flightId.trim(), new AltitudeOverrideState(clamped, null));
+    }
+
+    @Override
+    public void clearCommandedAltitudeOverride(String flightId) {
+        if (flightId == null || flightId.isBlank()) {
+            return;
+        }
+        commandedAltitudeOverrides.remove(flightId.trim());
+    }
+
+    @Override
+    public void releaseCommandedAltitudeOverrideWithGrace(String flightId, long graceSeconds) {
+        if (flightId == null || flightId.isBlank()) {
+            return;
+        }
+        String key = flightId.trim();
+        AltitudeOverrideState existing = commandedAltitudeOverrides.get(key);
+        if (existing == null) {
+            return;
+        }
+        long clampedSec = Math.max(5L, Math.min(120L, graceSeconds));
+        commandedAltitudeOverrides.put(key,
+                new AltitudeOverrideState(existing.targetAltitudeM(), Instant.now().plusSeconds(clampedSec)));
     }
 
     private EvaluationOutcome evaluateAndPersist(Flight flight, Optional<TelemetryBriefVm> telemetryOpt) {
@@ -232,7 +271,7 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
             String msg = String.format("Telemetry lost for %d seconds (exceeded %ds emergency threshold)",
                     ageSeconds, telemetryTimeoutContingentSec);
             transitionStatus(flight, conformance, ConformanceStatus.CONTINGENT, msg,
-                    effectiveTelemetry, "equipment_failure", "C2_LINK_LOST_CONTINGENT", conflictNotices);
+                    effectiveTelemetry, null, null, conflictNotices);
             if (markEmergencyReported(flight.getId(), "signal_lost")) {
                 emergencyNotices.add(new EmergencyNotice(flight, "signal_lost", "critical", msg, effectiveTelemetry,
                         buildSignalLostDetectionData(ageSeconds, effectiveTelemetry)));
@@ -243,10 +282,14 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
         }
 
         if (ageSeconds > telemetryTimeoutNonConformingSec) {
+            String msg = String.format("Telemetry lost for %d seconds (exceeded %ds warning threshold)",
+                    ageSeconds, telemetryTimeoutNonConformingSec);
             transitionStatus(flight, conformance, ConformanceStatus.NON_CONFORMING,
-                    String.format("Telemetry lost for %d seconds (exceeded %ds warning threshold)",
-                            ageSeconds, telemetryTimeoutNonConformingSec),
-                    effectiveTelemetry, "equipment_failure", "C2_LINK_LOST", conflictNotices);
+                    msg, effectiveTelemetry, null, null, conflictNotices);
+            if (markEmergencyReported(flight.getId(), "signal_weak")) {
+                emergencyNotices.add(new EmergencyNotice(flight, "signal_weak", "warning", msg, effectiveTelemetry,
+                        buildSignalLostDetectionData(ageSeconds, effectiveTelemetry)));
+            }
             updateFlightStatusAndSave(flight, conformance);
             FlightConformance saved = conformanceRepository.save(conformance);
             return new EvaluationOutcome(flight, saved, conflictNotices, emergencyNotices, null);
@@ -275,7 +318,7 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
                 String msg = String.format(
                         "Rapid descent rate %.1f m/s detected! Suspected motor or propulsion failure", vz);
                 transitionStatus(flight, conformance, ConformanceStatus.CONTINGENT, msg,
-                        effectiveTelemetry, "equipment_failure", "MOTOR_FAILURE", conflictNotices);
+                        effectiveTelemetry, null, null, conflictNotices);
                 if (markEmergencyReported(flight.getId(), "motor_failure")) {
                     Map<String, Object> detectionData = new LinkedHashMap<>();
                     detectionData.put("descentRateMs", Math.round(vz * 10.0) / 10.0);
@@ -298,7 +341,7 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
                 String msg = String.format(
                         "Critical battery depletion: %.1f%%! Immediate failsafe landing or RTH required", battery);
                 transitionStatus(flight, conformance, ConformanceStatus.CONTINGENT, msg,
-                        effectiveTelemetry, "equipment_failure", "BATTERY_CRITICAL", conflictNotices);
+                        effectiveTelemetry, null, null, conflictNotices);
                 if (markEmergencyReported(flight.getId(), "battery_critical")) {
                     emergencyNotices.add(new EmergencyNotice(flight, "battery_critical", "critical", msg, effectiveTelemetry,
                             Map.of("batteryPercentage", battery)));
@@ -311,7 +354,7 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
                             || conformance.getStatus() == ConformanceStatus.UNKNOWN)) {
                 String msg = String.format("Low battery level: %.1f%%. Return to base recommended", battery);
                 transitionStatus(flight, conformance, ConformanceStatus.NON_CONFORMING, msg,
-                        effectiveTelemetry, "equipment_failure", "BATTERY_LOW", conflictNotices);
+                        effectiveTelemetry, null, null, conflictNotices);
                 if (markEmergencyReported(flight.getId(), "battery_low")) {
                     emergencyNotices.add(new EmergencyNotice(flight, "battery_low", "warning", msg, effectiveTelemetry,
                             Map.of("batteryPercentage", battery)));
@@ -340,13 +383,16 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
                 routeCoordinates,
                 cruisingAltitude);
 
+        double effectiveVerticalErrorM = computeEffectiveVerticalErrorM(
+                flight.getId(), telemetry.altitude(), result, conformance.getAltitudeBufferM());
+
         conformance.setCrossTrackErrorM(Math.round(result.crossTrackDistanceM() * 10.0) / 10.0);
-        conformance.setVerticalErrorM(Math.round(result.verticalErrorM() * 10.0) / 10.0);
+        conformance.setVerticalErrorM(Math.round(effectiveVerticalErrorM * 10.0) / 10.0);
 
         List<String> violations = new ArrayList<>();
         boolean isLateralBreached = result.crossTrackDistanceM() > conformance.getCorridorRadiusM();
         boolean isVerticalBreached = !isCommandedVerticalPhase
-                && result.verticalErrorM() > conformance.getAltitudeBufferM();
+                && effectiveVerticalErrorM > conformance.getAltitudeBufferM();
 
         if (isLateralBreached) {
             violations.add(String.format("Cross-track deviation %.1fm exceeds corridor radius %.1fm",
@@ -354,7 +400,7 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
         }
         if (isVerticalBreached) {
             violations.add(String.format("Vertical deviation %.1fm exceeds altitude buffer %.1fm",
-                    result.verticalErrorM(), conformance.getAltitudeBufferM()));
+                    effectiveVerticalErrorM, conformance.getAltitudeBufferM()));
         }
 
         conformance.setViolations(violations.isEmpty() ? null : new ArrayList<>(violations));
@@ -583,7 +629,8 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
             log.info("Flight '{}' conformance transitioned: {} -> {}. Message: {}",
                     flight.getId(), prevStatus, newStatus, message);
 
-            if (newStatus == ConformanceStatus.NON_CONFORMING || newStatus == ConformanceStatus.CONTINGENT) {
+            if ((newStatus == ConformanceStatus.NON_CONFORMING || newStatus == ConformanceStatus.CONTINGENT)
+                    && conflictType != null && !conflictType.isBlank()) {
                 log.warn(
                         "{} breach detected for Flight '{}' (Flight Number: {}). Reporting conflict to conflict service.",
                         newStatus, flight.getId(), flight.getFlightNumber());
@@ -607,15 +654,19 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
                 String msg = String.format("Telemetry stream absent for %d seconds (exceeded %ds emergency threshold)",
                         missingSec, telemetryTimeoutContingentSec);
                 transitionStatus(flight, conformance, ConformanceStatus.CONTINGENT, msg,
-                        effectiveTelemetry, "equipment_failure", "C2_LINK_LOST_CONTINGENT", conflictNotices);
+                        effectiveTelemetry, null, null, conflictNotices);
                 if (markEmergencyReported(flight.getId(), "signal_lost")) {
                     emergencyNotices.add(new EmergencyNotice(flight, "signal_lost", "critical", msg,
                             effectiveTelemetry, buildSignalLostDetectionData(missingSec, effectiveTelemetry)));
                 }
             } else if (missingSec > telemetryTimeoutNonConformingSec) {
+                String msg = "Telemetry lost for " + missingSec + " seconds";
                 transitionStatus(flight, conformance, ConformanceStatus.NON_CONFORMING,
-                        "Telemetry lost for " + missingSec + " seconds",
-                        effectiveTelemetry, "equipment_failure", "C2_LINK_LOST", conflictNotices);
+                        msg, effectiveTelemetry, null, null, conflictNotices);
+                if (markEmergencyReported(flight.getId(), "signal_weak")) {
+                    emergencyNotices.add(new EmergencyNotice(flight, "signal_weak", "warning", msg,
+                            effectiveTelemetry, buildSignalLostDetectionData(missingSec, effectiveTelemetry)));
+                }
             }
         }
     }
@@ -650,11 +701,40 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
         return (Math.toDegrees(theta) + 360.0) % 360.0;
     }
 
+    private double computeEffectiveVerticalErrorM(
+            String flightId,
+            Double currentAlt,
+            CrossTrackResult result,
+            double altitudeBufferM) {
+        if (flightId == null || currentAlt == null) {
+            return result.verticalErrorM();
+        }
+        AltitudeOverrideState override = commandedAltitudeOverrides.get(flightId);
+        if (override == null) {
+            return result.verticalErrorM();
+        }
+        if (override.expiresAt() != null && Instant.now().isAfter(override.expiresAt())) {
+            commandedAltitudeOverrides.remove(flightId, override);
+            return result.verticalErrorM();
+        }
+        if (override.expiresAt() != null && result.verticalErrorM() <= altitudeBufferM) {
+            commandedAltitudeOverrides.remove(flightId, override);
+            return result.verticalErrorM();
+        }
+        double lowBand = Math.min(result.expectedAltitudeM(), override.targetAltitudeM());
+        double highBand = Math.max(result.expectedAltitudeM(), override.targetAltitudeM());
+        if (currentAlt >= lowBand && currentAlt <= highBand) {
+            return 0.0;
+        }
+        double bandDist = currentAlt < lowBand ? (lowBand - currentAlt) : (currentAlt - highBand);
+        return Math.min(result.verticalErrorM(), bandDist);
+    }
+
     private static CrossTrackResult calculateCrossTrackError(
             double pLat, double pLon, double pAlt,
             List<List<Double>> coordinates, Double cruisingAltitude) {
         if (coordinates == null || coordinates.isEmpty()) {
-            return new CrossTrackResult(0.0, 0.0);
+            return new CrossTrackResult(0.0, 0.0, pAlt);
         }
 
         if (coordinates.size() == 1) {
@@ -664,11 +744,12 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
             double wAlt = c.size() >= 3 ? c.get(2) : (cruisingAltitude != null ? cruisingAltitude : 50.0);
             double dist = calculateHaversineDistance(wLat, wLon, pLat, pLon);
             double vError = Math.abs(pAlt - wAlt);
-            return new CrossTrackResult(dist, vError);
+            return new CrossTrackResult(dist, vError, wAlt);
         }
 
         double minDistance = Double.MAX_VALUE;
         double correspondingVerticalError = 0.0;
+        double correspondingExpectedAlt = cruisingAltitude != null ? cruisingAltitude : 50.0;
         double best3dError = Double.MAX_VALUE;
 
         for (int i = 0; i < coordinates.size() - 1; i++) {
@@ -704,11 +785,13 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
 
             double distanceToSegment;
             double segVerticalError;
+            double segExpectedAlt;
             if (d12 <= 2.0) {
                 distanceToSegment = Math.min(d13, calculateHaversineDistance(w2Lat, w2Lon, pLat, pLon));
                 double minSegAlt = Math.min(w1Alt, w2Alt);
                 double maxSegAlt = Math.max(w1Alt, w2Alt);
                 segVerticalError = pAlt < minSegAlt ? (minSegAlt - pAlt) : (pAlt > maxSegAlt ? (pAlt - maxSegAlt) : 0.0);
+                segExpectedAlt = Math.max(minSegAlt, Math.min(maxSegAlt, pAlt));
             } else {
                 double fractionOnSegment;
                 boolean isBehindStart = Math.cos(theta13 - theta12) < 0.0;
@@ -722,8 +805,8 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
                     distanceToSegment = dxt;
                     fractionOnSegment = dat / d12;
                 }
-                double expectedAlt = w1Alt + fractionOnSegment * (w2Alt - w1Alt);
-                segVerticalError = Math.abs(pAlt - expectedAlt);
+                segExpectedAlt = w1Alt + fractionOnSegment * (w2Alt - w1Alt);
+                segVerticalError = Math.abs(pAlt - segExpectedAlt);
             }
 
             double seg3dError = Math.hypot(distanceToSegment, segVerticalError);
@@ -732,13 +815,14 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
                 best3dError = seg3dError;
                 minDistance = distanceToSegment;
                 correspondingVerticalError = segVerticalError;
+                correspondingExpectedAlt = segExpectedAlt;
             }
         }
 
-        return new CrossTrackResult(minDistance, correspondingVerticalError);
+        return new CrossTrackResult(minDistance, correspondingVerticalError, correspondingExpectedAlt);
     }
 
-    record CrossTrackResult(double crossTrackDistanceM, double verticalErrorM) {
+    record CrossTrackResult(double crossTrackDistanceM, double verticalErrorM, double expectedAltitudeM) {
     }
 
     private record ConflictNotice(Flight flight, FlightConformance conformance, TelemetryBriefVm telemetry,

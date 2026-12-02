@@ -191,7 +191,8 @@ export type RootCause =
   - `/topic/emergency/notifications`: Kênh thông báo khẩn cấp hợp nhất cho trung tâm chỉ huy (`EmergencyNotificationVm`).
   - `/topic/emergency/blackbox/{incidentId}`: Luồng dữ liệu hộp đen viễn trắc tần số cao truyền trực tiếp khi sự cố đang diễn ra.
 - **Kafka Event Integration**:
-  - Tiêu thụ `utm.telemetry.live` để phát hiện tự động đa cảm biến (pin `<=5%/<=10%/<=25%` + tốc độ xả bất thường, tín hiệu `<20%/<50%`, GPS `hdop > 5.0/2.0` hoặc `satellites < 4/6`).
+  - Tiêu thụ `utm.telemetry.ingest` để phát hiện tự động đa cảm biến (pin `<=5%/<=10%/<=20%` + tốc độ xả bất thường, tín hiệu `<20%/<50%`, GPS `hdop > 5.0/2.0` hoặc `satellites < 4/6`, rớt độ cao mất kiểm soát `<= -5.0 m/s`, và tiệm cận tàu bay có người lái ADS-B `< 1000m / < 500m`).
+  - Giao thức mặc định `COLLISION_AIRCRAFT` sử dụng hành động `DESCEND` (`fallback: LAND`) để nhường cao độ tức thì cho tàu bay có người lái ADS-B theo quy chuẩn FAA Part 107 / EASA U-Space. Đối với sự cố NMAC giữa 2 drone được ủy quyền từ `conflict` (`detectionData.delegatedFromConflict = true`), Decision Engine chỉ ghi nhận kiểm toán lệnh ACAS (`CLIMB`/`DESCEND`) và chụp hộp đen 10Hz (`recordDelegatedConflictAudit`) mà không phát lệnh C2 hoặc Alert trùng lặp.
   - Phát sự kiện trạng thái khẩn nguy lên `utm.emergency.events` (để `connectivity` tự động nâng tần số viễn trắc lên `EMERGENCY: 10Hz`) và phát lệnh cứu nạn ưu tiên `P0` trực tiếp lên `utm.drone.commands`.
 
 ---
@@ -305,6 +306,15 @@ Người vận hành (ATC / Phi công / Quản trị viên) phê chuẩn (`appro
 - **Xử lý**: Hủy timer chờ xác nhận (nếu có), chuyển `status = resolved`, phát sóng WebSocket và tự động đóng các Alert liên kết.
 - **Phản hồi thành công**: `200 OK` - Model: `EmergencyIncidentVm`.
 - **Lỗi nghiệp vụ**: `400 Bad Request` (`EMERGENCY_INCIDENT_ALREADY_RESOLVED`) nếu sự cố đã đóng; `404 Not Found`.
+
+---
+
+### 12.4.6c `POST /api/v1/emergency/incidents/resolve-by-conflict/{conflictId}`
+Tự động đóng các sự cố khẩn cấp đang mở có liên kết với mã xung đột `conflictId` (trong `detectionData.conflictId`) khi xung đột đã được giải tỏa an toàn (Clear of Conflict hoặc giải quyết bởi ATC).
+
+- **Chỉ định role**: `admin, atc, pilot, operator, hub_operator`
+- **Input (Request Body, optional)** - Model: `ResolveIncidentVm`.
+- **Phản hồi thành công**: `200 OK` - `{ "conflictId": "...", "resolvedCount": 1 }`.
 
 ---
 

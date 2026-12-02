@@ -142,7 +142,7 @@ export type Verdict =
 - **`MissionExecution` (N - 1)**: Chuyến bay được tạo từ một đợt thực thi nhiệm vụ (`flight.execution_id -> mission_execution.id`).
 - **`FlightConformance` (1 - 1)**: Bảng giám sát hành lang bay 4D độc lập cho chuyến bay (`flight.id <-> flight_conformance.flight_id`).
 - **`FeasibilityEvaluation` (1 - N)**: Lịch sử các lần thẩm định năng lượng trước và trong chuyến bay (`flight.id <- feasibility_evaluations.flight_id`).
-- **`ConflictService` & `EmergencyService` (Inter-service)**: Khi phát hiện vi phạm hành lang (`NON_CONFORMING`), tự động gọi Conflict Service để cảnh báo; khi chuyển sang `CONTINGENT`, tự động gọi Emergency Service để kích hoạt cứu hộ.
+- **`ConflictService` & `EmergencyService` (Inter-service)**: Phân tách ranh giới chuẩn hàng không (ICAO / FAA UTM): khi phát hiện vi phạm hành lang không gian 4D (`geofence_violation`), gọi `ConflictClientService` để cảnh báo không phận; các sự cố kỹ thuật thân tàu / đường truyền C2 (`battery_low`, `battery_critical`, `motor_failure`, `signal_weak`, `signal_lost`) chuyển thẳng sang `EmergencyClientService` mà không ghi rác `equipment_failure` vào bảng `conflict`.
 
 ---
 
@@ -331,8 +331,8 @@ Kích hoạt đánh giá tức thời mức độ tuân thủ hành lang 4D từ
   - Truy vấn telemetry mới nhất qua `TelemetryClientService`.
   - Tính toán sai số vuông góc ngang (`crossTrackErrorM`) và sai số cao độ (`verticalErrorM`) so với Polyline kế hoạch bằng lựa chọn phân đoạn 3D (`Math.hypot(distanceToSegment, segVerticalError)`), đảm bảo trục leo/hạ thẳng đứng tại Vertiport thắng phân đoạn bay bằng khi có nhiễu GPS ngang nhỏ.
   - Khi kiểm tra rớt độ cao đột ngột (`motor_failure`), ưu tiên sử dụng `telemetry.verticalSpeed` (nếu có) thay vì chênh lệch cao độ theo đồng hồ thực để không phát cảnh báo giả khi tua nhanh thời gian giả lập (`timeScale > 1x`).
-  - Phân loại trạng thái: `CONFORMANT`, `NON_CONFORMING` (lệch ngang > 15m / dọc > 10m hoặc telemetry trễ > 30s), `CONTINGENT` (mất tín hiệu > 90s).
-  - Tự động gọi `ConflictClientService` khi `NON_CONFORMING` và gọi `EmergencyClientService` khi `CONTINGENT`.
+  - Phân loại trạng thái: `CONFORMANT`, `NON_CONFORMING` (lệch ngang > 15m / dọc > 10m, pin <= 20% hoặc telemetry trễ > 10s), `CONTINGENT` (mất tín hiệu > 25s, rớt độ cao mất kiểm soát hoặc pin <= 10%).
+  - Chỉ gửi vi phạm không gian 4D (`geofence_violation`) sang `ConflictClientService`; các sự cố thân tàu / đường truyền C2 (`battery_low`, `battery_critical`, `motor_failure`, `signal_weak`, `signal_lost`) chuyển thẳng sang `EmergencyClientService`.
 - **Phản hồi thành công**: `200 OK` - Model: `FlightConformanceVm`.
 
 ---
@@ -412,7 +412,7 @@ Thẩm định khả thi năng lượng độc lập trước khi khởi tạo b
 `DroneCommandConsumer` lắng nghe các sự kiện lệnh điều khiển C2 trên Kafka để đồng bộ tức thời hành lang bay 4D (`plannedRoute`, `cruisingAltitudeM`, `status`, `conformanceStatus`) với quỹ đạo thực tế của Drone:
 
 - **`TAKEOFF`**: Tự động kích hoạt `startFlight(id)` khi chuyến bay đang ở trạng thái `AUTHORIZED`.
-- **`SET_ALTITUDE`**: Trích xuất `targetAltitude` / `altitude` (giới hạn an toàn trong khoảng `[10.0, 500.0]` mét AGL), cập nhật `cruisingAltitudeM`, nâng/hạ toàn bộ tọa độ Z trên không (`> 1.0m`) trong `plannedRoute` (giữ nguyên các điểm chạm bệ đáp `0.0m`), đặt `conformanceStatus = CONFORMANT` và tự động giải quyết xung đột lệch hành lang qua `ConflictClientService`. Trong quá trình thay đổi cao độ (`flightMode = ALTITUDE_CHANGE`), bộ đánh giá Conformance và Emergency miễn trừ cảnh báo giả `VERTICAL_ALTITUDE_BREACH` và `MOTOR_FAILURE`.
+- **`SET_ALTITUDE` / `CLIMB` / `DESCEND`**: Bảo toàn bất biến tuyến đường kế hoạch ATC (`plannedRoute`), đồng thời ghi nhận mức cao độ lệnh tạm thời vào `FlightConformanceService` (`recordCommandedAltitudeOverride`) để không phát cảnh báo giả `VERTICAL_ALTITUDE_BREACH` trong thời gian tách độ cao chiến thuật hoặc ACAS RA; khi nhận lệnh `RESUME` / `RTL` / `GOTO` / `LAND` / `EMERGENCY_STOP`, xóa override để khôi phục kiểm tra cao độ hành trình gốc.
 - **`GOTO` có `targetHubId` (Chuyển hướng hạ cánh sang Vertiport dự phòng)**: Cập nhật `arrivalHubId`, bổ sung điểm tiếp cận và điểm chạm đất thẳng đứng `0.0m` tại tâm Hub dự phòng vào `plannedRoute`, chuyển `status = DIVERTED`.
 - **`GOTO` không có `targetHubId` (Tactical Point-to-Point GOTO)**: Dựng tuyến `plannedRoute` 2 điểm từ vị trí telemetry hiện tại tới `[targetLon, targetLat, effectiveAlt]`, chuyển `status = DIVERTED` nhưng **giữ nguyên danh sách `waypoints` gốc** để lệnh `RESUME` sau đó nối lại mượt mà vào lộ trình kế hoạch ban đầu.
 - **`RTL` / `RESUME` / `EMERGENCY_STOP`**: Đồng bộ hành lang RTH 3D về `departureHubId`, khôi phục hành lang `ACTIVE` từ `waypoints` gốc khi `RESUME`, hoặc kích hoạt `abortFlight` (`EMERGENCY_LANDING`) khi `EMERGENCY_STOP`.

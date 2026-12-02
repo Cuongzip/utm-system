@@ -332,6 +332,33 @@ class DecisionEngineServiceTest {
             assertThat(alertPostCaptor.getValue().severity()).isEqualTo("MEDIUM");
             verify(responseExecutorService).executeResponse(incident, ResponseAction.LAND, null);
         }
+
+        @Test
+        @DisplayName("processEmergency records delegated ACAS maneuver audit without duplicate alert or C2 dispatch")
+        void processEmergency_whenDelegatedFromConflict_recordsAuditOnly() {
+            EmergencyIncident incident = EmergencyIncident.builder()
+                    .id("inc-delegated-1")
+                    .droneId("drone-101")
+                    .flightId("flight-101")
+                    .emergencyType(EmergencyType.COLLISION_AIRCRAFT)
+                    .severity(EmergencySeverity.CRITICAL)
+                    .detectionData(java.util.Map.of(
+                            "delegatedFromConflict", true,
+                            "conflictId", "conflict-acas-1",
+                            "executedAction", "CLIMB"))
+                    .detectedAt(ZonedDateTime.now(ZoneOffset.UTC))
+                    .message("CRITICAL mid-air separation loss with flight FL-002")
+                    .build();
+
+            decisionEngineService.processEmergency(incident);
+
+            assertThat(incident.isWasAutoExecuted()).isTrue();
+            assertThat(incident.isConfirmationRequired()).isFalse();
+            assertThat(incident.getProtocolId()).isEqualTo("10000000-0000-4000-8000-000000000001");
+            verify(responseExecutorService).recordDelegatedConflictAudit(incident, ResponseAction.CLIMB);
+            verify(responseExecutorService, never()).executeResponse(any(), any(), any());
+            verify(alertClient, never()).publishAlert(any());
+        }
     }
 
     @Nested

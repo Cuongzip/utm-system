@@ -1,9 +1,12 @@
 package com.utm.conflict.service;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.utm.commonlibrary.ai.LlmReasoningClient;
 import com.utm.commonlibrary.constants.MessageCode;
 import com.utm.commonlibrary.exception.BadRequestException;
 import com.utm.commonlibrary.exception.NotFoundException;
+import com.utm.commonlibrary.utils.LocaleUtils;
 import com.utm.conflict.config.ServiceUrlConfig;
 import com.utm.conflict.mapper.ConflictMapper;
 import com.utm.conflict.model.Conflict;
@@ -12,15 +15,19 @@ import com.utm.conflict.model.enumeration.ConflictStatus;
 import com.utm.conflict.model.enumeration.ResolutionStrategy;
 import com.utm.conflict.repository.ConflictRepository;
 import com.utm.conflict.model.enumeration.ConflictType;
+import com.utm.conflict.viewmodel.client.AirspaceCheckPostVm;
+import com.utm.conflict.viewmodel.client.AirspaceCheckResponseVm;
 import com.utm.conflict.viewmodel.client.AlertTriggerPostVm;
 import com.utm.conflict.viewmodel.client.FlightBriefVm;
+import com.utm.conflict.viewmodel.client.TelemetryBriefVm;
 import com.utm.conflict.viewmodel.conflict.ConflictPostVm;
 import com.utm.conflict.viewmodel.conflict.ConflictResolutionAdviceVm;
 import com.utm.conflict.viewmodel.conflict.ConflictResolvePostVm;
 import com.utm.conflict.viewmodel.conflict.ConflictVm;
 import com.utm.conflict.viewmodel.conflict.ResolutionAdviceOptionVm;
-import lombok.extern.slf4j.Slf4j;
+import jakarta.annotation.PreDestroy;
 import jakarta.persistence.criteria.Predicate;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
@@ -35,15 +42,20 @@ import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
 @Service
 @Slf4j
 @Transactional
 public class ConflictServiceImpl implements ConflictService {
 
+    private static final double EARTH_RADIUS_M = 6_371_000.0;
     private static final List<ConflictStatus> ACTIVE_STATUSES = List.of(
             ConflictStatus.DETECTED,
             ConflictStatus.NOTIFIED,
@@ -55,6 +67,29 @@ public class ConflictServiceImpl implements ConflictService {
     private final ObjectMapper objectMapper;
     private final RestClient restClient;
     private final ServiceUrlConfig serviceUrlConfig;
+    private final LlmReasoningClient llmReasoningClient;
+    private final ConflictDetectionService conflictDetectionService;
+    private final ScheduledExecutorService resumeScheduler = Executors.newScheduledThreadPool(2,
+            Thread.ofVirtual().factory());
+
+    public ConflictServiceImpl(
+            ConflictRepository conflictRepository,
+            ConflictMapper conflictMapper,
+            ObjectMapper objectMapper,
+            RestClient restClient,
+            ServiceUrlConfig serviceUrlConfig) {
+        this(conflictRepository, conflictMapper, objectMapper, restClient, serviceUrlConfig, null, null);
+    }
+
+    public ConflictServiceImpl(
+            ConflictRepository conflictRepository,
+            ConflictMapper conflictMapper,
+            ObjectMapper objectMapper,
+            RestClient restClient,
+            ServiceUrlConfig serviceUrlConfig,
+            LlmReasoningClient llmReasoningClient) {
+        this(conflictRepository, conflictMapper, objectMapper, restClient, serviceUrlConfig, llmReasoningClient, null);
+    }
 
     @Autowired
     public ConflictServiceImpl(
@@ -62,12 +97,21 @@ public class ConflictServiceImpl implements ConflictService {
             ConflictMapper conflictMapper,
             ObjectMapper objectMapper,
             @Autowired(required = false) RestClient restClient,
-            @Autowired(required = false) ServiceUrlConfig serviceUrlConfig) {
+            @Autowired(required = false) ServiceUrlConfig serviceUrlConfig,
+            @Autowired(required = false) LlmReasoningClient llmReasoningClient,
+            @Autowired(required = false) ConflictDetectionService conflictDetectionService) {
         this.conflictRepository = conflictRepository;
         this.conflictMapper = conflictMapper;
         this.objectMapper = objectMapper;
         this.restClient = restClient;
         this.serviceUrlConfig = serviceUrlConfig;
+        this.llmReasoningClient = llmReasoningClient;
+        this.conflictDetectionService = conflictDetectionService;
+    }
+
+    @PreDestroy
+    public void shutdownScheduler() {
+        resumeScheduler.shutdownNow();
     }
 
     @Override
@@ -202,26 +246,72 @@ public class ConflictServiceImpl implements ConflictService {
             throw new BadRequestException(MessageCode.CONFLICT_ALREADY_RESOLVED, "id", id);
         }
 
+        ResolutionStrategy parsedStrategy = ResolutionStrategy.fromValue(resolveVm.strategy());
+        if (parsedStrategy == null) {
+            throw new BadRequestException(MessageCode.INVALID_FLIGHT_STATE,
+                    "Unsupported conflict resolution strategy: " + resolveVm.strategy());
+        }
+
+        boolean wasAcasResolving = conflict.getStatus() == ConflictStatus.RESOLVING
+                || (conflict.getResolutionActions() != null
+                        && "ACAS_COORDINATED_VERTICAL".equals(conflict.getResolutionActions().get("mode")));
+        Map<String, Object> prevActions = conflict.getResolutionActions() != null
+                ? new LinkedHashMap<>(conflict.getResolutionActions())
+                : Map.of();
+
         Map<String, Object> actionsCopy = resolveVm.actions() != null
                 ? new LinkedHashMap<>(resolveVm.actions())
                 : Map.of();
 
-        conflict.setStatus(ConflictStatus.RESOLVED);
-        conflict.setResolutionStrategy(ResolutionStrategy.fromValue(resolveVm.strategy()));
-        conflict.setResolutionActions(actionsCopy.isEmpty() ? null : actionsCopy);
-        conflict.setResolvedAt(ZonedDateTime.now());
-        conflict.setResolvedBy(resolvedBy != null && !resolvedBy.isBlank() ? resolvedBy : "operator");
+        conflictMapper.markResolved(
+                conflict,
+                parsedStrategy,
+                actionsCopy,
+                resolvedBy != null && !resolvedBy.isBlank() ? resolvedBy : "operator",
+                ZonedDateTime.now());
 
         Conflict saved = conflictRepository.save(conflict);
         log.info("Conflict {} successfully marked as resolved by {} with strategy {}", id, conflict.getResolvedBy(),
                 conflict.getResolutionStrategy());
 
-        ResolutionStrategy strategy = saved.getResolutionStrategy();
+        ResolutionStrategy strategy = saved.getResolutionStrategy() != null ? saved.getResolutionStrategy() : parsedStrategy;
         String primaryFlightId = saved.getPrimaryFlightId();
-        String resolvedByActor = saved.getResolvedBy();
+        String secondaryFlightId = saved.getSecondaryFlightId();
+        String resolvedByActor = saved.getResolvedBy() != null ? saved.getResolvedBy() : "operator";
+        int tcpaSec = saved.getTimeToConflictSec() != null && saved.getTimeToConflictSec() > 0
+                ? saved.getTimeToConflictSec()
+                : 35;
+        int clearanceSec = computeClearanceDelaySeconds(strategy, actionsCopy, tcpaSec);
+
+        if (conflictDetectionService != null
+                && strategy != ResolutionStrategy.AUTO_CLEARED
+                && secondaryFlightId != null
+                && !secondaryFlightId.isBlank()) {
+            conflictDetectionService.registerResolutionGraceWindow(
+                    primaryFlightId,
+                    secondaryFlightId,
+                    Math.max(45L, clearanceSec + 30L));
+        }
+
         Runnable afterCommitActions = () -> {
-            dispatchResolutionCommand(saved.getId(), primaryFlightId, strategy, actionsCopy);
-            autoResolveLinkedAlerts(saved.getId(), "Conflict resolved by " + resolvedByActor);
+            DispatchedCommandContext dispatched = dispatchResolutionCommand(
+                    saved.getId(), primaryFlightId, strategy, actionsCopy);
+            if (dispatched != null && shouldScheduleAutoResume(strategy)) {
+                scheduleAutoResume(
+                        saved.getId(),
+                        primaryFlightId,
+                        dispatched.droneId(),
+                        strategy,
+                        dispatched.arrivalHubId(),
+                        clearanceSec);
+            }
+            if (wasAcasResolving) {
+                scheduleSecondaryAcasPartnerResume(
+                        saved.getId(), primaryFlightId, secondaryFlightId, prevActions, clearanceSec);
+            }
+            String resolutionNotes = "Conflict resolved by " + resolvedByActor;
+            autoResolveLinkedAlerts(saved.getId(), resolutionNotes);
+            autoResolveLinkedEmergencyIncidents(saved.getId(), resolutionNotes);
         };
         runAfterCommit(afterCommitActions);
 
@@ -245,10 +335,8 @@ public class ConflictServiceImpl implements ConflictService {
         ZonedDateTime now = ZonedDateTime.now();
         List<String> resolvedIds = new ArrayList<>();
         for (Conflict conflict : active) {
-            conflict.setStatus(ConflictStatus.RESOLVED);
-            conflict.setResolutionStrategy(ResolutionStrategy.AUTO_CLEARED);
-            conflict.setResolvedAt(now);
-            conflict.setResolvedBy("SYSTEM_AUTO");
+            conflictMapper.markResolved(conflict, ResolutionStrategy.AUTO_CLEARED, conflict.getResolutionActions(),
+                    "SYSTEM_AUTO", now);
             Conflict saved = conflictRepository.save(conflict);
             if (saved.getId() != null) {
                 resolvedIds.add(saved.getId());
@@ -272,79 +360,149 @@ public class ConflictServiceImpl implements ConflictService {
         Conflict conflict = conflictRepository.findById(conflictId)
                 .orElseThrow(() -> new NotFoundException(MessageCode.CONFLICT_NOT_FOUND, "id", conflictId));
 
-        double currentAlt = conflict.getAltitude() != null ? conflict.getAltitude() : 60.0;
-        double recommendedAlt = currentAlt <= 75.0 ? Math.min(120.0, currentAlt + 40.0)
-                : Math.max(25.0, currentAlt - 40.0);
-        int holdDurationSec = (conflict.getTimeToConflictSec() != null && conflict.getTimeToConflictSec() > 0)
-                ? Math.max(90, Math.min(120, conflict.getTimeToConflictSec() + 60))
-                : 90;
+        boolean vi = LocaleUtils.isVietnamese();
+        FlightBriefVm primaryFlight = fetchFlightBrief(conflict.getPrimaryFlightId());
+        TelemetryBriefVm primaryTel = fetchLatestTelemetry(conflict.getPrimaryFlightId());
+        TelemetryBriefVm secondaryTel = fetchLatestTelemetry(conflict.getSecondaryFlightId());
 
-        double baseLat = conflict.getLocationLat() != null ? conflict.getLocationLat() : 10.7769;
-        double baseLon = conflict.getLocationLon() != null ? conflict.getLocationLon() : 106.7009;
-        double offsetLat = Math.round((baseLat + (300.0 / 111_320.0)) * 1e6) / 1e6;
-        double offsetLon = Math.round(
-                (baseLon + (300.0 / (111_320.0 * Math.max(0.1, Math.cos(Math.toRadians(baseLat)))))) * 1e6) / 1e6;
+        double currentAlt = (primaryTel != null && primaryTel.altitude() != null && primaryTel.altitude() > 5.0)
+                ? primaryTel.altitude()
+                : (conflict.getAltitude() != null ? conflict.getAltitude() : 60.0);
+        double recommendedAlt = chooseSafeVerticalTarget(currentAlt, secondaryTel);
+        double altDelta = Math.round((recommendedAlt - currentAlt) * 10.0) / 10.0;
+        int vertDelaySec = Math.max(8, (int) Math.round(Math.abs(altDelta) / 4.0));
 
-        List<ResolutionAdviceOptionVm> options = new ArrayList<>();
+        double baseLat = (primaryTel != null && primaryTel.latitude() != null)
+                ? primaryTel.latitude()
+                : (conflict.getLocationLat() != null ? conflict.getLocationLat() : 10.7769);
+        double baseLon = (primaryTel != null && primaryTel.longitude() != null)
+                ? primaryTel.longitude()
+                : (conflict.getLocationLon() != null ? conflict.getLocationLon() : 106.7009);
+        double headingDeg = (primaryTel != null && primaryTel.heading() != null)
+                ? primaryTel.heading()
+                : extractRouteHeadingDeg(primaryFlight, 90.0);
+        double speedMps = (primaryTel != null && primaryTel.speed() != null && primaryTel.speed() >= 5.0)
+                ? primaryTel.speed()
+                : 15.0;
+
+        int tcpa = (conflict.getTimeToConflictSec() != null && conflict.getTimeToConflictSec() > 0)
+                ? conflict.getTimeToConflictSec()
+                : 45;
+        int holdDurationSec = Math.max(45, Math.min(120, tcpa + 35));
+        double holdGainM = Math.round(Math.min(400.0, Math.max(160.0, speedMps * 12.0)));
+
         boolean isAirspaceOrGeofence = conflict.getConflictType() == ConflictType.AIRSPACE_BREACH
                 || conflict.getConflictType() == ConflictType.GEOFENCE_VIOLATION;
 
+        LateralBypassPlan bypass = computeOptimalLateralBypass(
+                conflict, baseLat, baseLon, currentAlt, headingDeg, speedMps, secondaryTel, isAirspaceOrGeofence);
+
+        String dirLabel = vi ? (bypass.rightTurn() ? "bên phải" : "bên trái")
+                : (bypass.rightTurn() ? "right" : "left");
+
+        List<ResolutionAdviceOptionVm> options = new ArrayList<>();
         if (isAirspaceOrGeofence) {
             options.add(new ResolutionAdviceOptionVm(
                     "reroute",
                     1,
                     "GOTO",
-                    Map.of("latitude", offsetLat, "longitude", offsetLon, "altitude", currentAlt, "offsetMeters",
-                            300.0),
-                    300.0,
-                    45,
-                    "Lateral offset 300m outside restricted boundary to clear airspace violation immediately"));
+                    Map.of(
+                            "latitude", bypass.lat(),
+                            "longitude", bypass.lon(),
+                            "altitude", currentAlt,
+                            "offsetMeters", bypass.offsetMeters()),
+                    bypass.expectedGainM(),
+                    bypass.delaySeconds(),
+                    vi
+                            ? String.format(Locale.US,
+                                    "Dịch chuyển vuông góc %.0fm sang %s theo hướng bay (%.0f°) để thoát vùng không phận hạn chế.",
+                                    bypass.offsetMeters(), dirLabel, headingDeg)
+                            : String.format(Locale.US,
+                                    "Lateral bypass %.0fm %s perpendicular to track (%.0f°) to clear restricted boundary.",
+                                    bypass.offsetMeters(), dirLabel, headingDeg)));
             options.add(new ResolutionAdviceOptionVm(
                     "hold",
                     2,
                     "HOVER",
                     Map.of("durationSeconds", holdDurationSec),
-                    150.0,
+                    holdGainM,
                     holdDurationSec,
-                    "Hold position in hover while ATC issues reroute clearance"));
+                    vi
+                            ? String.format(Locale.US,
+                                    "Giữ bay lơ lửng tại chỗ %ds trong khi kiểm soát viên cấp tuyến tránh mới.",
+                                    holdDurationSec)
+                            : String.format(Locale.US,
+                                    "Hold position in hover for %ds while ATC issues updated corridor clearance.",
+                                    holdDurationSec)));
             options.add(new ResolutionAdviceOptionVm(
                     "return_to_base",
                     3,
                     "RTL",
                     Map.of("reason", "AIRSPACE_CONFLICT_RTL"),
                     500.0,
-                    120,
-                    "Abort segment and return directly to departure hub"));
+                    Math.max(90, holdDurationSec + 30),
+                    vi
+                            ? "Hủy chặng hiện tại và kích hoạt quay về trạm xuất phát (RTL) an toàn."
+                            : "Abort active segment and return directly to departure hub (RTL)."));
         } else {
             options.add(new ResolutionAdviceOptionVm(
                     "altitude_change",
                     1,
                     "SET_ALTITUDE",
-                    Map.of("targetAltitude", recommendedAlt, "deltaM", recommendedAlt - currentAlt),
-                    Math.abs(recommendedAlt - currentAlt),
-                    15,
-                    String.format(
-                            "Adjust primary flight altitude from %.0fm to %.0fm for immediate vertical separation (>30m buffer)",
-                            currentAlt, recommendedAlt)));
+                    Map.of(
+                            "targetAltitude", recommendedAlt,
+                            "targetAltitudeM", recommendedAlt,
+                            "deltaM", altDelta),
+                    Math.abs(altDelta),
+                    vertDelaySec,
+                    vi
+                            ? String.format(Locale.US,
+                                    "Chuyển mực bay từ %.0fm sang %.0fm để tách phân cách đứng %.0fm (>30m an toàn) mà không trễ hành trình.",
+                                    currentAlt, recommendedAlt, Math.abs(altDelta))
+                            : String.format(Locale.US,
+                                    "Adjust cruise altitude from %.0fm to %.0fm for %.0fm vertical separation (>30m buffer) with zero route detour.",
+                                    currentAlt, recommendedAlt, Math.abs(altDelta))));
             options.add(new ResolutionAdviceOptionVm(
                     "hold",
                     2,
                     "HOVER",
                     Map.of("durationSeconds", holdDurationSec),
-                    180.0,
+                    holdGainM,
                     holdDurationSec,
-                    String.format("Hold primary flight in hover for %ds until conflicting traffic clears CPA",
-                            holdDurationSec)));
+                    vi
+                            ? String.format(Locale.US,
+                                    "Bay chờ tại chỗ %ds để tàu còn lại vượt qua điểm cắt an toàn (tách ~%.0fm).",
+                                    holdDurationSec, holdGainM)
+                            : String.format(Locale.US,
+                                    "Hold primary flight in hover for %ds until conflicting traffic clears CPA (~%.0fm separation).",
+                                    holdDurationSec, holdGainM)));
             options.add(new ResolutionAdviceOptionVm(
                     "reroute",
                     3,
                     "GOTO",
-                    Map.of("latitude", offsetLat, "longitude", offsetLon, "altitude", currentAlt, "offsetMeters",
-                            300.0),
-                    300.0,
-                    45,
-                    "Apply 300m lateral offset waypoint to establish wide horizontal separation"));
+                    Map.of(
+                            "latitude", bypass.lat(),
+                            "longitude", bypass.lon(),
+                            "altitude", currentAlt,
+                            "offsetMeters", bypass.offsetMeters()),
+                    bypass.expectedGainM(),
+                    bypass.delaySeconds(),
+                    vi
+                            ? String.format(Locale.US,
+                                    "Bay vòng lệch %.0fm sang %s hướng %.0f° để mở rộng giãn cách ngang đạt ~%.0fm%s.",
+                                    bypass.offsetMeters(), dirLabel, headingDeg, bypass.expectedGainM(),
+                                    bypass.airspaceSafe() ? "" : " (lưu ý ranh giới vùng cấm)")
+                            : String.format(Locale.US,
+                                    "Apply %.0fm %s perpendicular offset along track %.0f° for ~%.0fm horizontal clearance%s.",
+                                    bypass.offsetMeters(), dirLabel, headingDeg, bypass.expectedGainM(),
+                                    bypass.airspaceSafe() ? "" : " (verify airspace zone)")));
         }
+
+        String defaultSummary = buildGeometrySummary(conflict, currentAlt, headingDeg, speedMps, tcpa, vi);
+        LlmAdviceEnrichment aiEnrichment = refineConflictAdviceWithLlm(conflict, options, defaultSummary, vi);
+        List<ResolutionAdviceOptionVm> finalOptions = aiEnrichment != null ? aiEnrichment.options() : options;
+        String finalSummary = aiEnrichment != null ? aiEnrichment.summary() : defaultSummary;
+        String source = aiEnrichment != null ? "ai" : "deterministic";
 
         return new ConflictResolutionAdviceVm(
                 conflict.getId(),
@@ -352,19 +510,300 @@ public class ConflictServiceImpl implements ConflictService {
                 conflict.getSecondaryFlightId(),
                 conflict.getConflictType() != null ? conflict.getConflictType().getValue() : null,
                 conflict.getSeverity() != null ? conflict.getSeverity().getValue() : null,
-                options,
-                ZonedDateTime.now());
+                finalOptions,
+                ZonedDateTime.now(),
+                source,
+                finalSummary);
     }
 
-    private void dispatchResolutionCommand(String conflictId, String flightId, ResolutionStrategy strategy,
-            Map<String, Object> actions) {
+    private FlightBriefVm fetchFlightBrief(String flightId) {
+        if (restClient == null || serviceUrlConfig == null || flightId == null || flightId.isBlank()) {
+            return null;
+        }
+        try {
+            String url = serviceUrlConfig.getFlightUrl() + "/api/v1/flights/" + flightId;
+            return restClient.get().uri(url).retrieve().body(FlightBriefVm.class);
+        } catch (Exception ex) {
+            log.warn("Could not fetch flight {} for conflict advice: {}", flightId, ex.getMessage());
+            return null;
+        }
+    }
+
+    private TelemetryBriefVm fetchLatestTelemetry(String flightId) {
+        if (restClient == null || serviceUrlConfig == null || flightId == null || flightId.isBlank()) {
+            return null;
+        }
+        try {
+            String url = serviceUrlConfig.getTelemetryUrl() + "/api/v1/telemetry/flight/" + flightId + "/latest";
+            return restClient.get().uri(url).retrieve().body(TelemetryBriefVm.class);
+        } catch (Exception ex) {
+            log.debug("Could not fetch latest telemetry for flight {}: {}", flightId, ex.getMessage());
+            return null;
+        }
+    }
+
+    private Boolean checkPointAirspaceSafe(double lat, double lon, double alt) {
+        if (restClient == null || serviceUrlConfig == null) {
+            return null;
+        }
+        try {
+            String url = serviceUrlConfig.getAirspaceUrl() + "/api/v1/airspace/check";
+            AirspaceCheckResponseVm res = restClient.post()
+                    .uri(url)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(new AirspaceCheckPostVm(lat, lon, alt))
+                    .retrieve()
+                    .body(AirspaceCheckResponseVm.class);
+            return res != null ? res.safe() : null;
+        } catch (Exception ex) {
+            log.debug("Could not verify airspace safety for bypass candidate: {}", ex.getMessage());
+            return null;
+        }
+    }
+
+    private double chooseSafeVerticalTarget(double currentAlt, TelemetryBriefVm secondaryTel) {
+        double upAlt = Math.min(140.0, Math.round(currentAlt + 45.0));
+        double downAlt = Math.max(30.0, Math.round(currentAlt - 45.0));
+        boolean preferUp = currentAlt <= 75.0;
+
+        if (secondaryTel != null && secondaryTel.altitude() != null) {
+            double secAlt = secondaryTel.altitude();
+            double upSep = Math.abs(upAlt - secAlt);
+            double downSep = Math.abs(downAlt - secAlt);
+            boolean upMovesEnough = (upAlt - currentAlt) >= 35.0;
+            boolean downMovesEnough = (currentAlt - downAlt) >= 35.0;
+            if (upMovesEnough && (!downMovesEnough || upSep > downSep)) {
+                return upAlt;
+            }
+            if (downMovesEnough) {
+                return downAlt;
+            }
+        }
+        return preferUp ? upAlt : downAlt;
+    }
+
+    private LateralBypassPlan computeOptimalLateralBypass(
+            Conflict conflict,
+            double baseLat,
+            double baseLon,
+            double currentAlt,
+            double headingDeg,
+            double speedMps,
+            TelemetryBriefVm secondaryTel,
+            boolean isAirspaceOrGeofence) {
+        double forwardM = Math.max(250.0, Math.min(600.0, speedMps * 25.0));
+        double offsetM = isAirspaceOrGeofence ? 350.0 : 300.0;
+        GeoPoint ahead = moveAlongBearing(baseLat, baseLon, headingDeg, forwardM);
+        GeoPoint rightPt = moveAlongBearing(ahead.lat(), ahead.lon(), (headingDeg + 90.0) % 360.0, offsetM);
+        GeoPoint leftPt = moveAlongBearing(ahead.lat(), ahead.lon(), (headingDeg + 270.0) % 360.0, offsetM);
+
+        Boolean rightSafe = checkPointAirspaceSafe(rightPt.lat(), rightPt.lon(), currentAlt);
+        Boolean leftSafe = checkPointAirspaceSafe(leftPt.lat(), leftPt.lon(), currentAlt);
+
+        double rightClearance = scoreCandidateClearance(rightPt, conflict, secondaryTel);
+        double leftClearance = scoreCandidateClearance(leftPt, conflict, secondaryTel);
+
+        double rightScore = rightClearance + (Boolean.TRUE.equals(rightSafe) ? 10_000.0 : (Boolean.FALSE.equals(rightSafe) ? -10_000.0 : 0.0));
+        double leftScore = leftClearance + (Boolean.TRUE.equals(leftSafe) ? 10_000.0 : (Boolean.FALSE.equals(leftSafe) ? -10_000.0 : 0.0));
+
+        boolean chooseRight = rightScore >= leftScore;
+        GeoPoint chosen = chooseRight ? rightPt : leftPt;
+        boolean chosenAirspaceSafe = chooseRight ? !Boolean.FALSE.equals(rightSafe) : !Boolean.FALSE.equals(leftSafe);
+        double chosenClearance = chooseRight ? rightClearance : leftClearance;
+
+        double roundedLat = Math.round(chosen.lat() * 1e6) / 1e6;
+        double roundedLon = Math.round(chosen.lon() * 1e6) / 1e6;
+        double extraDistM = Math.hypot(forwardM, offsetM) - forwardM;
+        int delaySec = Math.max(12, (int) Math.round(extraDistM / Math.max(5.0, speedMps)));
+        double gainM = Math.round(Math.max(offsetM, Math.min(900.0, chosenClearance)));
+
+        return new LateralBypassPlan(roundedLat, roundedLon, offsetM, gainM, delaySec, chooseRight, chosenAirspaceSafe);
+    }
+
+    private double scoreCandidateClearance(GeoPoint candidate, Conflict conflict, TelemetryBriefVm secondaryTel) {
+        if (secondaryTel != null && secondaryTel.latitude() != null && secondaryTel.longitude() != null) {
+            double dNow = haversineMeters(candidate.lat(), candidate.lon(), secondaryTel.latitude(), secondaryTel.longitude());
+            double secSpeed = secondaryTel.speed() != null && secondaryTel.speed() > 1.0 ? secondaryTel.speed() : 15.0;
+            double secHeading = secondaryTel.heading() != null ? secondaryTel.heading() : 0.0;
+            GeoPoint secFuture = moveAlongBearing(secondaryTel.latitude(), secondaryTel.longitude(), secHeading, secSpeed * 20.0);
+            double dFuture = haversineMeters(candidate.lat(), candidate.lon(), secFuture.lat(), secFuture.lon());
+            return Math.min(dNow, dFuture);
+        }
+        if (conflict.getLocationLat() != null && conflict.getLocationLon() != null) {
+            return haversineMeters(candidate.lat(), candidate.lon(), conflict.getLocationLat(), conflict.getLocationLon());
+        }
+        return 300.0;
+    }
+
+    private LlmAdviceEnrichment refineConflictAdviceWithLlm(
+            Conflict conflict,
+            List<ResolutionAdviceOptionVm> verifiedOptions,
+            String fallbackSummary,
+            boolean vi) {
+        if (llmReasoningClient == null || !llmReasoningClient.isEnabled()) {
+            return null;
+        }
+        String system = "You are the ATC Conflict Advisor for DROPS-UTM Vietnam. "
+                + "The candidate maneuvers have already been computed from live heading and airspace checks. "
+                + "Return JSON with keys: summary and options (array of {rank, rationale}). "
+                + "Do NOT invent new coordinates, altitudes, or delays."
+                + (vi ? " Write concise aviation Vietnamese (Tiếng Việt)." : " Write concise English.");
+
+        StringBuilder prompt = new StringBuilder();
+        prompt.append(String.format(Locale.US,
+                "Conflict %s, severity=%s, summary=%s.%nVerified options:%n",
+                conflict.getConflictType() != null ? conflict.getConflictType().getValue() : "conflict",
+                conflict.getSeverity() != null ? conflict.getSeverity().getValue() : "high",
+                fallbackSummary));
+        for (ResolutionAdviceOptionVm opt : verifiedOptions) {
+            prompt.append(String.format(Locale.US, "rank=%d strategy=%s gain=%.0fm delay=%ds rationale=%s%n",
+                    opt.rank(), opt.strategy(), opt.expectedSeparationGainM(), opt.estimatedDelaySeconds(), opt.rationale()));
+        }
+
+        LlmConflictOverlay overlay = llmReasoningClient.generateStructuredJson(
+                system, prompt.toString(), LlmConflictOverlay.class, 700).orElse(null);
+        if (overlay == null) {
+            return null;
+        }
+
+        Map<Integer, String> rationaleByRank = new LinkedHashMap<>();
+        if (overlay.options() != null) {
+            for (LlmConflictOptionText item : overlay.options()) {
+                if (item != null && item.rationale() != null && !item.rationale().isBlank()) {
+                    rationaleByRank.put(item.rank(), item.rationale().trim());
+                }
+            }
+        }
+        List<ResolutionAdviceOptionVm> refined = verifiedOptions.stream()
+                .map(opt -> new ResolutionAdviceOptionVm(
+                        opt.strategy(),
+                        opt.rank(),
+                        opt.commandType(),
+                        opt.recommendedActions(),
+                        opt.expectedSeparationGainM(),
+                        opt.estimatedDelaySeconds(),
+                        rationaleByRank.getOrDefault(opt.rank(), opt.rationale())))
+                .toList();
+        String summary = (overlay.summary() != null && !overlay.summary().isBlank())
+                ? overlay.summary().trim()
+                : fallbackSummary;
+        return new LlmAdviceEnrichment(summary, refined);
+    }
+
+    private String buildGeometrySummary(
+            Conflict conflict,
+            double currentAlt,
+            double headingDeg,
+            double speedMps,
+            int tcpa,
+            boolean vi) {
+        double sepM = conflict.getSeparationDistance() != null ? conflict.getSeparationDistance() : 100.0;
+        if (vi) {
+            return String.format(Locale.US,
+                    "Giãn cách %.0fm ở cao độ %.0fm · Hướng %.0f° · Vận tốc %.0fm/s · CPA ~%ds.",
+                    sepM, currentAlt, headingDeg, speedMps, tcpa);
+        }
+        return String.format(Locale.US,
+                "Separation %.0fm at %.0fm alt · Track %.0f° · Speed %.0fm/s · CPA ~%ds.",
+                sepM, currentAlt, headingDeg, speedMps, tcpa);
+    }
+
+    private double extractRouteHeadingDeg(FlightBriefVm flight, double fallbackHeadingDeg) {
+        if (flight == null || flight.plannedRoute() == null || flight.plannedRoute().coordinates() == null) {
+            return fallbackHeadingDeg;
+        }
+        List<List<Double>> coords = flight.plannedRoute().coordinates();
+        if (coords.size() < 2) {
+            return fallbackHeadingDeg;
+        }
+        List<Double> first = coords.get(0);
+        if (first == null || first.size() < 2 || first.get(0) == null || first.get(1) == null) {
+            return fallbackHeadingDeg;
+        }
+        double lon1 = first.get(0);
+        double lat1 = first.get(1);
+        for (int i = 1; i < coords.size(); i++) {
+            List<Double> next = coords.get(i);
+            if (next != null && next.size() >= 2 && next.get(0) != null && next.get(1) != null) {
+                double lon2 = next.get(0);
+                double lat2 = next.get(1);
+                if (haversineMeters(lat1, lon1, lat2, lon2) > 15.0) {
+                    return bearingDeg(lat1, lon1, lat2, lon2);
+                }
+            }
+        }
+        return fallbackHeadingDeg;
+    }
+
+    private static GeoPoint moveAlongBearing(double latDeg, double lonDeg, double bearingDegVal, double distanceM) {
+        double angular = distanceM / EARTH_RADIUS_M;
+        double brng = Math.toRadians(bearingDegVal);
+        double lat1 = Math.toRadians(latDeg);
+        double lon1 = Math.toRadians(lonDeg);
+        double lat2 = Math.asin(Math.sin(lat1) * Math.cos(angular)
+                + Math.cos(lat1) * Math.sin(angular) * Math.cos(brng));
+        double lon2 = lon1 + Math.atan2(
+                Math.sin(brng) * Math.sin(angular) * Math.cos(lat1),
+                Math.cos(angular) - Math.sin(lat1) * Math.sin(lat2));
+        return new GeoPoint(Math.toDegrees(lat2), ((Math.toDegrees(lon2) + 540.0) % 360.0) - 180.0);
+    }
+
+    private static double bearingDeg(double lat1, double lon1, double lat2, double lon2) {
+        double phi1 = Math.toRadians(lat1);
+        double phi2 = Math.toRadians(lat2);
+        double dLon = Math.toRadians(lon2 - lon1);
+        double y = Math.sin(dLon) * Math.cos(phi2);
+        double x = Math.cos(phi1) * Math.sin(phi2)
+                - Math.sin(phi1) * Math.cos(phi2) * Math.cos(dLon);
+        return (Math.toDegrees(Math.atan2(y, x)) + 360.0) % 360.0;
+    }
+
+    private static double haversineMeters(double lat1, double lon1, double lat2, double lon2) {
+        double rLat1 = Math.toRadians(lat1);
+        double rLat2 = Math.toRadians(lat2);
+        double dLat = rLat2 - rLat1;
+        double dLon = Math.toRadians(lon2 - lon1);
+        double h = Math.sin(dLat / 2.0) * Math.sin(dLat / 2.0)
+                + Math.cos(rLat1) * Math.cos(rLat2) * Math.sin(dLon / 2.0) * Math.sin(dLon / 2.0);
+        return 2.0 * EARTH_RADIUS_M * Math.asin(Math.min(1.0, Math.sqrt(h)));
+    }
+
+    private record GeoPoint(double lat, double lon) {
+    }
+
+    private record LateralBypassPlan(
+            double lat,
+            double lon,
+            double offsetMeters,
+            double expectedGainM,
+            int delaySeconds,
+            boolean rightTurn,
+            boolean airspaceSafe) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private record LlmConflictOptionText(int rank, String rationale) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private record LlmConflictOverlay(String summary, List<LlmConflictOptionText> options) {
+    }
+
+    private record LlmAdviceEnrichment(String summary, List<ResolutionAdviceOptionVm> options) {
+    }
+
+    private record DispatchedCommandContext(String droneId, String arrivalHubId) {
+    }
+
+    private DispatchedCommandContext dispatchResolutionCommand(String conflictId, String flightId,
+            ResolutionStrategy strategy, Map<String, Object> actions) {
         if (restClient == null || serviceUrlConfig == null || flightId == null || flightId.isBlank()
                 || strategy == null) {
-            return;
+            return null;
         }
         String commandType = mapStrategyToCommandType(strategy);
         if (commandType == null) {
-            return;
+            return null;
         }
         try {
             String flightUrl = serviceUrlConfig.getFlightUrl() + "/api/v1/flights/" + flightId;
@@ -372,7 +811,7 @@ public class ConflictServiceImpl implements ConflictService {
             if (flight == null || flight.droneId() == null || flight.droneId().isBlank()) {
                 log.debug("Skipping C2 dispatch for conflict {}: unable to resolve droneId for flight {}",
                         conflictId, flightId);
-                return;
+                return null;
             }
             Map<String, Object> paramsMap = new LinkedHashMap<>();
             paramsMap.put("conflictId", conflictId);
@@ -394,9 +833,155 @@ public class ConflictServiceImpl implements ConflictService {
                     .toBodilessEntity();
             log.info("Dispatched closed-loop C2 command {} to drone {} for resolved conflict {}",
                     commandType, flight.droneId(), conflictId);
+            return new DispatchedCommandContext(flight.droneId().trim(), flight.arrivalHubId());
         } catch (Exception ex) {
             log.warn("Failed to dispatch C2 command {} for resolved conflict {}: {}",
                     commandType, conflictId, ex.getMessage());
+            return null;
+        }
+    }
+
+    private void scheduleSecondaryAcasPartnerResume(
+            String conflictId,
+            String primaryFlightId,
+            String secondaryFlightId,
+            Map<String, Object> prevActions,
+            int clearanceSec) {
+        String partnerFlightId = secondaryFlightId;
+        String partnerDroneId = null;
+        if (prevActions != null && !prevActions.isEmpty()) {
+            String climberFlight = prevActions.get("climberFlightId") instanceof String s && !s.isBlank() ? s.trim() : null;
+            String descenderFlight = prevActions.get("descenderFlightId") instanceof String s && !s.isBlank() ? s.trim() : null;
+            if (climberFlight != null && !climberFlight.equals(primaryFlightId)) {
+                partnerFlightId = climberFlight;
+                partnerDroneId = prevActions.get("climberDroneId") instanceof String s && !s.isBlank() ? s.trim() : null;
+            } else if (descenderFlight != null && !descenderFlight.equals(primaryFlightId)) {
+                partnerFlightId = descenderFlight;
+                partnerDroneId = prevActions.get("descenderDroneId") instanceof String s && !s.isBlank() ? s.trim() : null;
+            }
+        }
+        if (partnerFlightId == null || partnerFlightId.isBlank() || partnerFlightId.equals(primaryFlightId)) {
+            return;
+        }
+        FlightBriefVm partnerFlight = fetchFlightBrief(partnerFlightId);
+        String resolvedDroneId = partnerDroneId != null
+                ? partnerDroneId
+                : (partnerFlight != null ? partnerFlight.droneId() : null);
+        if (resolvedDroneId == null || resolvedDroneId.isBlank()) {
+            return;
+        }
+        scheduleAutoResume(
+                conflictId,
+                partnerFlightId,
+                resolvedDroneId.trim(),
+                ResolutionStrategy.ALTITUDE_CHANGE,
+                partnerFlight != null ? partnerFlight.arrivalHubId() : null,
+                clearanceSec);
+    }
+
+    private int computeClearanceDelaySeconds(ResolutionStrategy strategy, Map<String, Object> actions, int tcpaSec) {
+        if (strategy == null) {
+            return 45;
+        }
+        return switch (strategy) {
+            case HOVER, HOLD -> extractPositiveInt(actions, "durationSeconds", Math.max(45, Math.min(120, tcpaSec + 35)));
+            case REROUTE -> 45;
+            case ALTITUDE_CHANGE, DIVERT_ALTITUDE -> Math.max(35, Math.min(90, tcpaSec + 25));
+            default -> 45;
+        };
+    }
+
+    private static int extractPositiveInt(Map<String, Object> map, String key, int fallback) {
+        if (map == null || map.isEmpty()) {
+            return fallback;
+        }
+        Object raw = map.get(key);
+        if (raw instanceof Number n && n.intValue() > 0) {
+            return n.intValue();
+        }
+        if (raw instanceof String s) {
+            try {
+                int parsed = Integer.parseInt(s.trim());
+                if (parsed > 0) {
+                    return parsed;
+                }
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return fallback;
+    }
+
+    private static boolean shouldScheduleAutoResume(ResolutionStrategy strategy) {
+        if (strategy == null) {
+            return false;
+        }
+        return switch (strategy) {
+            case HOVER, HOLD, REROUTE, ALTITUDE_CHANGE, DIVERT_ALTITUDE -> true;
+            default -> false;
+        };
+    }
+
+    private void scheduleAutoResume(
+            String conflictId,
+            String flightId,
+            String droneId,
+            ResolutionStrategy strategy,
+            String expectedArrivalHubId,
+            int delaySeconds) {
+        resumeScheduler.schedule(() -> {
+            try {
+                FlightBriefVm flight = fetchFlightBrief(flightId);
+                if (flight == null || flight.status() == null) {
+                    return;
+                }
+                String st = flight.status().trim().toLowerCase(Locale.ROOT);
+                boolean canResumeFromActive = "active".equals(st)
+                        && Objects.equals(flight.arrivalHubId(), expectedArrivalHubId);
+                boolean canResumeFromTacticalReroute = "diverted".equals(st)
+                        && strategy == ResolutionStrategy.REROUTE
+                        && Objects.equals(flight.arrivalHubId(), expectedArrivalHubId);
+                if (!canResumeFromActive && !canResumeFromTacticalReroute) {
+                    return;
+                }
+                String cmdUrl = serviceUrlConfig.getDroneUrl() + "/api/v1/drones/" + droneId + "/commands";
+                String paramsJson = String.format(Locale.US,
+                        "{\"conflictId\":\"%s\",\"reason\":\"CLEAR_OF_CONFLICT\"}", conflictId);
+                restClient.post()
+                        .uri(cmdUrl)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body(Map.of(
+                                "commandType", "RESUME",
+                                "flightId", flightId,
+                                "priority", 1,
+                                "parameters", paramsJson))
+                        .retrieve()
+                        .toBodilessEntity();
+                log.info("Auto-dispatched Clear-of-Conflict RESUME to drone {} (flight {}) after {}s clearance for conflict {}",
+                        droneId, flightId, delaySeconds, conflictId);
+            } catch (Exception ex) {
+                log.debug("Could not auto-dispatch RESUME for conflict {}: {}", conflictId, ex.getMessage());
+            }
+        }, Math.max(5, delaySeconds), TimeUnit.SECONDS);
+    }
+
+    private void autoResolveLinkedEmergencyIncidents(String conflictId, String resolutionNotes) {
+        if (restClient == null || serviceUrlConfig == null || conflictId == null || conflictId.isBlank()) {
+            return;
+        }
+        String emergencyUrl = serviceUrlConfig.getEmergencyUrl();
+        if (emergencyUrl == null || emergencyUrl.isBlank()) {
+            return;
+        }
+        try {
+            String url = emergencyUrl + "/api/v1/emergency/incidents/resolve-by-conflict/" + conflictId.trim();
+            restClient.post()
+                    .uri(url)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(Map.of("resolutionNotes", resolutionNotes))
+                    .retrieve()
+                    .toBodilessEntity();
+        } catch (Exception ex) {
+            log.debug("Could not auto-resolve emergency incidents for conflict {}: {}", conflictId, ex.getMessage());
         }
     }
 

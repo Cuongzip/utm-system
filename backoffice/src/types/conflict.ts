@@ -70,4 +70,6 @@ export interface ConflictResolutionAdvice {
     severity: string | null;
     options: ResolutionAdviceOption[];
     generatedAt: string;
+    source?: string | null;
+    summary?: string | null;
 }

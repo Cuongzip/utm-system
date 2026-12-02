@@ -308,6 +308,17 @@ public class DecisionEngineServiceImpl implements DecisionEngineService {
     @Transactional
     public void processEmergency(EmergencyIncident incident) {
         EmergencyProtocol protocol = findMatchingProtocol(incident.getEmergencyType(), incident.getSeverity());
+        if (isDelegatedFromConflict(incident.getDetectionData())) {
+            if (protocol != null) {
+                incident.setProtocolId(protocol.getId());
+            }
+            incident.setWasAutoExecuted(true);
+            incident.setConfirmationRequired(false);
+            ResponseAction acasAction = extractDelegatedConflictAction(incident.getDetectionData());
+            responseExecutorService.recordDelegatedConflictAudit(incident, acasAction);
+            return;
+        }
+
         if (protocol == null) {
             log.warn("No matching protocol for {} (severity: {}). Using immediate LAND.", incident.getEmergencyType(),
                     incident.getSeverity());
@@ -537,6 +548,27 @@ public class DecisionEngineServiceImpl implements DecisionEngineService {
                 : new ArrayList<>();
         timeline.add(new IncidentTimelineEntry(ZonedDateTime.now().toString(), event, data));
         incident.setTimeline(timeline);
+    }
+
+    private static boolean isDelegatedFromConflict(Map<String, Object> detectionData) {
+        if (detectionData == null || detectionData.isEmpty()) {
+            return false;
+        }
+        Object val = detectionData.get("delegatedFromConflict");
+        if (val instanceof Boolean b) {
+            return b;
+        }
+        return val instanceof String s && "true".equalsIgnoreCase(s.trim());
+    }
+
+    private static ResponseAction extractDelegatedConflictAction(Map<String, Object> detectionData) {
+        if (detectionData != null && detectionData.get("executedAction") instanceof String raw && !raw.isBlank()) {
+            ResponseAction parsed = ResponseAction.fromValue(raw.trim());
+            if (parsed != null) {
+                return parsed;
+            }
+        }
+        return ResponseAction.CLIMB;
     }
 
     private static boolean isBatteryBelowCriticalFloor(Map<String, Object> detectionData) {

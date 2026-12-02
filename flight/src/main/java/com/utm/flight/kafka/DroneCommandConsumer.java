@@ -10,10 +10,11 @@ import com.utm.commonlibrary.kafka.event.DroneCommandEvent;
 import com.utm.flight.model.Flight;
 import com.utm.flight.model.enumeration.FlightStatus;
 import com.utm.flight.repository.FlightRepository;
+import com.utm.flight.service.FlightConformanceService;
 import com.utm.flight.service.FlightService;
 import com.utm.flight.viewmodel.flight.FlightAbortVm;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.support.KafkaHeaders;
 import org.springframework.messaging.MessageHeaders;
@@ -26,12 +27,31 @@ import java.util.Locale;
 
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class DroneCommandConsumer extends BaseCdcConsumer<String, DroneCommandEvent> {
 
     private final FlightRepository flightRepository;
     private final FlightService flightService;
     private final ObjectMapper objectMapper;
+    private final FlightConformanceService conformanceService;
+
+    public DroneCommandConsumer(
+            FlightRepository flightRepository,
+            FlightService flightService,
+            ObjectMapper objectMapper) {
+        this(flightRepository, flightService, objectMapper, null);
+    }
+
+    @Autowired
+    public DroneCommandConsumer(
+            FlightRepository flightRepository,
+            FlightService flightService,
+            ObjectMapper objectMapper,
+            @Autowired(required = false) FlightConformanceService conformanceService) {
+        this.flightRepository = flightRepository;
+        this.flightService = flightService;
+        this.objectMapper = objectMapper;
+        this.conformanceService = conformanceService;
+    }
 
     @KafkaListener(
             id = "flight-drone-command",
@@ -69,12 +89,23 @@ public class DroneCommandConsumer extends BaseCdcConsumer<String, DroneCommandEv
                 return;
             }
             if ("RTL".equals(cmdType)) {
+                if (conformanceService != null) {
+                    conformanceService.clearCommandedAltitudeOverride(flight.getId());
+                }
                 flightService.returnToHome(flight.getId(), "C2 RTH command issued for drone " + event.droneId());
                 log.info("Updated flight {} corridor to RTH toward departure hub", flight.getId());
-            } else if ("RESUME".equals(cmdType) && flight.getStatus() == FlightStatus.DIVERTED) {
-                flightService.resumePlannedRoute(flight.getId());
-                log.info("Resumed active flight corridor for flight {}", flight.getId());
+            } else if ("RESUME".equals(cmdType)) {
+                if (conformanceService != null) {
+                    conformanceService.releaseCommandedAltitudeOverrideWithGrace(flight.getId(), 25L);
+                }
+                if (flight.getStatus() == FlightStatus.DIVERTED) {
+                    flightService.resumePlannedRoute(flight.getId());
+                    log.info("Resumed active flight corridor for flight {}", flight.getId());
+                }
             } else if ("GOTO".equals(cmdType) && event.parameters() != null && !event.parameters().isBlank()) {
+                if (conformanceService != null) {
+                    conformanceService.clearCommandedAltitudeOverride(flight.getId());
+                }
                 JsonNode params = objectMapper.readTree(event.parameters());
                 String targetHubId = params.hasNonNull("targetHubId") ? params.get("targetHubId").asText() : null;
                 String incidentId = params.hasNonNull("incidentId") ? params.get("incidentId").asText() : null;
@@ -95,10 +126,23 @@ public class DroneCommandConsumer extends BaseCdcConsumer<String, DroneCommandEv
                                 flight.getId(), targetLat, targetLon);
                     }
                 }
-            } else if ("SET_ALTITUDE".equals(cmdType) && event.parameters() != null && !event.parameters().isBlank()) {
-                log.debug("Observed tactical C2 SET_ALTITUDE for flight {}; preserving immutable ATC plannedRoute",
-                        flight.getId());
+            } else if (("SET_ALTITUDE".equals(cmdType) || "CLIMB".equals(cmdType) || "DESCEND".equals(cmdType))
+                    && event.parameters() != null && !event.parameters().isBlank()) {
+                JsonNode params = objectMapper.readTree(event.parameters());
+                Double targetAlt = extractDouble(params, "targetAltitude", "targetAltitudeM", "altitude", "alt");
+                if (conformanceService != null && targetAlt != null) {
+                    conformanceService.recordCommandedAltitudeOverride(flight.getId(), targetAlt);
+                }
+                log.debug("Observed tactical C2 {} (targetAlt={}) for flight {}; preserving immutable ATC plannedRoute",
+                        cmdType, targetAlt, flight.getId());
+            } else if ("LAND".equals(cmdType)) {
+                if (conformanceService != null) {
+                    conformanceService.clearCommandedAltitudeOverride(flight.getId());
+                }
             } else if ("EMERGENCY_STOP".equals(cmdType)) {
+                if (conformanceService != null) {
+                    conformanceService.clearCommandedAltitudeOverride(flight.getId());
+                }
                 flightService.abortFlight(flight.getId(),
                         new FlightAbortVm("Emergency stop command executed for drone " + event.droneId()));
                 log.warn("Aborted active flight {} due to C2 EMERGENCY_STOP command", flight.getId());
