@@ -10,8 +10,8 @@ import { getHubIconUri, getWaypointIconUri } from "../mapIcons";
 import { createTacticalLabel } from "../mapLabels";
 import { addAltitudeDropLine, addRouteCurtainWall } from "../cesiumOutlineUtils";
 import { raiseMarkerDataSource } from "../cesiumUtils";
-import { buildMissionRoutePoints } from "@/components/missions";
-import { calculateDistance, formatAltitude } from "@/utils";
+import { buildTwoPhaseHubRouteEntries } from "../altitude-profile/computeProfileGeometry";
+import { calculateDistance } from "@/utils";
 
 const MISSION_MARKER_DATASOURCE_NAME = "utm-mission-markers";
 
@@ -20,17 +20,35 @@ interface MissionLayerProps {
     selectedWaypointId?: string | null;
     departureHub?: Hub | null;
     arrivalHub?: Hub | null;
+    defaultAltitude?: number;
 }
 
 const EMPTY_WAYPOINTS: Waypoint[] = [];
+
+function isCoincidentWithHub(wp: Waypoint, hub?: Hub | null): boolean {
+    if (
+        !hub?.location ||
+        hub.location.latitude == null ||
+        hub.location.longitude == null ||
+        wp.latitude == null ||
+        wp.longitude == null
+    ) {
+        return false;
+    }
+    return (
+        Math.abs(wp.latitude - hub.location.latitude) < 0.00015 &&
+        Math.abs(wp.longitude - hub.location.longitude) < 0.00015
+    );
+}
 
 export function MissionLayer({
     waypoints = EMPTY_WAYPOINTS,
     selectedWaypointId,
     departureHub,
     arrivalHub,
+    defaultAltitude = 120,
 }: MissionLayerProps) {
-    const routeColor = "#00a3bf";
+    const routeColor = "#06b6d4";
     const { viewer, isLoaded } = useCesium();
     const entityIdsRef = useRef<string[]>([]);
     const markerDataSourceRef = useRef<CustomDataSource | null>(null);
@@ -126,26 +144,57 @@ export function MissionLayer({
                 (a, b) => (a.sequence ?? 0) - (b.sequence ?? 0)
             );
 
-            const routePoints = buildMissionRoutePoints(waypoints, departureHub, arrivalHub);
-            const routeCoords = routePoints.map((pt) => ({
-                lng: pt.longitude,
-                lat: pt.latitude,
-                alt: pt.isDeparture || pt.isArrival ? 10 : pt.altitude,
-            }));
+            const is3D = viewer.scene.mode === Cesium.SceneMode.SCENE3D;
+            const twoPhaseEntries = buildTwoPhaseHubRouteEntries({
+                waypoints,
+                departureHub,
+                arrivalHub,
+                cruisingAltitudeM: defaultAltitude,
+            });
 
-            if (routeCoords.length >= 2) {
-                const is3D = viewer.scene.mode === Cesium.SceneMode.SCENE3D;
+            const routePositions: import("cesium").Cartesian3[] = [];
+            const routeCoords: Array<{ lng: number; lat: number; alt: number }> = [];
+
+            twoPhaseEntries.forEach((entry, idx) => {
+                const { longitude, latitude, altitude, id } = entry.point;
+                const prev = routeCoords[routeCoords.length - 1];
+                const sameHorizontal =
+                    prev &&
+                    Math.abs(prev.lng - longitude) < 1e-6 &&
+                    Math.abs(prev.lat - latitude) < 1e-6;
+
+                if (!is3D && sameHorizontal) {
+                    prev.alt = Math.max(prev.alt, altitude);
+                } else if (!is3D || !sameHorizontal || Math.abs(prev.alt - altitude) >= 0.5) {
+                    routePositions.push(
+                        Cesium.Cartesian3.fromDegrees(longitude, latitude, is3D ? altitude : 5)
+                    );
+                    routeCoords.push({ lng: longitude, lat: latitude, alt: altitude });
+                }
+
+                if (entry.isTransitionPoint && altitude > 0) {
+                    const transDropId = addAltitudeDropLine(Cesium, viewer, {
+                        id: `mission-drop-transition-${id || idx}`,
+                        lng: longitude,
+                        lat: latitude,
+                        altitudeM: altitude,
+                        colorCss: routeColor,
+                        alpha: 0.28,
+                        showGroundDot: false,
+                    });
+                    if (transDropId) newEntityIds.push(transDropId);
+                }
+            });
+
+            if (routePositions.length >= 2) {
                 const routeArcType = is3D ? Cesium.ArcType.NONE : Cesium.ArcType.GEODESIC;
                 const polylineId = "mission-polyline";
-                const positions = routeCoords.map((pt) =>
-                    Cesium.Cartesian3.fromDegrees(pt.lng, pt.lat, is3D ? pt.alt : 5)
-                );
 
                 const entity = viewer.entities.add({
                     id: polylineId,
                     name: "Mission Flight Path",
                     polyline: {
-                        positions,
+                        positions: routePositions,
                         arcType: routeArcType,
                         width: 3.6,
                         material: new Cesium.PolylineOutlineMaterialProperty({
@@ -180,7 +229,7 @@ export function MissionLayer({
                                 arcType: routeArcType,
                                 width: 8,
                                 material: new Cesium.PolylineArrowMaterialProperty(
-                                    Cesium.Color.fromCssColorString("#38bdf8").withAlpha(0.92)
+                                    Cesium.Color.fromCssColorString("#38bdf8").withAlpha(0.95)
                                 ),
                             },
                         });
@@ -217,7 +266,7 @@ export function MissionLayer({
                     markerDs.entities.add({
                         id: depId,
                         name: `Departure: ${departureHub.name}`,
-                        position: Cesium.Cartesian3.fromDegrees(lng, lat, 10),
+                        position: Cesium.Cartesian3.fromDegrees(lng, lat, 0),
                         billboard: {
                             image: getHubIconUri(
                                 isSameHub ? "#06b6d4" : "#10b981",
@@ -251,7 +300,7 @@ export function MissionLayer({
                     markerDs.entities.add({
                         id: arrId,
                         name: `Arrival: ${arrivalHub.name}`,
-                        position: Cesium.Cartesian3.fromDegrees(lng, lat, 10),
+                        position: Cesium.Cartesian3.fromDegrees(lng, lat, 0),
                         billboard: {
                             image: getHubIconUri("#06b6d4", false, "arrival"),
                             width: 32,
@@ -284,18 +333,27 @@ export function MissionLayer({
                     const wpId = `wp-${wp.id || wp.tempId || idx}`;
                     const isSelected = Boolean(
                         (selectedWaypointId && wp.id === selectedWaypointId) ||
-                        (selectedWaypointId && wp.tempId === selectedWaypointId)
+                        (selectedWaypointId && wp.tempId === selectedWaypointId) ||
+                        selectedWaypointId === wpId
                     );
+
+                    if (
+                        !isHubNode &&
+                        !isSelected &&
+                        (isCoincidentWithHub(wp, departureHub) ||
+                            isCoincidentWithHub(wp, arrivalHub))
+                    ) {
+                        return;
+                    }
+
                     const seqNum = wp.sequence ?? idx + 1;
-                    const altVal = isHubNode ? Math.max(10, wp.altitude ?? 0) : (wp.altitude ?? 50);
-                    const altText =
-                        wp.altitude !== undefined && wp.altitude !== null
-                            ? formatAltitude(wp.altitude)
-                            : "";
+                    const altVal = isHubNode
+                        ? (wp.altitude ?? 0)
+                        : (wp.altitude ?? defaultAltitude);
                     const compactHubLabel = wp.hub?.code || wp.name || "HUB";
                     const labelText = isHubNode
                         ? `STOP #${seqNum}: ${compactHubLabel}`
-                        : `WP${seqNum} ${altText}`.trim();
+                        : `WP${seqNum} (${altVal}m)`;
 
                     const wpLng = wp.longitude ?? 0;
                     const wpLat = wp.latitude ?? 0;
@@ -308,8 +366,8 @@ export function MissionLayer({
                             image: isHubNode
                                 ? getHubIconUri("#f59e0b", isSelected, "stop")
                                 : getWaypointIconUri(seqNum, isSelected),
-                            width: isSelected ? 34 : isHubNode ? 30 : 26,
-                            height: isSelected ? 34 : isHubNode ? 30 : 26,
+                            width: isSelected ? (isHubNode ? 34 : 32) : isHubNode ? 30 : 26,
+                            height: isSelected ? (isHubNode ? 34 : 32) : isHubNode ? 30 : 26,
                             verticalOrigin: Cesium.VerticalOrigin.CENTER,
                             eyeOffset: new Cesium.Cartesian3(0, 0, -25),
                             disableDepthTestDistance: Number.POSITIVE_INFINITY,
@@ -318,21 +376,27 @@ export function MissionLayer({
                             text: labelText,
                             isSelected,
                             variant: isHubNode ? "hub" : "default",
-                            accentColor: isSelected ? "#00e5ff" : isHubNode ? "#f59e0b" : undefined,
+                            accentColor: isHubNode
+                                ? isSelected
+                                    ? "#00e5ff"
+                                    : "#f59e0b"
+                                : "#00e5ff",
                             pixelOffset: new Cesium.Cartesian2(0, isSelected ? -22 : -18),
                             eyeOffset: new Cesium.Cartesian3(0, 0, -25),
                         }),
                     });
 
-                    const dropId = addAltitudeDropLine(Cesium, viewer, {
-                        id: `drop-${wpId}`,
-                        lng: wpLng,
-                        lat: wpLat,
-                        altitudeM: altVal,
-                        colorCss: isSelected ? "#00e5ff" : "#38bdf8",
-                        alpha: isSelected ? 0.65 : 0.42,
-                    });
-                    if (dropId) newEntityIds.push(dropId);
+                    if (!isHubNode) {
+                        const dropId = addAltitudeDropLine(Cesium, viewer, {
+                            id: `drop-${wpId}`,
+                            lng: wpLng,
+                            lat: wpLat,
+                            altitudeM: altVal,
+                            colorCss: isSelected ? "#00e5ff" : "#38bdf8",
+                            alpha: isSelected ? 0.65 : 0.42,
+                        });
+                        if (dropId) newEntityIds.push(dropId);
+                    }
                 });
             } finally {
                 markerDs.entities.resumeEvents();
@@ -366,6 +430,7 @@ export function MissionLayer({
         selectedWaypointId,
         departureHub,
         arrivalHub,
+        defaultAltitude,
         routeColor,
         sceneRevision,
     ]);

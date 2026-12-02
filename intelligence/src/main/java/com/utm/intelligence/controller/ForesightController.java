@@ -5,6 +5,8 @@ import com.utm.intelligence.viewmodel.IntelligenceDtos.DemoStateVm;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.DirectorAdviceVm;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.ForesightAdvisePostVm;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.ForesightApplyPostVm;
+import com.utm.intelligence.viewmodel.IntelligenceDtos.ForesightAutoConfigPostVm;
+import com.utm.intelligence.viewmodel.IntelligenceDtos.ForesightAutoConfigVm;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.ForesightSimulatePostVm;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.ForesightTimelineVm;
 import io.swagger.v3.oas.annotations.Operation;
@@ -74,5 +76,14 @@ public class ForesightController {
     @Operation(summary = "Clear scripted demo conflict scenario")
     public ResponseEntity<DemoStateVm> resetDemo() {
         return ResponseEntity.ok(foresightService.resetDemo());
+    }
+
+    @PostMapping("/auto-resolve-config")
+    @PreAuthorize("hasAnyRole('pilot', 'hub_operator', 'atc', 'admin')")
+    @Operation(summary = "Toggle autonomous 4D Foresight deconfliction watchdog")
+    public ResponseEntity<ForesightAutoConfigVm> setAutoResolveConfig(
+            @RequestBody(required = false) ForesightAutoConfigPostVm postVm) {
+        boolean enabled = postVm == null || postVm.enabled();
+        return ResponseEntity.ok(foresightService.setAutoResolveEnabled(enabled));
     }
 }

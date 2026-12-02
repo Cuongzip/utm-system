@@ -7,6 +7,7 @@ import type {
     SimulateResolutionPayload,
     ApplyForesightResolutionPayload,
     ForesightDemoState,
+    ForesightAutoConfig,
     CopilotMessage,
     CopilotChatResponse,
     FlightBriefing,
@@ -64,6 +65,13 @@ export const intelligenceService = {
     resetForesightDemo: async (): Promise<ForesightDemoState> => {
         return apiClient<ForesightDemoState>(API_ENDPOINTS.INTELLIGENCE.FORESIGHT_DEMO_RESET, {
             method: "POST",
+        });
+    },
+
+    setForesightAutoResolveConfig: async (enabled: boolean): Promise<ForesightAutoConfig> => {
+        return apiClient<ForesightAutoConfig>(API_ENDPOINTS.INTELLIGENCE.FORESIGHT_AUTO_CONFIG, {
+            method: "POST",
+            body: JSON.stringify({ enabled }),
         });
     },
 

@@ -85,6 +85,7 @@ interface AltitudeDropLineOptions {
     altitudeM: number;
     colorCss: string;
     alpha?: number;
+    showGroundDot?: boolean;
 }
 
 export function addAltitudeDropLine(
@@ -100,13 +101,16 @@ export function addAltitudeDropLine(
     const entity = viewer.entities.add({
         id: options.id,
         position: Cesium.Cartesian3.fromDegrees(options.lng, options.lat, 0),
-        point: {
-            pixelSize: 5,
-            color: baseColor.withAlpha(0.75),
-            outlineColor: Cesium.Color.BLACK.withAlpha(0.7),
-            outlineWidth: 1,
-            disableDepthTestDistance: Number.POSITIVE_INFINITY,
-        },
+        point:
+            options.showGroundDot === false
+                ? undefined
+                : {
+                      pixelSize: 5,
+                      color: baseColor.withAlpha(0.75),
+                      outlineColor: Cesium.Color.BLACK.withAlpha(0.7),
+                      outlineWidth: 1,
+                      distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 25000),
+                  },
         polyline: {
             positions: Cesium.Cartesian3.fromDegreesArrayHeights([
                 options.lng,

@@ -1175,16 +1175,26 @@ public class SimulationServiceImpl implements SimulationService {
                     runtime.registerActiveCommand(commandEvent.commandId(), cmdType);
                     runtime.ackPendingOnNextTick = false;
                 }
-                case "SET_ALTITUDE" -> {
-                    Double targetAlt = extractDouble(params, "targetAltitude", "altitude", "alt");
+                case "SET_ALTITUDE", "CLIMB", "DESCEND" -> {
+                    Double targetAlt = extractDouble(params, "targetAltitude", "targetAltitudeM", "altitude", "alt");
                     if (targetAlt == null) {
-                        log.warn("Ignoring SET_ALTITUDE command {} without targetAltitude", commandEvent.commandId());
-                        publishCommandAck(commandEvent.commandId(), runtime.droneId, runtime.flightId,
-                                cmdType, "FAILED", "Missing targetAltitude parameter");
-                        return;
+                        if ("CLIMB".equals(cmdType)) {
+                            targetAlt = Math.min(150.0, runtime.currentAlt + 30.0);
+                        } else if ("DESCEND".equals(cmdType)) {
+                            targetAlt = Math.max(25.0, runtime.currentAlt - 30.0);
+                        } else {
+                            log.warn("Ignoring SET_ALTITUDE command {} without targetAltitude",
+                                    commandEvent.commandId());
+                            publishCommandAck(commandEvent.commandId(), runtime.droneId, runtime.flightId,
+                                    cmdType, "FAILED", "Missing targetAltitude parameter");
+                            return;
+                        }
                     }
                     double clampedAlt = Math.max(10.0, Math.min(500.0, targetAlt));
                     runtime.status = SimulationStatus.RUNNING;
+                    runtime.holdingByCommand = false;
+                    runtime.forcedDescentActive = false;
+                    runtime.emergencyStopActive = false;
                     runtime.targetAltitudeOverride = clampedAlt;
                     runtime.updateRemainingAirborneWaypointsAltitude(clampedAlt);
                     runtime.registerActiveCommand(commandEvent.commandId(), cmdType);
@@ -1195,8 +1205,8 @@ public class SimulationServiceImpl implements SimulationService {
                     }
                     runtime.ackPendingOnNextTick = alreadyAtTargetAlt;
                     eventMessage = String.format(Locale.US,
-                            "C2 command SET_ALTITUDE applied: adjusting target altitude to %.1fm",
-                            clampedAlt);
+                            "C2 command %s applied: adjusting target altitude to %.1fm",
+                            cmdType, clampedAlt);
                 }
                 case "CONFIGURE" -> {
                     Double requestedSpeed = extractDouble(params, "targetSpeedMps", "cruiseSpeedMs", "speed");
@@ -2276,7 +2286,9 @@ public class SimulationServiceImpl implements SimulationService {
                                         runtime.distanceInSegment = 0.0;
                                     }
                                     snapshotToPersist = runtime.snapshot();
-                                    if ("SET_ALTITUDE".equals(runtime.activeCommandType)) {
+                                    if ("SET_ALTITUDE".equals(runtime.activeCommandType)
+                                            || "CLIMB".equals(runtime.activeCommandType)
+                                            || "DESCEND".equals(runtime.activeCommandType)) {
                                         runtime.drainActiveCommandsToAcks(pendingAcks, "COMPLETED",
                                                 "Reached commanded altitude " + reachedAlt + "m");
                                     }

@@ -87,8 +87,21 @@ export const simulateResolutionResponse = zod.object({
                         label: zod.string().optional(),
                     })
                     .optional(),
+                autoResolveInSec: zod.number().optional(),
             })
         )
+        .optional(),
+    autoResolveEnabled: zod.boolean().optional(),
+    lastAutoResolution: zod
+        .object({
+            id: zod.string().optional(),
+            conflictId: zod.string().optional(),
+            executedAt: zod.string().optional(),
+            reason: zod.string().optional(),
+            kind: zod.string().optional(),
+            label: zod.string().optional(),
+            targetFlightLabel: zod.string().optional(),
+        })
         .optional(),
 });
 
@@ -97,6 +110,7 @@ export const simulateResolutionResponse = zod.object({
  */
 export const startDemoResponse = zod.object({
     active: zod.boolean().optional(),
+    flightIds: zod.array(zod.string()).optional(),
 });
 
 /**
@@ -104,6 +118,117 @@ export const startDemoResponse = zod.object({
  */
 export const resetDemoResponse = zod.object({
     active: zod.boolean().optional(),
+    flightIds: zod.array(zod.string()).optional(),
+});
+
+/**
+ * @summary Toggle autonomous 4D Foresight deconfliction watchdog
+ */
+export const setAutoResolveConfigBody = zod.object({
+    enabled: zod.boolean().optional(),
+});
+
+export const setAutoResolveConfigResponse = zod.object({
+    enabled: zod.boolean().optional(),
+    reactionTimeoutSec: zod.number().optional(),
+    hardTcpaFloorSec: zod.number().optional(),
+});
+
+/**
+ * @summary Apply chosen deconfliction maneuver to live flight/simulation and return updated 4D timeline
+ */
+export const applyResolutionBody = zod.object({
+    maneuver: zod
+        .object({
+            objectId: zod.string().optional(),
+            kind: zod.string().optional(),
+            delaySec: zod.number().optional(),
+            altitudeDeltaM: zod.number().optional(),
+            lateralOffsetM: zod.number().optional(),
+        })
+        .optional(),
+    conflictId: zod.string().optional(),
+    horizon: zod.number().optional(),
+    step: zod.number().optional(),
+});
+
+export const applyResolutionResponse = zod.object({
+    generatedAt: zod.string().optional(),
+    horizonSec: zod.number().optional(),
+    stepSec: zod.number().optional(),
+    objects: zod
+        .array(
+            zod.object({
+                id: zod.string().optional(),
+                kind: zod.string().optional(),
+                label: zod.string().optional(),
+                lat: zod.number().optional(),
+                lon: zod.number().optional(),
+                altitudeM: zod.number().optional(),
+                headingDeg: zod.number().optional(),
+                speedMps: zod.number().optional(),
+                verticalSpeedMps: zod.number().optional(),
+            })
+        )
+        .optional(),
+    frames: zod
+        .array(
+            zod.object({
+                tOffsetSec: zod.number().optional(),
+                objects: zod
+                    .array(
+                        zod.object({
+                            id: zod.string().optional(),
+                            lat: zod.number().optional(),
+                            lon: zod.number().optional(),
+                            altitudeM: zod.number().optional(),
+                        })
+                    )
+                    .optional(),
+            })
+        )
+        .optional(),
+    predictedConflicts: zod
+        .array(
+            zod.object({
+                id: zod.string().optional(),
+                timeToConflictSec: zod.number().optional(),
+                minSeparationM: zod.number().optional(),
+                location: zod
+                    .object({
+                        lat: zod.number().optional(),
+                        lon: zod.number().optional(),
+                    })
+                    .optional(),
+                altitudeM: zod.number().optional(),
+                primary: zod
+                    .object({
+                        id: zod.string().optional(),
+                        label: zod.string().optional(),
+                    })
+                    .optional(),
+                secondary: zod
+                    .object({
+                        id: zod.string().optional(),
+                        label: zod.string().optional(),
+                    })
+                    .optional(),
+                autoResolveInSec: zod.number().optional(),
+            })
+        )
+        .optional(),
+    autoResolveEnabled: zod.boolean().optional(),
+    lastAutoResolution: zod
+        .object({
+            id: zod.string().optional(),
+            conflictId: zod.string().optional(),
+            executedAt: zod.string().optional(),
+            reason: zod.string().optional(),
+            kind: zod.string().optional(),
+            label: zod.string().optional(),
+            targetFlightLabel: zod.string().optional(),
+        })
+        .optional(),
 });
 
 /**
@@ -134,6 +259,7 @@ export const adviseBody = zod.object({
                     label: zod.string().optional(),
                 })
                 .optional(),
+            autoResolveInSec: zod.number().optional(),
         })
         .optional(),
 });
@@ -269,8 +395,21 @@ export const predictResponse = zod.object({
                         label: zod.string().optional(),
                     })
                     .optional(),
+                autoResolveInSec: zod.number().optional(),
             })
         )
+        .optional(),
+    autoResolveEnabled: zod.boolean().optional(),
+    lastAutoResolution: zod
+        .object({
+            id: zod.string().optional(),
+            conflictId: zod.string().optional(),
+            executedAt: zod.string().optional(),
+            reason: zod.string().optional(),
+            kind: zod.string().optional(),
+            label: zod.string().optional(),
+            targetFlightLabel: zod.string().optional(),
+        })
         .optional(),
 });
 

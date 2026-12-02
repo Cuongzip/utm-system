@@ -34,6 +34,7 @@ export function useConflictsAll(params?: ConflictQueryParams) {
         queryKey: QUERY_KEYS.conflictsList(params),
         queryFn: () => conflictService.getAll(params),
         staleTime: 1000 * 15,
+        refetchInterval: 5000,
     });
 }
 

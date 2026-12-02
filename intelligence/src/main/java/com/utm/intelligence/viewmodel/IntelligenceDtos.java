@@ -282,8 +282,21 @@ public final class IntelligenceDtos {
             String status,
             String message,
             String droneId,
+            String flightId,
             ZonedDateTime detectedAt
     ) {
+        public EmergencyIncidentClientVm(
+                String id,
+                String incidentNumber,
+                String emergencyType,
+                String severity,
+                String status,
+                String message,
+                String droneId,
+                ZonedDateTime detectedAt
+        ) {
+            this(id, incidentNumber, emergencyType, severity, status, message, droneId, null, detectedAt);
+        }
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
@@ -385,8 +398,20 @@ public final class IntelligenceDtos {
             LatLonVm location,
             int altitudeM,
             ObjectRefVm primary,
-            ObjectRefVm secondary
+            ObjectRefVm secondary,
+            Integer autoResolveInSec
     ) {
+        public PredictedConflictVm(
+                String id,
+                int timeToConflictSec,
+                int minSeparationM,
+                LatLonVm location,
+                int altitudeM,
+                ObjectRefVm primary,
+                ObjectRefVm secondary
+        ) {
+            this(id, timeToConflictSec, minSeparationM, location, altitudeM, primary, secondary, null);
+        }
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
@@ -399,14 +424,49 @@ public final class IntelligenceDtos {
     ) {
     }
 
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record AutoResolutionEventVm(
+            String id,
+            String conflictId,
+            String executedAt,
+            String reason,
+            String kind,
+            String label,
+            String targetFlightLabel
+    ) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record ForesightAutoConfigPostVm(boolean enabled) {
+    }
+
+    public record ForesightAutoConfigVm(
+            boolean enabled,
+            int reactionTimeoutSec,
+            int hardTcpaFloorSec
+    ) {
+    }
+
     public record ForesightTimelineVm(
             String generatedAt,
             int horizonSec,
             int stepSec,
             List<ForesightObjectVm> objects,
             List<ForesightFrameVm> frames,
-            List<PredictedConflictVm> predictedConflicts
+            List<PredictedConflictVm> predictedConflicts,
+            boolean autoResolveEnabled,
+            AutoResolutionEventVm lastAutoResolution
     ) {
+        public ForesightTimelineVm(
+                String generatedAt,
+                int horizonSec,
+                int stepSec,
+                List<ForesightObjectVm> objects,
+                List<ForesightFrameVm> frames,
+                List<PredictedConflictVm> predictedConflicts
+        ) {
+            this(generatedAt, horizonSec, stepSec, objects, frames, predictedConflicts, true, null);
+        }
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)

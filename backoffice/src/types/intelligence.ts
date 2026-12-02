@@ -14,6 +14,12 @@ export type ForesightPrediction = NonNullable<zod.infer<typeof predictResponse>>
 export type ForesightPredictedConflict = NonNullable<
     NonNullable<ForesightPrediction["predictedConflicts"]>[number]
 >;
+export type ForesightAutoResolutionEvent = NonNullable<ForesightPrediction["lastAutoResolution"]>;
+export interface ForesightAutoConfig {
+    enabled: boolean;
+    reactionTimeoutSec: number;
+    hardTcpaFloorSec: number;
+}
 export type ForesightAdvisePayload = zod.infer<typeof adviseBody>;
 export type ForesightAdvice = NonNullable<zod.infer<typeof adviseResponse>>;
 export type ForesightResolutionOption = NonNullable<

@@ -205,6 +205,7 @@ export function FlightMapEditor({
                     selectedWaypointId={selectedWaypointId}
                     departureHub={departureHub}
                     arrivalHub={arrivalHub}
+                    cruisingAltitudeM={cruisingAltitude}
                     airspaceZones={activeZones}
                     onWaypointClick={onSelectWaypoint}
                     onPointClick={handleProfilePointClick}

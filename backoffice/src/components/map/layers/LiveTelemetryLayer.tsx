@@ -7,6 +7,7 @@ import { useCesium } from "../CesiumContext";
 import { getCesium } from "../cesiumLoader";
 import { fitCameraToBounds, LIVE_TELEMETRY_DATASOURCE_NAME } from "../cesiumUtils";
 import { deleteLiveInterpolatedPosition } from "../livePositionRegistry";
+import type { FlightColorPair } from "../flightPalette";
 import { reconcileDroneTracks } from "./live-telemetry/droneTrackEntities";
 import { bindPreUpdateInterpolation } from "./live-telemetry/interpolationLoop";
 import type { DroneTrackState } from "./live-telemetry/types";
@@ -15,6 +16,7 @@ interface LiveTelemetryLayerProps {
     flights: Flight[];
     telemetryMap: Record<string, TelemetryRecord>;
     selectedFlightId?: string | null;
+    flightColorMap?: ReadonlyMap<string, FlightColorPair>;
     autoFollowSelected?: boolean;
     autoFitInitialBounds?: boolean;
     showTrail?: boolean;
@@ -29,6 +31,7 @@ export const LiveTelemetryLayer = memo(function LiveTelemetryLayer({
     flights = EMPTY_FLIGHTS,
     telemetryMap = EMPTY_TELEMETRY_MAP,
     selectedFlightId,
+    flightColorMap,
     autoFollowSelected = true,
     autoFitInitialBounds = false,
     showTrail = true,
@@ -122,6 +125,7 @@ export const LiveTelemetryLayer = memo(function LiveTelemetryLayer({
                 flights,
                 telemetryMap,
                 selectedFlightId,
+                flightColorMap,
                 showTrail,
                 interpolate,
                 variant,
@@ -165,6 +169,7 @@ export const LiveTelemetryLayer = memo(function LiveTelemetryLayer({
         flights,
         telemetryMap,
         selectedFlightId,
+        flightColorMap,
         autoFollowSelected,
         autoFitInitialBounds,
         showTrail,

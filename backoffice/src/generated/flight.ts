@@ -1186,6 +1186,13 @@ export const completeFlightParams = zod.object({
     id: zod.string().describe("Unique UUID identifier of the flight"),
 });
 
+export const completeFlightQueryParams = zod.object({
+    landingHubId: zod
+        .string()
+        .optional()
+        .describe("Optional actual landing Hub ID (e.g. departure hub after RTH)"),
+});
+
 export const completeFlightResponse = zod
     .object({
         id: zod.string().optional(),

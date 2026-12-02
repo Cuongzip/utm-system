@@ -3967,6 +3967,15 @@ export const getExecutionPlanParams = zod.object({
     missionId: zod.string().describe("Unique UUID identifier of the mission"),
 });
 
+export const getExecutionPlanQueryAutoSplitByRangeDefault = false;
+
+export const getExecutionPlanQueryParams = zod.object({
+    autoSplitByRange: zod
+        .boolean()
+        .optional()
+        .describe("Preview automatic charging hub insertion when route exceeds battery range"),
+});
+
 export const getExecutionPlanResponseLegsItemCandidateDronesItemRegistrationNumberMin = 3;
 export const getExecutionPlanResponseLegsItemCandidateDronesItemRegistrationNumberMax = 50;
 export const getExecutionPlanResponseLegsItemCandidateDronesItemRegistrationNumberRegExp =

@@ -26,7 +26,7 @@ interface UseMissionWaypointsOptions {
 
 export function useMissionWaypoints({
     initialWaypoints = [],
-    initialAltitude = 50,
+    initialAltitude = 120,
     isReadOnly = false,
     departureHub,
     arrivalHub,
@@ -79,6 +79,7 @@ export function useMissionWaypoints({
                 actions: { type: WAYPOINT_ACTION_TYPE.FLY_THROUGH },
             };
             setWaypoints((prev) => [...prev, newWp]);
+            setSelectedWaypointId(newWp.tempId!);
             onClearWaypointErrors?.();
         },
         [
@@ -88,6 +89,7 @@ export function useMissionWaypoints({
             defaultAltitude,
             onClearWaypointErrors,
             setWaypoints,
+            setSelectedWaypointId,
             tWp,
         ]
     );
@@ -115,10 +117,20 @@ export function useMissionWaypoints({
                 groundTimeMinutes: STOPOVER_DEFAULT_GROUND_TIME[resolvedStopover],
             };
             setWaypoints((prev) => [...prev, newWp]);
+            setSelectedWaypointId(newWp.tempId!);
             onClearWaypointErrors?.();
             toast.success(t("toasts.addedHubStopover", { hub: hub.code || hub.name || "" }));
         },
-        [isReadOnly, departureHub, waypoints.length, onClearWaypointErrors, setWaypoints, t, tWp]
+        [
+            isReadOnly,
+            departureHub,
+            waypoints.length,
+            onClearWaypointErrors,
+            setWaypoints,
+            setSelectedWaypointId,
+            t,
+            tWp,
+        ]
     );
 
     const handleUpdateWaypoint = useCallback(

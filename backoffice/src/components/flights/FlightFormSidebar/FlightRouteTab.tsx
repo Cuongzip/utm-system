@@ -7,6 +7,7 @@ import { WaypointRouteTab } from "@/components/waypoints";
 interface FlightRouteTabProps {
     waypoints: FlightWaypoint[];
     selectedWaypoint: FlightWaypoint | null;
+    defaultAltitude: number;
     onSelectWaypoint: (wp: FlightWaypoint | null) => void;
     onUpdateWaypoint: (wp: FlightWaypoint) => void;
     onDeleteWaypoint: (id: string) => void;
@@ -21,6 +22,7 @@ interface FlightRouteTabProps {
 export function FlightRouteTab({
     waypoints = [],
     selectedWaypoint,
+    defaultAltitude,
     onSelectWaypoint,
     onUpdateWaypoint,
     onDeleteWaypoint,
@@ -49,7 +51,7 @@ export function FlightRouteTab({
             onMoveWaypointOrder={onMoveWaypointOrder}
             departureHub={departureHub}
             arrivalHub={arrivalHub}
-            defaultAltitude={120}
+            defaultAltitude={defaultAltitude}
             isReadOnly={isReadOnly}
             generalError={routeError}
             fieldErrors={fieldErrors}

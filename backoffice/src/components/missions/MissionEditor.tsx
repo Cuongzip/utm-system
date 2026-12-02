@@ -38,7 +38,28 @@ import {
     MISSION_STATUS,
     MISSION_SCHEDULE_TYPE,
     STOPOVER_TYPE,
+    WAYPOINT_TYPE,
 } from "@/types";
+
+function resolveInitialMissionAltitude(
+    serverWaypoints: Waypoint[] | undefined,
+    departureHub: Hub | null,
+    arrivalHub: Hub | null
+): number {
+    const intermediates = extractIntermediateWaypoints(
+        serverWaypoints ?? [],
+        departureHub,
+        arrivalHub
+    );
+    const coordWp = intermediates.find(
+        (w) =>
+            w.waypointType !== WAYPOINT_TYPE.HUB &&
+            !w.hubId &&
+            typeof w.altitude === "number" &&
+            w.altitude > 0
+    );
+    return coordWp?.altitude ?? 120;
+}
 
 export interface MissionSaveData {
     payload: CreateMissionPayload | UpdateMissionPayload;
@@ -54,6 +75,7 @@ interface MissionEditorProps {
     hubs: Hub[];
     drones: Drone[];
     onSave: (data: MissionSaveData) => Promise<void>;
+    onCancel?: () => void;
     loading: boolean;
 }
 
@@ -63,6 +85,7 @@ export function MissionEditor({
     hubs = [],
     drones = [],
     onSave,
+    onCancel,
     loading = false,
 }: MissionEditorProps) {
     const router = useRouter();
@@ -142,12 +165,26 @@ export function MissionEditor({
         handleGenerateHubToHub,
     } = useMissionWaypoints({
         initialWaypoints: initialData?.waypoints,
-        initialAltitude: initialData?.waypoints?.[0]?.altitude ?? 50,
+        initialAltitude: resolveInitialMissionAltitude(
+            initialData?.waypoints,
+            selectedDepartureHub,
+            selectedArrivalHub
+        ),
         isReadOnly,
         departureHub: selectedDepartureHub,
         arrivalHub: selectedArrivalHub,
         onClearWaypointErrors,
     });
+
+    const onSelectWaypoint = useCallback(
+        (wp: Waypoint | null) => {
+            handleSelectWaypoint(wp);
+            if (wp) {
+                setActiveSidebarTab("waypoints");
+            }
+        },
+        [handleSelectWaypoint]
+    );
 
     if (initialData !== prevInitialData) {
         const isDifferentMission = initialData?.id !== prevInitialData?.id;
@@ -167,10 +204,17 @@ export function MissionEditor({
         setDroneId(initialData?.droneId || "");
         setPersistedWaypoints(nextServerWaypoints);
         setWaypoints(nextIntermediateWaypoints);
-        if (initialData?.waypoints?.[0]?.altitude !== undefined) {
-            setDefaultAltitude(initialData.waypoints[0].altitude);
+        const nextCoordAlt = nextIntermediateWaypoints.find(
+            (w) =>
+                w.waypointType !== WAYPOINT_TYPE.HUB &&
+                !w.hubId &&
+                typeof w.altitude === "number" &&
+                w.altitude > 0
+        )?.altitude;
+        if (nextCoordAlt !== undefined) {
+            setDefaultAltitude(nextCoordAlt);
         } else if (isDifferentMission) {
-            setDefaultAltitude(50);
+            setDefaultAltitude(120);
         }
         setSelectedWaypointId((prevSelected) => {
             if (!prevSelected) return null;
@@ -376,7 +420,9 @@ export function MissionEditor({
                             variant="outline"
                             size="sm"
                             clip="xs"
-                            onClick={() => router.push("/dashboard/missions")}
+                            onClick={() =>
+                                onCancel ? onCancel() : router.push("/dashboard/missions")
+                            }
                             disabled={submitting}
                         >
                             <ArrowLeft className="w-3.5 h-3.5 text-slate-500" />
@@ -430,7 +476,7 @@ export function MissionEditor({
                         arrivalHub={selectedArrivalHub}
                         onAddWaypoint={handleAddWaypoint}
                         onMoveWaypoint={handleMoveWaypoint}
-                        onSelectWaypoint={handleSelectWaypoint}
+                        onSelectWaypoint={onSelectWaypoint}
                         onUndoWaypoint={handleUndoWaypoint}
                         onClearWaypoints={handleClearWaypoints}
                         onGenerateHubToHub={handleGenerateHubToHub}
@@ -451,7 +497,8 @@ export function MissionEditor({
                         arrivalHub={selectedArrivalHub}
                         waypoints={waypoints}
                         selectedWaypoint={selectedWaypoint}
-                        onSelectWaypoint={handleSelectWaypoint}
+                        defaultAltitude={defaultAltitude}
+                        onSelectWaypoint={onSelectWaypoint}
                         onAddHubWaypoint={handleAddHubWaypoint}
                         onUpdateWaypoint={handleUpdateWaypoint}
                         onDeleteWaypoint={handleDeleteWaypoint}

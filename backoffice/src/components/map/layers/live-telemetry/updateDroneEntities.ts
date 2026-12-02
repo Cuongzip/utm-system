@@ -19,6 +19,7 @@ export function updateDroneTrackEntities(
         droneHeading,
         isSelected,
         droneColor,
+        trailColor,
         labelAccentColor,
         iconUri,
         iconSize,
@@ -87,13 +88,14 @@ export function updateDroneTrackEntities(
             entities,
             flight.id,
             state,
-            droneColor,
+            trailColor,
             isSelected
         );
     }
 
     const selectionChanged = state.lastSelected !== isSelected;
     const colorChanged = state.lastColor !== droneColor;
+    const trailColorChanged = state.lastTrailColor !== trailColor;
     const maxDistChanged = state.lastMaxDistance !== maxDistance;
     const accentChanged = state.lastLabelAccent !== labelAccentColor;
 
@@ -158,15 +160,15 @@ export function updateDroneTrackEntities(
         }
     }
 
-    if (selectionChanged || colorChanged) {
+    if (selectionChanged || colorChanged || trailColorChanged) {
         if (state.trailEntity?.polyline) {
-            state.trailEntity.polyline.width = new Cesium.ConstantProperty(isSelected ? 3.2 : 2.2);
+            state.trailEntity.polyline.width = new Cesium.ConstantProperty(isSelected ? 3.8 : 3.2);
             state.trailEntity.polyline.material = new Cesium.PolylineOutlineMaterialProperty({
-                color: Cesium.Color.fromCssColorString(droneColor).withAlpha(
-                    isSelected ? 0.88 : 0.68
+                color: Cesium.Color.fromCssColorString(trailColor).withAlpha(
+                    isSelected ? 0.98 : 0.94
                 ),
-                outlineColor: Cesium.Color.fromCssColorString("#071328").withAlpha(0.6),
-                outlineWidth: 1,
+                outlineColor: Cesium.Color.fromCssColorString("#020617").withAlpha(0.78),
+                outlineWidth: 1.2,
             });
         }
         if (state.tetherEntity.polyline) {
@@ -179,6 +181,7 @@ export function updateDroneTrackEntities(
 
     state.lastSelected = isSelected;
     state.lastColor = droneColor;
+    state.lastTrailColor = trailColor;
     state.lastMaxDistance = maxDistance;
     state.lastLabelAccent = labelAccentColor;
 }

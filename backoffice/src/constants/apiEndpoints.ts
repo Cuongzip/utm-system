@@ -106,6 +106,7 @@ export const API_ENDPOINTS = {
         FORESIGHT_APPLY_RESOLUTION: "/api/api/v1/foresight/apply-resolution",
         FORESIGHT_DEMO_START: "/api/api/v1/foresight/demo/start",
         FORESIGHT_DEMO_RESET: "/api/api/v1/foresight/demo/reset",
+        FORESIGHT_AUTO_CONFIG: "/api/api/v1/foresight/auto-resolve-config",
         COPILOT_CHAT: "/api/api/v1/copilot/chat",
     },
     MISSIONS: {

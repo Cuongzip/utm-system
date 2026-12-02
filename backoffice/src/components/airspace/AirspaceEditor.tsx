@@ -25,6 +25,7 @@ interface AirspaceEditorProps {
     hubs: Hub[];
     existingZones: AirspaceZone[];
     onSave: (payload: CreateAirspaceZonePayload | UpdateAirspaceZonePayload) => Promise<void>;
+    onCancel?: () => void;
     onDelete?: () => Promise<void>;
     loading: boolean;
 }
@@ -35,6 +36,7 @@ export function AirspaceEditor({
     hubs = [],
     existingZones = [],
     onSave,
+    onCancel,
     onDelete,
     loading = false,
 }: AirspaceEditorProps) {
@@ -173,7 +175,9 @@ export function AirspaceEditor({
                             variant="outline"
                             size="sm"
                             clip="xs"
-                            onClick={() => router.push("/dashboard/airspace")}
+                            onClick={() =>
+                                onCancel ? onCancel() : router.push("/dashboard/airspace")
+                            }
                             disabled={submitting || isDeleting}
                         >
                             <ArrowLeft className="w-3.5 h-3.5 text-[var(--color-text-secondary)]" />

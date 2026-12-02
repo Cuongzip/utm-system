@@ -3,6 +3,7 @@ import type { EntityCollection, Viewer } from "cesium";
 import type { Flight, TelemetryRecord } from "@/types";
 import { formatSpeed, isValidGeoPoint } from "@/utils";
 import { getDroneIconUri, type DroneIconVariant } from "../../mapIcons";
+import { resolveFlightColor, type FlightColorPair } from "../../flightPalette";
 import { deleteLiveInterpolatedPosition } from "../../livePositionRegistry";
 import { createDroneTrackEntities, type ResolvedDroneVisuals } from "./createDroneEntities";
 import type { DroneTrackState } from "./types";
@@ -16,6 +17,7 @@ interface ReconcileDroneTracksParams {
     flights: Flight[];
     telemetryMap: Record<string, TelemetryRecord>;
     selectedFlightId?: string | null;
+    flightColorMap?: ReadonlyMap<string, FlightColorPair>;
     showTrail: boolean;
     interpolate: boolean;
     variant: "live" | "replay";
@@ -35,6 +37,7 @@ export function reconcileDroneTracks({
     flights,
     telemetryMap,
     selectedFlightId,
+    flightColorMap,
     showTrail,
     interpolate,
     variant,
@@ -102,21 +105,31 @@ export function reconcileDroneTracks({
               : isSelected
                 ? "selected"
                 : "live";
+        const paletteEntry = resolveFlightColor(flightColorMap, flight.id);
         const droneColor = hasAlert
             ? "#ef4444"
             : isReplayVariant
               ? "#f59e0b"
               : isSelected
-                ? "#00e5ff"
-                : "#10b981";
+                ? (paletteEntry?.base ?? "#00e5ff")
+                : (paletteEntry?.base ?? "#10b981");
+        const trailColor = hasAlert
+            ? "#fca5a5"
+            : isReplayVariant
+              ? "#fbbf24"
+              : (paletteEntry?.trail ?? droneColor);
         const outlineColor = hasAlert
             ? "#fca5a5"
             : isReplayVariant
               ? "#fef3c7"
               : isSelected
-                ? "#00e5ff"
+                ? (paletteEntry?.base ?? "#00e5ff")
                 : "#ffffff";
-        const labelAccentColor = hasAlert ? "#fca5a5" : isReplayVariant ? "#fbbf24" : "#00e5ff";
+        const labelAccentColor = hasAlert
+            ? "#fca5a5"
+            : isReplayVariant
+              ? "#fbbf24"
+              : (paletteEntry?.base ?? "#00e5ff");
 
         const iconUri = getDroneIconUri(droneColor, outlineColor, {
             variant: iconVariant,
@@ -138,6 +151,7 @@ export function reconcileDroneTracks({
             isSelected,
             hasAlert,
             droneColor,
+            trailColor,
             labelAccentColor,
             iconUri,
             iconSize,

@@ -37,7 +37,7 @@ interface MissionMapEditorProps {
 export function MissionMapEditor({
     waypoints = [],
     selectedWaypointId,
-    defaultAltitude = 50,
+    defaultAltitude = 120,
     onDefaultAltitudeChange,
     departureHub,
     arrivalHub,
@@ -116,20 +116,20 @@ export function MissionMapEditor({
         <TacticalMapContainer
             className={className}
             header={
-                <div className="px-3 py-1.5 border-b border-[var(--color-border-subtle)] flex flex-wrap items-center justify-between gap-1.5 bg-[var(--color-surface-panel)] z-10">
+                <div className="px-4 py-2 border-b border-[var(--color-border-subtle)] flex flex-wrap items-center justify-between gap-2 bg-[var(--color-surface-panel)] z-10">
                     {isReadOnly ? (
-                        <div className="inline-flex items-center h-[32px] gap-1.5 px-2.5 py-1 text-xs font-semibold rounded bg-slate-100 text-slate-600 border border-slate-200 font-mono">
+                        <div className="inline-flex items-center h-[34px] gap-1.5 px-2.5 py-1 text-xs font-semibold rounded bg-slate-100 text-slate-600 border border-slate-200 font-mono">
                             <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
                             <span>{t("map.readOnly")}</span>
                         </div>
                     ) : (
-                        <div className="flex flex-wrap items-center min-h-[32px] gap-0.5 bg-[var(--color-surface-card)] p-0.5 rounded border border-[var(--color-border-default)]">
+                        <div className="flex flex-wrap items-center min-h-[34px] gap-1 bg-[var(--color-surface-card)] p-1 rounded border border-[var(--color-border-default)]">
                             <button
                                 type="button"
                                 aria-pressed={mode === "select"}
                                 onClick={() => setMode("select")}
                                 className={cn(
-                                    "inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold rounded transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400",
+                                    "inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400",
                                     mode === "select"
                                         ? "bg-[var(--color-border-dark)] text-white shadow-2xs"
                                         : "text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-base)]"
@@ -145,7 +145,7 @@ export function MissionMapEditor({
                                 aria-pressed={mode === "add"}
                                 onClick={() => setMode("add")}
                                 className={cn(
-                                    "inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold rounded transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400",
+                                    "inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400",
                                     mode === "add"
                                         ? "bg-[var(--color-border-dark)] text-white shadow-2xs"
                                         : "text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-base)]"
@@ -161,7 +161,7 @@ export function MissionMapEditor({
                                 aria-pressed={mode === "draw"}
                                 onClick={() => setMode("draw")}
                                 className={cn(
-                                    "inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold rounded transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400",
+                                    "inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400",
                                     mode === "draw"
                                         ? "bg-[var(--color-border-dark)] text-white shadow-2xs"
                                         : "text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-base)]"
@@ -175,7 +175,7 @@ export function MissionMapEditor({
                             <button
                                 type="button"
                                 onClick={onGenerateHubToHub}
-                                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold rounded text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-base)] hover:text-[var(--color-text-primary)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-base)] hover:text-[var(--color-text-primary)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
                                 title={t("map.hubToHubTooltip")}
                             >
                                 <Route className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
@@ -184,7 +184,7 @@ export function MissionMapEditor({
                         </div>
                     )}
 
-                    <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
                         {!isReadOnly && (
                             <>
                                 <MapUndoClear
@@ -193,19 +193,19 @@ export function MissionMapEditor({
                                     disabled={waypoints.length === 0}
                                 />
 
-                                <div className="flex items-center h-[32px] gap-1 text-xs font-medium text-[var(--color-text-secondary)] bg-[var(--color-surface-card)] px-2 py-1 rounded border border-[var(--color-border-default)]">
+                                <div className="flex items-center h-[34px] gap-1.5 text-xs font-medium text-[var(--color-text-secondary)] bg-[var(--color-surface-card)] px-2.5 py-1 rounded border border-[var(--color-border-default)]">
                                     <span className="text-[11px] font-mono uppercase text-[var(--color-text-muted)]">
                                         {t("map.altShort")}
                                     </span>
                                     <input
                                         type="number"
                                         aria-label={t("map.defaultAltAria")}
-                                        min="5"
-                                        max="500"
+                                        min="10"
+                                        max="1000"
                                         value={altDraft ?? String(defaultAltitude)}
                                         onChange={(e) => handleAltChange(e.target.value)}
                                         onBlur={() => setAltDraft(null)}
-                                        className="w-11 h-5.5 px-1 border border-[var(--color-border-default)] rounded text-center font-mono text-xs bg-[var(--color-surface-panel)] text-[var(--color-text-primary)] focus-visible:outline-none focus-visible:border-[var(--color-border-dark)] focus-visible:ring-2 focus-visible:ring-slate-300"
+                                        className="w-14 h-6 px-1 border border-[var(--color-border-default)] rounded text-center font-mono text-xs bg-[var(--color-surface-panel)] text-[var(--color-text-primary)] focus-visible:outline-none focus-visible:border-[var(--color-border-dark)] focus-visible:ring-2 focus-visible:ring-slate-300"
                                     />
                                     <span className="font-mono text-slate-400 text-[11px]">m</span>
                                 </div>
@@ -234,6 +234,7 @@ export function MissionMapEditor({
                     selectedWaypointId={selectedWaypointId}
                     departureHub={departureHub}
                     arrivalHub={arrivalHub}
+                    cruisingAltitudeM={defaultAltitude}
                     airspaceZones={activeZones}
                     onWaypointClick={onSelectWaypoint}
                     onPointClick={handleProfilePointClick}
@@ -245,6 +246,7 @@ export function MissionMapEditor({
                 selectedWaypointId={selectedWaypointId}
                 departureHub={departureHub}
                 arrivalHub={arrivalHub}
+                defaultAltitude={defaultAltitude}
             />
 
             <MissionInteractionController

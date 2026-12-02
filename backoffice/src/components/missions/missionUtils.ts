@@ -1,6 +1,5 @@
 import { addWaypointBody } from "@/generated/mission";
 import { getCurrentLocale, MESSAGES } from "@/i18n";
-import { isDuplicateCoord } from "@/utils/geo";
 import { extractIntermediateWaypoints } from "@/components/waypoints";
 import {
     STOPOVER_TYPE,
@@ -8,7 +7,6 @@ import {
     type Hub,
     type Waypoint,
     type AddWaypointPayload,
-    type ProfilePoint,
 } from "@/types";
 import { missionService } from "@/services/missionService";
 import zod from "zod";
@@ -52,7 +50,7 @@ const optBoolean = (val: unknown): boolean | undefined =>
 
 export function sanitizeWaypointForApi(
     wp: Partial<Waypoint>,
-    defaultAltitude = 50
+    defaultAltitude = 120
 ): AddWaypointPayload {
     const isStopover = Boolean(wp.stopoverType && wp.stopoverType !== STOPOVER_TYPE.NONE);
     const isHub = wp.waypointType === WAYPOINT_TYPE.HUB || (isStopover && Boolean(wp.hubId));
@@ -94,74 +92,6 @@ export function sanitizeWaypointForApi(
     };
 }
 
-export function buildMissionRoutePoints(
-    waypoints: Waypoint[],
-    departureHub?: Hub | null,
-    arrivalHub?: Hub | null,
-    defaultAltitude = 50
-): ProfilePoint[] {
-    const sorted = [...waypoints].sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0));
-    const pts: ProfilePoint[] = [];
-
-    const hasDep =
-        departureHub?.location?.latitude !== undefined &&
-        departureHub?.location?.longitude !== undefined;
-    const hasArr =
-        arrivalHub?.location?.latitude !== undefined &&
-        arrivalHub?.location?.longitude !== undefined;
-
-    if (hasDep) {
-        pts.push({
-            id: "hub-dep",
-            label: departureHub.code || departureHub.name || "DEP",
-            altitude: 0,
-            latitude: departureHub.location!.latitude,
-            longitude: departureHub.location!.longitude,
-            isDeparture: true,
-        });
-    }
-
-    sorted.forEach((wp, idx) => {
-        const lat = wp.latitude ?? 0;
-        const lng = wp.longitude ?? 0;
-        const alt = wp.altitude ?? defaultAltitude;
-
-        const last = pts[pts.length - 1];
-        const isDup = last && isDuplicateCoord(last, { latitude: lat, longitude: lng });
-
-        if (!isDup) {
-            pts.push({
-                id: String(wp.id || wp.tempId || idx),
-                label: String(wp.sequence ?? idx + 1),
-                altitude: alt,
-                latitude: lat,
-                longitude: lng,
-                waypoint: wp,
-            });
-        }
-    });
-
-    if (hasArr) {
-        const arrLat = arrivalHub.location!.latitude;
-        const arrLng = arrivalHub.location!.longitude;
-        const last = pts[pts.length - 1];
-        const isDup = last && isDuplicateCoord(last, { latitude: arrLat, longitude: arrLng });
-
-        if (!isDup) {
-            pts.push({
-                id: "hub-arr",
-                label: arrivalHub.code || arrivalHub.name || "ARR",
-                altitude: 0,
-                latitude: arrLat,
-                longitude: arrLng,
-                isArrival: true,
-            });
-        }
-    }
-
-    return pts;
-}
-
 export function determineActiveTabFromErrors(
     errors: Record<string, string>,
     waypoints: Waypoint[]
@@ -191,7 +121,7 @@ export function determineActiveTabFromErrors(
 export async function createMissionWaypoints(
     missionId: string,
     waypoints: Waypoint[],
-    defaultAltitude = 50
+    defaultAltitude = 120
 ): Promise<void> {
     for (const wp of waypoints) {
         if (wp.latitude !== undefined && wp.longitude !== undefined) {
@@ -207,7 +137,7 @@ export async function syncMissionWaypoints(
     missionId: string,
     initialWaypoints: Waypoint[],
     currentWaypoints: Waypoint[],
-    defaultAltitude = 50,
+    defaultAltitude = 120,
     departureHub?: Hub | null,
     arrivalHub?: Hub | null
 ): Promise<void> {

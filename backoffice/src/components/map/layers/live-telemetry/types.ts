@@ -1,6 +1,6 @@
 import type { Cartesian3, Entity } from "cesium";
 
-export const MAX_TRAIL_POINTS = 26;
+export const MAX_TRAIL_POINTS = 240;
 export const DEFAULT_INTERP_MS = 950;
 export const MONO_FONT_FAMILY = '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
 
@@ -35,6 +35,7 @@ export interface DroneTrackState {
     scratchTether: Cartesian3[];
     lastIconUri: string;
     lastColor: string;
+    lastTrailColor: string;
     lastSelected: boolean;
     lastMaxDistance: number;
     lastLabelAccent: string;

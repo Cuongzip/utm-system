@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -14,6 +15,7 @@ export default function NewMissionPage() {
     const router = useRouter();
     const t = useTranslations("missions");
     const queryClient = useQueryClient();
+    const [draftKey, setDraftKey] = useState(0);
 
     const { data: currentUser } = useCurrentUser();
     const { data: hubs = [], isLoading: hubsLoading } = useHubsAll();
@@ -50,19 +52,27 @@ export default function NewMissionPage() {
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.missions });
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.flights });
             toast.success(t("toasts.created"));
+            setDraftKey((k) => k + 1);
             router.push("/dashboard/missions");
         },
         meta: { defaultErrorMessage: t("toasts.createFailed") },
     });
 
+    const handleCancel = () => {
+        setDraftKey((k) => k + 1);
+        router.push("/dashboard/missions");
+    };
+
     return (
         <MissionEditor
+            key={draftKey}
             mode="create"
             hubs={hubs}
             drones={drones}
             onSave={async (data) => {
                 await createMutation.mutateAsync(data);
             }}
+            onCancel={handleCancel}
             loading={hubsLoading || dronesLoading || createMutation.isPending}
         />
     );

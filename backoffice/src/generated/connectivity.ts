@@ -8,6 +8,26 @@
 import zod from "zod";
 
 /**
+ * @summary Get current adaptive telemetry rate mode for a device
+ */
+export const getDeviceTelemetryModeParams = zod.object({
+    id: zod.string(),
+});
+
+export const getDeviceTelemetryModeResponse = zod
+    .object({
+        deviceId: zod.string().optional(),
+        deviceIdentifier: zod.string().optional(),
+        droneId: zod.string().optional(),
+        telemetryMode: zod.enum(["idle", "normal", "enhanced", "emergency"]).optional(),
+        telemetryModeReason: zod.string().optional(),
+        rateHz: zod.number().optional(),
+        intervalMs: zod.number().optional(),
+        updatedAt: zod.iso.datetime({}).optional(),
+    })
+    .describe("Result of updating a device's adaptive telemetry rate mode");
+
+/**
  * @summary Update adaptive telemetry rate mode for a device
  */
 export const setDeviceTelemetryModeParams = zod.object({
@@ -289,6 +309,23 @@ export const processHeartbeatBody = zod
     .describe("Payload for device heartbeat signal ping");
 
 export const processHeartbeatResponse = zod
+    .object({
+        success: zod.boolean().optional().describe("Heartbeat processing status"),
+        timestamp: zod.iso
+            .datetime({})
+            .optional()
+            .describe("Timestamp when heartbeat was acknowledged"),
+    })
+    .describe("Response payload for device heartbeat ping");
+
+/**
+ * @summary Mark device immediately offline (graceful disconnect / power-off)
+ */
+export const disconnectDeviceParams = zod.object({
+    id: zod.string(),
+});
+
+export const disconnectDeviceResponse = zod
     .object({
         success: zod.boolean().optional().describe("Heartbeat processing status"),
         timestamp: zod.iso

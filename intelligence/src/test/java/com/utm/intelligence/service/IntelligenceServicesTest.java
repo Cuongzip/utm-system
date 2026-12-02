@@ -19,6 +19,7 @@ import com.utm.intelligence.viewmodel.IntelligenceDtos.HubClientVm;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.LaunchedDemoFlightVm;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.PredictedConflictVm;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.ResolutionManeuverVm;
+import com.utm.intelligence.viewmodel.IntelligenceDtos.TelemetryClientVm;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.WeatherGoNoGoClientVm;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -115,15 +116,18 @@ class IntelligenceServicesTest {
     }
 
     @Test
-    @DisplayName("ForesightService - real-flight demo launches 2 flights, detects 4D CPA, applies C2 resolution, and cleans up on reset")
+    @DisplayName("ForesightService - real-flight demo launches X-crossing flights, follows route waypoints, previews all 3 options, and cleans up on reset")
     void foresightService_realFlightDemoStartApplyAndReset() {
         HubClientVm d1 = new HubClientVm("hub-d1", "HUB-SGN-D1", "Saigon Central", "ACTIVE", 10.7769, 106.7009);
         HubClientVm tt = new HubClientVm("hub-tt", "HUB-SGN-TT", "Thu Thiem", "ACTIVE", 10.7850, 106.7350);
+        HubClientVm td = new HubClientVm("hub-td", "HUB-SGN-TD", "Thu Duc Hub", "ACTIVE", 10.8490, 106.7710);
         HubClientVm d7 = new HubClientVm("hub-d7", "HUB-SGN-D7", "Phu My Hung", "ACTIVE", 10.7290, 106.7210);
-        when(interopClient.getAllHubs()).thenReturn(List.of(d1, tt, d7));
+        when(interopClient.getAllHubs()).thenReturn(List.of(d1, tt, td, d7));
 
+        java.util.List<DemoFlightLaunchSpec> capturedSpecs = new java.util.ArrayList<>();
         org.mockito.Mockito.doAnswer(inv -> {
             DemoFlightLaunchSpec spec = inv.getArgument(0);
+            capturedSpecs.add(spec);
             String fid = spec.flightNumberPrefix().endsWith("1") ? "flt-demo-1" : "flt-demo-2";
             String did = spec.flightNumberPrefix().endsWith("1") ? "drn-demo-1" : "drn-demo-2";
             return Optional.of(new LaunchedDemoFlightVm(
@@ -133,15 +137,18 @@ class IntelligenceServicesTest {
         DemoStateVm started = foresightService.startDemo();
         assertThat(started.active()).isTrue();
         assertThat(started.flightIds()).containsExactly("flt-demo-1", "flt-demo-2");
+        assertThat(capturedSpecs).hasSize(2);
+        assertThat(capturedSpecs.get(0).arrivalHubId()).isEqualTo("hub-td");
+        assertThat(capturedSpecs.get(1).arrivalHubId()).isEqualTo("hub-d7");
 
         FlightClientVm f1 = new FlightClientVm(
-                "flt-demo-1", "FL-DEMO-FS1-1001", "drn-demo-1", "hub-d1", "hub-d7",
+                "flt-demo-1", "FL-DEMO-FS1-1001", "drn-demo-1", "hub-d1", "hub-td",
                 "active", 100.0, 120.0,
                 new GeoJsonRouteVm("LineString", List.of(
                         List.of(106.7009, 10.7769, 0.0),
                         List.of(106.7009, 10.7769, 20.0),
                         List.of(106.72053, 10.77047, 100.0),
-                        List.of(106.7210, 10.7290, 0.0))));
+                        List.of(106.7710, 10.8490, 0.0))));
         FlightClientVm f2 = new FlightClientVm(
                 "flt-demo-2", "FL-DEMO-FS2-1001", "drn-demo-2", "hub-tt", "hub-d7",
                 "active", 100.0, 120.0,
@@ -157,15 +164,39 @@ class IntelligenceServicesTest {
         when(interopClient.getLatestTelemetryByFlight("flt-demo-2")).thenReturn(Optional.empty());
         when(interopClient.getAdsbAircraft()).thenReturn(List.of());
         when(interopClient.getFlightById("flt-demo-1")).thenReturn(Optional.of(f1));
+        when(interopClient.sendDroneCommand(
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyInt(),
+                org.mockito.ArgumentMatchers.anyMap())).thenReturn(true);
 
-        ForesightTimelineVm timeline = foresightService.predict(300, 5, List.of());
+        ForesightTimelineVm timeline = foresightService.predict(600, 10, List.of());
         assertThat(timeline.objects()).hasSize(2);
         assertThat(timeline.predictedConflicts()).hasSize(1);
 
+        var lastFrameObjs = timeline.frames().getLast().objects();
+        var f2Final = lastFrameObjs.stream()
+                .filter(o -> "flight:flt-demo-2".equals(o.id()))
+                .findFirst()
+                .orElseThrow();
+        assertThat(ForesightService.haversineMeters(f2Final.lat(), f2Final.lon(), 10.7290, 106.7210))
+                .isLessThan(20.0);
+
         PredictedConflictVm cpa = timeline.predictedConflicts().getFirst();
         DirectorAdviceVm advice = foresightService.advise(cpa);
-        var altOpt = advice.options().get(advice.recommendedIndex());
+        assertThat(advice.options()).hasSize(3);
 
+        for (var opt : advice.options()) {
+            ForesightTimelineVm simulated = foresightService.predict(600, 10, List.of(
+                    new ResolutionManeuverVm(opt.objectId(), opt.kind(), opt.delaySec(),
+                            opt.altitudeDeltaM(), opt.lateralOffsetM())));
+            assertThat(simulated.predictedConflicts())
+                    .as("Simulated option %s should clear all predicted conflicts", opt.kind())
+                    .isEmpty();
+        }
+
+        var altOpt = advice.options().get(advice.recommendedIndex());
         ForesightTimelineVm afterApply = foresightService.applyResolution(new ForesightApplyPostVm(
                 new ResolutionManeuverVm(altOpt.objectId(), altOpt.kind(), altOpt.delaySec(),
                         altOpt.altitudeDeltaM(), altOpt.lateralOffsetM()),
@@ -178,10 +209,240 @@ class IntelligenceServicesTest {
                 org.mockito.ArgumentMatchers.eq(1),
                 org.mockito.ArgumentMatchers.anyMap());
 
-        DemoStateVm afterReset = foresightService.resetDemo();
+        var afterReset = foresightService.resetDemo();
         assertThat(afterReset.active()).isFalse();
         org.mockito.Mockito.verify(interopClient, org.mockito.Mockito.atLeastOnce())
                 .cleanupDemoScenario(org.mockito.ArgumentMatchers.anyCollection(), org.mockito.ArgumentMatchers.anyMap());
+    }
+
+    @Test
+    @DisplayName("ForesightService - Auto-ATC computes dual countdown, fires at hard TCPA <=50s floor, and avoids duplicate firing")
+    void foresightService_autoResolveCountdownAndWatchdog_executesRecommendedManeuverOnTimeout() {
+        // Distant pair -> countdown starts at 40s and watchdog does NOT fire early
+        FlightClientVm far1 = new FlightClientVm(
+                "flt-far-1", "FL-FAR-1", "drn-far-1", "hub-1", "hub-2",
+                "active", 100.0, 120.0,
+                new GeoJsonRouteVm("LineString", List.of(
+                        List.of(106.7000, 10.7700, 100.0),
+                        List.of(106.7600, 10.7700, 100.0))));
+        FlightClientVm far2 = new FlightClientVm(
+                "flt-far-2", "FL-FAR-2", "drn-far-2", "hub-3", "hub-4",
+                "active", 100.0, 120.0,
+                new GeoJsonRouteVm("LineString", List.of(
+                        List.of(106.7300, 10.7400, 100.0),
+                        List.of(106.7300, 10.8000, 100.0))));
+        when(interopClient.getFlights("active", null)).thenReturn(List.of(far1, far2));
+        when(interopClient.getFlights("diverted", null)).thenReturn(List.of());
+        when(interopClient.getLatestTelemetryByFlight("flt-far-1")).thenReturn(Optional.of(
+                new TelemetryClientVm("flt-far-1", "drn-far-1", 10.7700, 106.7000, 100.0, 15.0, 90.0, 0.0)));
+        when(interopClient.getLatestTelemetryByFlight("flt-far-2")).thenReturn(Optional.of(
+                new TelemetryClientVm("flt-far-2", "drn-far-2", 10.7400, 106.7300, 100.0, 15.0, 0.0, 0.0)));
+        when(interopClient.getAdsbAircraft()).thenReturn(List.of());
+
+        ForesightTimelineVm farTimeline = foresightService.predict(600, 10, List.of());
+        assertThat(farTimeline.autoResolveEnabled()).isTrue();
+        assertThat(farTimeline.predictedConflicts()).hasSize(1);
+        assertThat(farTimeline.predictedConflicts().getFirst().autoResolveInSec()).isEqualTo(40);
+
+        foresightService.evaluateAutoDeconflictionTick();
+        org.mockito.Mockito.verify(interopClient, org.mockito.Mockito.never())
+                .sendDroneCommand(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString(),
+                        org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyInt(),
+                        org.mockito.ArgumentMatchers.anyMap());
+
+        // Converging pair with CPA at T=30s (<= 50s hard floor) -> autoResolveInSec == 0 & watchdog fires
+        FlightClientVm near1 = new FlightClientVm(
+                "flt-near-1", "FL-NEAR-1", "drn-near-1", "hub-1", "hub-2",
+                "active", 100.0, 120.0,
+                new GeoJsonRouteVm("LineString", List.of(
+                        List.of(106.7000, 10.7700, 100.0),
+                        List.of(106.7200, 10.7700, 100.0))));
+        FlightClientVm near2 = new FlightClientVm(
+                "flt-near-2", "FL-NEAR-2", "drn-near-2", "hub-3", "hub-4",
+                "active", 100.0, 120.0,
+                new GeoJsonRouteVm("LineString", List.of(
+                        List.of(106.7040, 10.7660, 100.0),
+                        List.of(106.7040, 10.7860, 100.0))));
+        when(interopClient.getFlights("active", null)).thenReturn(List.of(near1, near2));
+        when(interopClient.getFlightById("flt-near-1")).thenReturn(Optional.of(near1));
+        when(interopClient.getLatestTelemetryByFlight("flt-near-1")).thenReturn(Optional.of(
+                new TelemetryClientVm("flt-near-1", "drn-near-1", 10.7700, 106.7000, 100.0, 15.0, 90.0, 0.0)));
+        when(interopClient.getLatestTelemetryByFlight("flt-near-2")).thenReturn(Optional.of(
+                new TelemetryClientVm("flt-near-2", "drn-near-2", 10.7660, 106.7040, 100.0, 15.0, 0.0, 0.0)));
+        when(interopClient.sendDroneCommand(
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyInt(),
+                org.mockito.ArgumentMatchers.anyMap())).thenReturn(true);
+
+        ForesightTimelineVm nearTimeline = foresightService.predict(300, 10, List.of());
+        assertThat(nearTimeline.predictedConflicts()).hasSize(1);
+        assertThat(nearTimeline.predictedConflicts().getFirst().timeToConflictSec()).isLessThanOrEqualTo(50);
+        assertThat(nearTimeline.predictedConflicts().getFirst().autoResolveInSec()).isZero();
+
+        // Short horizon poll must NOT reset/prune countdown or break watchdog detection
+        ForesightTimelineVm shortHorizonTimeline = foresightService.predict(180, 10, List.of());
+        assertThat(shortHorizonTimeline.predictedConflicts()).hasSize(1);
+
+        foresightService.evaluateAutoDeconflictionTick();
+        org.mockito.Mockito.verify(interopClient, org.mockito.Mockito.times(1)).sendDroneCommand(
+                org.mockito.ArgumentMatchers.eq("drn-near-1"),
+                org.mockito.ArgumentMatchers.eq("flt-near-1"),
+                org.mockito.ArgumentMatchers.eq("SET_ALTITUDE"),
+                org.mockito.ArgumentMatchers.eq(1),
+                org.mockito.ArgumentMatchers.anyMap());
+
+        ForesightTimelineVm afterAuto = foresightService.predict(300, 10, List.of());
+        assertThat(afterAuto.predictedConflicts()).isEmpty();
+        assertThat(afterAuto.lastAutoResolution()).isNotNull();
+        assertThat(afterAuto.lastAutoResolution().kind()).isEqualTo("altitude");
+        assertThat(afterAuto.lastAutoResolution().reason()).isEqualTo("hard_tcpa_floor");
+
+        // Second immediate tick does not re-dispatch duplicate commands
+        foresightService.evaluateAutoDeconflictionTick();
+        org.mockito.Mockito.verify(interopClient, org.mockito.Mockito.times(1)).sendDroneCommand(
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyInt(),
+                org.mockito.ArgumentMatchers.anyMap());
+        org.mockito.Mockito.verify(interopClient, org.mockito.Mockito.times(1)).resolveConflictsForFlight(
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyMap());
+    }
+
+    @Test
+    @DisplayName("ForesightService - failed C2 dispatch prevents phantom override, retry skip, and fake lastAutoResolution")
+    void foresightService_whenC2DispatchFails_doesNotMaskConflictOrRecordAutoResolution() {
+        FlightClientVm near1 = new FlightClientVm(
+                "flt-fail-1", "FL-FAIL-1", "drn-fail-1", "hub-1", "hub-2",
+                "active", 100.0, 120.0,
+                new GeoJsonRouteVm("LineString", List.of(
+                        List.of(106.7000, 10.7700, 100.0),
+                        List.of(106.7200, 10.7700, 100.0))));
+        FlightClientVm near2 = new FlightClientVm(
+                "flt-fail-2", "FL-FAIL-2", "drn-fail-2", "hub-3", "hub-4",
+                "active", 100.0, 120.0,
+                new GeoJsonRouteVm("LineString", List.of(
+                        List.of(106.7040, 10.7660, 100.0),
+                        List.of(106.7040, 10.7860, 100.0))));
+        when(interopClient.getFlights("active", null)).thenReturn(List.of(near1, near2));
+        when(interopClient.getFlights("diverted", null)).thenReturn(List.of());
+        when(interopClient.getFlightById("flt-fail-1")).thenReturn(Optional.of(near1));
+        when(interopClient.getLatestTelemetryByFlight("flt-fail-1")).thenReturn(Optional.of(
+                new TelemetryClientVm("flt-fail-1", "drn-fail-1", 10.7700, 106.7000, 100.0, 15.0, 90.0, 0.0)));
+        when(interopClient.getLatestTelemetryByFlight("flt-fail-2")).thenReturn(Optional.of(
+                new TelemetryClientVm("flt-fail-2", "drn-fail-2", 10.7660, 106.7040, 100.0, 15.0, 0.0, 0.0)));
+        when(interopClient.getAdsbAircraft()).thenReturn(List.of());
+        when(interopClient.sendDroneCommand(
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyInt(),
+                org.mockito.ArgumentMatchers.anyMap())).thenReturn(false);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> foresightService.applyResolution(
+                new ForesightApplyPostVm(
+                        new ResolutionManeuverVm("flight:flt-fail-1", "altitude", null, -50.0, null),
+                        "pc-flight:flt-fail-1::flight:flt-fail-2", 300, 10)))
+                .isInstanceOf(IllegalStateException.class);
+
+        foresightService.evaluateAutoDeconflictionTick();
+        ForesightTimelineVm afterFailedTick = foresightService.predict(300, 10, List.of());
+        assertThat(afterFailedTick.predictedConflicts()).hasSize(1);
+        assertThat(afterFailedTick.lastAutoResolution()).isNull();
+        org.mockito.Mockito.verify(interopClient, org.mockito.Mockito.never()).resolveConflictsForFlight(
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyMap());
+    }
+
+    @Test
+    @DisplayName("ForesightService - disabling Auto-ATC clears countdown and prevents watchdog C2 dispatch")
+    void foresightService_whenAutoResolveDisabled_watchdogDoesNotDispatchCommand() {
+        FlightClientVm near1 = new FlightClientVm(
+                "flt-dis-1", "FL-DIS-1", "drn-dis-1", "hub-1", "hub-2",
+                "active", 100.0, 120.0,
+                new GeoJsonRouteVm("LineString", List.of(
+                        List.of(106.7000, 10.7700, 100.0),
+                        List.of(106.7200, 10.7700, 100.0))));
+        FlightClientVm near2 = new FlightClientVm(
+                "flt-dis-2", "FL-DIS-2", "drn-dis-2", "hub-3", "hub-4",
+                "active", 100.0, 120.0,
+                new GeoJsonRouteVm("LineString", List.of(
+                        List.of(106.7040, 10.7660, 100.0),
+                        List.of(106.7040, 10.7860, 100.0))));
+        when(interopClient.getFlights("active", null)).thenReturn(List.of(near1, near2));
+        when(interopClient.getFlights("diverted", null)).thenReturn(List.of());
+        when(interopClient.getLatestTelemetryByFlight("flt-dis-1")).thenReturn(Optional.of(
+                new TelemetryClientVm("flt-dis-1", "drn-dis-1", 10.7700, 106.7000, 100.0, 15.0, 90.0, 0.0)));
+        when(interopClient.getLatestTelemetryByFlight("flt-dis-2")).thenReturn(Optional.of(
+                new TelemetryClientVm("flt-dis-2", "drn-dis-2", 10.7660, 106.7040, 100.0, 15.0, 0.0, 0.0)));
+        when(interopClient.getAdsbAircraft()).thenReturn(List.of());
+
+        var cfg = foresightService.setAutoResolveEnabled(false);
+        assertThat(cfg.enabled()).isFalse();
+
+        ForesightTimelineVm timeline = foresightService.predict(300, 10, List.of());
+        assertThat(timeline.autoResolveEnabled()).isFalse();
+        assertThat(timeline.predictedConflicts()).hasSize(1);
+        assertThat(timeline.predictedConflicts().getFirst().autoResolveInSec()).isNull();
+
+        foresightService.evaluateAutoDeconflictionTick();
+        org.mockito.Mockito.verify(interopClient, org.mockito.Mockito.never())
+                .sendDroneCommand(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString(),
+                        org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyInt(),
+                        org.mockito.ArgumentMatchers.anyMap());
+    }
+
+    @Test
+    @DisplayName("ForesightService - LLM advisor refines wording/ranking without overriding physics-verified parameters")
+    void foresightService_adviseWithMockedLlm_preservesPhysicsVerifiedParameters() throws Exception {
+        LlmReasoningClient mockLlm = org.mockito.Mockito.mock(LlmReasoningClient.class);
+        when(mockLlm.isEnabled()).thenReturn(true);
+        ForesightService aiForesight = new ForesightService(interopClient, mockLlm);
+
+        when(interopClient.getFlights("active", null)).thenReturn(List.of());
+        when(interopClient.getFlights("diverted", null)).thenReturn(List.of());
+        when(interopClient.getAdsbAircraft()).thenReturn(List.of());
+
+        aiForesight.startDemo();
+        ForesightTimelineVm demoTimeline = aiForesight.predict(600, 5, List.of());
+        PredictedConflictVm cpa = demoTimeline.predictedConflicts().getFirst();
+
+        String fakeJson = """
+                {
+                  "summary": "AI verified crossing alert.",
+                  "cause": "Converging trajectories at equal cruise flight level.",
+                  "recommendedIndex": 1,
+                  "options": [
+                    {"index": 0, "label": "AI Hold Clearance", "rationale": "Hold allows clear crossing.", "sideEffects": "Schedule impact"},
+                    {"index": 1, "label": "AI Step Climb", "rationale": "Zero-delay vertical split.", "sideEffects": "Safe AGL"}
+                  ]
+                }
+                """;
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        org.mockito.Mockito.doAnswer(inv -> {
+            Class<?> targetClass = inv.getArgument(2);
+            return Optional.of(mapper.readValue(fakeJson, targetClass));
+        }).when(mockLlm).generateStructuredJson(
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.anyInt());
+
+        DirectorAdviceVm advice = aiForesight.advise(cpa);
+        assertThat(advice.source()).isEqualTo("ai");
+        assertThat(advice.summary()).isEqualTo("AI verified crossing alert.");
+        assertThat(advice.options()).hasSize(3);
+        assertThat(advice.options().get(0).label()).isEqualTo("AI Hold Clearance");
+        assertThat(advice.options().get(0).kind()).isEqualTo("hold");
+        assertThat(advice.options().get(0).delaySec()).isNotNull();
+        assertThat(advice.options().get(1).kind()).isEqualTo("altitude");
+        assertThat(advice.options().get(1).altitudeDeltaM()).isNotNull();
+        aiForesight.resetDemo();
     }
 
     @Test

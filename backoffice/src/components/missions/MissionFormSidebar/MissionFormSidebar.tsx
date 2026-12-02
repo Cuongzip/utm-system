@@ -30,6 +30,7 @@ interface MissionFormSidebarProps {
     arrivalHub: Hub | null;
     waypoints: Waypoint[];
     selectedWaypoint: Waypoint | null;
+    defaultAltitude: number;
     onSelectWaypoint: (wp: Waypoint | null) => void;
     onAddHubWaypoint: (hub: Hub) => void;
     onUpdateWaypoint: (wp: Waypoint) => void;
@@ -57,6 +58,7 @@ export function MissionFormSidebar({
     arrivalHub,
     waypoints = [],
     selectedWaypoint,
+    defaultAltitude,
     onSelectWaypoint,
     onAddHubWaypoint,
     onUpdateWaypoint,
@@ -188,6 +190,7 @@ export function MissionFormSidebar({
                         <MissionWaypointsTab
                             waypoints={waypoints}
                             selectedWaypoint={selectedWaypoint}
+                            defaultAltitude={defaultAltitude}
                             onSelectWaypoint={onSelectWaypoint}
                             onAddHubWaypoint={onAddHubWaypoint}
                             onUpdateWaypoint={onUpdateWaypoint}

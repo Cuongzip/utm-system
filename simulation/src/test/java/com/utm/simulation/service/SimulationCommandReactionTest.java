@@ -120,12 +120,94 @@ class SimulationCommandReactionTest {
         simulationService.handleDroneCommand(new DroneCommandEvent(
                 "cmd-2", droneId, flightId, "SET_ALTITUDE", 1, "{\"targetAltitude\": 90.0}", "PENDING", ZonedDateTime.now()));
         simulationService.handleDroneCommand(new DroneCommandEvent(
+                "cmd-2b", droneId, flightId, "CLIMB", 1, "{\"targetAltitude\": 115.0}", "PENDING", ZonedDateTime.now()));
+        simulationService.handleDroneCommand(new DroneCommandEvent(
+                "cmd-2c", droneId, flightId, "DESCEND", 1, "{}", "PENDING", ZonedDateTime.now()));
+        simulationService.handleDroneCommand(new DroneCommandEvent(
                 "cmd-3", droneId, flightId, "GOTO", 1, "{\"latitude\": 10.78, \"longitude\": 106.71, \"altitude\": 70.0}", "PENDING", ZonedDateTime.now()));
         simulationService.handleDroneCommand(new DroneCommandEvent(
                 "cmd-4", droneId, flightId, "LAND", 0, "{}", "PENDING", ZonedDateTime.now()));
 
         verify(eventRepository, atLeastOnce()).save(any(SimulationEvent.class));
+        verify(simulationMapper).toEventEntity(
+                eq(sessionId),
+                eq("COMMAND_EXECUTED"),
+                anyString(),
+                org.mockito.ArgumentMatchers.contains("C2 command CLIMB applied: adjusting target altitude to 115.0m"),
+                anyString(),
+                any());
+        verify(simulationMapper).toEventEntity(
+                eq(sessionId),
+                eq("COMMAND_EXECUTED"),
+                anyString(),
+                org.mockito.ArgumentMatchers.contains("C2 command DESCEND applied: adjusting target altitude to"),
+                anyString(),
+                any());
         assertThat(entity.getSpeed()).isEqualTo(0.0);
+    }
+
+    @Test
+    @DisplayName("handleDroneCommand CLIMB and DESCEND emit COMPLETED ACK after simulation ticks reach target altitude")
+    void handleDroneCommand_climbAndDescend_emitCompletedAckWhenTargetReached() {
+        String sessionId = "sim-alt-ack";
+        String flightId = "flt-alt-ack";
+        String droneId = "drn-alt-ack";
+        var ackPublisher = org.mockito.Mockito.mock(com.utm.simulation.kafka.SimulationCommandAckPublisher.class);
+        simulationService.setCommandAckPublisher(ackPublisher);
+
+        GeoJsonLineStringVm route = new GeoJsonLineStringVm("LineString", List.of(
+                List.of(106.7000, 10.7700, 60.0),
+                List.of(106.7500, 10.7700, 60.0)));
+        FlightDetailVm activeFlight = new FlightDetailVm(
+                flightId, "FLT-ALT-ACK", droneId, "hub-1", "hub-2", 60.0, route, 2,
+                Collections.emptyList(), "active");
+        SimulationSession entity = SimulationSession.builder()
+                .id(sessionId)
+                .flightId(flightId)
+                .droneId(droneId)
+                .status(SimulationStatus.RUNNING)
+                .speed(15.0)
+                .timeScale(10.0)
+                .currentBattery(95.0)
+                .build();
+        SimulationSessionVm vm = new SimulationSessionVm(
+                sessionId, flightId, droneId, SimulationStatus.RUNNING, 15.0, 10.0,
+                10.7700, 106.7000, 60.0, 90.0, 95.0, 0.0, 5000.0, 0.0, 0, null,
+                ZonedDateTime.now(), ZonedDateTime.now());
+        SimulationSessionCreateVm createVm = new SimulationSessionCreateVm(flightId, 15.0, 10.0, 95.0);
+
+        when(flightClientService.getFlightDetail(flightId)).thenReturn(activeFlight);
+        when(sessionRepository.existsByDroneIdAndStatusIn(eq(droneId), anyList())).thenReturn(false);
+        when(sessionRepository.existsByFlightIdAndStatusIn(eq(flightId), anyList())).thenReturn(false);
+        when(simulationMapper.toEntity(createVm)).thenReturn(entity);
+        when(sessionRepository.saveAndFlush(entity)).thenReturn(entity);
+        when(simulationMapper.toVm(entity)).thenReturn(vm);
+        when(sessionRepository.findById(sessionId)).thenReturn(Optional.of(entity));
+        when(simulationMapper.toEventEntity(eq(sessionId), anyString(), any(), anyString(), anyString(), any()))
+                .thenReturn(SimulationEvent.builder().id("evt-alt").sessionId(sessionId).build());
+        when(eventRepository.save(any(SimulationEvent.class)))
+                .thenReturn(SimulationEvent.builder().id("evt-alt").sessionId(sessionId).build());
+
+        simulationService.createSession(createVm);
+        simulationService.stepSessionOnce(sessionId);
+
+        simulationService.handleDroneCommand(new DroneCommandEvent(
+                "cmd-climb-ack", droneId, flightId, "CLIMB", 1, "{\"targetAltitude\": 90.0}", "PENDING", ZonedDateTime.now()));
+        for (int i = 0; i < 6; i++) {
+            simulationService.stepSessionOnce(sessionId);
+        }
+        verify(ackPublisher).publishAck(
+                eq("cmd-climb-ack"), eq(droneId), eq(flightId), eq("CLIMB"),
+                eq("COMPLETED"), org.mockito.ArgumentMatchers.contains("90.0m"));
+
+        simulationService.handleDroneCommand(new DroneCommandEvent(
+                "cmd-descend-ack", droneId, flightId, "DESCEND", 1, "{}", "PENDING", ZonedDateTime.now()));
+        for (int i = 0; i < 6; i++) {
+            simulationService.stepSessionOnce(sessionId);
+        }
+        verify(ackPublisher).publishAck(
+                eq("cmd-descend-ack"), eq(droneId), eq(flightId), eq("DESCEND"),
+                eq("COMPLETED"), org.mockito.ArgumentMatchers.contains("60.0m"));
     }
 
     @Test

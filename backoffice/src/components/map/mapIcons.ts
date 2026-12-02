@@ -43,7 +43,9 @@ export function getDroneIconUri(
               ? "#fef08a"
               : isSelected
                 ? "#cffafe"
-                : "#a7f3d0";
+                : color === "#10b981"
+                  ? "#a7f3d0"
+                  : "#f8fafc";
 
         const lockReticle =
             isSelected || isReplay

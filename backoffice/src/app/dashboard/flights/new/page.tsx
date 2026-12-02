@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -13,6 +14,7 @@ export default function NewFlightPage() {
     const router = useRouter();
     const t = useTranslations("flights");
     const queryClient = useQueryClient();
+    const [draftKey, setDraftKey] = useState(0);
 
     const { data: hubs = [], isLoading: hubsLoading } = useHubsAll();
     const { data: drones = [], isLoading: dronesLoading } = useDronesAll();
@@ -22,6 +24,7 @@ export default function NewFlightPage() {
         onSuccess: (data) => {
             toast.success(t("toasts.registered", { flight: data.flightNumber || "" }));
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.flights });
+            setDraftKey((k) => k + 1);
             router.push("/dashboard/flights");
         },
         meta: { defaultErrorMessage: t("toasts.createFailed") },
@@ -31,12 +34,19 @@ export default function NewFlightPage() {
         await createMutation.mutateAsync(payload as CreateFlightPayload);
     };
 
+    const handleCancel = () => {
+        setDraftKey((k) => k + 1);
+        router.push("/dashboard/flights");
+    };
+
     return (
         <FlightEditor
+            key={draftKey}
             mode="create"
             hubs={hubs}
             drones={drones}
             onSave={handleSave}
+            onCancel={handleCancel}
             loading={hubsLoading || dronesLoading || createMutation.isPending}
         />
     );

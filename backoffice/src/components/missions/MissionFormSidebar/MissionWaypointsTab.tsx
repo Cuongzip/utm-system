@@ -10,6 +10,7 @@ import { WaypointRouteTab } from "@/components/waypoints";
 interface MissionWaypointsTabProps {
     waypoints: Waypoint[];
     selectedWaypoint: Waypoint | null;
+    defaultAltitude: number;
     onSelectWaypoint: (wp: Waypoint | null) => void;
     onAddHubWaypoint: (hub: Hub) => void;
     onUpdateWaypoint: (wp: Waypoint) => void;
@@ -28,6 +29,7 @@ interface MissionWaypointsTabProps {
 export function MissionWaypointsTab({
     waypoints = [],
     selectedWaypoint,
+    defaultAltitude,
     onSelectWaypoint,
     onAddHubWaypoint,
     onUpdateWaypoint,
@@ -125,7 +127,7 @@ export function MissionWaypointsTab({
                 departureHub={departureHub}
                 arrivalHub={arrivalHub}
                 hubs={hubs}
-                defaultAltitude={50}
+                defaultAltitude={defaultAltitude}
                 isReadOnly={isReadOnly}
                 generalError={fieldErrors.waypoints}
                 fieldErrors={fieldErrors}

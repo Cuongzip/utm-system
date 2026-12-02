@@ -14,6 +14,7 @@ export interface ResolvedDroneVisuals {
     isSelected: boolean;
     hasAlert: boolean;
     droneColor: string;
+    trailColor: string;
     labelAccentColor: string;
     iconUri: string;
     iconSize: number;
@@ -45,11 +46,11 @@ export function createTrailEntity(
                 flat.push(stateRef.currentLng, stateRef.currentLat, stateRef.currentAlt);
                 return flat.length >= 6 ? Cesium.Cartesian3.fromDegreesArrayHeights(flat) : [];
             }, false),
-            width: selected ? 3.2 : 2.2,
+            width: selected ? 3.8 : 3.2,
             material: new Cesium.PolylineOutlineMaterialProperty({
-                color: Cesium.Color.fromCssColorString(colorHex).withAlpha(selected ? 0.88 : 0.68),
-                outlineColor: Cesium.Color.fromCssColorString("#071328").withAlpha(0.6),
-                outlineWidth: 1,
+                color: Cesium.Color.fromCssColorString(colorHex).withAlpha(selected ? 0.98 : 0.94),
+                outlineColor: Cesium.Color.fromCssColorString("#020617").withAlpha(0.78),
+                outlineWidth: 1.2,
             }),
         },
     });
@@ -70,6 +71,7 @@ export function createDroneTrackEntities(
         isSelected,
         hasAlert,
         droneColor,
+        trailColor,
         labelAccentColor,
         iconUri,
         iconSize,
@@ -114,6 +116,7 @@ export function createDroneTrackEntities(
         scratchTether,
         lastIconUri: iconUri,
         lastColor: droneColor,
+        lastTrailColor: trailColor,
         lastSelected: isSelected,
         lastMaxDistance: maxDistance,
         lastLabelAccent: labelAccentColor,
@@ -167,7 +170,7 @@ export function createDroneTrackEntities(
     }
 
     const trailEntity = showTrail
-        ? createTrailEntity(Cesium, entities, flight.id, newState, droneColor, isSelected)
+        ? createTrailEntity(Cesium, entities, flight.id, newState, trailColor, isSelected)
         : null;
 
     const tetherEntity = entities.add({

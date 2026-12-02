@@ -205,6 +205,7 @@ export function FlightRouteRenderer({
                         altitudeM: altitude,
                         colorCss: "#06b6d4",
                         alpha: 0.28,
+                        showGroundDot: false,
                     });
                     if (transDropId) newEntityIds.push(transDropId);
                 }

@@ -201,6 +201,7 @@ export function FlightFormSidebar({
                         <FlightRouteTab
                             waypoints={waypoints}
                             selectedWaypoint={selectedWaypoint}
+                            defaultAltitude={formData.cruisingAltitudeM ?? 120}
                             onSelectWaypoint={onSelectWaypoint}
                             onUpdateWaypoint={onUpdateWaypoint}
                             onDeleteWaypoint={onDeleteWaypoint}

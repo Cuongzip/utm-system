@@ -288,6 +288,17 @@ export const acknowledgeConflictResponse = zod
     .describe("Airspace Conflict Detail View Model");
 
 /**
+ * @summary Auto-resolve active conformance conflicts for a flight
+ */
+export const resolveConformanceConflictsParams = zod.object({
+    flightId: zod.string(),
+});
+
+export const resolveConformanceConflictsBody = zod.record(zod.string(), zod.string());
+
+export const resolveConformanceConflictsResponse = zod.record(zod.string(), zod.any());
+
+/**
  * Manually trigger an immediate conflict evaluation scan across all airborne flights
  * @summary Trigger conflict detection evaluation
  */
@@ -546,6 +557,11 @@ export const getResolutionAdviceResponse = zod
             .datetime({})
             .optional()
             .describe("Timestamp when this advisory was generated"),
+        source: zod.string().optional().describe("Advisory engine source (ai or deterministic)"),
+        summary: zod
+            .string()
+            .optional()
+            .describe("Concise tactical summary of the conflict geometry"),
     })
     .describe("Tactical conflict resolution advisory with ranked deconfliction maneuvers");
 

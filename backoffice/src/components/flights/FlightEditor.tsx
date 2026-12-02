@@ -42,6 +42,7 @@ interface FlightEditorProps {
     hubs: Hub[];
     drones: Drone[];
     onSave: (payload: CreateFlightPayload | UpdateFlightPayload) => Promise<void>;
+    onCancel?: () => void;
     loading: boolean;
     onBackToReplay?: () => void;
 }
@@ -52,6 +53,7 @@ export function FlightEditor({
     hubs = [],
     drones = [],
     onSave,
+    onCancel,
     loading = false,
     onBackToReplay,
 }: FlightEditorProps) {
@@ -303,7 +305,9 @@ export function FlightEditor({
                             })
                         }
                         onRequestAbort={() => setConfirmAbortOpen(true)}
-                        onCancelOrBack={() => router.push("/dashboard/flights")}
+                        onCancelOrBack={() =>
+                            onCancel ? onCancel() : router.push("/dashboard/flights")
+                        }
                         onSave={handleSave}
                     />
                 }
