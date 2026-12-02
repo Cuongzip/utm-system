@@ -660,7 +660,6 @@ export function DashboardTacticalMap({
                         <AirTrafficDirectorPanel
                             conflict={selectedConflict}
                             horizonSec={horizonSec}
-                            flightColorMap={flightColorMap}
                             autoResolveEnabled={foresightData?.autoResolveEnabled ?? true}
                             isUpdatingAutoResolve={autoResolveMutation.isPending}
                             onToggleAutoResolve={() =>
@@ -729,21 +728,12 @@ export function DashboardTacticalMap({
                             onFrameIndexChange={setFrameIndex}
                             isPlaying={isPlaying}
                             onTogglePlay={() => setIsPlaying((p) => !p)}
-                            onRefresh={() => refetchForesight()}
                             onRunDemo={() => runDemoMutation.mutate()}
                             onResetDemo={() => resetDemoMutation.mutate()}
                             isRunningDemo={runDemoMutation.isPending}
                             isResettingDemo={resetDemoMutation.isPending}
                             isResolved={isResolved}
                             hasOpenDirector={Boolean(selectedConflict)}
-                            flightColorMap={flightColorMap}
-                            autoResolveEnabled={foresightData?.autoResolveEnabled ?? true}
-                            isUpdatingAutoResolve={autoResolveMutation.isPending}
-                            onToggleAutoResolve={() =>
-                                autoResolveMutation.mutate(
-                                    !(foresightData?.autoResolveEnabled ?? true)
-                                )
-                            }
                             lastAutoResolution={foresightData?.lastAutoResolution ?? null}
                             selectedConflict={selectedConflict}
                             onSelectConflict={(conflict) => {
@@ -758,7 +748,6 @@ export function DashboardTacticalMap({
                                     setSelectedConflictId(null);
                                 }
                             }}
-                            onClearSimulation={clearPreviewSimulation}
                             onClose={handleToggleForesight}
                         />
                     )}
