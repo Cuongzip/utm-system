@@ -148,6 +148,11 @@ export function LiveAlertsProvider({ children }: { children: ReactNode }) {
             formatConfirmTitle: (protocol: string) => t("fallbackConfirmTitle", { protocol }),
             formatConfirmMessage: (action: string, drone: string) =>
                 t("fallbackConfirmMessage", { action, drone }),
+            actionViewFlight: t("actionViewFlight"),
+            actionViewDrone: t("actionViewDrone"),
+            actionViewConflicts: t("actionViewConflicts"),
+            actionConfirmAction: t("actionConfirmAction"),
+            actionManageIncident: t("actionManageIncident"),
         }),
         [locale, entityMap, t]
     );

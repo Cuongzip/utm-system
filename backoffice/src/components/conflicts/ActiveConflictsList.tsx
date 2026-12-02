@@ -109,7 +109,10 @@ export function ActiveConflictsList({
 
                 const rawAdvisory = recommendationSummary || cleanDescription;
                 const advisoryText = rawAdvisory
-                    ? localizeServerText(rawAdvisory, locale, { entityMap })
+                    ? localizeServerText(rawAdvisory, locale, {
+                          entityMap,
+                          data: recommendationSummary ? undefined : conflict.data,
+                      })
                     : null;
 
                 const detectedMs = conflict.detectedAt

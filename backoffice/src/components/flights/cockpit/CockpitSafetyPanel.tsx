@@ -108,6 +108,7 @@ export function CockpitSafetyPanel({
                                             <p className="text-xs text-slate-300">
                                                 {localizeServerText(inc.message, locale, {
                                                     entityMap,
+                                                    data: inc.detectionData,
                                                 })}
                                             </p>
                                         )}

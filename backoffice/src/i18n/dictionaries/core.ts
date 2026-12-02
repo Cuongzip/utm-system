@@ -134,6 +134,11 @@ export const enCore = {
         fallbackConfirmTitle: "CONFIRMATION REQUIRED: {protocol}",
         fallbackConfirmMessage:
             "Failsafe action {action} awaiting operator confirmation for aircraft {drone}",
+        actionViewFlight: "View Flight",
+        actionViewDrone: "View Drone",
+        actionViewConflicts: "View Conflicts",
+        actionConfirmAction: "Confirm Action",
+        actionManageIncident: "Manage Incident",
     },
     settings: {
         title: "SETTINGS",
@@ -462,6 +467,11 @@ export const viCore: typeof enCore = {
         fallbackConfirmTitle: "YÊU CẦU XÁC NHẬN: {protocol}",
         fallbackConfirmMessage:
             "Lệnh ứng phó {action} đang chờ trực ban xác nhận cho tàu bay {drone}",
+        actionViewFlight: "Xem chuyến bay",
+        actionViewDrone: "Xem Drone",
+        actionViewConflicts: "Xem xung đột",
+        actionConfirmAction: "Xác nhận lệnh",
+        actionManageIncident: "Xử lý sự cố",
     },
     settings: {
         title: "CÀI ĐẶT HỆ THỐNG",

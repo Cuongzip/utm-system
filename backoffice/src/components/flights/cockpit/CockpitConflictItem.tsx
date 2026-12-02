@@ -76,7 +76,7 @@ export function CockpitConflictItem({ conflict, flight, entityMap }: CockpitConf
                             ? conflict.description.replaceAll(flight.id, flight.flightNumber)
                             : conflict.description,
                         locale,
-                        { entityMap }
+                        { entityMap, data: conflict.data }
                     )}
                 </p>
             )}

@@ -38,7 +38,10 @@ export function IncidentBriefingTimelineCol({
 
                     <p className="text-sm font-semibold text-slate-900 leading-snug">
                         {incident.message
-                            ? localizeServerText(incident.message, locale, { entityMap })
+                            ? localizeServerText(incident.message, locale, {
+                                  entityMap,
+                                  data: incident.detectionData,
+                              })
                             : typeLabel}
                     </p>
 

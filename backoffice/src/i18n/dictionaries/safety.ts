@@ -756,6 +756,75 @@ export const enSafety = {
         arrTooltip: "Arrival Vertiport: {name} (Click to navigate)",
         wpTooltip: "Waypoint {label} ({alt}) (Click to navigate)",
     },
+    serverEvents: {
+        CONFLICT_PREDICTED_CONVERGENCE:
+            "Predicted 4D convergence between flight {primaryFlight} and {secondaryFlight} (horiz: {horizM}m, TCPA: {tcpaSec}s)",
+        CONFLICT_LOSS_OF_SEPARATION:
+            "Loss of separation between flight {primaryFlight} and {secondaryFlight} (horiz: {horizM}m, vert: {vertM}m)",
+        CONFLICT_AIRSPACE_BREACH:
+            "Airspace breach detected for flight {flight} into restricted zone",
+        CONFLICT_AIRSPACE_BREACH_REASON: "Flight {flight}: {reason}",
+        ALERT_LOSS_OF_SEPARATION: "Loss of separation with flight {flight} ({horizM}m)",
+        ALERT_PREDICTED_SEPARATION_LOSS:
+            "Predicted separation loss: {horizM}m horizontal (min {minHorizM}m), {vertM}m vertical",
+        ALERT_AIRSPACE_BREACH_CRITICAL: "Flight breached restricted airspace zone",
+        ALERT_AIRSPACE_VIOLATION_DEFAULT: "Flight violated airspace altitude or boundary rule",
+        ALERT_AUTO_FAILSAFE: "Auto failsafe ({action}) · {incidentText}",
+        ALERT_CONFIRMATION_REQUIRED:
+            "CRITICAL EMERGENCY: Action {action} awaits confirmation. Timeout in {timeoutSec}s",
+        EMERGENCY_NMAC_SEPARATION_LOSS:
+            "CRITICAL mid-air separation loss with flight {otherFlight} (horiz={horizM}m, vert={vertM}m)",
+        EMERGENCY_BATTERY_RAPID_DISCHARGE:
+            "Rapid battery discharge detected: {rate}%/min (dropped {drop}% in {sec}s, current {current}%)",
+        EMERGENCY_BATTERY_ELEVATED_DISCHARGE:
+            "Elevated battery discharge detected: {rate}%/min (dropped {drop}% in {sec}s, current {current}%)",
+        EMERGENCY_BATTERY_EXHAUSTION: "Emergency battery exhaustion imminent: {pct}% remaining",
+        EMERGENCY_BATTERY_CRITICAL: "Critical low battery threshold breached: {pct}% remaining",
+        EMERGENCY_BATTERY_LOW: "Low battery warning: {pct}% remaining",
+        EMERGENCY_SIGNAL_LOST: "C2 link critically degraded / lost: signal {signal}%",
+        EMERGENCY_SIGNAL_WEAK: "Weak C2 signal quality detected: {signal}%",
+        EMERGENCY_GPS_LOST: "GPS fix lost (HDOP={hdop}, satellites={satellites})",
+        EMERGENCY_GPS_DEGRADED: "GPS precision degraded (HDOP={hdop}, satellites={satellites})",
+        EMERGENCY_MOTOR_FAILURE_DESCENT:
+            "Rapid uncontrolled descent detected ({vertSpeed} m/s): suspected motor failure",
+        EMERGENCY_AIRCRAFT_PROXIMITY_CRITICAL:
+            "AIRCRAFT PROXIMITY ALERT: {callsign} at {distanceM}m",
+        EMERGENCY_AIRCRAFT_PROXIMITY_WARNING:
+            "Manned aircraft {callsign} detected within {distanceM}m",
+        SEED_CONFLICT_PREDEPARTURE_GEOFENCE:
+            "Pre-departure trajectory review: wind-drift buffer for {flight} approaches {zoneName} ({zoneCode}) perimeter by {distanceM}m.",
+        SEED_CONFLICT_TACTICAL_SEPARATION:
+            "Tactical separation conflict between {primaryFlight} and {secondaryFlight} over {area}; resolved by climbing {targetFlight} to {targetAltM}m.",
+        SEED_CONFLICT_CORRIDOR_PROXIMITY:
+            "Proximity notice: {flight} deviated {distanceM}m from corridor under crosswind gust; corrective GOTO issued.",
+        SEED_CONFLICT_BATTERY_CRITICAL:
+            "Conformance watchdog flagged critical battery depletion ({pct}%) on {flight}; resolved after safe emergency landing.",
+        SEED_CONFLICT_WEATHER_GUST:
+            "Transient convective gust advisory from {station} METAR dissipated during {flight} survey window.",
+        SEED_ALERT_GEOFENCE_BUFFER:
+            "Pre-flight geofence buffer advisory: {flight} wind-drift envelope sits {distanceM}m from {zoneName} hazard zone {zoneCode}.",
+        SEED_ALERT_INCIDENT_CONFIRM:
+            "Incident {incidentNumber} awaiting operator confirmation: {action} advised near {zoneName} approach buffer ({zoneCode}).",
+        SEED_ALERT_BATTERY_CRITICAL:
+            "Critical battery depletion ({pct}%) detected on {flight}; autonomous emergency landing completed.",
+        SEED_ALERT_SEPARATION_CPA:
+            "Projected loss of separation between {primaryFlight} and {secondaryFlight} (CPA: {cpaM}m in {tcpaSec}s).",
+        SEED_ALERT_CORRIDOR_EXCEEDED:
+            "Flight {flight} exceeded lateral containment corridor by {distanceM}m (limit: {limitM}m).",
+        SEED_ALERT_DRONE_MAINTENANCE:
+            "Drone {drone} placed in MAINTENANCE status after passing {days}-day rotor inspection interval.",
+        SEED_ALERT_WIND_GUST: "Transient wind gust {gustMs} m/s reported at {stationName}.",
+        SEED_EMERGENCY_BATTERY_CRITICAL:
+            "Critical battery depletion reached {pct}% remaining during rapid discharge event. Autonomous {action} executed safely.",
+        SEED_EMERGENCY_GEOFENCE_PROXIMITY:
+            "Geofence boundary proximity warning: repositioning plan {flight} passes within {distanceM}m of {zoneName} approach zone ({zoneCode}).",
+        SEED_EMERGENCY_MOTOR_VIBRATION:
+            "Motor #{motorIndex} transient vibration spike ({vibration}) observed during mid-river loiter; hover stabilization restored nominal RPM.",
+        SEED_EMERGENCY_GNSS_DEGRADED:
+            "Transient GNSS HDOP rose to {hdop} (satellites={satellites}) near riverfront high-rises; optical-flow lock held until RTK re-acquired.",
+        SEED_EMERGENCY_WIND_SPIKE:
+            "Automated anemometer spike ({gust}) flagged on {location}; confirmed sensor calibration test.",
+    },
 };
 
 export const viSafety: typeof enSafety = {
@@ -1501,5 +1570,75 @@ export const viSafety: typeof enSafety = {
         depTooltip: "Hub xuất phát: {name} (Nhấp để di chuyển)",
         arrTooltip: "Hub đích: {name} (Nhấp để di chuyển)",
         wpTooltip: "Điểm {label} ({alt}) (Nhấp để di chuyển)",
+    },
+    serverEvents: {
+        CONFLICT_PREDICTED_CONVERGENCE:
+            "Dự báo hội tụ quỹ đạo 4D giữa chuyến bay {primaryFlight} và {secondaryFlight} (ngang: {horizM}m, TCPA: {tcpaSec}s)",
+        CONFLICT_LOSS_OF_SEPARATION:
+            "Mất phân cách giữa chuyến bay {primaryFlight} và {secondaryFlight} (ngang: {horizM}m, đứng: {vertM}m)",
+        CONFLICT_AIRSPACE_BREACH: "Phát hiện chuyến bay {flight} xâm nhập vùng không phận hạn chế",
+        CONFLICT_AIRSPACE_BREACH_REASON: "Chuyến bay {flight}: {reason}",
+        ALERT_LOSS_OF_SEPARATION: "Mất phân cách với chuyến bay {flight} ({horizM}m)",
+        ALERT_PREDICTED_SEPARATION_LOSS:
+            "Dự báo vi phạm phân cách: ngang {horizM}m (tối thiểu {minHorizM}m), đứng {vertM}m.",
+        ALERT_AIRSPACE_BREACH_CRITICAL: "Chuyến bay đã xâm nhập vùng không phận hạn chế",
+        ALERT_AIRSPACE_VIOLATION_DEFAULT:
+            "Chuyến bay vi phạm giới hạn độ cao hoặc ranh giới không phận",
+        ALERT_AUTO_FAILSAFE: "Tự động cứu nạn ({action}) · {incidentText}",
+        ALERT_CONFIRMATION_REQUIRED:
+            "KHẨN CẤP NGUY CẤP: Lệnh {action} đang chờ xác nhận. Tự động xử lý sau {timeoutSec} giây",
+        EMERGENCY_NMAC_SEPARATION_LOSS:
+            "NGUY CẤP mất phân cách trên không với chuyến bay {otherFlight} (ngang={horizM}m, đứng={vertM}m)",
+        EMERGENCY_BATTERY_RAPID_DISCHARGE:
+            "Phát hiện tụt pin nhanh bất thường: {rate}%/phút (giảm {drop}% trong {sec}s, hiện còn {current}%)",
+        EMERGENCY_BATTERY_ELEVATED_DISCHARGE:
+            "Phát hiện tốc độ tiêu hao pin cao: {rate}%/phút (giảm {drop}% trong {sec}s, hiện còn {current}%)",
+        EMERGENCY_BATTERY_EXHAUSTION: "Nguy cơ cạn sạch pin khẩn cấp: chỉ còn {pct}%",
+        EMERGENCY_BATTERY_CRITICAL: "Vi phạm ngưỡng pin thấp nguy cấp: còn {pct}%",
+        EMERGENCY_BATTERY_LOW: "Cảnh báo pin yếu: còn {pct}%",
+        EMERGENCY_SIGNAL_LOST:
+            "Kết nối điều khiển C2 suy giảm nghiêm trọng / mất sóng: tín hiệu {signal}%",
+        EMERGENCY_SIGNAL_WEAK: "Phát hiện chất lượng tín hiệu C2 yếu: {signal}%",
+        EMERGENCY_GPS_LOST: "Mất định vị GPS (HDOP={hdop}, vệ tinh={satellites})",
+        EMERGENCY_GPS_DEGRADED: "Suy giảm độ chính xác GPS (HDOP={hdop}, vệ tinh={satellites})",
+        EMERGENCY_MOTOR_FAILURE_DESCENT:
+            "Phát hiện hạ độ cao mất kiểm soát ({vertSpeed} m/s): nghi ngờ hỏng động cơ",
+        EMERGENCY_AIRCRAFT_PROXIMITY_CRITICAL:
+            "CẢNH BÁO TIẾP CẬN TÀU BAY: {callsign} ở khoảng cách {distanceM}m",
+        EMERGENCY_AIRCRAFT_PROXIMITY_WARNING:
+            "Phát hiện tàu bay có người lái {callsign} trong phạm vi {distanceM}m",
+        SEED_CONFLICT_PREDEPARTURE_GEOFENCE:
+            "Rà soát quỹ đạo trước khởi hành: biên trôi gió của chuyến {flight} tiệm cận ranh giới vùng cấm {zoneName} ({zoneCode}) ở khoảng cách {distanceM}m.",
+        SEED_CONFLICT_TACTICAL_SEPARATION:
+            "Xung đột phân cách chiến thuật giữa {primaryFlight} và {secondaryFlight} trên khu vực {area}; đã giải tỏa bằng cách nâng độ cao {targetFlight} lên {targetAltM}m.",
+        SEED_CONFLICT_CORRIDOR_PROXIMITY:
+            "Cảnh báo tiệm cận: chuyến {flight} lệch {distanceM}m khỏi hành lang do gió ngang giật; đã phát lệnh GOTO hiệu chỉnh.",
+        SEED_CONFLICT_BATTERY_CRITICAL:
+            "Hệ thống giám sát hành lang ghi nhận pin nguy cấp ({pct}%) trên chuyến {flight}; đã đóng sau khi hạ cánh khẩn cấp an toàn.",
+        SEED_CONFLICT_WEATHER_GUST:
+            "Khuyến cáo gió giật đối lưu tức thời từ bản tin METAR {station} đã tan trong khung bay khảo sát {flight}.",
+        SEED_ALERT_GEOFENCE_BUFFER:
+            "Khuyến cáo vùng đệm Geofence trước bay: biên trôi gió của chuyến {flight} nằm cách vùng nguy hiểm {zoneName} ({zoneCode}) {distanceM}m.",
+        SEED_ALERT_INCIDENT_CONFIRM:
+            "Sự cố {incidentNumber} đang chờ trực ban xác nhận: khuyến nghị {action} gần vùng đệm tiếp cận {zoneName} ({zoneCode}).",
+        SEED_ALERT_BATTERY_CRITICAL:
+            "Phát hiện cạn pin nguy cấp ({pct}%) trên chuyến {flight}; đã hoàn tất hạ cánh khẩn cấp tự động.",
+        SEED_ALERT_SEPARATION_CPA:
+            "Dự báo mất phân cách giữa {primaryFlight} và {secondaryFlight} (CPA: {cpaM}m sau {tcpaSec} giây).",
+        SEED_ALERT_CORRIDOR_EXCEEDED:
+            "Chuyến bay {flight} lệch ngang ra ngoài hành lang giới hạn {distanceM}m (ngưỡng: {limitM}m).",
+        SEED_ALERT_DRONE_MAINTENANCE:
+            "Tàu bay {drone} đã chuyển sang trạng thái BẢO TRÌ sau chu kỳ kiểm tra cánh quay {days} ngày.",
+        SEED_ALERT_WIND_GUST: "Ghi nhận gió giật tức thời {gustMs} m/s tại {stationName}.",
+        SEED_EMERGENCY_BATTERY_CRITICAL:
+            "Pin suy giảm nguy cấp còn {pct}% khi tụt áp nhanh. Đã tự động thực thi lệnh {action} an toàn.",
+        SEED_EMERGENCY_GEOFENCE_PROXIMITY:
+            "Cảnh báo tiệm cận ranh giới Geofence: kế hoạch điều chuyển chuyến {flight} đi qua cách vùng tiếp cận {zoneName} ({zoneCode}) {distanceM}m.",
+        SEED_EMERGENCY_MOTOR_VIBRATION:
+            "Ghi nhận xung rung động tức thời trên động cơ #{motorIndex} ({vibration}) khi bay lơ lửng giữa sông; chế độ ổn định lơ lửng đã khôi phục vòng tua chuẩn.",
+        SEED_EMERGENCY_GNSS_DEGRADED:
+            "Chỉ số GNSS HDOP tăng tạm thời lên {hdop} (vệ tinh={satellites}) gần cụm cao tầng ven sông; đã giữ vị trí bằng cảm biến quang học cho tới khi khóa lại RTK.",
+        SEED_EMERGENCY_WIND_SPIKE:
+            "Ghi nhận xung gió tức thời từ cảm biến ({gust}) tại {location}; đã xác nhận là bài kiểm tra hiệu chuẩn cảm biến.",
     },
 };

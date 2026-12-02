@@ -152,6 +152,7 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                             incomingTelemetry.altitude(),
                             breach.description());
                     singleConflict.setAirspaceZoneId(breach.zoneUuidOrNull());
+                    attachMessageMetadata(singleConflict, breach.messageKey(), breach.messageParams());
                     singleConflict = conflictRepository.save(singleConflict);
 
                     conflictSnapshotService.recordSnapshot(
@@ -173,7 +174,9 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                         toAlertSeverity(breach.severity()),
                         breach.alertMessage(),
                         incomingTelemetry.altitude(),
-                        breach.thresholdAltitude() != null ? breach.thresholdAltitude() : 120.0);
+                        breach.thresholdAltitude() != null ? breach.thresholdAltitude() : 120.0,
+                        breach.alertMessageKey(),
+                        breach.alertMessageParams());
                 log.warn("LIVE CONFLICT DETECTED: Airspace breach for flight {} ({})",
                         incomingTelemetry.flightId(), breach.description());
             }
@@ -315,6 +318,8 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                         newConflict.setDescription(newConflict.getDescription()
                                 .replace(incomingTelemetry.flightId(), currentFlight.flightNumber()));
                     }
+                    attachPairConflictMessageMetadata(
+                            newConflict, primaryLabel, secondaryLabel, distHoriz, distVert, timeToConflict);
                     boolean acasTriggered = false;
                     if (newConflict != null && acasPlan != null) {
                         conflictDetectionMapper.markAcasResolving(newConflict, acasPlan.actions());
@@ -344,6 +349,11 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                     if (outcome.shouldAlert()) {
                         String alertMsg = buildPairAlertMessage(isSeparationLoss, secondaryLabel, distHoriz, cpa);
                         double breachVal = isSeparationLoss ? distHoriz : cpa.dcpa();
+                        String alertMsgKey = isSeparationLoss
+                                ? "ALERT_LOSS_OF_SEPARATION"
+                                : "ALERT_PREDICTED_SEPARATION_LOSS";
+                        Map<String, Object> alertMsgParams = buildPairAlertParams(
+                                isSeparationLoss, secondaryLabel, distHoriz, cpa);
                         triggerAlert(
                                 primaryDroneId,
                                 incomingTelemetry.flightId(),
@@ -352,7 +362,9 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                                 toAlertSeverity(severity),
                                 alertMsg,
                                 breachVal,
-                                horizontalThresholdM);
+                                horizontalThresholdM,
+                                alertMsgKey,
+                                alertMsgParams);
                     }
                     if (outcome.shouldTriggerEmergency()) {
                         triggerPairNmacAudit(
@@ -449,6 +461,7 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                             ft.telemetry().altitude(),
                             breach.description());
                     singleConflict.setAirspaceZoneId(breach.zoneUuidOrNull());
+                    attachMessageMetadata(singleConflict, breach.messageKey(), breach.messageParams());
                     singleConflict = conflictRepository.save(singleConflict);
 
                     conflictSnapshotService.recordSnapshot(
@@ -466,7 +479,9 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                             toAlertSeverity(breach.severity()),
                             breach.alertMessage(),
                             ft.telemetry().altitude(),
-                            breach.thresholdAltitude() != null ? breach.thresholdAltitude() : 120.0);
+                            breach.thresholdAltitude() != null ? breach.thresholdAltitude() : 120.0,
+                            breach.alertMessageKey(),
+                            breach.alertMessageParams());
                     log.warn("SINGLE-FLIGHT CONFLICT DETECTED: Flight {} ({}) breached airspace zone: {}",
                             ft.flight().flightNumber(), ft.flight().id(), breach.description());
                 }
@@ -596,6 +611,11 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                             if (alertEscalated) {
                                 String alertMsg = buildPairAlertMessage(isSeparationLoss, f2Label, distHoriz, cpa);
                                 double breachVal = isSeparationLoss ? distHoriz : cpa.dcpa();
+                                String alertMsgKey = isSeparationLoss
+                                        ? "ALERT_LOSS_OF_SEPARATION"
+                                        : "ALERT_PREDICTED_SEPARATION_LOSS";
+                                Map<String, Object> alertMsgParams = buildPairAlertParams(
+                                        isSeparationLoss, f2Label, distHoriz, cpa);
                                 triggerAlert(
                                         f1.flight().droneId(),
                                         f1.flight().id(),
@@ -604,7 +624,9 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                                         toAlertSeverity(severity),
                                         alertMsg,
                                         breachVal,
-                                        horizontalThresholdM);
+                                        horizontalThresholdM,
+                                        alertMsgKey,
+                                        alertMsgParams);
                             }
                             if (nmacEscalated) {
                                 triggerPairNmacAudit(
@@ -640,6 +662,8 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                                     distHoriz,
                                     distVert,
                                     timeToConflict);
+                            attachPairConflictMessageMetadata(
+                                    newConflict, f1Label, f2Label, distHoriz, distVert, timeToConflict);
 
                             boolean acasTriggered = false;
                             if (newConflict != null && acasPlan != null) {
@@ -665,6 +689,11 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                             if (isAlertableSeverity(severity) && newConflict != null) {
                                 String alertMsg = buildPairAlertMessage(isSeparationLoss, f2Label, distHoriz, cpa);
                                 double breachVal = isSeparationLoss ? distHoriz : cpa.dcpa();
+                                String alertMsgKey = isSeparationLoss
+                                        ? "ALERT_LOSS_OF_SEPARATION"
+                                        : "ALERT_PREDICTED_SEPARATION_LOSS";
+                                Map<String, Object> alertMsgParams = buildPairAlertParams(
+                                        isSeparationLoss, f2Label, distHoriz, cpa);
                                 triggerAlert(
                                         f1.flight().droneId(),
                                         f1.flight().id(),
@@ -673,7 +702,9 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                                         toAlertSeverity(severity),
                                         alertMsg,
                                         breachVal,
-                                        horizontalThresholdM);
+                                        horizontalThresholdM,
+                                        alertMsgKey,
+                                        alertMsgParams);
                             }
                             if (immediateNmac && newConflict != null) {
                                 triggerPairNmacAudit(
@@ -935,7 +966,11 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
             ConflictSeverity severity,
             String description,
             String alertMessage,
-            Double thresholdAltitude) {
+            Double thresholdAltitude,
+            String messageKey,
+            Map<String, Object> messageParams,
+            String alertMessageKey,
+            Map<String, Object> alertMessageParams) {
     }
 
     private EffectiveAirspaceBreach extractEffectiveAirspaceViolation(
@@ -949,6 +984,7 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
         String flightLabel = (flight != null && flight.flightNumber() != null && !flight.flightNumber().isBlank())
                 ? flight.flightNumber()
                 : fallbackFlightLabel;
+        String safeFlightLabel = flightLabel != null && !flightLabel.isBlank() ? flightLabel : "unknown";
 
         EffectiveAirspaceBreach selected = null;
         for (Object raw : check.violations()) {
@@ -982,8 +1018,17 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                         : ceiling;
                 String dbZoneUuid = (zoneId != null && zoneId.length() <= 36) ? zoneId : null;
 
+                String msgKey = !reason.isBlank() ? "CONFLICT_AIRSPACE_BREACH_REASON" : "CONFLICT_AIRSPACE_BREACH";
+                Map<String, Object> msgParams = !reason.isBlank()
+                        ? Map.of("flight", safeFlightLabel, "reason", reason)
+                        : Map.of("flight", safeFlightLabel);
+                String alertMsgKey = isCriticalZone
+                        ? "ALERT_AIRSPACE_BREACH_CRITICAL"
+                        : (reason.isBlank() ? "ALERT_AIRSPACE_VIOLATION_DEFAULT" : null);
+
                 EffectiveAirspaceBreach candidate = new EffectiveAirspaceBreach(
-                        zoneId, dbZoneUuid, mappedSeverity, description, alertMessage, threshold);
+                        zoneId, dbZoneUuid, mappedSeverity, description, alertMessage, threshold,
+                        msgKey, msgParams, alertMsgKey, Map.of());
                 if (selected == null || (mappedSeverity == ConflictSeverity.CRITICAL
                         && selected.severity() != ConflictSeverity.CRITICAL)) {
                     selected = candidate;
@@ -997,7 +1042,11 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                         ConflictSeverity.CRITICAL,
                         String.format("Airspace breach detected for flight %s into restricted zone", flightLabel),
                         "Flight breached restricted airspace zone",
-                        120.0);
+                        120.0,
+                        "CONFLICT_AIRSPACE_BREACH",
+                        Map.of("flight", safeFlightLabel),
+                        "ALERT_AIRSPACE_BREACH_CRITICAL",
+                        Map.of());
             }
         }
         return selected;
@@ -1139,13 +1188,32 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
             String message,
             Double breachValue,
             Double thresholdValue) {
+        triggerAlert(droneId, flightId, conflictId, alertType, severity, message,
+                breachValue, thresholdValue, null, null);
+    }
+
+    private void triggerAlert(
+            String droneId,
+            String flightId,
+            String conflictId,
+            String alertType,
+            String severity,
+            String message,
+            Double breachValue,
+            Double thresholdValue,
+            String messageKey,
+            Map<String, Object> messageParams) {
         try {
             String url = serviceUrlConfig.getAlertUrl() + "/api/v1/alerts";
-            Map<String, Object> details = (breachValue != null || thresholdValue != null)
-                    ? Map.of(
-                            "breachValue", breachValue != null ? Math.round(breachValue * 100.0) / 100.0 : 0.0,
-                            "thresholdValue", thresholdValue != null ? Math.round(thresholdValue * 100.0) / 100.0 : 0.0)
-                    : null;
+            Map<String, Object> details = new LinkedHashMap<>();
+            if (breachValue != null || thresholdValue != null) {
+                details.put("breachValue", breachValue != null ? Math.round(breachValue * 100.0) / 100.0 : 0.0);
+                details.put("thresholdValue", thresholdValue != null ? Math.round(thresholdValue * 100.0) / 100.0 : 0.0);
+            }
+            if (messageKey != null && !messageKey.isBlank()) {
+                details.put("messageKey", messageKey);
+                details.put("messageParams", messageParams != null ? new LinkedHashMap<>(messageParams) : Map.of());
+            }
             AlertTriggerPostVm payload = new AlertTriggerPostVm(
                     alertType,
                     severity,
@@ -1155,7 +1223,7 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                     conflictId,
                     null,
                     message,
-                    details);
+                    details.isEmpty() ? null : details);
             restClient.post()
                     .uri(url)
                     .contentType(MediaType.APPLICATION_JSON)
@@ -1269,6 +1337,65 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                 : new LinkedHashMap<>();
         dataCopy.put("nmacDelegated", true);
         conflict.setData(dataCopy);
+    }
+
+    private void attachMessageMetadata(Conflict conflict, String messageKey, Map<String, Object> messageParams) {
+        if (conflict == null || messageKey == null || messageKey.isBlank()) {
+            return;
+        }
+        Map<String, Object> dataCopy = conflict.getData() != null
+                ? new LinkedHashMap<>(conflict.getData())
+                : new LinkedHashMap<>();
+        dataCopy.put("messageKey", messageKey);
+        dataCopy.put("messageParams", messageParams != null ? new LinkedHashMap<>(messageParams) : Map.of());
+        conflict.setData(dataCopy);
+    }
+
+    private void attachPairConflictMessageMetadata(
+            Conflict conflict,
+            String primaryLabel,
+            String secondaryLabel,
+            Double distHoriz,
+            Double distVert,
+            Integer timeToConflict) {
+        boolean predicted = distHoriz != null && distHoriz >= 150.0;
+        String pLabel = primaryLabel != null && !primaryLabel.isBlank() ? primaryLabel : "unknown";
+        String sLabel = secondaryLabel != null && !secondaryLabel.isBlank() ? secondaryLabel : "unknown";
+        if (predicted) {
+            Map<String, Object> params = new LinkedHashMap<>();
+            params.put("primaryFlight", pLabel);
+            params.put("secondaryFlight", sLabel);
+            params.put("horizM", Math.round(distHoriz * 10.0) / 10.0);
+            params.put("tcpaSec", timeToConflict != null ? timeToConflict : 0);
+            attachMessageMetadata(conflict, "CONFLICT_PREDICTED_CONVERGENCE", params);
+        } else {
+            Map<String, Object> params = new LinkedHashMap<>();
+            params.put("primaryFlight", pLabel);
+            params.put("secondaryFlight", sLabel);
+            params.put("horizM", distHoriz != null ? Math.round(distHoriz * 10.0) / 10.0 : 0.0);
+            params.put("vertM", distVert != null ? Math.round(distVert * 10.0) / 10.0 : 0.0);
+            attachMessageMetadata(conflict, "CONFLICT_LOSS_OF_SEPARATION", params);
+        }
+    }
+
+    private Map<String, Object> buildPairAlertParams(
+            boolean isSeparationLoss,
+            String otherFlightLabel,
+            double distHoriz,
+            CpaResult cpa) {
+        if (isSeparationLoss) {
+            Map<String, Object> params = new LinkedHashMap<>();
+            params.put("flight", otherFlightLabel != null && !otherFlightLabel.isBlank() ? otherFlightLabel : "unknown");
+            params.put("horizM", Math.round(distHoriz * 10.0) / 10.0);
+            return params;
+        }
+        double dcpa = cpa != null ? cpa.dcpa() : distHoriz;
+        double vertCpa = cpa != null ? cpa.projectedVertDist() : 0.0;
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("horizM", Math.round(dcpa * 10.0) / 10.0);
+        params.put("minHorizM", Math.round(horizontalThresholdM));
+        params.put("vertM", Math.round(vertCpa * 10.0) / 10.0);
+        return params;
     }
 
     private String buildPairAlertMessage(
@@ -1520,6 +1647,12 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                 detectionData.put("conflictId", conflictId);
             }
             detectionData.put("executedAction", executedAction != null ? executedAction : "CLIMB");
+            Map<String, Object> emergencyMsgParams = new LinkedHashMap<>();
+            emergencyMsgParams.put("otherFlight", otherFlightNumber != null ? otherFlightNumber : "unknown");
+            emergencyMsgParams.put("horizM", Math.round(distHoriz * 10.0) / 10.0);
+            emergencyMsgParams.put("vertM", Math.round(distVert * 10.0) / 10.0);
+            detectionData.put("messageKey", "EMERGENCY_NMAC_SEPARATION_LOSS");
+            detectionData.put("messageParams", emergencyMsgParams);
 
             EmergencyReportPostVm payload = new EmergencyReportPostVm(
                     droneId,

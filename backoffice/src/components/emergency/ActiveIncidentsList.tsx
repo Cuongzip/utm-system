@@ -141,7 +141,10 @@ export function ActiveIncidentsList({
                             incident.incidentNumber ||
                             droneRegText;
                         const detailMessage = incident.message
-                            ? localizeServerText(incident.message, locale, { entityMap })
+                            ? localizeServerText(incident.message, locale, {
+                                  entityMap,
+                                  data: incident.detectionData,
+                              })
                             : "";
 
                         return (

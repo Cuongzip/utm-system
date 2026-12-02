@@ -31,7 +31,7 @@ interface ReplayAuditTabProps {
     totalFrames: number;
     seekToTimestamp: (targetIsoOrMs?: string | number | null) => void;
     getEventWindowStatus: (iso?: string | null) => ReplayEventWindowStatus;
-    humanizeAuditText: (raw: string) => string;
+    humanizeAuditText: (raw: string, data?: Record<string, unknown> | null) => string;
 }
 
 export function ReplayAuditTab({
@@ -189,7 +189,7 @@ export function ReplayAuditTab({
                                         </div>
                                         {inc.message && (
                                             <p className="text-xs text-slate-600 leading-relaxed">
-                                                {humanizeAuditText(inc.message)}
+                                                {humanizeAuditText(inc.message, inc.detectionData)}
                                             </p>
                                         )}
                                         <div className="flex items-center justify-between gap-2 font-mono text-[10px] text-slate-500">
@@ -285,7 +285,7 @@ export function ReplayAuditTab({
                                         </div>
                                         {c.description && (
                                             <p className="text-xs text-slate-600 leading-relaxed">
-                                                {humanizeAuditText(c.description)}
+                                                {humanizeAuditText(c.description, c.data)}
                                             </p>
                                         )}
                                         {(cnfTs || canSeek || isOutOfWindow) && (

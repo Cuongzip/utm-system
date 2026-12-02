@@ -117,7 +117,10 @@ export function ResolvedConflictsTable({
                                     : "—";
 
                                 const localizedDesc = item.description
-                                    ? localizeServerText(item.description, locale, { entityMap })
+                                    ? localizeServerText(item.description, locale, {
+                                          entityMap,
+                                          data: item.data,
+                                      })
                                     : "";
 
                                 const timeTooltip = item.detectedAt

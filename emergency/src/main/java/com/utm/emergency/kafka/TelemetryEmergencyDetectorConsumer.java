@@ -147,7 +147,13 @@ public class TelemetryEmergencyDetectorConsumer extends BaseCdcConsumer<String, 
                             "dischargeRatePercentPerMin", Math.round(ratePctPerMin * 10.0) / 10.0,
                             "batteryPercentage", newest.batteryPercentage(),
                             "dropPercent", Math.round(dropPct * 10.0) / 10.0,
-                            "windowSeconds", elapsedSec));
+                            "windowSeconds", elapsedSec),
+                    critical ? "EMERGENCY_BATTERY_RAPID_DISCHARGE" : "EMERGENCY_BATTERY_ELEVATED_DISCHARGE",
+                    Map.of(
+                            "rate", Math.round(ratePctPerMin * 10.0) / 10.0,
+                            "drop", Math.round(dropPct * 10.0) / 10.0,
+                            "sec", elapsedSec,
+                            "current", Math.round(newest.batteryPercentage() * 10.0) / 10.0));
         }
     }
 
@@ -157,15 +163,21 @@ public class TelemetryEmergencyDetectorConsumer extends BaseCdcConsumer<String, 
             if (batt <= 5.0 && !isOnCooldown(droneId + ":BATTERY_EMERGENCY", sampleTime)) {
                 reportIncidentSafely(droneId, telemetry, EmergencyType.BATTERY_CRITICAL, EmergencySeverity.EMERGENCY,
                         String.format("Emergency battery exhaustion imminent: %.1f%% remaining", batt),
-                        Map.of("batteryPercentage", batt));
+                        Map.of("batteryPercentage", batt),
+                        "EMERGENCY_BATTERY_EXHAUSTION",
+                        Map.of("pct", Math.round(batt * 10.0) / 10.0));
             } else if (batt <= 10.0 && batt > 5.0 && !isOnCooldown(droneId + ":BATTERY_CRITICAL", sampleTime)) {
                 reportIncidentSafely(droneId, telemetry, EmergencyType.BATTERY_CRITICAL, EmergencySeverity.CRITICAL,
                         String.format("Critical low battery threshold breached: %.1f%% remaining", batt),
-                        Map.of("batteryPercentage", batt));
+                        Map.of("batteryPercentage", batt),
+                        "EMERGENCY_BATTERY_CRITICAL",
+                        Map.of("pct", Math.round(batt * 10.0) / 10.0));
             } else if (batt <= 20.0 && batt > 10.0 && !isOnCooldown(droneId + ":BATTERY_LOW", sampleTime)) {
                 reportIncidentSafely(droneId, telemetry, EmergencyType.BATTERY_LOW, EmergencySeverity.WARNING,
                         String.format("Low battery warning: %.1f%% remaining", batt),
-                        Map.of("batteryPercentage", batt));
+                        Map.of("batteryPercentage", batt),
+                        "EMERGENCY_BATTERY_LOW",
+                        Map.of("pct", Math.round(batt * 10.0) / 10.0));
             }
         }
 
@@ -174,11 +186,15 @@ public class TelemetryEmergencyDetectorConsumer extends BaseCdcConsumer<String, 
             if (signal < 20.0 && !isOnCooldown(droneId + ":SIGNAL_LOST", sampleTime)) {
                 reportIncidentSafely(droneId, telemetry, EmergencyType.SIGNAL_LOST, EmergencySeverity.CRITICAL,
                         String.format("C2 link critically degraded / lost: signal %.1f%%", signal),
-                        buildSensorData(telemetry, "signalStrength", signal));
+                        buildSensorData(telemetry, "signalStrength", signal),
+                        "EMERGENCY_SIGNAL_LOST",
+                        Map.of("signal", Math.round(signal * 10.0) / 10.0));
             } else if (signal < 50.0 && !isOnCooldown(droneId + ":SIGNAL_WEAK", sampleTime)) {
                 reportIncidentSafely(droneId, telemetry, EmergencyType.SIGNAL_WEAK, EmergencySeverity.WARNING,
                         String.format("Weak C2 signal quality detected: %.1f%%", signal),
-                        buildSensorData(telemetry, "signalStrength", signal));
+                        buildSensorData(telemetry, "signalStrength", signal),
+                        "EMERGENCY_SIGNAL_WEAK",
+                        Map.of("signal", Math.round(signal * 10.0) / 10.0));
             }
         }
 
@@ -190,11 +206,15 @@ public class TelemetryEmergencyDetectorConsumer extends BaseCdcConsumer<String, 
             if (lost && !isOnCooldown(droneId + ":GPS_LOST", sampleTime)) {
                 reportIncidentSafely(droneId, telemetry, EmergencyType.GPS_LOST, EmergencySeverity.CRITICAL,
                         String.format("GPS fix lost (HDOP=%s, satellites=%s)", hdop, sats),
-                        buildSensorData(telemetry, "gpsHdop", hdop));
+                        buildSensorData(telemetry, "gpsHdop", hdop),
+                        "EMERGENCY_GPS_LOST",
+                        Map.of("hdop", String.valueOf(hdop), "satellites", String.valueOf(sats)));
             } else if (degraded && !isOnCooldown(droneId + ":GPS_DEGRADED", sampleTime)) {
                 reportIncidentSafely(droneId, telemetry, EmergencyType.GPS_DEGRADED, EmergencySeverity.WARNING,
                         String.format("GPS precision degraded (HDOP=%s, satellites=%s)", hdop, sats),
-                        buildSensorData(telemetry, "gpsHdop", hdop));
+                        buildSensorData(telemetry, "gpsHdop", hdop),
+                        "EMERGENCY_GPS_DEGRADED",
+                        Map.of("hdop", String.valueOf(hdop), "satellites", String.valueOf(sats)));
             }
         }
 
@@ -215,7 +235,9 @@ public class TelemetryEmergencyDetectorConsumer extends BaseCdcConsumer<String, 
             }
             reportIncidentSafely(droneId, telemetry, EmergencyType.MOTOR_FAILURE, EmergencySeverity.CRITICAL,
                     String.format("Rapid uncontrolled descent detected (%.1f m/s): suspected motor failure", vertSpeed),
-                    motorData);
+                    motorData,
+                    "EMERGENCY_MOTOR_FAILURE_DESCENT",
+                    Map.of("vertSpeed", Math.round(vertSpeed * 10.0) / 10.0));
         }
     }
 
@@ -269,7 +291,15 @@ public class TelemetryEmergencyDetectorConsumer extends BaseCdcConsumer<String, 
             if (telemetry.batteryPercentage() != null) {
                 data.put("batteryPercentage", telemetry.batteryPercentage());
             }
-            reportIncidentSafely(droneId, telemetry, EmergencyType.COLLISION_AIRCRAFT, severity, message, data);
+            reportIncidentSafely(
+                    droneId,
+                    telemetry,
+                    EmergencyType.COLLISION_AIRCRAFT,
+                    severity,
+                    message,
+                    data,
+                    imminent ? "EMERGENCY_AIRCRAFT_PROXIMITY_CRITICAL" : "EMERGENCY_AIRCRAFT_PROXIMITY_WARNING",
+                    Map.of("callsign", callsign != null ? callsign : "", "distanceM", Math.round(distM)));
             return;
         }
     }
@@ -312,7 +342,16 @@ public class TelemetryEmergencyDetectorConsumer extends BaseCdcConsumer<String, 
             EmergencyType type,
             EmergencySeverity severity,
             String message,
-            Map<String, Object> detectionData) {
+            Map<String, Object> detectionData,
+            String messageKey,
+            Map<String, Object> messageParams) {
+        Map<String, Object> enrichedData = detectionData != null
+                ? new LinkedHashMap<>(detectionData)
+                : new LinkedHashMap<>();
+        if (messageKey != null && !messageKey.isBlank()) {
+            enrichedData.put("messageKey", messageKey);
+            enrichedData.put("messageParams", messageParams != null ? new LinkedHashMap<>(messageParams) : Map.of());
+        }
         try {
             emergencyIncidentService.createIncident(
                     new EmergencyIncidentPostVm(
@@ -322,7 +361,7 @@ public class TelemetryEmergencyDetectorConsumer extends BaseCdcConsumer<String, 
                             type,
                             severity,
                             message,
-                            detectionData,
+                            enrichedData,
                             telemetry.latitude(),
                             telemetry.longitude(),
                             telemetry.altitude()),

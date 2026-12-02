@@ -71,7 +71,10 @@ export function IncidentOverviewTab({
                 icon={AlertTriangle}
                 title={
                     incident.message
-                        ? localizeServerText(incident.message, locale, { entityMap })
+                        ? localizeServerText(incident.message, locale, {
+                              entityMap,
+                              data: incident.detectionData,
+                          })
                         : typeLabel
                 }
                 description={

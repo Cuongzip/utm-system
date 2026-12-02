@@ -31,6 +31,11 @@ export interface AlertLocalizeContext {
     formatFailsafeRequired: (drone: string, action: string) => string;
     formatConfirmTitle: (protocol: string) => string;
     formatConfirmMessage: (action: string, drone: string) => string;
+    actionViewFlight: string;
+    actionViewDrone: string;
+    actionViewConflicts: string;
+    actionConfirmAction: string;
+    actionManageIncident: string;
 }
 
 export function isFreshAlert(timestampIso?: string, alwaysKeep = false): boolean {
@@ -85,15 +90,18 @@ export function normalizeAlertItem(
           : "/dashboard/conflicts";
 
     const actionLabel = alert.flightId
-        ? "View Flight"
+        ? (ctx?.actionViewFlight ?? "View Flight")
         : alert.droneId
-          ? "View Drone"
-          : "View Conflicts";
+          ? (ctx?.actionViewDrone ?? "View Drone")
+          : (ctx?.actionViewConflicts ?? "View Conflicts");
 
     const cleanType = alert.alertType ? alert.alertType.replace(/_/g, " ").toUpperCase() : "";
     const message = alert.message
         ? ctx
-            ? localizeServerText(alert.message, ctx.locale, { entityMap: ctx.entityMap })
+            ? localizeServerText(alert.message, ctx.locale, {
+                  entityMap: ctx.entityMap,
+                  data: alert.detailsJson,
+              })
             : resolveEntityReferences(alert.message)
         : cleanType
           ? (ctx?.formatAlertDetected(cleanType) ?? `Alert detected: ${cleanType}`)
@@ -128,7 +136,10 @@ export function normalizeIncidentItem(
     );
     const message = incident.message
         ? ctx
-            ? localizeServerText(incident.message, ctx.locale, { entityMap: ctx.entityMap })
+            ? localizeServerText(incident.message, ctx.locale, {
+                  entityMap: ctx.entityMap,
+                  data: incident.detectionData,
+              })
             : resolveEntityReferences(incident.message)
         : ctx
           ? ctx.formatFailsafeRequired(droneLabel, actionLabelText)
@@ -149,8 +160,8 @@ export function normalizeIncidentItem(
         actionUrl: "/dashboard/emergency",
         actionLabel:
             incident.status === INCIDENT_STATUS.PENDING_CONFIRMATION
-                ? "Confirm Action"
-                : "Manage Incident",
+                ? (ctx?.actionConfirmAction ?? "Confirm Action")
+                : (ctx?.actionManageIncident ?? "Manage Incident"),
         raw: incident,
     };
 }
@@ -183,7 +194,7 @@ export function normalizePendingItem(
         status: INCIDENT_STATUS.PENDING_CONFIRMATION,
         timestamp: pending.timeoutAt || new Date().toISOString(),
         actionUrl: "/dashboard/emergency",
-        actionLabel: "Confirm Action",
+        actionLabel: ctx?.actionConfirmAction ?? "Confirm Action",
         raw: pending,
     };
 }

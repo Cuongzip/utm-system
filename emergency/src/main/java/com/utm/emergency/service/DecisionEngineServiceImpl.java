@@ -327,7 +327,9 @@ public class DecisionEngineServiceImpl implements DecisionEngineService {
                     incident,
                     "AUTO FAILSAFE: LAND executing for "
                             + (incident.getEmergencyType() != null ? incident.getEmergencyType().getValue() : "emergency")
-                            + ". " + (incident.getMessage() != null ? incident.getMessage() : "")));
+                            + ". " + (incident.getMessage() != null ? incident.getMessage() : ""),
+                    "ALERT_AUTO_FAILSAFE",
+                    buildAutoFailsafeAlertParams(incident, ResponseAction.LAND.name())));
             responseExecutorService.executeResponse(incident, ResponseAction.LAND, null);
             return;
         }
@@ -342,11 +344,16 @@ public class DecisionEngineServiceImpl implements DecisionEngineService {
 
         if (!requiresConfirm) {
             incident.setWasAutoExecuted(true);
+            String actionName = protocol.getResponseAction() != null
+                    ? protocol.getResponseAction().name()
+                    : ResponseAction.LAND.name();
             alertClient.publishAlert(buildAlertPayload(
                     incident,
                     protocol,
                     "AUTO FAILSAFE: " + protocol.getResponseAction() + " executing for "
-                            + incident.getEmergencyType().getValue() + ". " + incident.getMessage()));
+                            + incident.getEmergencyType().getValue() + ". " + incident.getMessage(),
+                    "ALERT_AUTO_FAILSAFE",
+                    buildAutoFailsafeAlertParams(incident, actionName)));
             responseExecutorService.executeResponse(incident, protocol.getResponseAction(),
                     protocol.getFallbackAction());
         } else {
@@ -379,7 +386,11 @@ public class DecisionEngineServiceImpl implements DecisionEngineService {
                 incident,
                 protocol,
                 "CRITICAL EMERGENCY: Action " + protocol.getResponseAction() + " awaits confirmation. Timeout in "
-                        + timeoutSec + "s"));
+                        + timeoutSec + "s",
+                "ALERT_CONFIRMATION_REQUIRED",
+                Map.of(
+                        "action", protocol.getResponseAction().name(),
+                        "timeoutSec", timeoutSec)));
 
         ScheduledFuture<?> timer = scheduler.schedule(() -> {
             try {
@@ -430,11 +441,17 @@ public class DecisionEngineServiceImpl implements DecisionEngineService {
         }
     }
 
-    private AlertPostVm buildAlertPayload(EmergencyIncident incident, EmergencyProtocol protocol, String message) {
+    private AlertPostVm buildAlertPayload(
+            EmergencyIncident incident,
+            EmergencyProtocol protocol,
+            String message,
+            String messageKey,
+            Map<String, Object> messageParams) {
         Map<String, Object> details = new LinkedHashMap<>();
         details.put("emergencyType", incident.getEmergencyType() != null ? incident.getEmergencyType().getValue() : null);
         details.put("responseAction", protocol.getResponseAction() != null ? protocol.getResponseAction().name() : null);
         details.put("protocolId", protocol.getId());
+        attachAlertMessageMetadata(details, messageKey, messageParams);
         return new AlertPostVm(
                 mapEmergencyTypeToAlertType(incident.getEmergencyType()),
                 mapToAlertSeverity(incident.getSeverity()),
@@ -447,10 +464,15 @@ public class DecisionEngineServiceImpl implements DecisionEngineService {
                 details);
     }
 
-    private AlertPostVm buildFallbackAlertPayload(EmergencyIncident incident, String message) {
+    private AlertPostVm buildFallbackAlertPayload(
+            EmergencyIncident incident,
+            String message,
+            String messageKey,
+            Map<String, Object> messageParams) {
         Map<String, Object> details = new LinkedHashMap<>();
         details.put("emergencyType", incident.getEmergencyType() != null ? incident.getEmergencyType().getValue() : null);
         details.put("responseAction", ResponseAction.LAND.name());
+        attachAlertMessageMetadata(details, messageKey, messageParams);
         return new AlertPostVm(
                 mapEmergencyTypeToAlertType(incident.getEmergencyType()),
                 mapToAlertSeverity(incident.getSeverity()),
@@ -461,6 +483,32 @@ public class DecisionEngineServiceImpl implements DecisionEngineService {
                 incident.getId(),
                 message,
                 details);
+    }
+
+    private static void attachAlertMessageMetadata(
+            Map<String, Object> details,
+            String messageKey,
+            Map<String, Object> messageParams) {
+        if (details == null || messageKey == null || messageKey.isBlank()) {
+            return;
+        }
+        details.put("messageKey", messageKey);
+        details.put("messageParams", messageParams != null ? new LinkedHashMap<>(messageParams) : Map.of());
+    }
+
+    private static Map<String, Object> buildAutoFailsafeAlertParams(EmergencyIncident incident, String actionName) {
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("action", actionName);
+        params.put("incidentMessage", incident.getMessage() != null ? incident.getMessage() : "");
+        Map<String, Object> detectionData = incident.getDetectionData();
+        if (detectionData != null && detectionData.get("messageKey") instanceof String incKey && !incKey.isBlank()) {
+            params.put("incidentMessageKey", incKey);
+            Object incParams = detectionData.get("messageParams");
+            if (incParams instanceof Map<?, ?>) {
+                params.put("incidentMessageParams", incParams);
+            }
+        }
+        return params;
     }
 
     private String mapEmergencyTypeToAlertType(EmergencyType type) {

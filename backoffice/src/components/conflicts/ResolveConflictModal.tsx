@@ -177,7 +177,10 @@ function ResolveConflictModalBody({
                 title={conflictTitle}
                 description={
                     conflict.description
-                        ? localizeServerText(conflict.description, locale, { entityMap })
+                        ? localizeServerText(conflict.description, locale, {
+                              entityMap,
+                              data: conflict.data,
+                          })
                         : undefined
                 }
                 rightSlot={

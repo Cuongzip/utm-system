@@ -322,6 +322,7 @@ export function EmergencyIncidentsClient() {
                                         const summary = incident.message
                                             ? localizeServerText(incident.message, locale, {
                                                   entityMap,
+                                                  data: incident.detectionData,
                                               })
                                             : typeLabel;
 

@@ -12,17 +12,25 @@ export function buildSeedAndCommandRules(): readonly PhraseRule[] {
             "Thiết bị $1 không phản hồi sau $2 lần thử lại ($3)",
         ],
         [
-            /Geofence boundary proximity warning:\s*planned route buffer passes within (\d+(?:\.\d+)?)m of (.+?) hazard zone \(([^)]+)\)\.?/gi,
-            "Cảnh báo tiệm cận ranh giới Geofence: vùng đệm lộ trình đi qua cách vùng nguy hiểm $2 ($3) $1m.",
+            /Geofence boundary proximity warning:\s*(?:planned route buffer|rejected repositioning plan (\S+)) passes within (\d+(?:\.\d+)?)m of (.+?) (?:hazard|approach) zone \(([^)]+)\)\.?/gi,
+            (_m, planFlight, dist, zone, code) =>
+                planFlight
+                    ? `Cảnh báo tiệm cận ranh giới Geofence: lộ trình điều chuyển bị từ chối ${planFlight} đi qua cách vùng tiếp cận ${zone} (${code}) ${dist}m.`
+                    : `Cảnh báo tiệm cận ranh giới Geofence: vùng đệm lộ trình đi qua cách vùng nguy hiểm ${zone} (${code}) ${dist}m.`,
         ],
         [
-            /Pre-flight geofence buffer advisory:\s*(\S+) wind-drift envelope sits (\d+(?:\.\d+)?)m \w+ of prohibited zone (\S+?)\.?$/gi,
-            "Khuyến cáo vùng đệm Geofence trước bay: biên trôi gió của chuyến $1 nằm cách vùng cấm $3 $2m.",
+            /Pre-flight geofence buffer advisory:\s*(\S+) wind-drift envelope sits (\d+(?:\.\d+)?)m \w+ of (?:(.+?)\s+)?(?:prohibited|hazard|restricted) zone (\S+?)\.?$/gi,
+            (_m, flight, dist, zoneName, zoneCode) =>
+                zoneName
+                    ? `Khuyến cáo vùng đệm Geofence trước bay: biên trôi gió của chuyến ${flight} nằm cách vùng nguy hiểm ${zoneName} (${zoneCode}) ${dist}m.`
+                    : `Khuyến cáo vùng đệm Geofence trước bay: biên trôi gió của chuyến ${flight} nằm cách vùng cấm ${zoneCode} ${dist}m.`,
         ],
         [
-            /Incident (\S+) awaiting operator confirmation:\s*([A-Z0-9_]+) advised near (.+?) hazard buffer\.?/gi,
-            (_m, inc, act, zone) =>
-                `Sự cố ${inc} đang chờ trực ban xác nhận: khuyến nghị ${actionVi(act)} gần vùng đệm nguy hiểm ${zone}.`,
+            /Incident (\S+) awaiting operator confirmation:\s*([A-Z0-9_]+) advised near (.+?) (?:hazard|approach) buffer(?:\s*\(([^)]+)\))?\.?/gi,
+            (_m, inc, act, zone, code) =>
+                code
+                    ? `Sự cố ${inc} đang chờ trực ban xác nhận: khuyến nghị ${actionVi(act)} gần vùng đệm tiếp cận ${zone} (${code}).`
+                    : `Sự cố ${inc} đang chờ trực ban xác nhận: khuyến nghị ${actionVi(act)} gần vùng đệm nguy hiểm ${zone}.`,
         ],
         [
             /Critical battery depletion reached (\d+(?:\.\d+)?)% remaining during rapid discharge event\.\s*Autonomous ([A-Z0-9_]+) executed safely\.?/gi,
@@ -63,8 +71,8 @@ export function buildSeedAndCommandRules(): readonly PhraseRule[] {
         ],
         [/^Rejected by ATC:\s*(.+)$/i, "ATC từ chối: $1"],
         [
-            /Pre-departure trajectory review:\s*wind-drift buffer for (\S+) approaches (.+?) \(([^)]+)\) \w+ perimeter by (\d+(?:\.\d+)?)m\.?/gi,
-            "Rà soát quỹ đạo trước khởi hành: biên trôi gió của chuyến $1 tiệm cận ranh giới vùng cấm $2 ($3) ở khoảng cách $4m.",
+            /Pre-departure trajectory review:\s*(?:[\w-]+\s+)?wind-drift buffer for (\S+) approaches (.+?) \(([^)]+)\) \w+ perimeter by (\d+(?:\.\d+)?)m\.?/gi,
+            "Rà soát quỹ đạo trước khởi hành: biên trôi gió của chuyến $1 tiệm cận ranh giới $2 ($3) ở khoảng cách $4m.",
         ],
         [
             /Tactical separation conflict between (\S+) and (\S+) over (.+?);\s*resolved by climbing (\S+) to (\d+(?:\.\d+)?)m\.?/gi,
@@ -79,8 +87,11 @@ export function buildSeedAndCommandRules(): readonly PhraseRule[] {
             "Hệ thống giám sát hành lang ghi nhận pin nguy cấp ($1%) trên chuyến $2; đã đóng sau khi hạ cánh khẩn cấp an toàn.",
         ],
         [
-            /Transient convective gust advisory from (\S+) METAR dissipated prior to departure window\.?/gi,
-            "Khuyến cáo gió giật đối lưu tức thời từ bản tin METAR $1 đã tan trước khung giờ khởi hành.",
+            /Transient convective gust advisory from (\S+) METAR dissipated (?:prior to departure|during historical (\S+) survey) window\.?/gi,
+            (_m, station, flight) =>
+                flight
+                    ? `Khuyến cáo gió giật đối lưu tức thời từ bản tin METAR ${station} đã tan trong khung bay khảo sát lịch sử của ${flight}.`
+                    : `Khuyến cáo gió giật đối lưu tức thời từ bản tin METAR ${station} đã tan trước khung giờ khởi hành.`,
         ],
         [
             /Projected loss of separation between (\S+) and (\S+)\s*\(CPA:\s*(\d+(?:\.\d+)?)m in (\d+)s\)\.?/gi,

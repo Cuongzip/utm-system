@@ -115,8 +115,10 @@ export function ActiveAlerts({ fixedHeight = true }: ActiveAlertsProps) {
                         const rawTypeKey = (alert.alertType || "ALERT").trim().toUpperCase();
                         const displayType = localizeAlertTypeTitle(rawTypeKey, locale);
                         const cleanMsg =
-                            localizeServerText(alert.message, locale, { entityMap }) ||
-                            t("anomalyDetected");
+                            localizeServerText(alert.message, locale, {
+                                entityMap,
+                                data: alert.detailsJson,
+                            }) || t("anomalyDetected");
 
                         return (
                             <div

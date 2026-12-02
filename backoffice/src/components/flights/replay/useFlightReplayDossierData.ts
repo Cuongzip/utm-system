@@ -146,8 +146,8 @@ export function useFlightReplayDossierData({
     }, [hubCodeMap, flight.id, flight.flightNumber, drone]);
 
     const humanizeAuditText = useCallback(
-        (raw: string): string => {
-            return localizeServerText(raw, locale, { entityMap: flightCallsignMap });
+        (raw: string, data?: Record<string, unknown> | null): string => {
+            return localizeServerText(raw, locale, { entityMap: flightCallsignMap, data });
         },
         [flightCallsignMap, locale]
     );

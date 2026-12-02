@@ -166,7 +166,10 @@ export function EmergencyConfirmationModal({
                     icon={SeverityIcon}
                     title={
                         incident.message
-                            ? localizeServerText(incident.message, locale, { entityMap })
+                            ? localizeServerText(incident.message, locale, {
+                                  entityMap,
+                                  data: incident.detectionData,
+                              })
                             : typeLabel
                     }
                     description={t("modals.confirm.supervisedDesc")}
