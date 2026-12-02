@@ -8,6 +8,7 @@ import { useSceneMorphRevision } from "../useSceneMorphRevision";
 import { fitCameraToBounds } from "../cesiumUtils";
 import { getDroneIconUri, getIncidentOriginIconUri } from "../mapIcons";
 import { createTacticalLabel } from "../mapLabels";
+import { ROUTE_STYLE_TOKENS } from "../mapTokens";
 import { addRouteCurtainWall } from "../cesiumOutlineUtils";
 import type { BlackboxEntryVm } from "@/types";
 
@@ -73,12 +74,19 @@ export function IncidentReplayLayer({
             );
 
             if (validFrames.length >= 2) {
+                const is3D = viewer.scene.mode === Cesium.SceneMode.SCENE3D;
+                const arcType = is3D ? Cesium.ArcType.NONE : Cesium.ArcType.GEODESIC;
+                const actualTokens = ROUTE_STYLE_TOKENS.actual;
                 const routePts: Array<{ lng: number; lat: number; alt: number }> = [];
                 const positions = validFrames.map((f) => {
                     const alt = Math.max(f.altitudeMsl ?? 30, 5);
                     boundsPoints.push({ lat: f.latitude!, lng: f.longitude! });
                     routePts.push({ lng: f.longitude!, lat: f.latitude!, alt });
-                    return Cesium.Cartesian3.fromDegrees(f.longitude!, f.latitude!, alt);
+                    return Cesium.Cartesian3.fromDegrees(
+                        f.longitude!,
+                        f.latitude!,
+                        is3D ? alt : 6.5
+                    );
                 });
 
                 const pathId = "incident-replay-track";
@@ -87,11 +95,16 @@ export function IncidentReplayLayer({
                     name: "Blackbox Flight Path",
                     polyline: {
                         positions,
-                        width: 3.4,
+                        arcType,
+                        width: actualTokens.width.replay,
                         material: new Cesium.PolylineOutlineMaterialProperty({
-                            color: Cesium.Color.fromCssColorString("#38bdf8").withAlpha(0.92),
-                            outlineColor: Cesium.Color.fromCssColorString("#071328").withAlpha(0.8),
-                            outlineWidth: 1.2,
+                            color: Cesium.Color.fromCssColorString(
+                                actualTokens.replayColor
+                            ).withAlpha(actualTokens.alpha.replay),
+                            outlineColor: Cesium.Color.fromCssColorString(
+                                actualTokens.replayOutlineColor
+                            ).withAlpha(actualTokens.outlineAlpha),
+                            outlineWidth: actualTokens.outlineWidth,
                         }),
                     },
                 });
@@ -100,7 +113,7 @@ export function IncidentReplayLayer({
                 const curtainId = addRouteCurtainWall(Cesium, viewer, {
                     id: "incident-replay-curtain",
                     points: routePts,
-                    colorCss: "#38bdf8",
+                    colorCss: actualTokens.replayColor,
                     alpha: 0.1,
                 });
                 if (curtainId) nextIds.push(curtainId);

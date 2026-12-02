@@ -1,8 +1,10 @@
 "use client";
 
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { useQueries } from "@tanstack/react-query";
 import { telemetryService, ApiError } from "@/services";
 import { useStomp, useTelemetryStream } from "./useStomp";
+import { QUERY_KEYS } from "./useQueryKeys";
 import { ACTIVE_FLIGHT_STATUSES, type Flight, type TelemetryRecord } from "@/types";
 
 const POLL_INTERVAL_MS = 1000;
@@ -26,8 +28,29 @@ export function useLiveTelemetry(flights: Flight[]) {
         () => flights.filter((f) => f.status && ACTIVE_FLIGHT_STATUSES.includes(f.status)),
         [flights]
     );
+    const airborneFlightIds = useMemo(() => airborneFlights.map((f) => f.id), [airborneFlights]);
     const hasAirborneFlights = airborneFlights.length > 0;
     const { isConnected: isSocketConnected } = useStomp({ autoConnect: hasAirborneFlights });
+
+    const historyQueries = useQueries({
+        queries: airborneFlightIds.map((flightId) => ({
+            queryKey: QUERY_KEYS.flightTelemetryHistory(flightId),
+            queryFn: () => telemetryService.getHistoryByFlightId(flightId),
+            staleTime: 10_000,
+            refetchOnWindowFocus: false,
+        })),
+    });
+
+    const trailHistoryMap = useMemo<Record<string, TelemetryRecord[]>>(() => {
+        const map: Record<string, TelemetryRecord[]> = {};
+        airborneFlightIds.forEach((flightId, idx) => {
+            const records = historyQueries[idx]?.data;
+            if (records && records.length > 0) {
+                map[flightId] = records;
+            }
+        });
+        return map;
+    }, [airborneFlightIds, historyQueries]);
 
     const handleIncomingTelemetry = useCallback(
         (record: TelemetryRecord) => {
@@ -129,6 +152,7 @@ export function useLiveTelemetry(flights: Flight[]) {
 
     return {
         telemetryMap,
+        trailHistoryMap,
         isSocketConnected,
         activeTelemetryCount,
     };

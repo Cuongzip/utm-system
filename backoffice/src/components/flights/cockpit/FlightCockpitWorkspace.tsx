@@ -12,6 +12,7 @@ import {
     HubsLayer,
     LiveTelemetryLayer,
     AdsbLayer,
+    MapTrajectoryLegend,
 } from "@/components/map";
 import { PreFlightBriefingModal } from "../PreFlightBriefingModal";
 import { FlightDeckMapOverlay, type GotoDraftTarget } from "../FlightDeckMapOverlay";
@@ -57,7 +58,6 @@ const EMPTY_FLIGHTS: Flight[] = [];
 export function FlightCockpitWorkspace({ flight, hubs, drones }: FlightCockpitWorkspaceProps) {
     const t = useTranslations("flights");
     const td = useTranslations("flights.deck");
-    const tMap = useTranslations("map");
     const queryClient = useQueryClient();
     const { canAuthorizeFlight } = usePermissions();
 
@@ -294,30 +294,14 @@ export function FlightCockpitWorkspace({ flight, hubs, drones }: FlightCockpitWo
                             onChangeActivePopover={setActivePopover}
                         />
 
-                        <div className="hidden xl:flex absolute bottom-3.5 left-3.5 z-20 items-center gap-2.5 px-2.5 py-1 rounded-md bg-slate-950/88 text-slate-100 border border-slate-700/80 backdrop-blur-md text-[10px] font-mono shadow-md pointer-events-none">
-                            <span className="inline-flex items-center gap-1.5">
-                                <span
-                                    aria-hidden="true"
-                                    className="w-4 border-t-2 border-dashed border-sky-400"
-                                />
-                                <span>{tMap("legendPlan")}</span>
-                            </span>
-                            <span className="inline-flex items-center gap-1.5">
-                                <span
-                                    aria-hidden="true"
-                                    className="w-4 h-[2.5px] rounded-full bg-emerald-500"
-                                />
-                                <span>{tMap("legendLive")}</span>
-                            </span>
-                            {(gotoDraft || activeC2Target) && (
-                                <span className="inline-flex items-center gap-1.5 text-amber-300">
-                                    <span
-                                        aria-hidden="true"
-                                        className="w-4 border-t-2 border-dashed border-amber-400"
-                                    />
-                                    <span>{tMap("legendGoto")}</span>
-                                </span>
-                            )}
+                        <div className="hidden xl:flex absolute bottom-3.5 left-3.5 z-20 items-center px-2.5 py-1 rounded-md bg-slate-950/88 text-slate-100 border border-slate-700/80 backdrop-blur-md text-[10px] font-mono shadow-md pointer-events-none">
+                            <MapTrajectoryLegend
+                                items={
+                                    gotoDraft || activeC2Target
+                                        ? ["plan", "live", "goto"]
+                                        : ["plan", "live"]
+                                }
+                            />
                         </div>
                     </>
                 }

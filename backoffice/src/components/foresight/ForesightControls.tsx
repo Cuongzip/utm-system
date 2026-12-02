@@ -12,7 +12,7 @@ import {
     X,
 } from "lucide-react";
 import { ChamferCard } from "@/components/ui";
-import { resolveFlightColor, type FlightColorPair } from "@/components/map";
+import { MapTrajectoryLegend, resolveFlightColor, type FlightColorPair } from "@/components/map";
 import { cn } from "@/lib";
 import type {
     ForesightPrediction,
@@ -394,23 +394,8 @@ export function ForesightControls({
                     )
                 )}
 
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 border-t border-slate-800/75 text-[10px] font-mono text-slate-400">
-                    <span className="inline-flex items-center gap-1.5">
-                        <span className="w-3.5 h-[3px] rounded-full bg-cyan-300" />
-                        <span>{t("legendFlown")}</span>
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                        <span className="w-4 border-t-2 border-dashed border-cyan-400" />
-                        <span>{t("legendForecast")}</span>
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                        <span className="w-4 border-t-2 border-dashed border-rose-400" />
-                        <span>{t("legendCpa")}</span>
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                        <span className="w-3.5 h-[3px] rounded-full bg-emerald-400" />
-                        <span>{t("legendPreview")}</span>
-                    </span>
+                <div className="pt-1 border-t border-slate-800/75 text-[10px] font-mono text-slate-400">
+                    <MapTrajectoryLegend items={["plan", "flown", "forecast", "cpa", "preview"]} />
                 </div>
             </ChamferCard>
         </div>

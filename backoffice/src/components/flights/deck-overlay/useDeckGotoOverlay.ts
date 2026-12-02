@@ -6,6 +6,7 @@ import { getCesium } from "@/components/map/cesiumLoader";
 import { getTargetPinIconUri } from "@/components/map/mapIcons";
 import { createTacticalLabel } from "@/components/map/mapLabels";
 import { getLiveInterpolatedPosition } from "@/components/map/livePositionRegistry";
+import { ROUTE_STYLE_TOKENS } from "@/components/map/mapTokens";
 import { setViewerCanvasCursor } from "@/components/map/cesiumUtils";
 import { isValidGeoPoint } from "@/utils";
 import type { TelemetryRecord } from "@/types";
@@ -104,13 +105,14 @@ export function useDeckGotoOverlay({
                 gotoStartScratchRef.current = new Cesium.Cartesian3();
             }
 
+            const gotoTokens = ROUTE_STYLE_TOKENS.goto;
             gotoTetherEntityRef.current = viewer.entities.add({
                 id: `deck-goto-tether-${flightId}`,
                 polyline: {
                     positions: [Cesium.Cartesian3.fromDegrees(targetLng, targetLat, 0), targetPos],
                     width: 1.8,
                     material: new Cesium.PolylineDashMaterialProperty({
-                        color: Cesium.Color.fromCssColorString("#f59e0b").withAlpha(0.9),
+                        color: Cesium.Color.fromCssColorString(gotoTokens.color).withAlpha(0.9),
                         dashLength: 10,
                     }),
                 },
@@ -158,11 +160,14 @@ export function useDeckGotoOverlay({
                         pair[1] = targetPos;
                         return pair;
                     }, false),
-                    width: 2.6,
+                    width: gotoTokens.width,
                     arcType: is3D ? Cesium.ArcType.NONE : Cesium.ArcType.GEODESIC,
                     material: new Cesium.PolylineDashMaterialProperty({
-                        color: Cesium.Color.fromCssColorString("#f59e0b").withAlpha(0.92),
-                        dashLength: 14,
+                        color: Cesium.Color.fromCssColorString(gotoTokens.color).withAlpha(
+                            gotoTokens.alpha
+                        ),
+                        dashLength: gotoTokens.dashLength,
+                        dashPattern: gotoTokens.dashPattern,
                     }),
                     clampToGround: false,
                 },
@@ -172,7 +177,7 @@ export function useDeckGotoOverlay({
                 id: `deck-goto-pin-${flightId}`,
                 position: targetPos,
                 billboard: {
-                    image: getTargetPinIconUri("#f59e0b"),
+                    image: getTargetPinIconUri(gotoTokens.color),
                     width: 30,
                     height: 30,
                     eyeOffset: new Cesium.Cartesian3(0, 0, -30),
@@ -182,7 +187,7 @@ export function useDeckGotoOverlay({
                     text: `GOTO • ${Math.round(targetAltInput)}m`,
                     isSelected: true,
                     variant: "aircraft",
-                    accentColor: "#f59e0b",
+                    accentColor: gotoTokens.color,
                     pixelOffset: new Cesium.Cartesian2(0, -22),
                     eyeOffset: new Cesium.Cartesian3(0, 0, -30),
                     maxDistance: 250000,

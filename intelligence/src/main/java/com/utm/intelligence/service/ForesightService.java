@@ -311,7 +311,7 @@ public class ForesightService {
                         double offsetMag = m.lateralOffsetM() != null && Math.abs(m.lateralOffsetM()) >= 100.0
                                 ? Math.abs(m.lateralOffsetM())
                                 : 500.0;
-                        List<LatLonVm> remainingWps = extractRemainingWaypoints(flight, curLat, curLon);
+                        List<LatLonVm> remainingWps = extractRemainingWaypoints(flight, curLat, curLon, curHeading);
                         double forwardM = !remainingWps.isEmpty()
                                 ? Math.max(450.0, Math.min(2500.0,
                                         haversineMeters(curLat, curLon,
@@ -1150,7 +1150,8 @@ public class ForesightService {
                 vertSpeed = t.verticalSpeed() != null ? t.verticalSpeed() : 0.0;
             }
 
-            List<LatLonVm> remainingWaypoints = extractRemainingWaypoints(f, lat, lon);
+            Double effectiveHeading = (!inInitialPadTakeoff && speed >= 1.0) ? heading : null;
+            List<LatLonVm> remainingWaypoints = extractRemainingWaypoints(f, lat, lon, effectiveHeading);
             if (!remainingWaypoints.isEmpty() && inInitialPadTakeoff) {
                 heading = bearingDeg(lat, lon,
                         remainingWaypoints.getFirst().lat(), remainingWaypoints.getFirst().lon());
@@ -1475,6 +1476,10 @@ public class ForesightService {
         return 2.0 * EARTH_RADIUS_M * Math.asin(Math.min(1.0, Math.sqrt(h)));
     }
 
+    static double angularDiffDeg(double aDeg, double bDeg) {
+        return Math.abs(((aDeg - bDeg) % 360.0 + 540.0) % 360.0 - 180.0);
+    }
+
     static double bearingDeg(double lat1, double lon1, double lat2, double lon2) {
         double phi1 = Math.toRadians(lat1);
         double phi2 = Math.toRadians(lat2);
@@ -1612,7 +1617,8 @@ public class ForesightService {
         return new LatLonVm(newLat, newLon);
     }
 
-    private List<LatLonVm> extractRemainingWaypoints(FlightClientVm flight, double curLat, double curLon) {
+    private List<LatLonVm> extractRemainingWaypoints(
+            FlightClientVm flight, double curLat, double curLon, Double curHeadingDeg) {
         if (flight == null || flight.plannedRoute() == null || flight.plannedRoute().coordinates() == null
                 || flight.plannedRoute().coordinates().isEmpty()) {
             return List.of();
@@ -1637,24 +1643,58 @@ public class ForesightService {
         }
 
         int bestSeg = 0;
-        double bestDist = Double.MAX_VALUE;
+        double bestScore = Double.MAX_VALUE;
+        SegmentProjection bestProj = new SegmentProjection(Double.MAX_VALUE, 0.0);
         for (int i = 0; i < vertices.size() - 1; i++) {
-            double d = pointToSegmentDistanceM(curLat, curLon, vertices.get(i), vertices.get(i + 1));
-            if (d < bestDist) {
-                bestDist = d;
+            LatLonVm a = vertices.get(i);
+            LatLonVm b = vertices.get(i + 1);
+            SegmentProjection proj = projectOntoSegment(curLat, curLon, a, b);
+            double score = proj.distanceM();
+            if (curHeadingDeg != null) {
+                double segBearing = bearingDeg(a.lat(), a.lon(), b.lat(), b.lon());
+                double hdgDiff = angularDiffDeg(curHeadingDeg, segBearing);
+                if (hdgDiff > 75.0) {
+                    score += 120.0 + (hdgDiff - 75.0) * 1.5;
+                }
+            }
+            if (score < bestScore) {
+                bestScore = score;
                 bestSeg = i;
+                bestProj = proj;
+            }
+        }
+
+        if (bestSeg < vertices.size() - 2) {
+            LatLonVm segEnd = vertices.get(bestSeg + 1);
+            if (bestProj.t() >= 0.92
+                    || haversineMeters(curLat, curLon, segEnd.lat(), segEnd.lon()) <= 35.0) {
+                bestSeg++;
             }
         }
 
         List<LatLonVm> remaining = new ArrayList<>(vertices.subList(bestSeg + 1, vertices.size()));
-        if (remaining.size() > 1
-                && haversineMeters(curLat, curLon, remaining.getFirst().lat(), remaining.getFirst().lon()) <= 25.0) {
-            remaining.removeFirst();
+        while (remaining.size() > 1) {
+            LatLonVm nextWp = remaining.getFirst();
+            if (haversineMeters(curLat, curLon, nextWp.lat(), nextWp.lon()) <= 30.0) {
+                remaining.removeFirst();
+                continue;
+            }
+            if (curHeadingDeg != null) {
+                double toNextBearing = bearingDeg(curLat, curLon, nextWp.lat(), nextWp.lon());
+                double toAfterBearing = bearingDeg(
+                        curLat, curLon, remaining.get(1).lat(), remaining.get(1).lon());
+                if (angularDiffDeg(curHeadingDeg, toNextBearing) > 105.0
+                        && angularDiffDeg(curHeadingDeg, toAfterBearing) < 75.0) {
+                    remaining.removeFirst();
+                    continue;
+                }
+            }
+            break;
         }
         return List.copyOf(remaining);
     }
 
-    private double pointToSegmentDistanceM(double pLat, double pLon, LatLonVm a, LatLonVm b) {
+    private SegmentProjection projectOntoSegment(double pLat, double pLon, LatLonVm a, LatLonVm b) {
         double cosRef = Math.max(0.1, Math.cos(Math.toRadians(pLat)));
         double ax = (a.lon() - pLon) * 111320.0 * cosRef;
         double ay = (a.lat() - pLat) * 111320.0;
@@ -1664,12 +1704,12 @@ public class ForesightService {
         double dy = by - ay;
         double lenSq = dx * dx + dy * dy;
         if (lenSq < 1.0) {
-            return Math.hypot(ax, ay);
+            return new SegmentProjection(Math.hypot(ax, ay), 0.0);
         }
         double t = Math.max(0.0, Math.min(1.0, (-(ax * dx + ay * dy)) / lenSq));
         double projX = ax + t * dx;
         double projY = ay + t * dy;
-        return Math.hypot(projX, projY);
+        return new SegmentProjection(Math.hypot(projX, projY), t);
     }
 
     private InitialRouteVector extractInitialRouteVector(FlightClientVm flight) {
@@ -1814,5 +1854,8 @@ public class ForesightService {
     }
 
     private record BypassSelection(LatLonVm waypoint, boolean airspaceSafe) {
+    }
+
+    private record SegmentProjection(double distanceM, double t) {
     }
 }

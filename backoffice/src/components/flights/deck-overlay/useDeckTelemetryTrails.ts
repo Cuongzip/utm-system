@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import type { Cartesian3, Entity, Viewer } from "cesium";
 import { getCesium } from "@/components/map/cesiumLoader";
 import { getLiveInterpolatedPosition } from "@/components/map/livePositionRegistry";
+import { ROUTE_STYLE_TOKENS } from "@/components/map/mapTokens";
 import { isValidGeoPoint } from "@/utils";
 import type { TelemetryRecord } from "@/types";
 
@@ -81,8 +82,12 @@ export function useDeckTelemetryTrails({
 
             const is3D = viewer.scene.mode === Cesium.SceneMode.SCENE3D;
             const arcType = is3D ? Cesium.ArcType.NONE : Cesium.ArcType.GEODESIC;
-            const trailHex = isReplay ? "#f59e0b" : "#10b981";
-            const outlineHex = isReplay ? "#1c1917" : "#052e16";
+            const actualTokens = ROUTE_STYLE_TOKENS.actual;
+            const remainingTokens = ROUTE_STYLE_TOKENS.replayRemaining;
+            const trailHex = isReplay ? actualTokens.replayColor : actualTokens.liveColor;
+            const outlineHex = isReplay
+                ? actualTokens.replayOutlineColor
+                : actualTokens.liveOutlineColor;
 
             if (!liveTipScratchRef.current) {
                 liveTipScratchRef.current = new Cesium.Cartesian3();
@@ -96,11 +101,14 @@ export function useDeckTelemetryTrails({
                             const pts = remainingPositionsRef.current;
                             return pts.length >= 2 ? pts : [];
                         }, false),
-                        width: 1.8,
+                        width: remainingTokens.width,
                         arcType,
                         material: new Cesium.PolylineDashMaterialProperty({
-                            color: Cesium.Color.fromCssColorString("#fbbf24").withAlpha(0.32),
-                            dashLength: 10,
+                            color: Cesium.Color.fromCssColorString(remainingTokens.color).withAlpha(
+                                remainingTokens.alpha
+                            ),
+                            dashLength: remainingTokens.dashLength,
+                            dashPattern: remainingTokens.dashPattern,
                         }),
                         clampToGround: false,
                     },
@@ -122,8 +130,8 @@ export function useDeckTelemetryTrails({
                             const tipAlt =
                                 !viewer.isDestroyed() &&
                                 viewer.scene.mode === Cesium.SceneMode.SCENE3D
-                                    ? Math.max(2, live.alt)
-                                    : 6.5;
+                                    ? Math.max(2, live.alt) + actualTokens.elevationOffsetM
+                                    : actualTokens.flatHeightM;
                             tip = Cesium.Cartesian3.fromDegrees(
                                 live.lng,
                                 live.lat,
@@ -145,12 +153,16 @@ export function useDeckTelemetryTrails({
                         scratch[base.length] = tip;
                         return scratch.length >= 2 ? scratch : [];
                     }, false),
-                    width: isReplay ? 3.6 : 3.8,
+                    width: isReplay ? actualTokens.width.replay : actualTokens.width.selected,
                     arcType,
                     material: new Cesium.PolylineOutlineMaterialProperty({
-                        color: Cesium.Color.fromCssColorString(trailHex).withAlpha(0.96),
-                        outlineColor: Cesium.Color.fromCssColorString(outlineHex).withAlpha(0.85),
-                        outlineWidth: 1.2,
+                        color: Cesium.Color.fromCssColorString(trailHex).withAlpha(
+                            isReplay ? actualTokens.alpha.replay : actualTokens.alpha.selected
+                        ),
+                        outlineColor: Cesium.Color.fromCssColorString(outlineHex).withAlpha(
+                            actualTokens.outlineAlpha
+                        ),
+                        outlineWidth: actualTokens.outlineWidth,
                     }),
                     clampToGround: false,
                 },
@@ -202,7 +214,10 @@ export function useDeckTelemetryTrails({
                     typeof latest.longitude === "number" &&
                     isValidGeoPoint(latest.latitude, latest.longitude)
                 ) {
-                    const latestAlt = is3D ? Math.max(2, latest.altitude ?? 50) : 6.5;
+                    const latestAlt = is3D
+                        ? Math.max(2, latest.altitude ?? 50) +
+                          ROUTE_STYLE_TOKENS.actual.elevationOffsetM
+                        : ROUTE_STYLE_TOKENS.actual.flatHeightM;
                     latestSampleCartesianRef.current = Cesium.Cartesian3.fromDegrees(
                         latest.longitude,
                         latest.latitude,
@@ -238,7 +253,9 @@ export function useDeckTelemetryTrails({
                     ) {
                         continue;
                     }
-                    const alt = is3D ? Math.max(2, s.altitude ?? 50) : 6.5;
+                    const alt = is3D
+                        ? Math.max(2, s.altitude ?? 50) + ROUTE_STYLE_TOKENS.actual.elevationOffsetM
+                        : ROUTE_STYLE_TOKENS.actual.flatHeightM;
                     if (Number.isFinite(cur.lastKeptLat)) {
                         const distM =
                             Math.hypot(
@@ -269,7 +286,9 @@ export function useDeckTelemetryTrails({
                     ) {
                         continue;
                     }
-                    const alt = is3D ? Math.max(2, s.altitude ?? 50) : 6.5;
+                    const alt = is3D
+                        ? Math.max(2, s.altitude ?? 50) + ROUTE_STYLE_TOKENS.actual.elevationOffsetM
+                        : ROUTE_STYLE_TOKENS.actual.flatHeightM;
                     const isReplayEnd = isReplay && i === commitEnd - 1;
                     if (!isReplayEnd && Number.isFinite(lastLat)) {
                         const distM =

@@ -12,6 +12,7 @@ import {
     LiveTelemetryLayer,
     AdsbLayer,
     ForesightLayer,
+    MapTrajectoryLegend,
     buildFlightColorMap,
     useCesium,
     getCesium,
@@ -41,6 +42,7 @@ interface DashboardTacticalMapProps {
     hubs: Hub[];
     airspaceZones: AirspaceZone[];
     telemetryMap: Record<string, TelemetryRecord>;
+    trailHistoryMap?: Record<string, TelemetryRecord[]>;
 }
 
 type CameraFocusRequest =
@@ -206,12 +208,14 @@ const EMPTY_FLIGHTS: Flight[] = [];
 const EMPTY_HUBS: Hub[] = [];
 const EMPTY_ZONES: AirspaceZone[] = [];
 const EMPTY_TELEMETRY_MAP: Record<string, TelemetryRecord> = {};
+const EMPTY_TRAIL_HISTORY_MAP: Record<string, TelemetryRecord[]> = {};
 
 export function DashboardTacticalMap({
     activeFlights = EMPTY_FLIGHTS,
     hubs = EMPTY_HUBS,
     airspaceZones = EMPTY_ZONES,
     telemetryMap = EMPTY_TELEMETRY_MAP,
+    trailHistoryMap = EMPTY_TRAIL_HISTORY_MAP,
 }: DashboardTacticalMapProps) {
     const t = useTranslations("dashboard");
     const tc = useTranslations("controlCenter");
@@ -394,6 +398,7 @@ export function DashboardTacticalMap({
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.alertsActive }),
             queryClient.invalidateQueries({ queryKey: ["emergency"] }),
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.simulation }),
+            queryClient.invalidateQueries({ queryKey: ["telemetry", "flight"] }),
             queryClient.invalidateQueries({ queryKey: ["intelligence", "foresight"] }),
         ]);
     }, [queryClient]);
@@ -519,6 +524,9 @@ export function DashboardTacticalMap({
             initialLayerType="satellite-hybrid"
             className="w-full h-[520px] sm:h-[580px]"
             hideBottomHud={foresightOpen}
+            legendSlot={
+                filterTraffic ? <MapTrajectoryLegend items={["plan", "flown"]} /> : undefined
+            }
             onEntityClick={handleEntityClick}
             header={
                 <div className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--color-border-subtle)] bg-[var(--color-surface-panel)] z-10">
@@ -762,13 +770,13 @@ export function DashboardTacticalMap({
                     <FlightsLayer
                         flights={activeFlights}
                         hubs={activeHubs}
-                        flightColorMap={flightColorMap}
                         foresightTrackedIds={foresightTrackedIds}
                         showRouteLabels="focused"
                     />
                     <LiveTelemetryLayer
                         flights={activeFlights}
                         telemetryMap={telemetryMap}
+                        trailHistoryMap={trailHistoryMap}
                         flightColorMap={flightColorMap}
                         autoFitInitialBounds={false}
                     />

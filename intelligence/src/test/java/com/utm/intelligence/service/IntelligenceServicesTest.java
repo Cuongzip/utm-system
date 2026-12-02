@@ -510,4 +510,48 @@ class IntelligenceServicesTest {
         assertThat(emPage.items()).hasSize(1);
         assertThat(emPage.items().get(0).incidentNumber()).isEqualTo("EMG-001");
     }
+
+    @Test
+    @DisplayName("ForesightService - heading-aware waypoint extraction advances past corner without predicting backward")
+    void foresightService_afterPassingCornerWaypoint_projectsForwardWithoutReversing() {
+        double crossLat = 10.7705;
+        double crossLon = 106.7205;
+        double destLat = 10.8490;
+        double destLon = 106.7710;
+
+        FlightClientVm cornerFlight = new FlightClientVm(
+                "flt-corner-1", "FL-DEMO-FS1-CORNER", "drn-corner-1", "hub-d1", "hub-td",
+                "active", 100.0, 120.0,
+                new GeoJsonRouteVm("LineString", List.of(
+                        List.of(106.7009, 10.7769, 100.0),
+                        List.of(crossLon, crossLat, 100.0),
+                        List.of(destLon, destLat, 100.0))));
+
+        // Drone just turned northeast ~50m past crossing, positioned slightly inside corner
+        double curLat = 10.77092;
+        double curLon = 106.72045;
+        when(interopClient.getFlights("active", null)).thenReturn(List.of(cornerFlight));
+        when(interopClient.getFlights("diverted", null)).thenReturn(List.of());
+        when(interopClient.getLatestTelemetryByFlight("flt-corner-1")).thenReturn(Optional.of(
+                new TelemetryClientVm("flt-corner-1", "drn-corner-1", curLat, curLon, 100.0, 16.0, 32.0, 0.0)));
+        when(interopClient.getAdsbAircraft()).thenReturn(List.of());
+
+        ForesightTimelineVm timeline = foresightService.predict(120, 10, List.of());
+        assertThat(timeline.frames()).hasSizeGreaterThanOrEqualTo(3);
+
+        var t0 = timeline.frames().get(0).objects().get(0);
+        var t10 = timeline.frames().get(1).objects().get(0);
+        var t20 = timeline.frames().get(2).objects().get(0);
+
+        double distCrossT0 = ForesightService.haversineMeters(t0.lat(), t0.lon(), crossLat, crossLon);
+        double distCrossT10 = ForesightService.haversineMeters(t10.lat(), t10.lon(), crossLat, crossLon);
+        double distCrossT20 = ForesightService.haversineMeters(t20.lat(), t20.lon(), crossLat, crossLon);
+
+        assertThat(distCrossT10).isGreaterThan(distCrossT0);
+        assertThat(distCrossT20).isGreaterThan(distCrossT10);
+
+        double distDestT0 = ForesightService.haversineMeters(t0.lat(), t0.lon(), destLat, destLon);
+        double distDestT20 = ForesightService.haversineMeters(t20.lat(), t20.lon(), destLat, destLon);
+        assertThat(distDestT20).isLessThan(distDestT0);
+    }
 }

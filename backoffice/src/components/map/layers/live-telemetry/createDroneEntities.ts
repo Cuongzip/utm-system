@@ -1,9 +1,17 @@
 import type * as CesiumType from "cesium";
 import type { Entity, EntityCollection, Viewer } from "cesium";
-import type { Flight } from "@/types";
+import type { Flight, TelemetryRecord } from "@/types";
+import { isValidGeoPoint } from "@/utils";
 import { createTacticalLabel } from "../../mapLabels";
+import { ROUTE_STYLE_TOKENS } from "../../mapTokens";
 import { setLiveInterpolatedPosition } from "../../livePositionRegistry";
-import { DEFAULT_INTERP_MS, type DroneTrackState } from "./types";
+import {
+    DEFAULT_INTERP_MS,
+    MAX_TRAIL_POINTS,
+    MIN_TRAIL_STEP_M,
+    type DroneTrackState,
+    type TrailSample,
+} from "./types";
 
 export interface ResolvedDroneVisuals {
     flight: Flight;
@@ -15,6 +23,7 @@ export interface ResolvedDroneVisuals {
     hasAlert: boolean;
     droneColor: string;
     trailColor: string;
+    trailOutlineColor: string;
     labelAccentColor: string;
     iconUri: string;
     iconSize: number;
@@ -24,34 +33,178 @@ export interface ResolvedDroneVisuals {
     showTrail: boolean;
     interpolate: boolean;
     now: number;
+    currentTimestampMs?: number;
+    historyRecords?: TelemetryRecord[];
+    historySignature: string;
+    sceneRevision: number;
+}
+
+function sampleDistanceMeters(a: TrailSample, b: TrailSample): number {
+    return Math.hypot((b.lat - a.lat) * 111320, (b.lng - a.lng) * 111320) + Math.abs(b.alt - a.alt);
+}
+
+// Keep takeoff origin (index 0) and full recent tail intact when capping long tracks.
+export function thinTrailPreservingOrigin(
+    samples: readonly TrailSample[],
+    maxPoints: number = MAX_TRAIL_POINTS
+): TrailSample[] {
+    if (samples.length <= maxPoints) {
+        return samples.slice();
+    }
+    const tailCount = Math.max(1, Math.floor(maxPoints * 0.6));
+    const tailStart = Math.max(1, samples.length - tailCount);
+    const middleBudget = maxPoints - 1 - (samples.length - tailStart);
+
+    const thinned: TrailSample[] = [samples[0]];
+    if (middleBudget > 0 && tailStart > 1) {
+        const middleCount = tailStart - 1;
+        const step = middleCount / middleBudget;
+        for (let i = 0; i < middleBudget; i++) {
+            const srcIdx = 1 + Math.min(middleCount - 1, Math.floor(i * step));
+            thinned.push(samples[srcIdx]);
+        }
+    }
+    for (let i = tailStart; i < samples.length; i++) {
+        thinned.push(samples[i]);
+    }
+    return thinned;
+}
+
+export function buildHydratedTrail(
+    historyRecords: readonly TelemetryRecord[] | undefined,
+    existingTrail: readonly TrailSample[],
+    fallbackSample: TrailSample
+): TrailSample[] {
+    const merged: TrailSample[] = [];
+    let lastHistoryTsMs: number | undefined;
+
+    if (historyRecords && historyRecords.length > 0) {
+        const validSorted = historyRecords
+            .filter((r): r is TelemetryRecord & { latitude: number; longitude: number } =>
+                Boolean(
+                    r &&
+                    typeof r.latitude === "number" &&
+                    typeof r.longitude === "number" &&
+                    isValidGeoPoint(r.latitude, r.longitude)
+                )
+            )
+            .map((r, idx) => {
+                const parsed = r.timestamp ? Date.parse(r.timestamp) : Number.NaN;
+                return {
+                    rec: r,
+                    tsMs: Number.isFinite(parsed) ? parsed : undefined,
+                    idx,
+                };
+            });
+
+        validSorted.sort((a, b) => {
+            if (a.tsMs !== undefined && b.tsMs !== undefined && a.tsMs !== b.tsMs) {
+                return a.tsMs - b.tsMs;
+            }
+            return a.idx - b.idx;
+        });
+
+        for (const item of validSorted) {
+            if (item.tsMs !== undefined) {
+                lastHistoryTsMs =
+                    lastHistoryTsMs === undefined
+                        ? item.tsMs
+                        : Math.max(lastHistoryTsMs, item.tsMs);
+            }
+            const candidate: TrailSample = {
+                lng: item.rec.longitude,
+                lat: item.rec.latitude,
+                alt:
+                    typeof item.rec.altitude === "number" && item.rec.altitude >= 0
+                        ? item.rec.altitude
+                        : fallbackSample.alt,
+                tsMs: item.tsMs,
+            };
+            const prev = merged[merged.length - 1];
+            if (prev && sampleDistanceMeters(prev, candidate) < MIN_TRAIL_STEP_M) {
+                continue;
+            }
+            merged.push(candidate);
+        }
+    }
+
+    for (const liveSample of existingTrail) {
+        if (lastHistoryTsMs !== undefined) {
+            if (liveSample.tsMs !== undefined) {
+                if (liveSample.tsMs <= lastHistoryTsMs) continue;
+            } else if (merged.length > 0) {
+                continue;
+            }
+        }
+        const prev = merged[merged.length - 1];
+        if (prev && sampleDistanceMeters(prev, liveSample) < MIN_TRAIL_STEP_M) {
+            continue;
+        }
+        merged.push(liveSample);
+    }
+
+    if (merged.length === 0) {
+        merged.push(fallbackSample);
+    }
+
+    return thinTrailPreservingOrigin(merged, MAX_TRAIL_POINTS);
+}
+
+export function createTrailMaterial(
+    Cesium: typeof CesiumType,
+    colorHex: string,
+    outlineColorHex: string,
+    selected: boolean
+) {
+    const actual = ROUTE_STYLE_TOKENS.actual;
+    return new Cesium.PolylineOutlineMaterialProperty({
+        color: Cesium.Color.fromCssColorString(colorHex).withAlpha(
+            selected ? actual.alpha.selected : actual.alpha.default
+        ),
+        outlineColor: Cesium.Color.fromCssColorString(outlineColorHex).withAlpha(
+            actual.outlineAlpha
+        ),
+        outlineWidth: actual.outlineWidth,
+    });
 }
 
 export function createTrailEntity(
     Cesium: typeof CesiumType,
+    viewer: Viewer,
     entities: EntityCollection,
     flightId: string,
     stateRef: DroneTrackState,
     colorHex: string,
+    outlineColorHex: string,
     selected: boolean
 ): Entity {
+    const is3D = !viewer.isDestroyed() && viewer.scene.mode === Cesium.SceneMode.SCENE3D;
     return entities.add({
         id: `drone-trail-${flightId}`,
         polyline: {
             positions: new Cesium.CallbackProperty(() => {
                 const pts = stateRef.trail;
+                const render3D =
+                    !viewer.isDestroyed() && viewer.scene.mode === Cesium.SceneMode.SCENE3D;
+                const altOffset = ROUTE_STYLE_TOKENS.actual.elevationOffsetM;
+                const flatAlt = ROUTE_STYLE_TOKENS.actual.flatHeightM;
                 const flat: number[] = [];
                 for (const s of pts) {
-                    flat.push(s.lng, s.lat, s.alt);
+                    flat.push(s.lng, s.lat, render3D ? Math.max(2, s.alt) + altOffset : flatAlt);
                 }
-                flat.push(stateRef.currentLng, stateRef.currentLat, stateRef.currentAlt);
+                flat.push(
+                    stateRef.currentLng,
+                    stateRef.currentLat,
+                    render3D ? Math.max(2, stateRef.currentAlt) + altOffset : flatAlt
+                );
                 return flat.length >= 6 ? Cesium.Cartesian3.fromDegreesArrayHeights(flat) : [];
             }, false),
-            width: selected ? 3.8 : 3.2,
-            material: new Cesium.PolylineOutlineMaterialProperty({
-                color: Cesium.Color.fromCssColorString(colorHex).withAlpha(selected ? 0.98 : 0.94),
-                outlineColor: Cesium.Color.fromCssColorString("#020617").withAlpha(0.78),
-                outlineWidth: 1.2,
-            }),
+            arcType: is3D ? Cesium.ArcType.NONE : Cesium.ArcType.GEODESIC,
+            width: selected
+                ? ROUTE_STYLE_TOKENS.actual.width.selected
+                : ROUTE_STYLE_TOKENS.actual.width.default,
+            material: createTrailMaterial(Cesium, colorHex, outlineColorHex, selected),
+            clampToGround: false,
         },
     });
 }
@@ -72,6 +225,7 @@ export function createDroneTrackEntities(
         hasAlert,
         droneColor,
         trailColor,
+        trailOutlineColor,
         labelAccentColor,
         iconUri,
         iconSize,
@@ -81,6 +235,10 @@ export function createDroneTrackEntities(
         showTrail,
         interpolate,
         now,
+        currentTimestampMs,
+        historyRecords,
+        historySignature,
+        sceneRevision,
     } = visuals;
 
     const initialRenderAlt =
@@ -91,6 +249,13 @@ export function createDroneTrackEntities(
         Cesium.Cartesian3.fromDegrees(droneLng, droneLat, droneAlt),
     ];
 
+    const fallbackSample: TrailSample = {
+        lng: droneLng,
+        lat: droneLat,
+        alt: droneAlt,
+        tsMs: currentTimestampMs,
+    };
+
     const newState: DroneTrackState = {
         flightId: flight.id,
         fromLng: droneLng,
@@ -99,6 +264,7 @@ export function createDroneTrackEntities(
         toLng: droneLng,
         toLat: droneLat,
         toAlt: droneAlt,
+        toTimestampMs: currentTimestampMs,
         currentLng: droneLng,
         currentLat: droneLat,
         currentAlt: droneAlt,
@@ -108,7 +274,7 @@ export function createDroneTrackEntities(
         updatedAtMs: now,
         avgIntervalMs: DEFAULT_INTERP_MS,
         durationMs: interpolate ? DEFAULT_INTERP_MS : 0,
-        trail: showTrail ? [{ lng: droneLng, lat: droneLat, alt: droneAlt }] : [],
+        trail: showTrail ? buildHydratedTrail(historyRecords, [], fallbackSample) : [],
         droneEntity: null as unknown as Entity,
         trailEntity: null,
         tetherEntity: null as unknown as Entity,
@@ -117,6 +283,9 @@ export function createDroneTrackEntities(
         lastIconUri: iconUri,
         lastColor: droneColor,
         lastTrailColor: trailColor,
+        lastTrailOutlineColor: trailOutlineColor,
+        lastHistorySignature: historySignature,
+        lastSceneRevision: sceneRevision,
         lastSelected: isSelected,
         lastMaxDistance: maxDistance,
         lastLabelAccent: labelAccentColor,
@@ -170,7 +339,16 @@ export function createDroneTrackEntities(
     }
 
     const trailEntity = showTrail
-        ? createTrailEntity(Cesium, entities, flight.id, newState, trailColor, isSelected)
+        ? createTrailEntity(
+              Cesium,
+              viewer,
+              entities,
+              flight.id,
+              newState,
+              trailColor,
+              trailOutlineColor,
+              isSelected
+          )
         : null;
 
     const tetherEntity = entities.add({

@@ -7,6 +7,7 @@ import { getCesium } from "../cesiumLoader";
 import { useSceneMorphRevision } from "../useSceneMorphRevision";
 import { WAYPOINT_TYPE, type Waypoint, type Hub } from "@/types";
 import { getHubIconUri, getWaypointIconUri } from "../mapIcons";
+import { ROUTE_STYLE_TOKENS } from "../mapTokens";
 import { createTacticalLabel } from "../mapLabels";
 import { addAltitudeDropLine, addRouteCurtainWall } from "../cesiumOutlineUtils";
 import { raiseMarkerDataSource } from "../cesiumUtils";
@@ -48,7 +49,8 @@ export function MissionLayer({
     arrivalHub,
     defaultAltitude = 120,
 }: MissionLayerProps) {
-    const routeColor = "#06b6d4";
+    const editorTokens = ROUTE_STYLE_TOKENS.editor;
+    const routeColor = editorTokens.color;
     const { viewer, isLoaded } = useCesium();
     const entityIdsRef = useRef<string[]>([]);
     const markerDataSourceRef = useRef<CustomDataSource | null>(null);
@@ -196,11 +198,13 @@ export function MissionLayer({
                     polyline: {
                         positions: routePositions,
                         arcType: routeArcType,
-                        width: 3.6,
+                        width: editorTokens.width,
                         material: new Cesium.PolylineOutlineMaterialProperty({
                             color: Cesium.Color.fromCssColorString(routeColor),
-                            outlineColor: Cesium.Color.fromCssColorString("#071328"),
-                            outlineWidth: 1.2,
+                            outlineColor: Cesium.Color.fromCssColorString(
+                                editorTokens.outlineColor
+                            ),
+                            outlineWidth: editorTokens.outlineWidth,
                         }),
                         clampToGround: false,
                     },
@@ -229,7 +233,9 @@ export function MissionLayer({
                                 arcType: routeArcType,
                                 width: 8,
                                 material: new Cesium.PolylineArrowMaterialProperty(
-                                    Cesium.Color.fromCssColorString("#38bdf8").withAlpha(0.95)
+                                    Cesium.Color.fromCssColorString(
+                                        editorTokens.arrowColor
+                                    ).withAlpha(0.95)
                                 ),
                             },
                         });
@@ -241,7 +247,7 @@ export function MissionLayer({
                     id: "mission-route-curtain",
                     points: routeCoords,
                     colorCss: routeColor,
-                    alpha: 0.12,
+                    alpha: editorTokens.curtainAlpha,
                 });
                 if (curtainId) newEntityIds.push(curtainId);
             }
@@ -431,6 +437,7 @@ export function MissionLayer({
         departureHub,
         arrivalHub,
         defaultAltitude,
+        editorTokens,
         routeColor,
         sceneRevision,
     ]);

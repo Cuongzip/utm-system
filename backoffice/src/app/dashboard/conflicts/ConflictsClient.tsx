@@ -11,6 +11,7 @@ import {
     FlightsLayer,
     AirspaceLayer,
     ConflictsLayer,
+    MapTrajectoryLegend,
 } from "@/components/map";
 import {
     ActiveConflictsList,
@@ -134,6 +135,7 @@ export function ConflictsClient() {
                 <TacticalMapContainer
                     initialLayerType="satellite-hybrid"
                     className="w-full"
+                    legendSlot={<MapTrajectoryLegend items={["plan", "cpa"]} />}
                     onEntityClick={(entityId) => {
                         if (entityId.startsWith("conflict-marker-")) {
                             setSelectedConflictId(entityId.replace("conflict-marker-", ""));

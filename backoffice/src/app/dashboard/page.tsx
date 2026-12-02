@@ -41,7 +41,7 @@ export default function DashboardPage() {
         return allFlights.filter((f) => f.status && ACTIVE_FLIGHT_STATUSES.includes(f.status));
     }, [allFlights]);
 
-    const { telemetryMap, isSocketConnected, activeTelemetryCount } =
+    const { telemetryMap, trailHistoryMap, isSocketConnected, activeTelemetryCount } =
         useLiveTelemetry(activeFlights);
 
     const onlineHubsCount = useMemo(() => {
@@ -115,6 +115,7 @@ export default function DashboardPage() {
                 hubs={hubs}
                 airspaceZones={zones}
                 telemetryMap={telemetryMap}
+                trailHistoryMap={trailHistoryMap}
             />
 
             <div

@@ -11,6 +11,7 @@ import {
     addAltitudeDropLine,
     addRouteCurtainWall,
     raiseMarkerDataSource,
+    ROUTE_STYLE_TOKENS,
 } from "@/components/map";
 import { buildTwoPhaseHubRouteEntries } from "@/components/map/altitude-profile/computeProfileGeometry";
 import { calculateDistance } from "@/utils";
@@ -212,6 +213,7 @@ export function FlightRouteRenderer({
             });
 
             if (routePositions.length >= 2) {
+                const editorTokens = ROUTE_STYLE_TOKENS.editor;
                 const routeArcType = is3D ? Cesium.ArcType.NONE : Cesium.ArcType.GEODESIC;
                 const lineId = "flight-planned-corridor";
                 viewer.entities.add({
@@ -219,11 +221,13 @@ export function FlightRouteRenderer({
                     polyline: {
                         positions: routePositions,
                         arcType: routeArcType,
-                        width: 3.6,
+                        width: editorTokens.width,
                         material: new Cesium.PolylineOutlineMaterialProperty({
-                            color: Cesium.Color.fromCssColorString("#06b6d4"),
-                            outlineColor: Cesium.Color.fromCssColorString("#071328"),
-                            outlineWidth: 1.2,
+                            color: Cesium.Color.fromCssColorString(editorTokens.color),
+                            outlineColor: Cesium.Color.fromCssColorString(
+                                editorTokens.outlineColor
+                            ),
+                            outlineWidth: editorTokens.outlineWidth,
                         }),
                         clampToGround: false,
                     },
@@ -253,7 +257,9 @@ export function FlightRouteRenderer({
                                 arcType: routeArcType,
                                 width: 8,
                                 material: new Cesium.PolylineArrowMaterialProperty(
-                                    Cesium.Color.fromCssColorString("#38bdf8").withAlpha(0.95)
+                                    Cesium.Color.fromCssColorString(
+                                        editorTokens.arrowColor
+                                    ).withAlpha(0.95)
                                 ),
                             },
                         });
@@ -264,8 +270,8 @@ export function FlightRouteRenderer({
                 const curtainId = addRouteCurtainWall(Cesium, viewer, {
                     id: "flight-planned-curtain",
                     points: routeCoordList,
-                    colorCss: "#06b6d4",
-                    alpha: 0.12,
+                    colorCss: editorTokens.color,
+                    alpha: editorTokens.curtainAlpha,
                 });
                 if (curtainId) newEntityIds.push(curtainId);
             }

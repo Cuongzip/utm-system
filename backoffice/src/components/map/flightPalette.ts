@@ -7,7 +7,7 @@ export interface FlightColorPair {
 
 export const FLIGHT_IDENTITY_PALETTE: readonly FlightColorPair[] = [
     { base: "#22d3ee", trail: "#67e8f9" },
-    { base: "#c084fc", trail: "#e9d5ff" },
+    { base: "#d8b4fe", trail: "#f3e8ff" },
     { base: "#fb923c", trail: "#fed7aa" },
     { base: "#60a5fa", trail: "#bfdbfe" },
     { base: "#f472b6", trail: "#fbcfe8" },

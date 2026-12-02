@@ -4,9 +4,8 @@ import { memo, useEffect, useRef } from "react";
 import { useCesium } from "../CesiumContext";
 import { getCesium } from "../cesiumLoader";
 import { useSceneMorphRevision } from "../useSceneMorphRevision";
-import { ACTIVE_FLIGHT_STATUSES, DEFAULT_FLIGHT_STATUS, type Flight, type Hub } from "@/types";
-import { MAP_TOKENS } from "../mapTokens";
-import { resolveFlightColor, type FlightColorPair } from "../flightPalette";
+import { ACTIVE_FLIGHT_STATUSES, type Flight, type Hub } from "@/types";
+import { ROUTE_STYLE_TOKENS } from "../mapTokens";
 import { createTacticalLabel } from "../mapLabels";
 import { fitCameraToBounds } from "../cesiumUtils";
 import { addRouteCurtainWall } from "../cesiumOutlineUtils";
@@ -26,7 +25,6 @@ interface FlightsLayerProps {
     flights: Flight[];
     selectedFlightId?: string | null;
     highlightedFlightIds?: ReadonlySet<string>;
-    flightColorMap?: ReadonlyMap<string, FlightColorPair>;
     foresightTrackedIds?: ReadonlySet<string>;
     dimUnselected?: boolean;
     showRouteLabels?: RouteLabelVisibility;
@@ -35,15 +33,12 @@ interface FlightsLayerProps {
     activeOnly?: boolean;
 }
 
-const STATUS_COLOR_MAP: Record<string, string> = MAP_TOKENS.colors.flightStatus;
-
 const EMPTY_FLIGHTS: Flight[] = [];
 
 export const FlightsLayer = memo(function FlightsLayer({
     flights = EMPTY_FLIGHTS,
     selectedFlightId,
     highlightedFlightIds,
-    flightColorMap,
     foresightTrackedIds,
     dimUnselected = false,
     showRouteLabels = "all",
@@ -198,12 +193,6 @@ export const FlightsLayer = memo(function FlightsLayer({
                     selectedCoords = coordinates;
                 }
 
-                const normalizedStatus = (flight.status ?? DEFAULT_FLIGHT_STATUS)
-                    .toLowerCase()
-                    .replace(/[\s-]+/g, "_");
-                const statusColor = STATUS_COLOR_MAP[normalizedStatus] || "#00a3bf";
-                const identityColor = resolveFlightColor(flightColorMap, flight.id)?.base;
-                const baseRouteColor = identityColor ?? statusColor;
                 const isForesightTracked = Boolean(foresightTrackedIds?.has(flight.id));
                 const defaultAlt = flight.cruisingAltitudeM ?? 120;
 
@@ -247,58 +236,40 @@ export const FlightsLayer = memo(function FlightsLayer({
 
                 const isDimmed = dimUnselected && hasActiveFocus && !isFocused;
                 const isReference = routeStyle === "reference";
-                const activeHex =
-                    isForesightTracked && !isSelected
-                        ? "#94a3b8"
-                        : isReference
-                          ? "#38bdf8"
-                          : isFocused
-                            ? (identityColor ?? "#00e5ff")
-                            : baseRouteColor;
+                const planned = ROUTE_STYLE_TOKENS.planned;
+                const activeHex = planned.color;
                 const routeArcType = is3D ? Cesium.ArcType.NONE : Cesium.ArcType.GEODESIC;
 
+                const routeWidth = isDimmed
+                    ? planned.width.dimmed
+                    : isReference
+                      ? planned.width.default
+                      : isSelected
+                        ? planned.width.selected
+                        : isConflictHighlighted
+                          ? planned.width.highlighted
+                          : isForesightTracked
+                            ? planned.width.foresight
+                            : planned.width.default;
+
+                const routeAlpha = isDimmed
+                    ? planned.alpha.dimmed
+                    : isReference
+                      ? planned.alpha.default
+                      : isSelected
+                        ? planned.alpha.selected
+                        : isConflictHighlighted
+                          ? planned.alpha.highlighted
+                          : isForesightTracked
+                            ? planned.alpha.foresight
+                            : planned.alpha.default;
+
                 const routeEntityId = `flight-route-${flight.id}`;
-                const polylineMaterial =
-                    isForesightTracked && !isSelected
-                        ? Cesium.Color.fromCssColorString("#94a3b8").withAlpha(0.2)
-                        : isReference
-                          ? new Cesium.PolylineDashMaterialProperty({
-                                color: Cesium.Color.fromCssColorString("#38bdf8").withAlpha(0.65),
-                                dashLength: 14,
-                            })
-                          : isFocused
-                            ? new Cesium.PolylineOutlineMaterialProperty({
-                                  color: Cesium.Color.fromCssColorString(activeHex),
-                                  outlineColor:
-                                      Cesium.Color.fromCssColorString("#071328").withAlpha(0.85),
-                                  outlineWidth: 1.5,
-                              })
-                            : isDimmed
-                              ? Cesium.Color.fromAlpha(
-                                    Cesium.Color.fromCssColorString(baseRouteColor),
-                                    0.28
-                                )
-                              : identityColor
-                                ? new Cesium.PolylineOutlineMaterialProperty({
-                                      color: Cesium.Color.fromCssColorString(
-                                          baseRouteColor
-                                      ).withAlpha(0.45),
-                                      outlineColor:
-                                          Cesium.Color.fromCssColorString("#071328").withAlpha(
-                                              0.45
-                                          ),
-                                      outlineWidth: 0.8,
-                                  })
-                                : new Cesium.PolylineOutlineMaterialProperty({
-                                      color: Cesium.Color.fromCssColorString(
-                                          baseRouteColor
-                                      ).withAlpha(0.92),
-                                      outlineColor:
-                                          Cesium.Color.fromCssColorString("#071328").withAlpha(
-                                              0.65
-                                          ),
-                                      outlineWidth: 1,
-                                  });
+                const polylineMaterial = new Cesium.PolylineDashMaterialProperty({
+                    color: Cesium.Color.fromCssColorString(activeHex).withAlpha(routeAlpha),
+                    dashLength: planned.dashLength,
+                    dashPattern: planned.dashPattern,
+                });
 
                 viewer.entities.add({
                     id: routeEntityId,
@@ -306,25 +277,14 @@ export const FlightsLayer = memo(function FlightsLayer({
                     polyline: {
                         positions: cartesianPositions,
                         arcType: routeArcType,
-                        width:
-                            isForesightTracked && !isSelected
-                                ? 1.2
-                                : isReference
-                                  ? 2.2
-                                  : isSelected
-                                    ? 4.2
-                                    : isConflictHighlighted
-                                      ? 3.6
-                                      : isDimmed || identityColor
-                                        ? 2.0
-                                        : 3.0,
+                        width: routeWidth,
                         material: polylineMaterial,
                         clampToGround: false,
                     },
                 });
                 newEntityIds.push(routeEntityId);
 
-                if (!isDimmed && !(isForesightTracked && !isSelected)) {
+                if (!isDimmed) {
                     const horizontalLegs = parsedPoints
                         .slice(0, -1)
                         .map((p, idx) => ({ pStart: p, pEnd: parsedPoints[idx + 1] }))
@@ -345,17 +305,27 @@ export const FlightsLayer = memo(function FlightsLayer({
                             pStart.lat + (pEnd.lat - pStart.lat) * 0.62,
                             is3D ? pStart.alt + (pEnd.alt - pStart.alt) * 0.62 + 0.5 : 6
                         );
+                        const arrowWidth =
+                            isFocused && !isReference
+                                ? planned.arrowWidth.selected
+                                : isForesightTracked
+                                  ? planned.arrowWidth.foresight
+                                  : planned.arrowWidth.default;
+                        const arrowAlpha =
+                            isFocused && !isReference
+                                ? planned.arrowAlpha.selected
+                                : isForesightTracked
+                                  ? planned.arrowAlpha.foresight
+                                  : planned.arrowAlpha.default;
                         const arrowId = `flight-heading-${flight.id}`;
                         viewer.entities.add({
                             id: arrowId,
                             polyline: {
                                 positions: [arrowFrom, arrowTo],
                                 arcType: routeArcType,
-                                width: isReference ? 7 : isFocused ? 9 : 8,
+                                width: arrowWidth,
                                 material: new Cesium.PolylineArrowMaterialProperty(
-                                    Cesium.Color.fromCssColorString(activeHex).withAlpha(
-                                        isReference ? 0.68 : isFocused ? 0.96 : 0.85
-                                    )
+                                    Cesium.Color.fromCssColorString(activeHex).withAlpha(arrowAlpha)
                                 ),
                             },
                         });
@@ -368,7 +338,7 @@ export const FlightsLayer = memo(function FlightsLayer({
                         id: `flight-curtain-${flight.id}`,
                         points: parsedPoints,
                         colorCss: activeHex,
-                        alpha: isReference ? 0.05 : 0.1,
+                        alpha: planned.curtainAlpha,
                     });
                     if (curtainId) newEntityIds.push(curtainId);
                 }
@@ -448,7 +418,6 @@ export const FlightsLayer = memo(function FlightsLayer({
         flights,
         selectedFlightId,
         highlightedFlightIds,
-        flightColorMap,
         foresightTrackedIds,
         dimUnselected,
         showRouteLabels,

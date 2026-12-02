@@ -5,6 +5,7 @@ import type { CustomDataSource } from "cesium";
 import type { Flight, TelemetryRecord } from "@/types";
 import { useCesium } from "../CesiumContext";
 import { getCesium } from "../cesiumLoader";
+import { useSceneMorphRevision } from "../useSceneMorphRevision";
 import { fitCameraToBounds, LIVE_TELEMETRY_DATASOURCE_NAME } from "../cesiumUtils";
 import { deleteLiveInterpolatedPosition } from "../livePositionRegistry";
 import type { FlightColorPair } from "../flightPalette";
@@ -15,6 +16,7 @@ import type { DroneTrackState } from "./live-telemetry/types";
 interface LiveTelemetryLayerProps {
     flights: Flight[];
     telemetryMap: Record<string, TelemetryRecord>;
+    trailHistoryMap?: Record<string, TelemetryRecord[]>;
     selectedFlightId?: string | null;
     flightColorMap?: ReadonlyMap<string, FlightColorPair>;
     autoFollowSelected?: boolean;
@@ -26,10 +28,12 @@ interface LiveTelemetryLayerProps {
 
 const EMPTY_FLIGHTS: Flight[] = [];
 const EMPTY_TELEMETRY_MAP: Record<string, TelemetryRecord> = {};
+const EMPTY_TRAIL_HISTORY_MAP: Record<string, TelemetryRecord[]> = {};
 
 export const LiveTelemetryLayer = memo(function LiveTelemetryLayer({
     flights = EMPTY_FLIGHTS,
     telemetryMap = EMPTY_TELEMETRY_MAP,
+    trailHistoryMap = EMPTY_TRAIL_HISTORY_MAP,
     selectedFlightId,
     flightColorMap,
     autoFollowSelected = true,
@@ -44,6 +48,7 @@ export const LiveTelemetryLayer = memo(function LiveTelemetryLayer({
     const cesiumRef = useRef<typeof import("cesium") | null>(null);
     const anyInterpolatingRef = useRef(false);
     const lastCameraFocusRef = useRef<string | null>(null);
+    const sceneRevision = useSceneMorphRevision(viewer, isLoaded);
 
     useEffect(() => {
         if (!viewer || !isLoaded || viewer.isDestroyed()) return;
@@ -124,11 +129,13 @@ export const LiveTelemetryLayer = memo(function LiveTelemetryLayer({
                 tracksMap: tracksRef.current,
                 flights,
                 telemetryMap,
+                trailHistoryMap,
                 selectedFlightId,
                 flightColorMap,
                 showTrail,
                 interpolate,
                 variant,
+                sceneRevision,
                 anyInterpolatingRef,
             });
 
@@ -168,6 +175,7 @@ export const LiveTelemetryLayer = memo(function LiveTelemetryLayer({
         isLoaded,
         flights,
         telemetryMap,
+        trailHistoryMap,
         selectedFlightId,
         flightColorMap,
         autoFollowSelected,
@@ -175,6 +183,7 @@ export const LiveTelemetryLayer = memo(function LiveTelemetryLayer({
         showTrail,
         interpolate,
         variant,
+        sceneRevision,
     ]);
 
     return null;

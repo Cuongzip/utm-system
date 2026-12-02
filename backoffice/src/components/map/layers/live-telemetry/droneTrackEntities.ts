@@ -3,6 +3,7 @@ import type { EntityCollection, Viewer } from "cesium";
 import type { Flight, TelemetryRecord } from "@/types";
 import { formatSpeed, isValidGeoPoint } from "@/utils";
 import { getDroneIconUri, type DroneIconVariant } from "../../mapIcons";
+import { ROUTE_STYLE_TOKENS } from "../../mapTokens";
 import { resolveFlightColor, type FlightColorPair } from "../../flightPalette";
 import { deleteLiveInterpolatedPosition } from "../../livePositionRegistry";
 import { createDroneTrackEntities, type ResolvedDroneVisuals } from "./createDroneEntities";
@@ -16,17 +17,26 @@ interface ReconcileDroneTracksParams {
     tracksMap: Map<string, DroneTrackState>;
     flights: Flight[];
     telemetryMap: Record<string, TelemetryRecord>;
+    trailHistoryMap?: Record<string, TelemetryRecord[]>;
     selectedFlightId?: string | null;
     flightColorMap?: ReadonlyMap<string, FlightColorPair>;
     showTrail: boolean;
     interpolate: boolean;
     variant: "live" | "replay";
+    sceneRevision: number;
     anyInterpolatingRef: { current: boolean };
 }
 
 interface ReconcileDroneTracksResult {
     allPoints: Array<{ lng: number; lat: number }>;
     focusedDronePos: { lng: number; lat: number; alt: number } | null;
+}
+
+function buildHistorySignature(records?: readonly TelemetryRecord[]): string {
+    if (!records || records.length === 0) return "";
+    const first = records[0];
+    const last = records[records.length - 1];
+    return `${records.length}:${first?.id ?? first?.timestamp ?? ""}:${last?.id ?? last?.timestamp ?? ""}`;
 }
 
 export function reconcileDroneTracks({
@@ -36,11 +46,13 @@ export function reconcileDroneTracks({
     tracksMap,
     flights,
     telemetryMap,
+    trailHistoryMap,
     selectedFlightId,
     flightColorMap,
     showTrail,
     interpolate,
     variant,
+    sceneRevision,
     anyInterpolatingRef,
 }: ReconcileDroneTracksParams): ReconcileDroneTracksResult {
     const now = performance.now();
@@ -85,6 +97,8 @@ export function reconcileDroneTracks({
                 ? telemetry.altitude
                 : 120;
         const droneHeading = telemetry.heading ?? 0;
+        const parsedTs = telemetry.timestamp ? Date.parse(telemetry.timestamp) : Number.NaN;
+        const currentTimestampMs = Number.isFinite(parsedTs) ? parsedTs : undefined;
 
         allPoints.push({ lng: droneLng, lat: droneLat });
         if (isSelected) {
@@ -107,17 +121,22 @@ export function reconcileDroneTracks({
                 : "live";
         const paletteEntry = resolveFlightColor(flightColorMap, flight.id);
         const droneColor = hasAlert
-            ? "#ef4444"
+            ? ROUTE_STYLE_TOKENS.actual.alertColor
             : isReplayVariant
-              ? "#f59e0b"
+              ? ROUTE_STYLE_TOKENS.actual.replayColor
               : isSelected
                 ? (paletteEntry?.base ?? "#00e5ff")
-                : (paletteEntry?.base ?? "#10b981");
+                : (paletteEntry?.base ?? ROUTE_STYLE_TOKENS.actual.liveColor);
         const trailColor = hasAlert
-            ? "#fca5a5"
+            ? ROUTE_STYLE_TOKENS.actual.alertColor
             : isReplayVariant
-              ? "#fbbf24"
-              : (paletteEntry?.trail ?? droneColor);
+              ? ROUTE_STYLE_TOKENS.actual.replayColor
+              : ROUTE_STYLE_TOKENS.actual.liveColor;
+        const trailOutlineColor = hasAlert
+            ? ROUTE_STYLE_TOKENS.actual.alertOutlineColor
+            : isReplayVariant
+              ? ROUTE_STYLE_TOKENS.actual.replayOutlineColor
+              : ROUTE_STYLE_TOKENS.actual.liveOutlineColor;
         const outlineColor = hasAlert
             ? "#fca5a5"
             : isReplayVariant
@@ -142,6 +161,9 @@ export function reconcileDroneTracks({
             ? `${flight.flightNumber || "DRONE"} • ${Math.round(droneAlt)}m • ${formatSpeed(telemetry.speed)}`
             : `${flight.flightNumber || "DRONE"} • ${Math.round(droneAlt)}m${clusterSuffix}`;
 
+        const historyRecords = trailHistoryMap?.[flight.id];
+        const historySignature = buildHistorySignature(historyRecords);
+
         const visuals: ResolvedDroneVisuals = {
             flight,
             droneLng,
@@ -152,6 +174,7 @@ export function reconcileDroneTracks({
             hasAlert,
             droneColor,
             trailColor,
+            trailOutlineColor,
             labelAccentColor,
             iconUri,
             iconSize,
@@ -161,13 +184,17 @@ export function reconcileDroneTracks({
             showTrail,
             interpolate,
             now,
+            currentTimestampMs,
+            historyRecords,
+            historySignature,
+            sceneRevision,
         };
 
         const state = tracksMap.get(flight.id);
         if (!state) {
             tracksMap.set(flight.id, createDroneTrackEntities(Cesium, viewer, entities, visuals));
         } else {
-            updateDroneTrackEntities(Cesium, entities, state, visuals, anyInterpolatingRef);
+            updateDroneTrackEntities(Cesium, viewer, entities, state, visuals, anyInterpolatingRef);
         }
     }
 

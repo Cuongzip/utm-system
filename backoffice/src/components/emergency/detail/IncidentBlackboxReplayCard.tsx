@@ -14,7 +14,7 @@ import {
     MapPin,
 } from "lucide-react";
 import { ChamferCard, ChamferButton, CustomSelect, EmptyState, KpiStrip } from "@/components/ui";
-import { TacticalMapContainer, IncidentReplayLayer } from "@/components/map";
+import { TacticalMapContainer, IncidentReplayLayer, MapTrajectoryLegend } from "@/components/map";
 import { formatTime, formatSpeed } from "@/utils";
 import type { BlackboxEntryVm, EmergencyIncidentVm } from "@/types";
 
@@ -102,6 +102,7 @@ export function IncidentBlackboxReplayCard({
                             <TacticalMapContainer
                                 initialLayerType="satellite-hybrid"
                                 onFullscreenChange={setIsMapFullscreen}
+                                legendSlot={<MapTrajectoryLegend items={["actual"]} />}
                             >
                                 <IncidentReplayLayer
                                     incidentLat={incident.latitude}

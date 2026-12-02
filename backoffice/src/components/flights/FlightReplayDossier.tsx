@@ -12,6 +12,7 @@ import {
     HubsLayer,
     LiveTelemetryLayer,
     AdsbLayer,
+    MapTrajectoryLegend,
 } from "@/components/map";
 import { PreFlightBriefingModal } from "./PreFlightBriefingModal";
 import { FlightDeckMapOverlay } from "./FlightDeckMapOverlay";
@@ -41,7 +42,6 @@ export function FlightReplayDossier({
     const router = useRouter();
     const t = useTranslations("flights");
     const td = useTranslations("flights.deck");
-    const tMap = useTranslations("map");
     const tCommon = useTranslations("common");
 
     const [activeTab, setActiveTab] = useState<ReplaySidebarTab>("telemetry");
@@ -156,31 +156,13 @@ export function FlightReplayDossier({
                                 />
                             }
                             legendSlot={
-                                <>
-                                    <span className="inline-flex items-center gap-1.5">
-                                        <span
-                                            aria-hidden="true"
-                                            className="w-4 border-t-2 border-dashed border-sky-400"
-                                        />
-                                        <span>{tMap("legendPlan")}</span>
-                                    </span>
-                                    <span className="inline-flex items-center gap-1.5">
-                                        <span
-                                            aria-hidden="true"
-                                            className="w-4 h-[2.5px] rounded-full bg-amber-500"
-                                        />
-                                        <span>{tMap("legendActual")}</span>
-                                    </span>
-                                    {totalFrames > 1 && cursorIndex < totalFrames - 1 && (
-                                        <span className="inline-flex items-center gap-1.5 text-slate-400">
-                                            <span
-                                                aria-hidden="true"
-                                                className="w-4 border-t-2 border-dotted border-amber-400/60"
-                                            />
-                                            <span>{tMap("legendRemaining")}</span>
-                                        </span>
-                                    )}
-                                </>
+                                <MapTrajectoryLegend
+                                    items={
+                                        totalFrames > 1 && cursorIndex < totalFrames - 1
+                                            ? ["plan", "actual", "remaining"]
+                                            : ["plan", "actual"]
+                                    }
+                                />
                             }
                             footer={
                                 <ReplayScrubberFooter

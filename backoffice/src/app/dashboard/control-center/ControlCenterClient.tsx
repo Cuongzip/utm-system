@@ -16,6 +16,7 @@ import {
     LiveTelemetryLayer,
     FlightsLayer,
     AdsbLayer,
+    MapTrajectoryLegend,
     TacticalMapContainer,
     useCesium,
     fitCameraToBounds,
@@ -137,7 +138,7 @@ export function ControlCenterClient() {
             : flights[0].id;
     }, [flights, rawSelectedFlightId]);
 
-    const { telemetryMap } = useLiveTelemetry(flights);
+    const { telemetryMap, trailHistoryMap } = useLiveTelemetry(flights);
 
     const selectedFlight = flights.find((f) => f.id === selectedFlightId) ?? null;
     const isSelectedAirborne = Boolean(
@@ -160,6 +161,7 @@ export function ControlCenterClient() {
                     <TacticalMapContainer
                         initialLayerType="satellite-hybrid"
                         className="w-full"
+                        legendSlot={<MapTrajectoryLegend items={["plan", "live"]} />}
                         header={
                             <div className="px-4 py-2 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--color-border-subtle)] bg-[var(--color-surface-panel)] z-10">
                                 <span className="text-xs font-bold font-mono tracking-wider text-[var(--color-text-primary)] uppercase">
@@ -261,6 +263,7 @@ export function ControlCenterClient() {
                         <LiveTelemetryLayer
                             flights={airborneFlights}
                             telemetryMap={telemetryMap}
+                            trailHistoryMap={trailHistoryMap}
                             selectedFlightId={selectedFlightId}
                             autoFollowSelected={false}
                             autoFitInitialBounds={false}

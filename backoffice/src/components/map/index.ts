@@ -18,6 +18,7 @@ export * from "./TacticalMapContainer";
 export * from "./mapIcons";
 export * from "./mapLabels";
 export * from "./mapTokens";
+export * from "./MapTrajectoryLegend";
 export * from "./flightPalette";
 export * from "./livePositionRegistry";
 export * from "./cesiumUtils";
