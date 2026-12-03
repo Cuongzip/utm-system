@@ -1,7 +1,6 @@
 package com.utm.mission.repository;
 
 import com.utm.mission.model.MissionExecution;
-import com.utm.mission.model.enumeration.ExecutionStatus;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
@@ -16,8 +15,6 @@ import java.util.Optional;
 public interface MissionExecutionRepository extends JpaRepository<MissionExecution, String> {
 
     List<MissionExecution> findByMissionIdOrderByStartedAtDesc(String missionId);
-
-    Optional<MissionExecution> findFirstByMissionIdAndStatus(String missionId, ExecutionStatus status);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT e FROM MissionExecution e WHERE e.id = :id")

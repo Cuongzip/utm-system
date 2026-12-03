@@ -26,6 +26,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 @Service
 @RequiredArgsConstructor
@@ -34,6 +35,8 @@ public class TelemetryServiceImpl implements TelemetryService {
 
     private static final int MAX_TRACK_RECORDS = 5000;
     private static final long ACTIVE_WINDOW_MINUTES = 5L;
+    private static final int MAX_LATEST_CACHE_ENTRIES = 2000;
+    private static final long CACHE_STALE_MINUTES = 30L;
 
     private final TelemetryRecordRepository telemetryRecordRepository;
     private final TelemetryMapper telemetryMapper;
@@ -42,6 +45,7 @@ public class TelemetryServiceImpl implements TelemetryService {
 
     private final Map<String, TelemetryRecordVm> latestByDroneCache = new ConcurrentHashMap<>();
     private final Map<String, TelemetryRecordVm> latestByFlightCache = new ConcurrentHashMap<>();
+    private final AtomicBoolean activeCacheHydrated = new AtomicBoolean(false);
 
     @Value("${utm.kafka.topic.telemetry-ingest:utm.telemetry.ingest}")
     private String telemetryTopic;
@@ -78,13 +82,8 @@ public class TelemetryServiceImpl implements TelemetryService {
     @Transactional(readOnly = true)
     public List<TelemetryRecordVm> getActiveTelemetry() {
         ZonedDateTime cutoff = ZonedDateTime.now().minusMinutes(ACTIVE_WINDOW_MINUTES);
-        if (!latestByDroneCache.isEmpty()) {
-            List<TelemetryRecordVm> activeCached = latestByDroneCache.values().stream()
-                    .filter(vm -> vm != null && (vm.timestamp() == null || !vm.timestamp().isBefore(cutoff)))
-                    .sorted(Comparator.comparing(
-                            TelemetryRecordVm::timestamp,
-                            Comparator.nullsLast(Comparator.reverseOrder())))
-                    .toList();
+        if (activeCacheHydrated.get() && !latestByDroneCache.isEmpty()) {
+            List<TelemetryRecordVm> activeCached = filterActiveCached(cutoff);
             if (!activeCached.isEmpty()) {
                 return activeCached;
             }
@@ -92,25 +91,33 @@ public class TelemetryServiceImpl implements TelemetryService {
 
         List<TelemetryRecord> recentRecords = telemetryRecordRepository
                 .findByRecordedAtGreaterThanEqualOrderByRecordedAtDesc(cutoff, PageRequest.of(0, MAX_TRACK_RECORDS));
-        if (recentRecords == null || recentRecords.isEmpty()) {
-            return List.of();
-        }
+        if (recentRecords != null && !recentRecords.isEmpty()) {
+            Map<String, TelemetryRecord> latestPerDrone = new LinkedHashMap<>();
+            for (TelemetryRecord record : recentRecords) {
+                if (record != null && record.getDroneId() != null && !record.getDroneId().isBlank()) {
+                    latestPerDrone.putIfAbsent(record.getDroneId(), record);
+                }
+            }
 
-        Map<String, TelemetryRecord> latestPerDrone = new LinkedHashMap<>();
-        for (TelemetryRecord record : recentRecords) {
-            if (record != null && record.getDroneId() != null && !record.getDroneId().isBlank()) {
-                latestPerDrone.putIfAbsent(record.getDroneId(), record);
+            List<TelemetryRecordVm> vms = telemetryMapper.toVmList(new ArrayList<>(latestPerDrone.values()));
+            if (vms != null) {
+                for (TelemetryRecordVm vm : vms) {
+                    cacheLatestIfNewer(vm);
+                }
             }
         }
 
-        List<TelemetryRecordVm> vms = telemetryMapper.toVmList(new ArrayList<>(latestPerDrone.values()));
-        if (vms != null) {
-            for (TelemetryRecordVm vm : vms) {
-                cacheLatest(vm);
-            }
-            return vms;
-        }
-        return List.of();
+        activeCacheHydrated.set(true);
+        return filterActiveCached(cutoff);
+    }
+
+    private List<TelemetryRecordVm> filterActiveCached(ZonedDateTime cutoff) {
+        return latestByDroneCache.values().stream()
+                .filter(vm -> vm != null && (vm.timestamp() == null || !vm.timestamp().isBefore(cutoff)))
+                .sorted(Comparator.comparing(
+                        TelemetryRecordVm::timestamp,
+                        Comparator.nullsLast(Comparator.reverseOrder())))
+                .toList();
     }
 
     private TelemetryRecord prepareEntity(TelemetryIngestVm ingestVm) {
@@ -152,12 +159,56 @@ public class TelemetryServiceImpl implements TelemetryService {
         if (vm == null) {
             return;
         }
+        ZonedDateTime staleCutoff = ZonedDateTime.now().minusMinutes(CACHE_STALE_MINUTES);
         if (vm.droneId() != null && !vm.droneId().isBlank()) {
+            pruneCacheIfOversized(latestByDroneCache, staleCutoff);
             latestByDroneCache.put(vm.droneId(), vm);
         }
         if (vm.flightId() != null && !vm.flightId().isBlank()) {
+            pruneCacheIfOversized(latestByFlightCache, staleCutoff);
             latestByFlightCache.put(vm.flightId(), vm);
         }
+    }
+
+    private void cacheLatestIfNewer(TelemetryRecordVm vm) {
+        if (vm == null) {
+            return;
+        }
+        ZonedDateTime staleCutoff = ZonedDateTime.now().minusMinutes(CACHE_STALE_MINUTES);
+        if (vm.droneId() != null && !vm.droneId().isBlank()) {
+            pruneCacheIfOversized(latestByDroneCache, staleCutoff);
+            latestByDroneCache.merge(vm.droneId(), vm, TelemetryServiceImpl::pickNewerRecord);
+        }
+        if (vm.flightId() != null && !vm.flightId().isBlank()) {
+            pruneCacheIfOversized(latestByFlightCache, staleCutoff);
+            latestByFlightCache.merge(vm.flightId(), vm, TelemetryServiceImpl::pickNewerRecord);
+        }
+    }
+
+    private static TelemetryRecordVm pickNewerRecord(TelemetryRecordVm existing, TelemetryRecordVm candidate) {
+        if (existing == null) {
+            return candidate;
+        }
+        if (candidate == null) {
+            return existing;
+        }
+        if (existing.timestamp() == null) {
+            return candidate;
+        }
+        if (candidate.timestamp() == null) {
+            return existing;
+        }
+        return candidate.timestamp().isAfter(existing.timestamp()) ? candidate : existing;
+    }
+
+    private static void pruneCacheIfOversized(Map<String, TelemetryRecordVm> cache, ZonedDateTime staleCutoff) {
+        if (cache.size() <= MAX_LATEST_CACHE_ENTRIES) {
+            return;
+        }
+        cache.entrySet().removeIf(entry -> {
+            TelemetryRecordVm val = entry.getValue();
+            return val == null || (val.timestamp() != null && val.timestamp().isBefore(staleCutoff));
+        });
     }
 
     private void publishTelemetryToKafka(TelemetryRecordVm vm) {

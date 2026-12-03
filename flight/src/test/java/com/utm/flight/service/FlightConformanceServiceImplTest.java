@@ -1,6 +1,5 @@
 package com.utm.flight.service;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.utm.commonlibrary.exception.NotFoundException;
 import com.utm.flight.mapper.FlightConformanceMapper;
 import com.utm.flight.model.Flight;
@@ -21,7 +20,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
-import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.ZonedDateTime;
@@ -58,9 +56,6 @@ class FlightConformanceServiceImplTest {
 
     @Mock
     private FlightConformanceMapper conformanceMapper;
-
-    @Spy
-    private ObjectMapper objectMapper = new ObjectMapper();
 
     @InjectMocks
     private FlightConformanceServiceImpl conformanceService;
@@ -352,6 +347,24 @@ class FlightConformanceServiceImplTest {
         conformanceService.checkActiveFlightsConformance();
 
         verify(telemetryClientService).getLatestFlightTelemetry(FLIGHT_ID);
+        verify(conformanceRepository).save(testConformance);
+    }
+
+    @Test
+    @DisplayName("checkActiveFlightsConformance - uses batch active telemetry map without per-flight HTTP fallback when present")
+    void checkActiveFlightsConformance_whenBatchActiveTelemetryPresent_skipsPerFlightCalls() {
+        TelemetryBriefVm batchTelemetry = new TelemetryBriefVm(
+                10.7769, 106.7009, 100.0, 15.0, 45.0, 85.0, ZonedDateTime.now());
+        when(flightRepository.findByStatus(FlightStatus.ACTIVE)).thenReturn(List.of(testFlight));
+        when(flightRepository.findByStatus(FlightStatus.DIVERTED)).thenReturn(List.of());
+        when(telemetryClientService.getActiveTelemetryByFlight()).thenReturn(java.util.Map.of(FLIGHT_ID, batchTelemetry));
+        when(conformanceRepository.findByFlightId(FLIGHT_ID)).thenReturn(Optional.of(testConformance));
+        when(conformanceRepository.save(testConformance)).thenReturn(testConformance);
+
+        conformanceService.checkActiveFlightsConformance();
+
+        verify(telemetryClientService).getActiveTelemetryByFlight();
+        verify(telemetryClientService, never()).getLatestFlightTelemetry(FLIGHT_ID);
         verify(conformanceRepository).save(testConformance);
     }
 

@@ -336,8 +336,14 @@ class TelemetryServiceImplTest {
     class GetActiveTelemetryTests {
 
         @Test
-        @DisplayName("Should return active snapshots directly from cache when cache is warm")
+        @DisplayName("Should return active snapshots directly from cache once active cache is hydrated")
         void getActiveTelemetry_warmCache_returnsCachedSnapshotsWithoutDbQuery() {
+            when(telemetryRecordRepository.findByRecordedAtGreaterThanEqualOrderByRecordedAtDesc(
+                    any(ZonedDateTime.class), eq(PageRequest.of(0, 5000))))
+                    .thenReturn(List.of());
+
+            telemetryService.getActiveTelemetry();
+
             TelemetryIngestVm ingestVm = new TelemetryIngestVm(
                     DRONE_ID, FLIGHT_ID, 10.7769, 106.7009, 85.5, 12.0, 145.0, 1.5, -0.8, 145.0, 82.5);
             when(telemetryMapper.toEntity(ingestVm)).thenReturn(testRecord);
@@ -350,8 +356,42 @@ class TelemetryServiceImplTest {
 
             assertThat(active).hasSize(1);
             assertThat(active.getFirst().droneId()).isEqualTo(DRONE_ID);
-            verify(telemetryRecordRepository, never())
+            verify(telemetryRecordRepository, org.mockito.Mockito.times(1))
                     .findByRecordedAtGreaterThanEqualOrderByRecordedAtDesc(any(), any());
+        }
+
+        @Test
+        @DisplayName("Should still hydrate all active drones from DB when only one drone was cached via getLatestByDroneId")
+        void getActiveTelemetry_whenSingleDroneCachedViaGetLatest_stillHydratesAllDronesFromDb() {
+            when(telemetryRecordRepository.findTopByDroneIdOrderByRecordedAtDesc(DRONE_ID))
+                    .thenReturn(Optional.of(testRecord));
+            when(telemetryMapper.toVm(testRecord)).thenReturn(testRecordVm);
+
+            telemetryService.getLatestByDroneId(DRONE_ID);
+
+            TelemetryRecord secondRecord = TelemetryRecord.builder()
+                    .id("record-999-uuid")
+                    .droneId(DRONE_ID_2)
+                    .latitude(10.7800)
+                    .longitude(106.7050)
+                    .altitude(90.0)
+                    .recordedAt(ZonedDateTime.now().minusSeconds(10))
+                    .build();
+            TelemetryRecordVm secondVm = new TelemetryRecordVm(
+                    "record-999-uuid", DRONE_ID_2, null, 10.7800, 106.7050, 90.0,
+                    14.0, 90.0, 0.0, 0.0, 90.0, 76.0, ZonedDateTime.now().minusSeconds(10));
+
+            when(telemetryRecordRepository.findByRecordedAtGreaterThanEqualOrderByRecordedAtDesc(
+                    any(ZonedDateTime.class), eq(PageRequest.of(0, 5000))))
+                    .thenReturn(List.of(testRecord, secondRecord));
+            when(telemetryMapper.toVmList(List.of(testRecord, secondRecord)))
+                    .thenReturn(List.of(testRecordVm, secondVm));
+
+            List<TelemetryRecordVm> active = telemetryService.getActiveTelemetry();
+
+            assertThat(active).hasSize(2);
+            assertThat(active).extracting(TelemetryRecordVm::droneId)
+                    .containsExactlyInAnyOrder(DRONE_ID, DRONE_ID_2);
         }
 
         @Test

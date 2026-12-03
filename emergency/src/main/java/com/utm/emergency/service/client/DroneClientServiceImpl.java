@@ -2,7 +2,6 @@ package com.utm.emergency.service.client;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.utm.emergency.config.ServiceUrlConfig;
-import com.utm.emergency.viewmodel.client.DroneSummaryVm;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.MediaType;
@@ -12,7 +11,6 @@ import org.springframework.web.client.RestClient;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Optional;
 
 @Service
 @RequiredArgsConstructor
@@ -22,23 +20,6 @@ public class DroneClientServiceImpl implements DroneClientService {
     private final RestClient restClient;
     private final ServiceUrlConfig serviceUrlConfig;
     private final ObjectMapper objectMapper;
-
-    @Override
-    public Optional<DroneSummaryVm> getDroneById(String droneId) {
-        if (droneId == null || droneId.isBlank())
-            return Optional.empty();
-        try {
-            var url = serviceUrlConfig.getDroneUrl() + "/api/v1/drones/" + droneId;
-            DroneSummaryVm vm = restClient.get()
-                    .uri(url)
-                    .retrieve()
-                    .body(DroneSummaryVm.class);
-            return Optional.ofNullable(vm);
-        } catch (Exception e) {
-            log.warn("Failed to fetch drone from Drone Service for id {}: {}", droneId, e.getMessage());
-            return Optional.empty();
-        }
-    }
 
     @Override
     public boolean sendEmergencyCommand(String droneId, String command, String flightId, String incidentId) {

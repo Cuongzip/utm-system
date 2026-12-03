@@ -41,8 +41,7 @@ public final class MissionLegUtils {
             double distanceMeters,
             double totalHoverSeconds,
             double estimatedEnergyWh,
-            List<Waypoint> waypoints
-    ) {
+            List<Waypoint> waypoints) {
     }
 
     public record BatteryCycleSegment(
@@ -51,8 +50,7 @@ public final class MissionLegUtils {
             int endLegIndex,
             boolean usesInitialBattery,
             double cumulativeEnergyWh,
-            List<Integer> legIndices
-    ) {
+            List<Integer> legIndices) {
     }
 
     public static boolean isHubWaypoint(Waypoint wp) {
@@ -78,15 +76,15 @@ public final class MissionLegUtils {
     public static List<PlannedLegSpec> decomposeIntoLegs(
             Mission mission,
             List<Waypoint> waypoints,
-            Map<String, HubBriefVm> hubMap
-    ) {
+            Map<String, HubBriefVm> hubMap) {
         if (waypoints == null || waypoints.isEmpty()) {
             return List.of();
         }
 
         List<PlannedLegSpec> legs = new ArrayList<>();
         String currentDepHubId = mission.getDepartureHubId();
-        double currentPayloadKg = mission.getPayloadWeightKg() != null ? Math.max(0.0, mission.getPayloadWeightKg()) : 0.0;
+        double currentPayloadKg = mission.getPayloadWeightKg() != null ? Math.max(0.0, mission.getPayloadWeightKg())
+                : 0.0;
         List<Waypoint> currentLegWaypoints = new ArrayList<>();
 
         for (int i = 0; i < waypoints.size(); i++) {
@@ -154,8 +152,7 @@ public final class MissionLegUtils {
     public static double calculateAnchoredDistance(
             List<Waypoint> waypoints,
             HubBriefVm depHub,
-            HubBriefVm arrHub
-    ) {
+            HubBriefVm arrHub) {
         if (waypoints == null || waypoints.isEmpty()) {
             return 0.0;
         }
@@ -167,15 +164,10 @@ public final class MissionLegUtils {
         return Math.round(total * 100.0) / 100.0;
     }
 
-    /**
-     * Builds 3D AGL coordinates with vertical climb at departure hub and vertical descent at arrival hub
-     * so flight trajectories never slice diagonally below airspace corridor floors.
-     */
     public static List<double[]> buildAnchoredCoordinates(
             List<Waypoint> waypoints,
             HubBriefVm depHub,
-            HubBriefVm arrHub
-    ) {
+            HubBriefVm arrHub) {
         List<double[]> rawWaypoints = new ArrayList<>();
         Double firstAirAlt = null;
         Double lastAirAlt = null;
@@ -183,7 +175,8 @@ public final class MissionLegUtils {
         if (waypoints != null) {
             for (Waypoint wp : waypoints) {
                 if (wp.getLatitude() != null && wp.getLongitude() != null) {
-                    double alt = wp.getAltitude() != null ? Math.max(0.0, wp.getAltitude()) : DEFAULT_CRUISING_ALTITUDE_AGL;
+                    double alt = wp.getAltitude() != null ? Math.max(0.0, wp.getAltitude())
+                            : DEFAULT_CRUISING_ALTITUDE_AGL;
                     if (alt > 0.0) {
                         if (firstAirAlt == null) {
                             firstAirAlt = alt;
@@ -208,9 +201,11 @@ public final class MissionLegUtils {
         for (int i = 0; i < rawWaypoints.size(); i++) {
             double[] pt = rawWaypoints.get(i);
             boolean isNearDep = depHub != null && depHub.latitude() != null && depHub.longitude() != null
-                    && GeoUtils.haversine(depHub.latitude(), depHub.longitude(), pt[0], pt[1]) <= HUB_ANCHOR_THRESHOLD_M;
+                    && GeoUtils.haversine(depHub.latitude(), depHub.longitude(), pt[0],
+                            pt[1]) <= HUB_ANCHOR_THRESHOLD_M;
             boolean isNearArr = arrHub != null && arrHub.latitude() != null && arrHub.longitude() != null
-                    && GeoUtils.haversine(arrHub.latitude(), arrHub.longitude(), pt[0], pt[1]) <= HUB_ANCHOR_THRESHOLD_M;
+                    && GeoUtils.haversine(arrHub.latitude(), arrHub.longitude(), pt[0],
+                            pt[1]) <= HUB_ANCHOR_THRESHOLD_M;
 
             if (i == 0 && isNearDep && pt[2] <= 0.0) {
                 continue;
@@ -270,8 +265,7 @@ public final class MissionLegUtils {
             double distanceMeters,
             double hoverSeconds,
             double payloadKg,
-            DroneBriefVm drone
-    ) {
+            DroneBriefVm drone) {
         return estimateEnergyWh(distanceMeters, hoverSeconds, payloadKg, drone, 1.0);
     }
 
@@ -280,8 +274,7 @@ public final class MissionLegUtils {
             double hoverSeconds,
             double payloadKg,
             DroneBriefVm drone,
-            double windFactor
-    ) {
+            double windFactor) {
         double cruisePowerW = drone != null && drone.cruisePowerW() != null && drone.cruisePowerW() > 0
                 ? drone.cruisePowerW()
                 : DEFAULT_CRUISE_POWER_W;
@@ -312,8 +305,7 @@ public final class MissionLegUtils {
     public static List<BatteryCycleSegment> calculateCumulativeBatterySegments(
             List<PlannedLegSpec> legs,
             DroneBriefVm drone,
-            double windFactor
-    ) {
+            double windFactor) {
         if (legs == null || legs.isEmpty()) {
             return List.of();
         }
@@ -324,7 +316,8 @@ public final class MissionLegUtils {
 
         for (int i = 0; i < legs.size(); i++) {
             PlannedLegSpec leg = legs.get(i);
-            double legWh = estimateEnergyWh(leg.distanceMeters(), leg.totalHoverSeconds(), leg.payloadWeightKg(), drone, windFactor);
+            double legWh = estimateEnergyWh(leg.distanceMeters(), leg.totalHoverSeconds(), leg.payloadWeightKg(), drone,
+                    windFactor);
             cumulativeWh += legWh;
             legIndices.add(leg.legIndex());
 
@@ -351,8 +344,7 @@ public final class MissionLegUtils {
     public static Map<Integer, Double> computeExpectedInitialBatteryPcts(
             List<PlannedLegSpec> legs,
             DroneBriefVm drone,
-            double windFactor
-    ) {
+            double windFactor) {
         Map<Integer, Double> result = new HashMap<>();
         if (legs == null || legs.isEmpty()) {
             return result;
@@ -366,7 +358,8 @@ public final class MissionLegUtils {
             PlannedLegSpec leg = legs.get(i);
             result.put(leg.legIndex(), Math.round(currentSocPct * 10.0) / 10.0);
 
-            double legWh = estimateEnergyWh(leg.distanceMeters(), leg.totalHoverSeconds(), leg.payloadWeightKg(), drone, windFactor);
+            double legWh = estimateEnergyWh(leg.distanceMeters(), leg.totalHoverSeconds(), leg.payloadWeightKg(), drone,
+                    windFactor);
             double consumedPct = (legWh / effectiveCapWh) * 100.0;
             if (leg.stopoverType() != null && leg.stopoverType().resetsBattery()) {
                 currentSocPct = 100.0;
@@ -380,8 +373,7 @@ public final class MissionLegUtils {
     public static long computeLegDurationSeconds(
             PlannedLegSpec leg,
             DroneBriefVm drone,
-            Map<String, HubBriefVm> hubMap
-    ) {
+            Map<String, HubBriefVm> hubMap) {
         if (leg == null) {
             return MIN_LEG_DURATION_SECONDS;
         }
@@ -400,14 +392,16 @@ public final class MissionLegUtils {
 
         double totalSeconds = 0.0;
         double prevLat = depHub != null && depHub.latitude() != null ? depHub.latitude() : wps.getFirst().getLatitude();
-        double prevLon = depHub != null && depHub.longitude() != null ? depHub.longitude() : wps.getFirst().getLongitude();
+        double prevLon = depHub != null && depHub.longitude() != null ? depHub.longitude()
+                : wps.getFirst().getLongitude();
         double prevAlt = 0.0;
 
         for (Waypoint wp : wps) {
             if (wp.getLatitude() == null || wp.getLongitude() == null) {
                 continue;
             }
-            double targetAlt = wp.getAltitude() != null ? Math.max(0.0, wp.getAltitude()) : DEFAULT_CRUISING_ALTITUDE_AGL;
+            double targetAlt = wp.getAltitude() != null ? Math.max(0.0, wp.getAltitude())
+                    : DEFAULT_CRUISING_ALTITUDE_AGL;
             double segDist = GeoUtils.haversine(prevLat, prevLon, wp.getLatitude(), wp.getLongitude());
             double segSpeed = wp.getSpeedToWaypoint() != null && wp.getSpeedToWaypoint() > 0
                     ? wp.getSpeedToWaypoint()
@@ -437,10 +431,10 @@ public final class MissionLegUtils {
             HubBriefVm arrHub,
             double payloadKg,
             double usableWh,
-            List<HubBriefVm> activeHubs
-    ) {
+            List<HubBriefVm> activeHubs) {
         if (depHub == null || arrHub == null || depHub.latitude() == null || depHub.longitude() == null
-                || arrHub.latitude() == null || arrHub.longitude() == null || activeHubs == null || activeHubs.isEmpty()) {
+                || arrHub.latitude() == null || arrHub.longitude() == null || activeHubs == null
+                || activeHubs.isEmpty()) {
             return List.of();
         }
 
@@ -449,7 +443,8 @@ public final class MissionLegUtils {
 
         List<CandidateHub> candidates = new ArrayList<>();
         for (HubBriefVm mid : activeHubs) {
-            if (mid == null || mid.id() == null || mid.latitude() == null || mid.longitude() == null || !mid.isActive()) {
+            if (mid == null || mid.id() == null || mid.latitude() == null || mid.longitude() == null
+                    || !mid.isActive()) {
                 continue;
             }
             if (mid.id().equals(depHub.id()) || mid.id().equals(arrHub.id())) {
@@ -509,8 +504,7 @@ public final class MissionLegUtils {
             int groundMinutes,
             double payloadKg,
             List<Waypoint> legWaypoints,
-            Map<String, HubBriefVm> hubMap
-    ) {
+            Map<String, HubBriefVm> hubMap) {
         HubBriefVm depHub = hubMap != null && depHubId != null ? hubMap.get(depHubId) : null;
         HubBriefVm arrHub = hubMap != null && arrHubId != null ? hubMap.get(arrHubId) : null;
         double distanceMeters = calculateAnchoredDistance(legWaypoints, depHub, arrHub);

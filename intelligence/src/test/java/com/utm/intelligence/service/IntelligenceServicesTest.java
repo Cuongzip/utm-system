@@ -554,4 +554,27 @@ class IntelligenceServicesTest {
         double distDestT20 = ForesightService.haversineMeters(t20.lat(), t20.lon(), destLat, destLon);
         assertThat(distDestT20).isLessThan(distDestT0);
     }
+
+    @Test
+    @DisplayName("ForesightService - uses batch getActiveTelemetry snapshot and skips per-flight latest HTTP calls")
+    void foresightService_whenBatchActiveTelemetryPresent_skipsPerFlightLatestCalls() {
+        FlightClientVm f1 = new FlightClientVm(
+                "flt-batch-1", "FL-BATCH-1", "drn-batch-1", "hub-1", "hub-2",
+                "active", 100.0, 120.0,
+                new GeoJsonRouteVm("LineString", List.of(
+                        List.of(106.7000, 10.7700, 100.0),
+                        List.of(106.7200, 10.7700, 100.0))));
+        when(interopClient.getFlights("active", null)).thenReturn(List.of(f1));
+        when(interopClient.getFlights("diverted", null)).thenReturn(List.of());
+        when(interopClient.getActiveTelemetry()).thenReturn(List.of(
+                new TelemetryClientVm("flt-batch-1", "drn-batch-1", 10.7700, 106.7000, 100.0, 15.0, 90.0, 0.0)));
+        when(interopClient.getAdsbAircraft()).thenReturn(List.of());
+
+        ForesightTimelineVm timeline = foresightService.predict(120, 10, List.of());
+
+        assertThat(timeline.objects()).hasSize(1);
+        org.mockito.Mockito.verify(interopClient).getActiveTelemetry();
+        org.mockito.Mockito.verify(interopClient, org.mockito.Mockito.never())
+                .getLatestTelemetryByFlight("flt-batch-1");
+    }
 }

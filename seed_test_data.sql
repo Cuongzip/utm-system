@@ -11,7 +11,7 @@
 --   - 3 SCHEDULED flights (GO + NO_GO + Multi-Leg Leg 1) for ATC Authorization,
 --     Feasibility Check & Override testing.
 --   - Multi-leg missions (SAME_DRONE_SEQUENTIAL + MULTI_DRONE_RELAY) with proper
---     terminal & stopover HUB waypoints and vertical hub-anchored planned_route.
+--     terminal & stopover HUB waypoints and two-phase VTOL hub-anchored planned_route.
 --   - 37 multi-frame telemetry_record rows + 12 blackbox_entries for Flight Deck
 --     Replay Dossier, altitude profiles, and incident forensics.
 --   - All 29 tables across all 13 utm_* databases richly populated (273 rows).
@@ -1237,7 +1237,7 @@ VALUES
 --                1 EMERGENCY_LANDING w/ blackbox, 1 CANCELLED/REJECTED;
 --                8 feasibility_evaluations; 4 flight_conformance records)
 --    NOTE: Parent legs inserted BEFORE dependent legs (fk_flight_depends_on).
---    NOTE: Every planned_route is vertically hub-anchored ([lon,lat,0]->[lon,lat,alt]).
+--    NOTE: Every planned_route follows two-phase VTOL hub anchoring (0->20m->TOC->...->TOD->20m->0).
 -- ------------------------------------------------------------------------------
 \c utm_flight;
 
@@ -1268,7 +1268,7 @@ VALUES
    '{"verdict":"GO","windSpeedMs":3.5,"windGustMs":5.1,"visibilityM":9500,"flightCategory":"VFR","nearestStation":"VVTS"}'::jsonb,
    'a1111111-1111-4111-8111-111111111111', 'e1111111-1111-4111-8111-111111111111', 0, 1, NULL,
    2.2, 96.0, 0, 'none',
-   '{"type":"LineString","coordinates":[[106.7009,10.7769,0.0],[106.7009,10.7769,120.0],[106.7085,10.7755,120.0],[106.7230,10.7805,120.0],[106.7350,10.7850,120.0],[106.7350,10.7850,0.0]]}'::jsonb,
+   '{"type":"LineString","coordinates":[[106.7009,10.7769,0.0],[106.7009,10.7769,20.0],[106.7038993,10.7763475,120.0],[106.7085,10.7755,120.0],[106.723,10.7805,120.0],[106.732149,10.7839309,120.0],[106.735,10.785,20.0],[106.735,10.785,0.0]]}'::jsonb,
    '{"type":"LineString","coordinates":[]}'::jsonb,
    '[{"sequence":1,"name":"Departure: Saigon Central Vertiport","latitude":10.7769,"longitude":106.7009,"altitude":0.0,"waypointType":"hub","hubId":"76a06ff8-4ca7-418f-8077-c6c656fba3f5","stopoverType":"none","hoverDurationSec":0,"waitForConfirmation":false,"actions":{"type":"takeoff"}},{"sequence":2,"name":"Bach Dang River Entry Gate","latitude":10.7755,"longitude":106.7085,"altitude":120.0,"waypointType":"coordinate","stopoverType":"none","speedToWaypoint":15.0,"turnRadius":25.0,"hoverDurationSec":0,"waitForConfirmation":false,"actions":{"type":"fly_through","speed":15.0}},{"sequence":3,"name":"Thu Thiem Inbound Transit Gate","latitude":10.7805,"longitude":106.7230,"altitude":120.0,"waypointType":"coordinate","stopoverType":"none","speedToWaypoint":15.0,"turnRadius":25.0,"hoverDurationSec":0,"waitForConfirmation":false,"actions":{"type":"fly_through","speed":15.0}},{"sequence":4,"name":"Arrival: Thu Thiem Waterfront Vertiport","latitude":10.7850,"longitude":106.7350,"altitude":0.0,"waypointType":"hub","hubId":"606a30fb-465a-4016-85f7-85b00467f2f7","stopoverType":"none","hoverDurationSec":0,"waitForConfirmation":false,"actions":{"type":"land"}}]'::jsonb,
    'APPROVED', 'UNKNOWN', 'AUTHORIZED',
@@ -1287,7 +1287,7 @@ VALUES
    '{"verdict":"GO","windSpeedMs":3.0,"windGustMs":4.5,"visibilityM":10000,"flightCategory":"VFR","nearestStation":"VVTS"}'::jsonb,
    'a2222222-2222-4222-8222-222222222222', 'e2222222-2222-4222-8222-222222222222', 0, 2, NULL,
    2.4, 98.0, 0, 'recharge',
-   '{"type":"LineString","coordinates":[[106.7009,10.7769,0.0],[106.7009,10.7769,100.0],[106.7180,10.7800,100.0],[106.7350,10.7850,100.0],[106.7350,10.7850,0.0]]}'::jsonb,
+   '{"type":"LineString","coordinates":[[106.7009,10.7769,0.0],[106.7009,10.7769,20.0],[106.7033007,10.7773352,100.0],[106.718,10.78,100.0],[106.7326613,10.7843121,100.0],[106.735,10.785,20.0],[106.735,10.785,0.0]]}'::jsonb,
    '{"type":"LineString","coordinates":[[106.7009,10.7769,0.0],[106.7009,10.7769,100.0],[106.7095,10.7784,100.0],[106.7180,10.7800,100.0],[106.7265,10.7825,100.0],[106.7350,10.7850,100.0],[106.7350,10.7850,0.0]]}'::jsonb,
    '[{"sequence":1,"name":"Departure: Saigon Central Vertiport","latitude":10.7769,"longitude":106.7009,"altitude":0.0,"waypointType":"hub","hubId":"76a06ff8-4ca7-418f-8077-c6c656fba3f5","stopoverType":"none","actions":{"type":"takeoff"}},{"sequence":2,"name":"Saigon River East Crossing","latitude":10.7800,"longitude":106.7180,"altitude":100.0,"waypointType":"coordinate","stopoverType":"none","speedToWaypoint":15.0,"actions":{"type":"fly_through","speed":15.0}},{"sequence":3,"name":"Stopover: Thu Thiem Recharge Pad","latitude":10.7850,"longitude":106.7350,"altitude":0.0,"waypointType":"hub","hubId":"606a30fb-465a-4016-85f7-85b00467f2f7","stopoverType":"recharge","actions":{"type":"recharge"}}]'::jsonb,
    'APPROVED', 'CONFORMANT', 'COMPLETED',
@@ -1306,7 +1306,7 @@ VALUES
    '{"verdict":"GO","windSpeedMs":2.8,"windGustMs":4.2,"visibilityM":9500,"flightCategory":"VFR","nearestStation":"VVTS"}'::jsonb,
    'a2222222-2222-4222-8222-222222222222', 'e2222222-2222-4222-8222-222222222222', 1, 2, '30000000-0000-4000-8000-00000000002a',
    2.4, 100.0, 30, 'none',
-   '{"type":"LineString","coordinates":[[106.7350,10.7850,0.0],[106.7350,10.7850,100.0],[106.7450,10.8050,100.0],[106.7600,10.8260,100.0],[106.7710,10.8490,100.0],[106.7710,10.8490,0.0]]}'::jsonb,
+   '{"type":"LineString","coordinates":[[106.735,10.785,0.0],[106.735,10.785,20.0],[106.7360763,10.7871526,100.0],[106.745,10.805,100.0],[106.76,10.826,100.0],[106.7699619,10.8468294,100.0],[106.771,10.849,20.0],[106.771,10.849,0.0]]}'::jsonb,
    '{"type":"LineString","coordinates":[]}'::jsonb,
    '[{"sequence":1,"name":"Departure: Thu Thiem Recharge Pad","latitude":10.7850,"longitude":106.7350,"altitude":0.0,"waypointType":"hub","hubId":"606a30fb-465a-4016-85f7-85b00467f2f7","stopoverType":"none","actions":{"type":"takeoff"}},{"sequence":2,"name":"An Phu Corridor Entry","latitude":10.8050,"longitude":106.7450,"altitude":100.0,"waypointType":"coordinate","stopoverType":"none","speedToWaypoint":15.0,"actions":{"type":"fly_through","speed":15.0}},{"sequence":3,"name":"Rach Chiec Navigation Checkpoint","latitude":10.8260,"longitude":106.7600,"altitude":100.0,"waypointType":"coordinate","stopoverType":"none","speedToWaypoint":15.0,"actions":{"type":"fly_through","speed":15.0}},{"sequence":4,"name":"Arrival: Thu Duc Innovation Hub","latitude":10.8490,"longitude":106.7710,"altitude":0.0,"waypointType":"hub","hubId":"c854d502-2c9b-4e4a-93c2-b8759521e962","stopoverType":"none","actions":{"type":"land"}}]'::jsonb,
    'APPROVED', 'UNKNOWN', 'AUTHORIZED',
@@ -1325,7 +1325,7 @@ VALUES
    '{"verdict":"GO","windSpeedMs":2.5,"windGustMs":3.8,"visibilityM":10000,"flightCategory":"VFR","nearestStation":"VVTS"}'::jsonb,
    'a3333333-3333-4333-8333-333333333333', 'e3333333-3333-4333-8333-333333333333', 0, 1, NULL,
    1.2, 94.0, 0, 'none',
-   '{"type":"LineString","coordinates":[[106.7009,10.7769,0.0],[106.7009,10.7769,60.0],[106.7160,10.7785,60.0],[106.7350,10.7850,60.0],[106.7350,10.7850,0.0]]}'::jsonb,
+   '{"type":"LineString","coordinates":[[106.7009,10.7769,0.0],[106.7009,10.7769,20.0],[106.7021136,10.7770286,60.0],[106.716,10.7785,60.0],[106.7338473,10.7846056,60.0],[106.735,10.785,20.0],[106.735,10.785,0.0]]}'::jsonb,
    '{"type":"LineString","coordinates":[]}'::jsonb,
    '[{"sequence":1,"name":"Departure: Saigon Central Vertiport","latitude":10.7769,"longitude":106.7009,"altitude":0.0,"waypointType":"hub","hubId":"76a06ff8-4ca7-418f-8077-c6c656fba3f5","stopoverType":"none","actions":{"type":"takeoff"}},{"sequence":2,"name":"Saigon River Mid-Channel Water Sampling Point","latitude":10.7785,"longitude":106.7160,"altitude":60.0,"waypointType":"coordinate","stopoverType":"none","speedToWaypoint":12.0,"hoverDurationSec":120,"waitForConfirmation":true,"actions":{"type":"hover","durationS":120}},{"sequence":3,"name":"Arrival: Thu Thiem Waterfront Vertiport","latitude":10.7850,"longitude":106.7350,"altitude":0.0,"waypointType":"hub","hubId":"606a30fb-465a-4016-85f7-85b00467f2f7","stopoverType":"none","actions":{"type":"land"}}]'::jsonb,
    'APPROVED', 'UNKNOWN', 'AUTHORIZED',
@@ -1344,7 +1344,7 @@ VALUES
    '{"verdict":"GO","windSpeedMs":3.2,"windGustMs":4.8,"visibilityM":9000,"flightCategory":"VFR","nearestStation":"VVTS"}'::jsonb,
    NULL, NULL, NULL, NULL, NULL,
    2.5, 91.0, 0, 'none',
-   '{"type":"LineString","coordinates":[[106.7710,10.8490,0.0],[106.7710,10.8490,110.0],[106.7480,10.8180,110.0],[106.7260,10.7830,110.0],[106.7009,10.7769,110.0],[106.7009,10.7769,0.0]]}'::jsonb,
+   '{"type":"LineString","coordinates":[[106.771,10.849,0.0],[106.771,10.849,20.0],[106.7693822,10.8468196,110.0],[106.748,10.818,110.0],[106.726,10.783,110.0],[106.7035661,10.7775479,110.0],[106.7009,10.7769,20.0],[106.7009,10.7769,0.0]]}'::jsonb,
    '{"type":"LineString","coordinates":[]}'::jsonb,
    '[{"sequence":1,"name":"Departure: Thu Duc Innovation Hub","latitude":10.8490,"longitude":106.7710,"altitude":0.0,"waypointType":"hub","hubId":"c854d502-2c9b-4e4a-93c2-b8759521e962","stopoverType":"none","actions":{"type":"takeoff"}},{"sequence":2,"name":"Binh Trieu Navigation Corridor","latitude":10.8180,"longitude":106.7480,"altitude":110.0,"waypointType":"coordinate","stopoverType":"none","speedToWaypoint":16.0,"actions":{"type":"fly_through","speed":16.0}},{"sequence":3,"name":"Thu Thiem South Bypass","latitude":10.7830,"longitude":106.7260,"altitude":110.0,"waypointType":"coordinate","stopoverType":"none","speedToWaypoint":16.0,"actions":{"type":"fly_through","speed":16.0}},{"sequence":4,"name":"Arrival: Saigon Central Vertiport","latitude":10.7769,"longitude":106.7009,"altitude":0.0,"waypointType":"hub","hubId":"76a06ff8-4ca7-418f-8077-c6c656fba3f5","stopoverType":"none","actions":{"type":"land"}}]'::jsonb,
    'APPROVED', 'UNKNOWN', 'AUTHORIZED',
@@ -1363,7 +1363,7 @@ VALUES
    '{"verdict":"GO_WITH_CONDITIONS","windSpeedMs":6.1,"windGustMs":8.4,"visibilityM":8000,"flightCategory":"VFR","nearestStation":"VVTS"}'::jsonb,
    'a4444444-4444-4444-8444-444444444444', 'e4444444-4444-4444-8444-444444444444', 0, 2, NULL,
    3.1, 98.0, 0, 'relay_handoff',
-   '{"type":"LineString","coordinates":[[106.7009,10.7769,0.0],[106.7009,10.7769,110.0],[106.7185,10.7805,110.0],[106.7350,10.7850,110.0],[106.7350,10.7850,0.0]]}'::jsonb,
+   '{"type":"LineString","coordinates":[[106.7009,10.7769,0.0],[106.7009,10.7769,20.0],[106.7035888,10.77745,110.0],[106.7185,10.7805,110.0],[106.7323536,10.7842783,110.0],[106.735,10.785,20.0],[106.735,10.785,0.0]]}'::jsonb,
    '{"type":"LineString","coordinates":[]}'::jsonb,
    '[{"sequence":1,"name":"Departure: Saigon Central Vertiport","latitude":10.7769,"longitude":106.7009,"altitude":0.0,"waypointType":"hub","hubId":"76a06ff8-4ca7-418f-8077-c6c656fba3f5","stopoverType":"none","actions":{"type":"takeoff"}},{"sequence":2,"name":"Saigon River Medical Gate","latitude":10.7805,"longitude":106.7185,"altitude":110.0,"waypointType":"coordinate","stopoverType":"none","speedToWaypoint":16.0,"actions":{"type":"fly_through","speed":16.0}},{"sequence":3,"name":"Relay Handoff: Thu Thiem Vertiport","latitude":10.7850,"longitude":106.7350,"altitude":0.0,"waypointType":"hub","hubId":"606a30fb-465a-4016-85f7-85b00467f2f7","stopoverType":"relay_handoff","actions":{"type":"relay_handoff"}}]'::jsonb,
    'APPROVED', 'UNKNOWN', 'AUTHORIZED',
@@ -1382,7 +1382,7 @@ VALUES
    'medical_relay', '{"leg":"1 of 2","handoffFrom":"FL-2026-006"}'::jsonb, NULL,
    'a4444444-4444-4444-8444-444444444444', 'e4444444-4444-4444-8444-444444444444', 1, 2, '30000000-0000-4000-8000-000000000006',
    3.1, 95.0, 10, 'none',
-   '{"type":"LineString","coordinates":[[106.7350,10.7850,0.0],[106.7350,10.7850,110.0],[106.7290,10.7540,110.0],[106.7210,10.7290,110.0],[106.7210,10.7290,0.0]]}'::jsonb,
+   '{"type":"LineString","coordinates":[[106.735,10.785,0.0],[106.735,10.785,20.0],[106.734487,10.7823495,110.0],[106.729,10.754,110.0],[106.7218236,10.7315738,110.0],[106.721,10.729,20.0],[106.721,10.729,0.0]]}'::jsonb,
    '{"type":"LineString","coordinates":[]}'::jsonb,
    '[{"sequence":1,"name":"Relay Departure: Thu Thiem Vertiport","latitude":10.7850,"longitude":106.7350,"altitude":0.0,"waypointType":"hub","hubId":"606a30fb-465a-4016-85f7-85b00467f2f7","stopoverType":"none","actions":{"type":"takeoff"}},{"sequence":2,"name":"Phu My Bridge South Approach","latitude":10.7540,"longitude":106.7290,"altitude":110.0,"waypointType":"coordinate","stopoverType":"none","speedToWaypoint":16.0,"actions":{"type":"fly_through","speed":16.0}},{"sequence":3,"name":"Arrival: Phu My Hung South Hub","latitude":10.7290,"longitude":106.7210,"altitude":0.0,"waypointType":"hub","hubId":"a942c710-1b8a-4c22-83e1-d647a829f101","stopoverType":"none","actions":{"type":"land"}}]'::jsonb,
    'PENDING', 'UNKNOWN', 'SCHEDULED',
@@ -1400,7 +1400,7 @@ VALUES
    'infrastructure_patrol', '{"target":"Metro Line 1 Viaduct Thermal Check"}'::jsonb, NULL,
    NULL, NULL, NULL, NULL, NULL,
    1.4, 89.0, 0, 'none',
-   '{"type":"LineString","coordinates":[[106.7710,10.8490,0.0],[106.7710,10.8490,90.0],[106.7580,10.8220,90.0],[106.7440,10.8020,90.0],[106.7350,10.7850,90.0],[106.7350,10.7850,0.0]]}'::jsonb,
+   '{"type":"LineString","coordinates":[[106.771,10.849,0.0],[106.771,10.849,20.0],[106.7700866,10.847103,90.0],[106.758,10.822,90.0],[106.744,10.802,90.0],[106.7359856,10.7868617,90.0],[106.735,10.785,20.0],[106.735,10.785,0.0]]}'::jsonb,
    '{"type":"LineString","coordinates":[]}'::jsonb,
    '[{"sequence":1,"name":"Departure: Thu Duc Innovation Hub","latitude":10.8490,"longitude":106.7710,"altitude":0.0,"waypointType":"hub","hubId":"c854d502-2c9b-4e4a-93c2-b8759521e962","stopoverType":"none","actions":{"type":"takeoff"}},{"sequence":2,"name":"Rach Chiec Viaduct Sector","latitude":10.8220,"longitude":106.7580,"altitude":90.0,"waypointType":"coordinate","stopoverType":"none","speedToWaypoint":14.0,"actions":{"type":"fly_through","speed":14.0}},{"sequence":3,"name":"An Phu Station Thermal Gate","latitude":10.8020,"longitude":106.7440,"altitude":90.0,"waypointType":"coordinate","stopoverType":"none","speedToWaypoint":14.0,"actions":{"type":"fly_through","speed":14.0}},{"sequence":4,"name":"Arrival: Thu Thiem Waterfront Vertiport","latitude":10.7850,"longitude":106.7350,"altitude":0.0,"waypointType":"hub","hubId":"606a30fb-465a-4016-85f7-85b00467f2f7","stopoverType":"none","actions":{"type":"land"}}]'::jsonb,
    'PENDING', 'UNKNOWN', 'SCHEDULED',
@@ -1418,7 +1418,7 @@ VALUES
    'heavy_cargo', '{"cargo":"Industrial Valve Assembly","requiresRechargeOrPayloadCut":true}'::jsonb, NULL,
    NULL, NULL, NULL, NULL, NULL,
    8.2, 38.0, 0, 'none',
-   '{"type":"LineString","coordinates":[[106.7210,10.7290,0.0],[106.7210,10.7290,130.0],[106.7420,10.7800,130.0],[106.7580,10.8180,130.0],[106.7710,10.8490,130.0],[106.7710,10.8490,0.0]]}'::jsonb,
+   '{"type":"LineString","coordinates":[[106.721,10.729,0.0],[106.721,10.729,20.0],[106.7222587,10.7320569,130.0],[106.742,10.78,130.0],[106.758,10.818,130.0],[106.7697214,10.845951,130.0],[106.771,10.849,20.0],[106.771,10.849,0.0]]}'::jsonb,
    '{"type":"LineString","coordinates":[]}'::jsonb,
    '[{"sequence":1,"name":"Departure: Phu My Hung South Hub","latitude":10.7290,"longitude":106.7210,"altitude":0.0,"waypointType":"hub","hubId":"a942c710-1b8a-4c22-83e1-d647a829f101","stopoverType":"none","actions":{"type":"takeoff"}},{"sequence":2,"name":"Thu Thiem East Overpass","latitude":10.7800,"longitude":106.7420,"altitude":130.0,"waypointType":"coordinate","stopoverType":"none","speedToWaypoint":14.0,"actions":{"type":"fly_through","speed":14.0}},{"sequence":3,"name":"Rach Chiec Heavy Corridor","latitude":10.8180,"longitude":106.7580,"altitude":130.0,"waypointType":"coordinate","stopoverType":"none","speedToWaypoint":14.0,"actions":{"type":"fly_through","speed":14.0}},{"sequence":4,"name":"Arrival: Thu Duc Innovation Hub","latitude":10.8490,"longitude":106.7710,"altitude":0.0,"waypointType":"hub","hubId":"c854d502-2c9b-4e4a-93c2-b8759521e962","stopoverType":"none","actions":{"type":"land"}}]'::jsonb,
    'PENDING', 'UNKNOWN', 'SCHEDULED',
@@ -1437,7 +1437,7 @@ VALUES
    '{"verdict":"GO","windSpeedMs":2.2,"windGustMs":3.5,"visibilityM":10000,"flightCategory":"VFR","nearestStation":"VVTS"}'::jsonb,
    'a8888888-8888-4888-8888-888888888888', 'e8888888-8888-4888-8888-888888888888', 0, 1, NULL,
    1.2, 99.0, 0, 'none',
-   '{"type":"LineString","coordinates":[[106.7009,10.7769,0.0],[106.7009,10.7769,80.0],[106.7180,10.7805,80.0],[106.7350,10.7850,80.0],[106.7350,10.7850,0.0]]}'::jsonb,
+   '{"type":"LineString","coordinates":[[106.7009,10.7769,0.0],[106.7009,10.7769,20.0],[106.7026903,10.7772769,80.0],[106.718,10.7805,80.0],[106.7332321,10.784532,80.0],[106.735,10.785,20.0],[106.735,10.785,0.0]]}'::jsonb,
    '{"type":"LineString","coordinates":[[106.7009,10.7769,0.0],[106.7009,10.7769,40.0],[106.7009,10.7769,80.0],[106.7065,10.7781,80.0],[106.7122,10.7793,80.0],[106.7180,10.7805,80.0],[106.7235,10.7820,80.0],[106.7292,10.7835,80.0],[106.7350,10.7850,80.0],[106.7350,10.7850,35.0],[106.7350,10.7850,0.0]]}'::jsonb,
    '[{"sequence":1,"name":"Departure: Saigon Central Vertiport","latitude":10.7769,"longitude":106.7009,"altitude":0.0,"waypointType":"hub","hubId":"76a06ff8-4ca7-418f-8077-c6c656fba3f5","stopoverType":"none","actions":{"type":"takeoff"}},{"sequence":2,"name":"Saigon River Sampling Buoy","latitude":10.7805,"longitude":106.7180,"altitude":80.0,"waypointType":"coordinate","stopoverType":"none","speedToWaypoint":14.0,"hoverDurationSec":60,"actions":{"type":"hover","durationS":60}},{"sequence":3,"name":"Arrival: Thu Thiem Waterfront Vertiport","latitude":10.7850,"longitude":106.7350,"altitude":0.0,"waypointType":"hub","hubId":"606a30fb-465a-4016-85f7-85b00467f2f7","stopoverType":"none","actions":{"type":"land"}}]'::jsonb,
    'APPROVED', 'CONFORMANT', 'COMPLETED',
@@ -1456,7 +1456,7 @@ VALUES
    '{"verdict":"GO_WITH_CONDITIONS","windSpeedMs":6.4,"windGustMs":9.2,"visibilityM":7500,"flightCategory":"VFR","nearestStation":"VVTS"}'::jsonb,
    'a9999999-9999-4999-8999-999999999999', 'e9999999-9999-4999-8999-999999999999', 0, 1, NULL,
    2.6, 85.0, 0, 'none',
-   '{"type":"LineString","coordinates":[[106.7009,10.7769,0.0],[106.7009,10.7769,110.0],[106.7120,10.7550,110.0],[106.7210,10.7290,110.0],[106.7210,10.7290,0.0]]}'::jsonb,
+   '{"type":"LineString","coordinates":[[106.7009,10.7769,0.0],[106.7009,10.7769,20.0],[106.7021241,10.7744849,110.0],[106.712,10.755,110.0],[106.7201158,10.7315543,110.0],[106.721,10.729,20.0],[106.721,10.729,0.0]]}'::jsonb,
    '{"type":"LineString","coordinates":[[106.7009,10.7769,0.0],[106.7009,10.7769,110.0],[106.7060,10.7660,110.0],[106.7135,10.7540,126.0],[106.7136,10.7538,85.0],[106.7137,10.7535,35.0],[106.7137,10.7535,0.0]]}'::jsonb,
    '[{"sequence":1,"name":"Departure: Saigon Central Vertiport","latitude":10.7769,"longitude":106.7009,"altitude":0.0,"waypointType":"hub","hubId":"76a06ff8-4ca7-418f-8077-c6c656fba3f5","stopoverType":"none","actions":{"type":"takeoff"}},{"sequence":2,"name":"Kenh Te Southern Transit Waypoint","latitude":10.7550,"longitude":106.7120,"altitude":110.0,"waypointType":"coordinate","stopoverType":"none","speedToWaypoint":16.0,"actions":{"type":"fly_through","speed":16.0}},{"sequence":3,"name":"Arrival: Phu My Hung South Hub","latitude":10.7290,"longitude":106.7210,"altitude":0.0,"waypointType":"hub","hubId":"a942c710-1b8a-4c22-83e1-d647a829f101","stopoverType":"none","actions":{"type":"land"}}]'::jsonb,
    'APPROVED', 'NON_CONFORMING', 'EMERGENCY_LANDING',
@@ -1475,7 +1475,7 @@ VALUES
    'fleet_repositioning', '{"rejectionReason":"Altitude 140m violates ASZ-TSNA 50m ceiling & airframe overdue maintenance"}'::jsonb, NULL,
    NULL, NULL, NULL, NULL, NULL,
    0.0, 62.0, 0, 'none',
-   '{"type":"LineString","coordinates":[[106.7210,10.7290,0.0],[106.7210,10.7290,140.0],[106.6850,10.7750,140.0],[106.6588,10.8185,140.0],[106.6588,10.8185,0.0]]}'::jsonb,
+   '{"type":"LineString","coordinates":[[106.721,10.729,0.0],[106.721,10.729,20.0],[106.7189353,10.7319709,140.0],[106.6608647,10.8155291,140.0],[106.6588,10.8185,20.0],[106.6588,10.8185,0.0]]}'::jsonb,
    '{"type":"LineString","coordinates":[]}'::jsonb,
    '[{"sequence":1,"name":"Departure: Phu My Hung South Hub","latitude":10.7290,"longitude":106.7210,"altitude":0.0,"waypointType":"hub","hubId":"a942c710-1b8a-4c22-83e1-d647a829f101","stopoverType":"none","actions":{"type":"takeoff"}},{"sequence":2,"name":"Arrival: Tan Son Nhat Gateway","latitude":10.8185,"longitude":106.6588,"altitude":0.0,"waypointType":"hub","hubId":"b153d821-2c9b-4d33-94f2-e758b930a202","stopoverType":"none","actions":{"type":"land"}}]'::jsonb,
    'REJECTED', 'UNKNOWN', 'CANCELLED',

@@ -27,6 +27,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.client.RestClient;
@@ -440,6 +441,8 @@ class ConflictDetectionServiceImplTest {
                                         .thenReturn(new AirspaceCheckResponseVm(true, Collections.emptyList()));
                         when(responseSpec.body(FlightListBriefVm.class))
                                         .thenReturn(new FlightListBriefVm(List.of(flight1, flight2), 2));
+                        when(conflictRepository.findActivePairConflictsForFlight(eq(FLIGHT_1_ID), anyList()))
+                                        .thenReturn(List.of(resolvingConflict));
                         when(conflictRepository.findActiveBetweenFlights(anyString(), anyString(), anyList()))
                                         .thenReturn(List.of(resolvingConflict));
                         when(conflictRepository.save(resolvingConflict)).thenReturn(resolvingConflict);
@@ -452,6 +455,27 @@ class ConflictDetectionServiceImplTest {
                         verify(requestBodyUriSpec).uri("http://localhost:8085/drone/api/v1/drones/" + DRONE_2_ID + "/commands");
                         verify(requestBodyUriSpec)
                                         .uri("http://localhost:8096/emergency/api/v1/emergency/incidents/resolve-by-conflict/coc-conflict-1");
+                }
+
+                @Test
+                @DisplayName("whenClearOfConflictWithoutActivePair_skipsPerPairDbQuery")
+                void whenClearOfConflictWithoutActivePair_skipsPerPairDbQuery() {
+                        TelemetryBriefVm clearNorth = new TelemetryBriefVm(
+                                        FLIGHT_1_ID, DRONE_1_ID, 10.7700, 106.7000, 100.0, 15.0, 0.0);
+                        TelemetryBriefVm clearSouth = new TelemetryBriefVm(
+                                        FLIGHT_2_ID, DRONE_2_ID, 10.7900, 106.7200, 100.0, 15.0, 180.0);
+
+                        when(postResponseSpec.body(AirspaceCheckResponseVm.class))
+                                        .thenReturn(new AirspaceCheckResponseVm(true, Collections.emptyList()));
+                        when(responseSpec.body(FlightListBriefVm.class))
+                                        .thenReturn(new FlightListBriefVm(List.of(flight1, flight2), 2));
+                        when(conflictRepository.findActivePairConflictsForFlight(anyString(), anyList()))
+                                        .thenReturn(Collections.emptyList());
+
+                        conflictDetectionService.evaluateLiveTelemetry(clearSouth);
+                        conflictDetectionService.evaluateLiveTelemetry(clearNorth);
+
+                        verify(conflictRepository, never()).findActiveBetweenFlights(anyString(), anyString(), anyList());
                 }
         }
 
@@ -503,7 +527,7 @@ class ConflictDetectionServiceImplTest {
                         when(responseSpec.body(TelemetryBriefVm.class)).thenReturn(telemetry1);
                         when(postResponseSpec.body(AirspaceCheckResponseVm.class))
                                         .thenReturn(new AirspaceCheckResponseVm(false, List.of("Restricted zone")));
-                        when(conflictRepository.findByPrimaryFlightIdAndStatusIn(eq(FLIGHT_1_ID), anyList()))
+                        when(conflictRepository.findByStatusInOrderByDetectedAtDesc(anyList()))
                                         .thenReturn(Collections.emptyList());
 
                         Conflict singleBreachConflict = Conflict.builder()
@@ -551,8 +575,9 @@ class ConflictDetectionServiceImplTest {
                                         .primaryFlightId(FLIGHT_1_ID)
                                         .secondaryFlightId(null)
                                         .conflictType(ConflictType.AIRSPACE_BREACH)
+                                        .status(ConflictStatus.DETECTED)
                                         .build();
-                        when(conflictRepository.findByPrimaryFlightIdAndStatusIn(eq(FLIGHT_1_ID), anyList()))
+                        when(conflictRepository.findByStatusInOrderByDetectedAtDesc(anyList()))
                                         .thenReturn(List.of(existingSingle));
 
                         ConflictScanResultVm expectedResult = new ConflictScanResultVm(1, 0, 0, 0, 0,
@@ -578,7 +603,7 @@ class ConflictDetectionServiceImplTest {
                         when(responseSpec.body(TelemetryBriefVm.class)).thenReturn(telemetry1, telemetry2);
                         when(postResponseSpec.body(AirspaceCheckResponseVm.class))
                                         .thenReturn(new AirspaceCheckResponseVm(true, Collections.emptyList()));
-                        when(conflictRepository.findActiveBetweenFlights(eq(FLIGHT_1_ID), eq(FLIGHT_2_ID), anyList()))
+                        when(conflictRepository.findByStatusInOrderByDetectedAtDesc(anyList()))
                                         .thenReturn(Collections.emptyList());
 
                         when(conflictDetectionMapper.toEntity(
@@ -598,6 +623,7 @@ class ConflictDetectionServiceImplTest {
                         assertThat(result.newConflictsDetected()).isEqualTo(1);
                         assertThat(result.evaluatedPairsCount()).isEqualTo(1);
                         verify(conflictRepository).save(testConflict);
+                        verify(conflictRepository, never()).findActiveBetweenFlights(anyString(), anyString(), anyList());
                         verify(conflictSnapshotService).recordSnapshot(
                                         eq(testConflict),
                                         eq(telemetry1.latitude()), eq(telemetry1.longitude()),
@@ -608,6 +634,31 @@ class ConflictDetectionServiceImplTest {
                 }
 
                 @Test
+                @DisplayName("whenActiveTelemetryBatchProvidesAllFlights_skipsPerFlightLatestTelemetryCalls")
+                @SuppressWarnings("unchecked")
+                void whenActiveTelemetryBatchProvidesAllFlights_skipsPerFlightLatestTelemetryCalls() {
+                        TelemetryBriefVm active1 = new TelemetryBriefVm(
+                                        FLIGHT_1_ID, DRONE_1_ID, 10.7769, 106.7009, 100.0, 15.0, 0.0);
+                        TelemetryBriefVm active2 = new TelemetryBriefVm(
+                                        FLIGHT_2_ID, DRONE_2_ID, 10.7900, 106.7200, 100.0, 15.0, 180.0);
+                        when(responseSpec.body(FlightListBriefVm.class))
+                                        .thenReturn(new FlightListBriefVm(List.of(flight1, flight2), 2));
+                        when(responseSpec.body(any(ParameterizedTypeReference.class)))
+                                        .thenReturn(List.of(active1, active2));
+                        when(postResponseSpec.body(AirspaceCheckResponseVm.class))
+                                        .thenReturn(new AirspaceCheckResponseVm(true, Collections.emptyList()));
+                        when(conflictRepository.findByStatusInOrderByDetectedAtDesc(anyList()))
+                                        .thenReturn(Collections.emptyList());
+                        when(conflictDetectionMapper.toScanResultVm(anyInt(), anyInt(), anyInt(), anyInt(), anyInt(),
+                                        any()))
+                                        .thenReturn(new ConflictScanResultVm(2, 1, 0, 0, 0, ZonedDateTime.now()));
+
+                        conflictDetectionService.runConflictScan();
+
+                        verify(responseSpec, never()).body(TelemetryBriefVm.class);
+                }
+
+                @Test
                 @DisplayName("whenTwoFlightsViolateSeparationAndConflictActive_updatesSeparation")
                 void whenTwoFlightsViolateSeparationAndConflictActive_updatesSeparation() {
                         when(responseSpec.body(FlightListBriefVm.class))
@@ -615,7 +666,7 @@ class ConflictDetectionServiceImplTest {
                         when(responseSpec.body(TelemetryBriefVm.class)).thenReturn(telemetry1, telemetry2);
                         when(postResponseSpec.body(AirspaceCheckResponseVm.class))
                                         .thenReturn(new AirspaceCheckResponseVm(true, Collections.emptyList()));
-                        when(conflictRepository.findActiveBetweenFlights(eq(FLIGHT_1_ID), eq(FLIGHT_2_ID), anyList()))
+                        when(conflictRepository.findByStatusInOrderByDetectedAtDesc(anyList()))
                                         .thenReturn(List.of(testConflict));
 
                         ConflictScanResultVm expectedResult = new ConflictScanResultVm(2, 1, 0, 1, 0,
@@ -628,6 +679,7 @@ class ConflictDetectionServiceImplTest {
 
                         assertThat(result).isNotNull();
                         assertThat(result.existingConflictsUpdated()).isEqualTo(1);
+                        verify(conflictRepository, never()).findActiveBetweenFlights(anyString(), anyString(), anyList());
                         verify(conflictDetectionMapper).updateSeparation(
                                         eq(testConflict), any(), any(), any(), any(), any(), any(),
                                         any(ConflictSeverity.class));
@@ -644,7 +696,7 @@ class ConflictDetectionServiceImplTest {
                         when(responseSpec.body(TelemetryBriefVm.class)).thenReturn(telemetry1, farTelemetry2);
                         when(postResponseSpec.body(AirspaceCheckResponseVm.class))
                                         .thenReturn(new AirspaceCheckResponseVm(true, Collections.emptyList()));
-                        when(conflictRepository.findActiveBetweenFlights(eq(FLIGHT_1_ID), eq(FLIGHT_2_ID), anyList()))
+                        when(conflictRepository.findByStatusInOrderByDetectedAtDesc(anyList()))
                                         .thenReturn(List.of(testConflict));
 
                         ConflictScanResultVm expectedResult = new ConflictScanResultVm(2, 1, 0, 0, 1,
@@ -657,6 +709,7 @@ class ConflictDetectionServiceImplTest {
 
                         assertThat(result).isNotNull();
                         assertThat(result.resolvedConflictsCount()).isEqualTo(1);
+                        verify(conflictRepository, never()).findActiveBetweenFlights(anyString(), anyString(), anyList());
                         verify(conflictDetectionMapper).resolveConflictAuto(testConflict, "SYSTEM_AUTO");
                         verify(conflictRepository).save(testConflict);
                 }

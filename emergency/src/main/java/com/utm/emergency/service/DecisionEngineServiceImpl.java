@@ -30,6 +30,7 @@ import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -395,6 +396,9 @@ public class DecisionEngineServiceImpl implements DecisionEngineService {
         ScheduledFuture<?> timer = scheduler.schedule(() -> {
             try {
                 handleTimeout(incident.getId());
+            } catch (ObjectOptimisticLockingFailureException ex) {
+                log.warn("Confirmation timeout skipped for incident {} due to concurrent update: {}",
+                        incident.getId(), ex.getMessage());
             } catch (Exception ex) {
                 log.error("Error executing confirmation timeout for incident {}: {}", incident.getId(),
                         ex.getMessage());
@@ -419,7 +423,9 @@ public class DecisionEngineServiceImpl implements DecisionEngineService {
             return;
         }
 
-        EmergencyIncident incident = incidentRepo.findById(incidentId).orElse(item.incident());
+        EmergencyIncident incident = incidentRepo.findByIdForUpdate(incidentId)
+                .or(() -> incidentRepo.findById(incidentId))
+                .orElse(item.incident());
         if (incident.getStatus() != IncidentStatus.PENDING_CONFIRMATION) {
             return;
         }

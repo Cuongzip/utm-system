@@ -4,7 +4,9 @@ import com.utm.fleet.viewmodel.FleetDtos.DroneClientVm;
 import com.utm.fleet.viewmodel.FleetDtos.HubClientVm;
 import com.utm.fleet.viewmodel.FleetDtos.MissionClientVm;
 
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 public interface FleetInteropClientService {
@@ -22,6 +24,10 @@ public interface FleetInteropClientService {
     Optional<MissionClientVm> getMissionById(String missionId);
 
     Optional<Double> getLatestBatteryLevel(String droneId);
+
+    default Map<String, Double> getActiveBatteryLevelsByDrone() {
+        return Collections.emptyMap();
+    }
 
     void updateDroneStatus(String droneId, String status);
 

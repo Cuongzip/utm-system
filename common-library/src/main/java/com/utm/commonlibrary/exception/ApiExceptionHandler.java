@@ -2,6 +2,7 @@ package com.utm.commonlibrary.exception;
 
 import com.utm.commonlibrary.viewmodel.error.ErrorVm;
 import jakarta.validation.ConstraintViolationException;
+import java.io.IOException;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -17,8 +18,10 @@ import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 @ControllerAdvice
 @Slf4j
@@ -53,7 +56,7 @@ public class ApiExceptionHandler {
                 .toList();
 
         return buildStandardResponse(status, "VALIDATION_FAILED", INVALID_REQUEST_INFORMATION_MESSAGE,
-                Collections.emptyMap(), errors, ex, request, 400);
+                Collections.emptyMap(), errors, request, 400);
     }
 
     @ExceptionHandler(HandlerMethodValidationException.class)
@@ -69,7 +72,7 @@ public class ApiExceptionHandler {
                 }).toList();
 
         return buildStandardResponse(status, "VALIDATION_FAILED", INVALID_REQUEST_INFORMATION_MESSAGE,
-                Collections.emptyMap(), errors, ex, null, status.value());
+                Collections.emptyMap(), errors, null, status.value());
     }
 
     @ExceptionHandler({ ConstraintViolationException.class })
@@ -83,7 +86,7 @@ public class ApiExceptionHandler {
                 .toList();
 
         return buildStandardResponse(status, "VALIDATION_FAILED", INVALID_REQUEST_INFORMATION_MESSAGE,
-                Collections.emptyMap(), errors, ex, null, 400);
+                Collections.emptyMap(), errors, null, 400);
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
@@ -93,7 +96,7 @@ public class ApiExceptionHandler {
                 ? ex.getMessage()
                 : INVALID_REQUEST_INFORMATION_MESSAGE;
         return buildStandardResponse(status, "INVALID_ARGUMENT", detail,
-                Collections.emptyMap(), Collections.emptyList(), ex, request, 400);
+                Collections.emptyMap(), Collections.emptyList(), request, 400);
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
@@ -101,7 +104,7 @@ public class ApiExceptionHandler {
             WebRequest request) {
         HttpStatus status = HttpStatus.BAD_REQUEST;
         return buildStandardResponse(status, "MALFORMED_REQUEST", "Malformed JSON request or invalid field value",
-                Collections.emptyMap(), Collections.emptyList(), ex, request, 400);
+                Collections.emptyMap(), Collections.emptyList(), request, 400);
     }
 
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
@@ -110,7 +113,7 @@ public class ApiExceptionHandler {
         HttpStatus status = HttpStatus.BAD_REQUEST;
         String detail = "Invalid value for parameter '" + ex.getName() + "'";
         return buildStandardResponse(status, "INVALID_ARGUMENT", detail,
-                Map.of("parameterName", ex.getName()), Collections.emptyList(), ex, request, 400);
+                Map.of("parameterName", ex.getName()), Collections.emptyList(), request, 400);
     }
 
     @ExceptionHandler(DataIntegrityViolationException.class)
@@ -120,7 +123,7 @@ public class ApiExceptionHandler {
         log.warn("Database constraint violation at {}: {}", request != null ? getServletPath(request) : "unknown",
                 ex.getMessage());
         return buildStandardResponse(status, "DATA_INTEGRITY_VIOLATION", "Database constraint violation",
-                Collections.emptyMap(), Collections.emptyList(), ex, request, 400);
+                Collections.emptyMap(), Collections.emptyList(), request, 400);
     }
 
     @ExceptionHandler(MissingServletRequestParameterException.class)
@@ -128,7 +131,7 @@ public class ApiExceptionHandler {
             WebRequest request) {
         HttpStatus status = HttpStatus.BAD_REQUEST;
         return buildStandardResponse(status, "MISSING_PARAMETER", e.getMessage(),
-                Map.of("parameterName", e.getParameterName()), Collections.emptyList(), e, request, 400);
+                Map.of("parameterName", e.getParameterName()), Collections.emptyList(), request, 400);
     }
 
     @ExceptionHandler({
@@ -141,13 +144,25 @@ public class ApiExceptionHandler {
         String message = ex.getMessage() != null && !ex.getMessage().isBlank() ? ex.getMessage() : "Access Denied";
 
         return buildStandardResponse(status, "ACCESS_DENIED", message,
-                Collections.emptyMap(), Collections.emptyList(), ex, request, 403);
+                Collections.emptyMap(), Collections.emptyList(), request, 403);
+    }
+
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<ErrorVm> handleNoResourceFound(NoResourceFoundException ex, WebRequest request) {
+        HttpStatus status = HttpStatus.NOT_FOUND;
+        return buildStandardResponse(status, "RESOURCE_NOT_FOUND", ex.getMessage(),
+                Collections.emptyMap(), Collections.emptyList(), request, 404);
     }
 
     @ExceptionHandler(Exception.class)
     protected ResponseEntity<ErrorVm> handleOtherException(Exception ex, WebRequest request) {
-        HttpStatus status = HttpStatus.INTERNAL_SERVER_ERROR;
         String path = request != null ? getServletPath(request) : "unknown";
+        if (isClientDisconnect(ex)) {
+            log.debug("Client disconnected before response completed at [{}]: {}", path, ex.getMessage());
+            return null;
+        }
+
+        HttpStatus status = HttpStatus.INTERNAL_SERVER_ERROR;
 
         log.error("Unhandled server exception at [{}]: ", path, ex);
 
@@ -159,6 +174,26 @@ public class ApiExceptionHandler {
                 Collections.emptyMap(),
                 Collections.emptyList());
         return ResponseEntity.status(status).body(errorVm);
+    }
+
+    private boolean isClientDisconnect(Throwable ex) {
+        Throwable current = ex;
+        while (current != null) {
+            if (current instanceof AsyncRequestNotUsableException
+                    || "ClientAbortException".equals(current.getClass().getSimpleName())) {
+                return true;
+            }
+            if (current instanceof IOException && current.getMessage() != null) {
+                String msg = current.getMessage();
+                if (msg.contains("Broken pipe")
+                        || msg.contains("Connection reset by peer")
+                        || msg.contains("An established connection was aborted")) {
+                    return true;
+                }
+            }
+            current = current.getCause();
+        }
+        return false;
     }
 
     private String getServletPath(WebRequest webRequest) {
@@ -190,7 +225,7 @@ public class ApiExceptionHandler {
 
     private ResponseEntity<ErrorVm> buildStandardResponse(HttpStatus status, String errorCode, String detail,
             Map<String, Object> params, List<String> errors,
-            Exception ex, WebRequest request, int statusCode) {
+            WebRequest request, int statusCode) {
         ErrorVm errorVm = new ErrorVm(
                 status.toString(),
                 errorCode,

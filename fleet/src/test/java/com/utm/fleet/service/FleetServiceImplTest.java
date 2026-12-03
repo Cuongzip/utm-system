@@ -21,7 +21,6 @@ import com.utm.fleet.viewmodel.FleetDtos.FleetThresholdsVm;
 import com.utm.fleet.viewmodel.FleetDtos.HubClientVm;
 import com.utm.fleet.viewmodel.FleetDtos.MissionClientVm;
 import com.utm.fleet.viewmodel.FleetDtos.RebalancingRecommendationVm;
-import com.utm.fleet.viewmodel.FleetDtos.RebalancingTaskVm;
 import com.utm.fleet.viewmodel.FleetDtos.ScoringWeightsVm;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -38,6 +37,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -244,5 +244,33 @@ class FleetServiceImplTest {
                 """, com.utm.fleet.viewmodel.FleetDtos.TelemetryClientVm.class);
         assertThat(vm.droneId()).isEqualTo("d1");
         assertThat(vm.batteryLevel()).isEqualTo(78.5);
+    }
+
+    @Test
+    @DisplayName("assignDrone - uses batch active battery levels map and skips per-drone telemetry HTTP calls")
+    void assignDrone_whenBatchActiveBatteriesPresent_skipsPerDroneTelemetryCalls() {
+        HubClientVm hubA = new HubClientVm("hub-a", "HUB-A", "Saigon Central Hub", "ACTIVE", 10.7769, 106.7009, 10);
+        DroneClientVm drone1 = new DroneClientVm(
+                "d1", "VN-DRN-01", "Matrice 350", "DJI", "available",
+                "hub-a", "hub-a", 5.0, 25000.0, 96.0, 40.0, List.of(), null);
+        MissionClientVm mission = new MissionClientVm(
+                "msn-batch", "MSN-B1", "Batch Battery Check", "draft", "hub-a", "hub-a",
+                null, 1.0, 3000.0, 300, List.of(), null, ZonedDateTime.now());
+
+        when(interopClient.getMissionById("msn-batch")).thenReturn(Optional.of(mission));
+        when(interopClient.getHubById("hub-a")).thenReturn(Optional.of(hubA));
+        when(configRepository.findFirstByIsActiveTrue()).thenReturn(Optional.of(balancedConfig));
+        when(interopClient.getAllDrones(null)).thenReturn(List.of(drone1));
+        when(interopClient.getMissionsByStatus("executing")).thenReturn(List.of());
+        when(interopClient.getMissionsByStatus("scheduled")).thenReturn(List.of());
+        when(interopClient.getAllHubs()).thenReturn(List.of(hubA));
+        when(interopClient.getActiveBatteryLevelsByDrone()).thenReturn(java.util.Map.of("d1", 91.0));
+        when(assignmentRepository.save(any(FleetAssignment.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        AssignmentResultVm result = fleetService.assignDrone(new AssignDronePostVm("msn-batch", null));
+
+        assertThat(result.success()).isTrue();
+        verify(interopClient).getActiveBatteryLevelsByDrone();
+        verify(interopClient, never()).getLatestBatteryLevel("d1");
     }
 }

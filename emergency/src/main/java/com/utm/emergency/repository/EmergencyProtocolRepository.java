@@ -21,6 +21,4 @@ public interface EmergencyProtocolRepository
     Optional<EmergencyProtocol> findByName(String name);
 
     Optional<EmergencyProtocol> findByEmergencyTypeAndSeverity(EmergencyType emergencyType, EmergencySeverity severity);
-
-    List<EmergencyProtocol> findByEmergencyTypeAndIsActiveTrue(EmergencyType emergencyType);
 }

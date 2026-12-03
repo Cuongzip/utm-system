@@ -23,6 +23,7 @@ import com.utm.conflict.viewmodel.conflict.TrajectoryConflictDetailVm;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -35,6 +36,7 @@ import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -200,6 +202,24 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                 for (String resolvedId : resolvedIds) {
                     autoResolveLinkedAlerts(resolvedId, "Flight exited restricted or non-compliant airspace band");
                     log.info("LIVE AIRSPACE BREACH AUTO-RESOLVED: Conflict {} cleared airspace band", resolvedId);
+                }
+            }
+        }
+
+        Set<String> activePartnerFlightIds = Collections.emptySet();
+        if (activeFlights.size() > 1) {
+            List<Conflict> activePairsForFlight = conflictRepository.findActivePairConflictsForFlight(
+                    incomingTelemetry.flightId(), ACTIVE_STATUSES);
+            if (activePairsForFlight != null && !activePairsForFlight.isEmpty()) {
+                activePartnerFlightIds = new HashSet<>();
+                for (Conflict c : activePairsForFlight) {
+                    if (incomingTelemetry.flightId().equals(c.getPrimaryFlightId())
+                            && c.getSecondaryFlightId() != null) {
+                        activePartnerFlightIds.add(c.getSecondaryFlightId());
+                    } else if (incomingTelemetry.flightId().equals(c.getSecondaryFlightId())
+                            && c.getPrimaryFlightId() != null) {
+                        activePartnerFlightIds.add(c.getPrimaryFlightId());
+                    }
                 }
             }
         }
@@ -387,7 +407,8 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                                 Math.round(distHoriz), Math.round(distVert));
                     }
                 }
-            } else if (isClearOfConflict(distHoriz, cpa)) {
+            } else if (isClearOfConflict(distHoriz, cpa)
+                    && activePartnerFlightIds.contains(otherFlight.id())) {
                 List<ResolvedConflictContext> resolvedContexts = runInTransactionResult(() -> {
                     List<Conflict> activeConflicts = conflictRepository.findActiveBetweenFlights(
                             incomingTelemetry.flightId(), otherFlight.id(), ACTIVE_STATUSES);
@@ -419,10 +440,14 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
         }
 
         Set<String> activeFlightIds = new HashSet<>();
+        Map<String, TelemetryBriefVm> activeTelemetryByFlight = fetchActiveTelemetryByFlight();
         List<FlightWithTelemetry> flightDataList = new ArrayList<>();
         for (FlightBriefVm flight : activeFlights) {
             activeFlightIds.add(flight.id());
-            TelemetryBriefVm telemetry = fetchLatestTelemetry(flight.id());
+            TelemetryBriefVm telemetry = activeTelemetryByFlight.get(flight.id());
+            if (telemetry == null) {
+                telemetry = fetchLatestTelemetry(flight.id());
+            }
             if (telemetry != null && telemetry.latitude() != null && telemetry.longitude() != null
                     && telemetry.altitude() != null) {
                 cacheLatestTelemetry(flight.id(), telemetry);
@@ -431,22 +456,46 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
         }
         latestTelemetryCache.keySet().retainAll(activeFlightIds);
 
+        List<Conflict> openAllActive = conflictRepository.findByStatusInOrderByDetectedAtDesc(ACTIVE_STATUSES);
+        Map<String, List<Conflict>> openAirspaceByFlight = new LinkedHashMap<>();
+        Map<String, List<Conflict>> openPairByKey = new LinkedHashMap<>();
+        if (openAllActive != null) {
+            for (Conflict activeConflict : openAllActive) {
+                if (activeConflict.getSecondaryFlightId() == null
+                        && activeConflict.getConflictType() == ConflictType.AIRSPACE_BREACH
+                        && activeConflict.getPrimaryFlightId() != null) {
+                    openAirspaceByFlight
+                            .computeIfAbsent(activeConflict.getPrimaryFlightId(), k -> new ArrayList<>())
+                            .add(activeConflict);
+                } else if (activeConflict.getPrimaryFlightId() != null
+                        && activeConflict.getSecondaryFlightId() != null) {
+                    openPairByKey
+                            .computeIfAbsent(
+                                    canonicalPairKey(
+                                            activeConflict.getPrimaryFlightId(),
+                                            activeConflict.getSecondaryFlightId()),
+                                    k -> new ArrayList<>())
+                            .add(activeConflict);
+                }
+            }
+        }
+
         int evaluatedPairs = 0;
         int newConflictsDetected = 0;
         int existingConflictsUpdated = 0;
         int resolvedConflictsCount = 0;
+        Set<Conflict> handledOpenConflicts = Collections.newSetFromMap(new IdentityHashMap<>());
 
         for (FlightWithTelemetry ft : flightDataList) {
             AirspaceCheckResponseVm airspaceCheck = checkAirspaceCompliance(ft.telemetry());
             EffectiveAirspaceBreach breach = extractEffectiveAirspaceViolation(
                     airspaceCheck, ft.flight(), ft.telemetry(), ft.flight().flightNumber());
+            List<Conflict> openAirspaceForFlight = openAirspaceByFlight.getOrDefault(
+                    ft.flight().id(), Collections.emptyList());
             if (breach != null) {
                 String breachedZoneId = breach.zoneId();
-                List<Conflict> existingSingleConflicts = conflictRepository
-                        .findByPrimaryFlightIdAndStatusIn(ft.flight().id(), ACTIVE_STATUSES)
+                List<Conflict> existingSingleConflicts = openAirspaceForFlight
                         .stream()
-                        .filter(c -> c.getSecondaryFlightId() == null)
-                        .filter(c -> c.getConflictType() == ConflictType.AIRSPACE_BREACH)
                         .filter(c -> breachedZoneId == null || c.getAirspaceZoneId() == null
                                 || breachedZoneId.equals(c.getAirspaceZoneId()))
                         .toList();
@@ -463,6 +512,11 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                     singleConflict.setAirspaceZoneId(breach.zoneUuidOrNull());
                     attachMessageMetadata(singleConflict, breach.messageKey(), breach.messageParams());
                     singleConflict = conflictRepository.save(singleConflict);
+                    if (singleConflict != null) {
+                        openAirspaceByFlight
+                                .computeIfAbsent(ft.flight().id(), k -> new ArrayList<>())
+                                .add(singleConflict);
+                    }
 
                     conflictSnapshotService.recordSnapshot(
                             singleConflict,
@@ -486,24 +540,22 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                             ft.flight().flightNumber(), ft.flight().id(), breach.description());
                 }
             } else if (airspaceCheck != null) {
-                List<Conflict> openBreaches = conflictRepository
-                        .findByPrimaryFlightIdAndStatusIn(ft.flight().id(), ACTIVE_STATUSES)
-                        .stream()
-                        .filter(c -> c.getSecondaryFlightId() == null
-                                && c.getConflictType() == ConflictType.AIRSPACE_BREACH)
-                        .toList();
-                for (Conflict open : openBreaches) {
+                for (Conflict open : openAirspaceForFlight) {
                     conflictDetectionMapper.resolveConflictAuto(open, "SYSTEM_AUTO");
                     conflictRepository.save(open);
+                    handledOpenConflicts.add(open);
                     resolvedConflictsCount++;
                     autoResolveLinkedAlerts(open.getId(), "Flight exited restricted or non-compliant airspace band");
                 }
+                openAirspaceByFlight.remove(ft.flight().id());
             }
         }
 
-        List<Conflict> openAllActive = conflictRepository.findByStatusInOrderByDetectedAtDesc(ACTIVE_STATUSES);
         if (openAllActive != null) {
             for (Conflict open : openAllActive) {
+                if (handledOpenConflicts.contains(open)) {
+                    continue;
+                }
                 if (open.getSecondaryFlightId() == null
                         && open.getConflictType() == ConflictType.AIRSPACE_BREACH
                         && open.getPrimaryFlightId() != null
@@ -545,8 +597,8 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                     boolean immediateNmac = isImmediateNmac(distHoriz, distVert);
                     boolean imminentAcasRa = isImminentAcasRa(distHoriz, distVert, cpa);
 
-                    List<Conflict> activeConflicts = conflictRepository.findActiveBetweenFlights(
-                            f1.flight().id(), f2.flight().id(), ACTIVE_STATUSES);
+                    List<Conflict> activeConflicts = openPairByKey.getOrDefault(
+                            canonicalPairKey(f1.flight().id(), f2.flight().id()), Collections.emptyList());
 
                     if (isSeparationLoss || isPredictedLoss) {
                         ConflictSeverity severity = determinePairSeverity(distHoriz, distVert, isPredictedLoss, cpa);
@@ -1138,6 +1190,30 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
         return fetched;
     }
 
+    private Map<String, TelemetryBriefVm> fetchActiveTelemetryByFlight() {
+        try {
+            String url = serviceUrlConfig.getTelemetryUrl() + "/api/v1/telemetry/active";
+            List<TelemetryBriefVm> activeList = restClient.get()
+                    .uri(url)
+                    .retrieve()
+                    .body(new ParameterizedTypeReference<>() {
+                    });
+            if (activeList == null || activeList.isEmpty()) {
+                return Collections.emptyMap();
+            }
+            Map<String, TelemetryBriefVm> byFlight = new LinkedHashMap<>();
+            for (TelemetryBriefVm t : activeList) {
+                if (t != null && t.flightId() != null && !t.flightId().isBlank()) {
+                    byFlight.putIfAbsent(t.flightId().trim(), t);
+                }
+            }
+            return byFlight;
+        } catch (Exception ex) {
+            log.debug("Could not batch-fetch active telemetry: {}", ex.getMessage());
+            return Collections.emptyMap();
+        }
+    }
+
     private TelemetryBriefVm fetchLatestTelemetry(String flightId) {
         try {
             String url = serviceUrlConfig.getTelemetryUrl() + "/api/v1/telemetry/flight/" + flightId + "/latest";
@@ -1177,19 +1253,6 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
             case WARNING, MEDIUM -> "MEDIUM";
             case LOW -> "LOW";
         };
-    }
-
-    private void triggerAlert(
-            String droneId,
-            String flightId,
-            String conflictId,
-            String alertType,
-            String severity,
-            String message,
-            Double breachValue,
-            Double thresholdValue) {
-        triggerAlert(droneId, flightId, conflictId, alertType, severity, message,
-                breachValue, thresholdValue, null, null);
     }
 
     private void triggerAlert(

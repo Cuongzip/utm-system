@@ -32,6 +32,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
@@ -1094,9 +1095,25 @@ public class ForesightService {
             }
         }
 
+        Map<String, TelemetryClientVm> activeTelemetryByFlight = Map.of();
+        if (!liveFlights.isEmpty()) {
+            List<TelemetryClientVm> activeTelemetry = interopClient.getActiveTelemetry();
+            if (activeTelemetry != null && !activeTelemetry.isEmpty()) {
+                activeTelemetryByFlight = new LinkedHashMap<>();
+                for (TelemetryClientVm item : activeTelemetry) {
+                    if (item != null && item.flightId() != null && !item.flightId().isBlank()) {
+                        activeTelemetryByFlight.putIfAbsent(item.flightId().trim(), item);
+                    }
+                }
+            }
+        }
+
         for (FlightClientVm f : liveFlights.values()) {
             String objId = "flight:" + f.id();
-            TelemetryClientVm t = interopClient.getLatestTelemetryByFlight(f.id()).orElse(null);
+            TelemetryClientVm t = activeTelemetryByFlight.get(f.id());
+            if (t == null) {
+                t = interopClient.getLatestTelemetryByFlight(f.id()).orElse(null);
+            }
             InitialRouteVector routeVec = extractInitialRouteVector(f);
             ActiveManeuverOverride ov = activeManeuverOverrides.get(objId);
 
@@ -1557,6 +1574,8 @@ public class ForesightService {
             Optional<AirspaceCheckPathClientVm> res = interopClient.checkAirspacePath(checkPts);
             return res.map(AirspaceCheckPathClientVm::safe).orElse(true);
         } catch (Exception ex) {
+            log.warn("Airspace check failed for bypass coordinate ({}, {}): {}",
+                    bypass.lat(), bypass.lon(), ex.getMessage());
             return true;
         }
     }
@@ -1790,8 +1809,17 @@ public class ForesightService {
     private void runWithFallbackAuth(Authentication callerAuth, Runnable action) {
         boolean injected = false;
         if (callerAuth != null && SecurityContextHolder.getContext().getAuthentication() == null) {
-            SecurityContextHolder.getContext().setAuthentication(callerAuth);
-            injected = true;
+            boolean isExpiredJwt = false;
+            if (callerAuth instanceof JwtAuthenticationToken jwtAuth && jwtAuth.getToken() != null) {
+                Instant expiresAt = jwtAuth.getToken().getExpiresAt();
+                if (expiresAt != null && !expiresAt.isAfter(Instant.now().plusSeconds(10))) {
+                    isExpiredJwt = true;
+                }
+            }
+            if (!isExpiredJwt) {
+                SecurityContextHolder.getContext().setAuthentication(callerAuth);
+                injected = true;
+            }
         }
         try {
             action.run();

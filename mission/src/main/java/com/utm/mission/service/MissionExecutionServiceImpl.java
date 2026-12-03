@@ -542,12 +542,30 @@ public class MissionExecutionServiceImpl implements MissionExecutionService {
     @Transactional(readOnly = true)
     public List<MissionExecutionVm> getExecutionsByMissionId(String missionId) {
         List<MissionExecution> executions = missionExecutionRepository.findByMissionIdOrderByStartedAtDesc(missionId);
+        if (executions == null || executions.isEmpty()) {
+            return List.of();
+        }
         if (missionExecutionLegRepository == null) {
             return missionExecutionMapper.toVmList(executions);
         }
+        List<String> executionIds = executions.stream()
+                .map(MissionExecution::getId)
+                .filter(Objects::nonNull)
+                .toList();
+        Map<String, List<MissionExecutionLeg>> legsByExec = new HashMap<>();
+        if (!executionIds.isEmpty()) {
+            List<MissionExecutionLeg> allLegs = missionExecutionLegRepository
+                    .findByExecutionIdInOrderByExecutionIdAscLegIndexAsc(executionIds);
+            if (allLegs != null) {
+                for (MissionExecutionLeg leg : allLegs) {
+                    if (leg != null && leg.getExecutionId() != null) {
+                        legsByExec.computeIfAbsent(leg.getExecutionId(), k -> new ArrayList<>()).add(leg);
+                    }
+                }
+            }
+        }
         return executions.stream()
-                .map(exec -> toExecutionVm(exec,
-                        missionExecutionLegRepository.findByExecutionIdOrderByLegIndexAsc(exec.getId())))
+                .map(exec -> toExecutionVm(exec, legsByExec.getOrDefault(exec.getId(), List.of())))
                 .toList();
     }
 
@@ -1190,7 +1208,17 @@ public class MissionExecutionServiceImpl implements MissionExecutionService {
                         }
                     }
                     if (picked == null) {
-                        picked = fleetScoringService.getBestCandidateForLeg(leg);
+                        if (scored != null && !scored.isEmpty()) {
+                            picked = scored.stream()
+                                    .filter(ScoredDroneCandidateVm::eligible)
+                                    .findFirst()
+                                    .orElseThrow(() -> new BadRequestException(
+                                            MessageCode.DRONE_NOT_AVAILABLE,
+                                            "No eligible drone found at hub " + leg.departureHubId()
+                                                    + " for leg " + (leg.legIndex() + 1)));
+                        } else {
+                            picked = fleetScoringService.getBestCandidateForLeg(leg);
+                        }
                     }
                     selectedDroneId = picked.droneId();
                 }

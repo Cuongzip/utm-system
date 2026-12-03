@@ -24,13 +24,6 @@ public interface MissionRepository extends JpaRepository<Mission, String>, JpaSp
 
     boolean existsByCode(String code);
 
-    Optional<Mission> findByCode(String code);
-
-    List<Mission> findByStatusAndScheduleTypeAndScheduledAtLessThanEqual(
-            MissionStatus status,
-            MissionScheduleType scheduleType,
-            ZonedDateTime threshold);
-
     List<Mission> findByStatusAndScheduleTypeInAndScheduledAtLessThanEqual(
             MissionStatus status,
             Collection<MissionScheduleType> scheduleTypes,

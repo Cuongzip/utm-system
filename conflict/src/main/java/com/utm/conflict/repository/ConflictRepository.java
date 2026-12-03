@@ -47,4 +47,15 @@ public interface ConflictRepository extends JpaRepository<Conflict, String>, Jpa
             @Param("flightA") String flightA,
             @Param("flightB") String flightB,
             @Param("statuses") Collection<ConflictStatus> statuses);
+
+    @Query("""
+                SELECT c FROM Conflict c
+                WHERE (c.primaryFlightId = :flightId OR c.secondaryFlightId = :flightId)
+                  AND c.secondaryFlightId IS NOT NULL
+                  AND c.status IN :statuses
+                ORDER BY c.detectedAt DESC
+            """)
+    List<Conflict> findActivePairConflictsForFlight(
+            @Param("flightId") String flightId,
+            @Param("statuses") Collection<ConflictStatus> statuses);
 }

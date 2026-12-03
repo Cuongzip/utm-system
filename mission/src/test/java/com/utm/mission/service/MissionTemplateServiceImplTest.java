@@ -213,14 +213,17 @@ class MissionTemplateServiceImplTest {
         assertThat(created.id()).isEqualTo("msn-from-tpl");
         assertThat(template.getUsageCount()).isEqualTo(1);
 
-        ArgumentCaptor<Waypoint> wpCaptor = ArgumentCaptor.forClass(Waypoint.class);
-        verify(waypointRepository, times(4)).save(wpCaptor.capture());
-        assertThat(wpCaptor.getAllValues().get(0).getWaypointType())
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<Waypoint>> wpListCaptor = ArgumentCaptor.forClass(List.class);
+        verify(waypointRepository, times(1)).saveAll(wpListCaptor.capture());
+        List<Waypoint> savedWaypoints = wpListCaptor.getValue();
+        assertThat(savedWaypoints).hasSize(4);
+        assertThat(savedWaypoints.get(0).getWaypointType())
                 .isEqualTo(com.utm.mission.model.enumeration.WaypointType.HUB);
-        assertThat(wpCaptor.getAllValues().get(1).getAltitude()).isEqualTo(75.0);
-        assertThat(wpCaptor.getAllValues().get(1).getName()).isEqualTo("Start Saigon");
-        assertThat(wpCaptor.getAllValues().get(2).getWaitForConfirmation()).isTrue();
-        assertThat(wpCaptor.getAllValues().get(3).getWaypointType())
+        assertThat(savedWaypoints.get(1).getAltitude()).isEqualTo(75.0);
+        assertThat(savedWaypoints.get(1).getName()).isEqualTo("Start Saigon");
+        assertThat(savedWaypoints.get(2).getWaitForConfirmation()).isTrue();
+        assertThat(savedWaypoints.get(3).getWaypointType())
                 .isEqualTo(com.utm.mission.model.enumeration.WaypointType.HUB);
     }
 }

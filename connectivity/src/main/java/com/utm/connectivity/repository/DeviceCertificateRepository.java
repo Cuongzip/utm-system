@@ -13,8 +13,4 @@ public interface DeviceCertificateRepository extends JpaRepository<DeviceCertifi
     List<DeviceCertificate> findByDeviceRegistrationIdAndRevokedAtIsNull(String deviceRegistrationId);
 
     Optional<DeviceCertificate> findFirstByDeviceRegistrationIdAndRevokedAtIsNullOrderByIssuedAtDesc(String deviceRegistrationId);
-
-    Optional<DeviceCertificate> findFirstByDeviceRegistrationIdOrderByIssuedAtDesc(String deviceRegistrationId);
-
-    Optional<DeviceCertificate> findByFingerprint(String fingerprint);
 }

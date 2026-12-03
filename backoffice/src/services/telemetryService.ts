@@ -8,6 +8,10 @@ interface TelemetryHistoryQueryParams {
 }
 
 export const telemetryService = {
+    getActive: async (): Promise<TelemetryRecord[]> => {
+        return apiClientArray<TelemetryRecord>(API_ENDPOINTS.TELEMETRY.ACTIVE);
+    },
+
     getLatestByFlightId: async (flightId: string): Promise<TelemetryRecord> => {
         return apiClient<TelemetryRecord>(API_ENDPOINTS.TELEMETRY.LATEST_BY_FLIGHT(flightId));
     },

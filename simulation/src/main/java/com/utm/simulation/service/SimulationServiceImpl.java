@@ -129,10 +129,24 @@ public class SimulationServiceImpl implements SimulationService {
         this.missionClientService = missionClientService;
     }
 
+    private static final int FLIGHT_LOCK_STRIPES = 256;
+
     private final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(8,
             Thread.ofVirtual().factory());
     private final Map<String, SimulationSessionRuntime> activeRuntimes = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<String, Object> flightBootstrapLocks = new ConcurrentHashMap<>();
+    private final Object[] flightBootstrapLocks = createFlightLockStripes();
+
+    private static Object[] createFlightLockStripes() {
+        Object[] locks = new Object[FLIGHT_LOCK_STRIPES];
+        for (int i = 0; i < FLIGHT_LOCK_STRIPES; i++) {
+            locks[i] = new Object();
+        }
+        return locks;
+    }
+
+    private Object lockForFlight(String flightId) {
+        return flightBootstrapLocks[Math.floorMod(flightId.hashCode(), FLIGHT_LOCK_STRIPES)];
+    }
 
     @PostConstruct
     public void recoverOrphanedSessions() {
@@ -156,8 +170,7 @@ public class SimulationServiceImpl implements SimulationService {
     public SimulationSessionVm createSession(SimulationSessionCreateVm createVm) {
         String flightId = createVm.flightId();
         if (flightId != null && !flightId.isBlank()) {
-            Object flightLock = flightBootstrapLocks.computeIfAbsent(flightId.trim(), k -> new Object());
-            synchronized (flightLock) {
+            synchronized (lockForFlight(flightId.trim())) {
                 return createSessionInternal(createVm);
             }
         }
@@ -734,8 +747,7 @@ public class SimulationServiceImpl implements SimulationService {
             return;
         }
         String flightId = event.flightId().trim();
-        Object flightLock = flightBootstrapLocks.computeIfAbsent(flightId, k -> new Object());
-        synchronized (flightLock) {
+        synchronized (lockForFlight(flightId)) {
             try {
                 SimulationSessionRuntime existing = findActiveRuntime(flightId, event.droneId());
                 if (existing != null) {
@@ -854,8 +866,7 @@ public class SimulationServiceImpl implements SimulationService {
         String normalizedFlightId = flightId.trim();
         boolean isCompleted = FlightLifecycleEvent.FLIGHT_COMPLETED.equalsIgnoreCase(eventType);
         SimulationStatus targetStatus = isCompleted ? SimulationStatus.COMPLETED : SimulationStatus.STOPPED;
-        Object flightLock = flightBootstrapLocks.computeIfAbsent(normalizedFlightId, k -> new Object());
-        synchronized (flightLock) {
+        synchronized (lockForFlight(normalizedFlightId)) {
             List<SimulationSessionRuntime> matching = activeRuntimes.values().stream()
                     .filter(rt -> normalizedFlightId.equals(rt.flightId)
                             && (rt.status == SimulationStatus.RUNNING || rt.status == SimulationStatus.PAUSED))
@@ -1318,8 +1329,7 @@ public class SimulationServiceImpl implements SimulationService {
                 return new BootstrapAttempt(null, false);
             }
 
-            Object flightLock = flightBootstrapLocks.computeIfAbsent(lockFlightId, k -> new Object());
-            synchronized (flightLock) {
+            synchronized (lockForFlight(lockFlightId)) {
                 SimulationSessionRuntime existing = findActiveRuntime(lockFlightId, commandEvent.droneId());
                 if (existing != null) {
                     return new BootstrapAttempt(existing, false);
@@ -2764,10 +2774,6 @@ public class SimulationServiceImpl implements SimulationService {
         long tickCount = 0;
         volatile ScheduledFuture<?> scheduledFuture;
         volatile ScheduledFuture<?> scenarioClearFuture;
-
-        SimulationSessionRuntime(SimulationSession session, List<WaypointVm> waypoints, String bearerToken) {
-            this(session, waypoints, bearerToken, null, null, null);
-        }
 
         SimulationSessionRuntime(
                 SimulationSession session,

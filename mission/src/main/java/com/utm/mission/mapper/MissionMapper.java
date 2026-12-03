@@ -1,7 +1,6 @@
 package com.utm.mission.mapper;
 
 import com.utm.mission.model.Mission;
-import com.utm.mission.viewmodel.mission.MissionBriefVm;
 import com.utm.mission.viewmodel.mission.MissionPostVm;
 import com.utm.mission.viewmodel.mission.MissionPutVm;
 import com.utm.mission.viewmodel.mission.MissionVm;
@@ -58,8 +57,6 @@ public interface MissionMapper {
     @Mapping(target = "arrivalHub", ignore = true)
     @Mapping(target = "waypoints", source = "waypoints")
     MissionVm toVm(Mission entity);
-
-    MissionBriefVm toBriefVm(Mission entity);
 
     List<MissionVm> toVmList(List<Mission> entities);
 

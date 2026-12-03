@@ -148,7 +148,7 @@ class FlightMultiLegAndSafetyTest {
     void startFlight_whenExecutionPaused_throwsMissionExecutionPaused() {
         com.utm.flight.service.client.MissionClientService missionClient = mock(com.utm.flight.service.client.MissionClientService.class);
         FlightServiceImpl serviceWithMission = new FlightServiceImpl(
-                flightRepository, flightMapper, droneClientService, hubClientService, objectMapper,
+                flightRepository, flightMapper, droneClientService, hubClientService,
                 airspaceClientService, telemetryClientService, null, feasibilityService,
                 flightEventPublisher, missionClient, null, null);
 
@@ -234,7 +234,7 @@ class FlightMultiLegAndSafetyTest {
     void authorizeFlight_when4DConflictDetected_throwsTrajectoryConflictDetected() {
         com.utm.flight.service.client.ConflictClientService conflictClient = mock(com.utm.flight.service.client.ConflictClientService.class);
         FlightServiceImpl serviceWithConflict = new FlightServiceImpl(
-                flightRepository, flightMapper, droneClientService, hubClientService, objectMapper,
+                flightRepository, flightMapper, droneClientService, hubClientService,
                 airspaceClientService, telemetryClientService, null, feasibilityService,
                 flightEventPublisher, null, conflictClient, null);
 
@@ -307,7 +307,7 @@ class FlightMultiLegAndSafetyTest {
     void updateActiveCruisingAltitude_activeFlight_clampsUpdatesAirborneRouteAndResolvesConflicts() {
         com.utm.flight.service.client.ConflictClientService conflictClient = mock(com.utm.flight.service.client.ConflictClientService.class);
         FlightServiceImpl serviceWithConflict = new FlightServiceImpl(
-                flightRepository, flightMapper, droneClientService, hubClientService, objectMapper,
+                flightRepository, flightMapper, droneClientService, hubClientService,
                 airspaceClientService, telemetryClientService, null, feasibilityService,
                 flightEventPublisher, null, conflictClient, null);
 
@@ -355,7 +355,7 @@ class FlightMultiLegAndSafetyTest {
     void tacticalGotoResumeAndSetAltitudeCommand_keepPlannedRouteAndCruisingAltitudeImmutable() {
         com.utm.flight.service.client.ConflictClientService conflictClient = mock(com.utm.flight.service.client.ConflictClientService.class);
         FlightServiceImpl serviceWithConflict = new FlightServiceImpl(
-                flightRepository, flightMapper, droneClientService, hubClientService, objectMapper,
+                flightRepository, flightMapper, droneClientService, hubClientService,
                 airspaceClientService, telemetryClientService, null, feasibilityService,
                 flightEventPublisher, null, conflictClient, null);
 
@@ -423,7 +423,7 @@ class FlightMultiLegAndSafetyTest {
     void divertFlight_withLiveTelemetry_buildsActive3dCorridorToAlternateHub() {
         com.utm.flight.service.client.ConflictClientService conflictClient = mock(com.utm.flight.service.client.ConflictClientService.class);
         FlightServiceImpl serviceWithConflict = new FlightServiceImpl(
-                flightRepository, flightMapper, droneClientService, hubClientService, objectMapper,
+                flightRepository, flightMapper, droneClientService, hubClientService,
                 airspaceClientService, telemetryClientService, null, feasibilityService,
                 flightEventPublisher, null, conflictClient, null);
 
@@ -532,7 +532,7 @@ class FlightMultiLegAndSafetyTest {
 
         FlightConformanceServiceImpl conformanceService = new FlightConformanceServiceImpl(
                 flightRepository, conformanceRepo, telemetryClientService, conflictClient,
-                emergencyClient, conformanceMapper, objectMapper, null, flightEventPublisher);
+                emergencyClient, conformanceMapper, null, flightEventPublisher);
 
         Flight vtolFlight = Flight.builder()
                 .id("flt-vtol-conf-1")

@@ -130,6 +130,7 @@ export const API_ENDPOINTS = {
             `/api/api/v1/missions/${missionId}/waypoints/auto-plan-hubs`,
     },
     TELEMETRY: {
+        ACTIVE: "/api/api/v1/telemetry/active",
         HISTORY_BY_FLIGHT: (flightId: string) => `/api/api/v1/telemetry/flight/${flightId}`,
         LATEST_BY_FLIGHT: (flightId: string) => `/api/api/v1/telemetry/flight/${flightId}/latest`,
         LATEST_BY_DRONE: (droneId: string) => `/api/api/v1/telemetry/drone/${droneId}/latest`,

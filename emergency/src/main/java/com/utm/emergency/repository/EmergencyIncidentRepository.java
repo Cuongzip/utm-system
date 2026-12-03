@@ -3,8 +3,10 @@ package com.utm.emergency.repository;
 import com.utm.emergency.model.EmergencyIncident;
 import com.utm.emergency.model.enumeration.EmergencyType;
 import com.utm.emergency.model.enumeration.IncidentStatus;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -19,6 +21,10 @@ public interface EmergencyIncidentRepository
         extends JpaRepository<EmergencyIncident, String>, JpaSpecificationExecutor<EmergencyIncident> {
 
     boolean existsByIncidentNumber(String incidentNumber);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT i FROM EmergencyIncident i WHERE i.id = :id")
+    Optional<EmergencyIncident> findByIdForUpdate(@Param("id") String id);
 
     Optional<EmergencyIncident> findByIncidentNumber(String incidentNumber);
 

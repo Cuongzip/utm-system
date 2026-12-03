@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.utm.weatherais.viewmodel.adsb.AdsbFeedVm;
 import com.utm.weatherais.viewmodel.adsb.AdsbFeedVm.AdsbAircraftVm;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -15,6 +16,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+@Slf4j
 @Service
 public class AdsbServiceImpl implements AdsbService {
 
@@ -35,11 +37,11 @@ public class AdsbServiceImpl implements AdsbService {
             UpstreamHttpExecutor httpExecutor,
             @Value("${utm.adsb.base-url:https://api.adsb.lol}") String baseUrl,
             @Value("${utm.adsb.centers:10.8188,106.6519,250;21.2212,105.8072,250}") String centersRaw,
-            @Value("${utm.adsb.ttl-ms:3000}") long ttlMs) {
+            @Value("${utm.adsb.ttl-ms:15000}") long ttlMs) {
         this.httpExecutor = httpExecutor;
         this.baseUrl = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
         this.centers = parseCenters(centersRaw);
-        this.aircraftCache = new SingleFlightTtlCache<>(ttlMs);
+        this.aircraftCache = new SingleFlightTtlCache<>(ttlMs, Math.max(ttlMs, 30_000L));
     }
 
     @Override
@@ -113,7 +115,8 @@ public class AdsbServiceImpl implements AdsbService {
                         ));
                     }
                 }
-            } catch (Exception ignored) {
+            } catch (Exception ex) {
+                log.warn("Failed to parse ADS-B feed from {}: {}", url, ex.getMessage());
             }
         }
 

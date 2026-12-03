@@ -12,9 +12,11 @@ import org.springframework.web.client.RestClientResponseException;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
@@ -72,13 +74,47 @@ public class HubClientServiceImpl implements HubClientService {
             return Collections.emptyMap();
         }
 
-        Map<String, HubBriefVm> result = new HashMap<>();
+        Set<String> requestedIds = new HashSet<>();
         for (String id : hubIds) {
-            if (id != null && !id.isBlank() && !result.containsKey(id)) {
-                getHubById(id).ifPresent(hub -> result.put(id, hub));
+            if (id != null && !id.isBlank()) {
+                requestedIds.add(id.trim());
             }
         }
-        return result;
+        if (requestedIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+
+        if (requestedIds.size() == 1) {
+            String singleId = requestedIds.iterator().next();
+            return getHubById(singleId)
+                    .map(hub -> Map.of(singleId, hub))
+                    .orElseGet(Collections::emptyMap);
+        }
+
+        String hubUrl = serviceUrlConfig.getHubUrl();
+        try {
+            HubListClientVm list = restClient.get()
+                    .uri(hubUrl + "/api/v1/hubs?limit=0")
+                    .retrieve()
+                    .body(HubListClientVm.class);
+            if (list != null && list.items() != null) {
+                Map<String, HubBriefVm> result = new HashMap<>();
+                for (HubBriefVm hub : list.items()) {
+                    if (hub != null && hub.id() != null && requestedIds.contains(hub.id())) {
+                        result.put(hub.id(), hub);
+                    }
+                }
+                return result;
+            }
+        } catch (Exception e) {
+            log.warn("Bulk hub fetch failed at {}, falling back to individual lookups: {}", hubUrl, e.getMessage());
+        }
+
+        Map<String, HubBriefVm> fallback = new HashMap<>();
+        for (String id : requestedIds) {
+            getHubById(id).ifPresent(hub -> fallback.put(id, hub));
+        }
+        return fallback;
     }
 
     @Override

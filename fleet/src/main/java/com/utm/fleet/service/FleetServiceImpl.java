@@ -74,7 +74,6 @@ public class FleetServiceImpl implements FleetService {
     private final FleetMapper fleetMapper;
 
     @Override
-    @Transactional(readOnly = true)
     public FleetOverviewVm getFleetOverview() {
         List<DroneClientVm> drones = interopClient.getAllDrones(null);
         List<HubClientVm> hubs = interopClient.getAllHubs();
@@ -106,7 +105,6 @@ public class FleetServiceImpl implements FleetService {
     }
 
     @Override
-    @Transactional(readOnly = true)
     public HubFleetStatusVm getHubStatus(String hubId) {
         HubClientVm hub = interopClient.getHubById(hubId)
                 .orElseThrow(() -> new NotFoundException(MessageCode.HUB_NOT_FOUND, "id", hubId));
@@ -115,7 +113,6 @@ public class FleetServiceImpl implements FleetService {
     }
 
     @Override
-    @Transactional(readOnly = true)
     public List<DroneClientVm> getDronesAtHub(String hubId) {
         interopClient.getHubById(hubId)
                 .orElseThrow(() -> new NotFoundException(MessageCode.HUB_NOT_FOUND, "id", hubId));
@@ -123,7 +120,6 @@ public class FleetServiceImpl implements FleetService {
     }
 
     @Override
-    @Transactional(readOnly = true)
     public List<DroneAvailabilityVm> getAvailableDrones(String hubId) {
         List<DroneClientVm> drones = interopClient.getAllDrones(hubId);
         List<MissionClientVm> executing = interopClient.getMissionsByStatus("executing");
@@ -195,9 +191,15 @@ public class FleetServiceImpl implements FleetService {
 
         Map<String, HubClientVm> hubMap = interopClient.getAllHubs().stream()
                 .collect(Collectors.toMap(HubClientVm::id, h -> h, (a, b) -> a));
+        Map<String, Double> activeBatteries = interopClient.getActiveBatteryLevelsByDrone();
         Map<String, Double> liveBatteries = new HashMap<>();
         for (DroneClientVm d : candidatePool) {
-            interopClient.getLatestBatteryLevel(d.id()).ifPresent(b -> liveBatteries.put(d.id(), b));
+            Double batchBattery = activeBatteries != null ? activeBatteries.get(d.id()) : null;
+            if (batchBattery != null) {
+                liveBatteries.put(d.id(), batchBattery);
+            } else {
+                interopClient.getLatestBatteryLevel(d.id()).ifPresent(b -> liveBatteries.put(d.id(), b));
+            }
         }
 
         MissionRequirements req = new MissionRequirements(
@@ -345,6 +347,8 @@ public class FleetServiceImpl implements FleetService {
                 .filter(hs -> hs.availableDrones() > thresholds.minDonorReserve())
                 .toList();
 
+        Map<String, Double> activeBatteries = interopClient.getActiveBatteryLevelsByDrone();
+        Map<String, Optional<Double>> batteryLookupCache = new HashMap<>();
         List<RebalancingRecommendationVm> recommendations = new ArrayList<>();
         for (HubFleetStatusVm needy : needyHubs) {
             for (HubFleetStatusVm donor : donorHubs) {
@@ -361,7 +365,11 @@ public class FleetServiceImpl implements FleetService {
 
                 DroneClientVm chosen = null;
                 for (DroneClientVm candidate : donorAvailable) {
-                    double batt = interopClient.getLatestBatteryLevel(candidate.id())
+                    Double batchBattery = activeBatteries != null ? activeBatteries.get(candidate.id()) : null;
+                    Optional<Double> resolvedBattery = batchBattery != null
+                            ? Optional.of(batchBattery)
+                            : batteryLookupCache.computeIfAbsent(candidate.id(), interopClient::getLatestBatteryLevel);
+                    double batt = resolvedBattery
                             .orElse(candidate.batteryHealthPct() != null ? candidate.batteryHealthPct() : 90.0);
                     if (batt >= thresholds.minBatteryForReposition()) {
                         chosen = candidate;
@@ -556,7 +564,7 @@ public class FleetServiceImpl implements FleetService {
     @Transactional
     public FleetConfigurationVm createConfig(FleetConfigPostVm postVm) {
         if (postVm == null || postVm.name() == null || postVm.name().isBlank()) {
-            throw new BadRequestException(MessageCode.FLEET_CONFIG_NOT_FOUND, "Configuration name is required");
+            throw new BadRequestException(MessageCode.FLEET_CONFIG_NAME_REQUIRED);
         }
         String name = postVm.name().trim();
         if (configRepository.existsByNameIgnoreCase(name)) {

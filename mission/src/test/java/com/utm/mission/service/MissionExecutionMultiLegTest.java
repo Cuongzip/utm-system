@@ -447,4 +447,27 @@ class MissionExecutionMultiLegTest {
         verify(waypointRepository, org.mockito.Mockito.never()).save(any());
         verify(waypointRepository, org.mockito.Mockito.never()).saveAll(any());
     }
+
+    @Test
+    @DisplayName("getExecutionsByMissionId loads legs in one batch IN query instead of N per-execution queries")
+    void getExecutionsByMissionId_batchesExecutionLegsInSingleQuery() {
+        MissionExecution exec1 = MissionExecution.builder().id("exec-1").missionId("m-multi-01").status(ExecutionStatus.COMPLETED).build();
+        MissionExecution exec2 = MissionExecution.builder().id("exec-2").missionId("m-multi-01").status(ExecutionStatus.IN_PROGRESS).build();
+        MissionExecutionLeg leg1 = MissionExecutionLeg.builder().id("l-1").executionId("exec-1").legIndex(0).build();
+        MissionExecutionLeg leg2 = MissionExecutionLeg.builder().id("l-2").executionId("exec-2").legIndex(0).build();
+
+        when(missionExecutionRepository.findByMissionIdOrderByStartedAtDesc("m-multi-01"))
+                .thenReturn(List.of(exec1, exec2));
+        when(missionExecutionLegRepository.findByExecutionIdInOrderByExecutionIdAscLegIndexAsc(List.of("exec-1", "exec-2")))
+                .thenReturn(List.of(leg1, leg2));
+        when(missionExecutionMapper.toLegVmList(List.of(leg1))).thenReturn(List.of());
+        when(missionExecutionMapper.toLegVmList(List.of(leg2))).thenReturn(List.of());
+        when(missionExecutionMapper.toVm(any(MissionExecution.class), anyList())).thenReturn(mock(MissionExecutionVm.class));
+
+        List<MissionExecutionVm> vms = service.getExecutionsByMissionId("m-multi-01");
+
+        assertThat(vms).hasSize(2);
+        verify(missionExecutionLegRepository).findByExecutionIdInOrderByExecutionIdAscLegIndexAsc(List.of("exec-1", "exec-2"));
+        verify(missionExecutionLegRepository, org.mockito.Mockito.never()).findByExecutionIdOrderByLegIndexAsc(anyString());
+    }
 }

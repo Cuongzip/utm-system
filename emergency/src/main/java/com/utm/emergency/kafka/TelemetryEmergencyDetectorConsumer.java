@@ -328,6 +328,10 @@ public class TelemetryEmergencyDetectorConsumer extends BaseCdcConsumer<String, 
     }
 
     private boolean isOnCooldown(String cooldownKey, Instant sampleTime) {
+        if (lastAlertedAt.size() > 500) {
+            Instant expiryCutoff = sampleTime.minusSeconds(ALERT_COOLDOWN_SECONDS);
+            lastAlertedAt.entrySet().removeIf(entry -> entry.getValue().isBefore(expiryCutoff));
+        }
         Instant lastSent = lastAlertedAt.get(cooldownKey);
         if (lastSent != null && Duration.between(lastSent, sampleTime).getSeconds() < ALERT_COOLDOWN_SECONDS) {
             return true;

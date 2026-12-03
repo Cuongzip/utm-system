@@ -481,7 +481,8 @@ public class AirspaceServiceImpl implements AirspaceService {
         if (tzObj instanceof String tz && !tz.isBlank()) {
             try {
                 zonedNow = now.withZoneSameInstant(ZoneId.of(tz.trim()));
-            } catch (Exception ignored) {
+            } catch (Exception ex) {
+                log.warn("Invalid schedule timezone '{}', falling back to server timezone: {}", tz, ex.getMessage());
             }
         }
 
@@ -534,7 +535,8 @@ public class AirspaceServiceImpl implements AirspaceService {
         if (raw instanceof String s && !s.isBlank()) {
             try {
                 return LocalTime.parse(s.trim());
-            } catch (Exception ignored) {
+            } catch (Exception ex) {
+                log.warn("Invalid schedule time '{}', ignoring schedule time bound: {}", s, ex.getMessage());
             }
         }
         return null;

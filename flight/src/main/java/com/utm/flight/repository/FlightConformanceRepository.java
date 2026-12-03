@@ -12,6 +12,5 @@ import java.util.Optional;
 @Repository
 public interface FlightConformanceRepository extends JpaRepository<FlightConformance, String>, JpaSpecificationExecutor<FlightConformance> {
     Optional<FlightConformance> findByFlightId(String flightId);
-    boolean existsByFlightId(String flightId);
     List<FlightConformance> findByStatus(ConformanceStatus status);
 }

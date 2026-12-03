@@ -10,7 +10,6 @@ import com.utm.intelligence.viewmodel.IntelligenceDtos.ChatMessageVm;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.ConflictClientVm;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.CopilotChatPostVm;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.CopilotChatResponseVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.DroneClientVm;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.EmergencyIncidentClientVm;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.FlightBriefingVm;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.FlightClientVm;
@@ -274,7 +273,6 @@ public class CopilotService {
                 modelName);
     }
 
-    @SuppressWarnings("unchecked")
     private String formatFleetSummary(Object raw) {
         boolean vi = LocaleUtils.isVietnamese();
         if (raw instanceof Map<?, ?> map) {

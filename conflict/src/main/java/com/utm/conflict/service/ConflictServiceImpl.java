@@ -1026,7 +1026,9 @@ public class ConflictServiceImpl implements ConflictService {
                     if (flight != null && flight.droneId() != null && !flight.droneId().isBlank()) {
                         droneId = flight.droneId().trim();
                     }
-                } catch (Exception ignored) {
+                } catch (Exception ex) {
+                    log.debug("Could not resolve droneId for flight '{}': {}",
+                            conflict.getPrimaryFlightId(), ex.getMessage());
                 }
             }
 

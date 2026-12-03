@@ -494,14 +494,13 @@ public final class MissionRouteSplitter {
     }
 
     private static boolean isLastCoordinateBeforeArrival(List<Waypoint> waypoints, int idx, String arrivalHubId) {
-        for (int j = idx + 1; j < waypoints.size(); j++) {
-            Waypoint next = waypoints.get(j);
-            if (MissionLegUtils.isHubStopoverWaypoint(next)) {
-                return next.getHubId() != null && next.getHubId().equals(arrivalHubId);
-            }
-            return false;
+        if (idx + 1 >= waypoints.size()) {
+            return true;
         }
-        return true;
+        Waypoint next = waypoints.get(idx + 1);
+        return MissionLegUtils.isHubStopoverWaypoint(next)
+                && next.getHubId() != null
+                && next.getHubId().equals(arrivalHubId);
     }
 
     private static List<HubBriefVm> collectActiveNetworkHubs(

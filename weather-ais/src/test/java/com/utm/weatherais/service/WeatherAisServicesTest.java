@@ -19,7 +19,6 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -28,6 +27,8 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -220,6 +221,22 @@ class WeatherAisServicesTest {
             assertThat(feed.aircraft().getFirst().altitudeM()).isEqualTo(914.4);
             assertThat(feed.aircraft().getFirst().groundSpeedMs()).isEqualTo(92.6);
             assertThat(feed.aircraft().getFirst().verticalSpeedMs()).isEqualTo(-2.54);
+        }
+
+        @Test
+        @DisplayName("Should cache fallback empty list during failure backoff when upstream returns HTTP 429")
+        void getAircraft_upstreamFailure_cachesFallbackDuringBackoff() {
+            when(httpExecutor.getString(contains("/v2/point/"), anyMap(), anyInt()))
+                    .thenReturn(Optional.empty());
+
+            AdsbFeedVm first = adsbService.getAircraft();
+            AdsbFeedVm second = adsbService.getAircraft();
+
+            assertThat(first.count()).isZero();
+            assertThat(first.aircraft()).isEmpty();
+            assertThat(second.count()).isZero();
+            assertThat(second.aircraft()).isEmpty();
+            verify(httpExecutor, times(1)).getString(contains("/v2/point/"), anyMap(), anyInt());
         }
 
         @Test

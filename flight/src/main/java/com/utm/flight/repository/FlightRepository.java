@@ -33,10 +33,6 @@ public interface FlightRepository extends JpaRepository<Flight, String>, JpaSpec
 
     List<Flight> findByDroneId(String droneId);
 
-    List<Flight> findByPilotId(String pilotId);
-
-    List<Flight> findByExecutionIdOrderByScheduledDepartureAsc(String executionId);
-
     default List<Flight> findOverlappingFlights(
             String droneId,
             Collection<FlightStatus> statuses,

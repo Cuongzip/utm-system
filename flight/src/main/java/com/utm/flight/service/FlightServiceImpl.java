@@ -1,6 +1,5 @@
 package com.utm.flight.service;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.utm.commonlibrary.constants.MessageCode;
 import com.utm.commonlibrary.exception.BadRequestException;
 import com.utm.commonlibrary.exception.DuplicatedException;
@@ -91,7 +90,6 @@ public class FlightServiceImpl implements FlightService {
     private final FlightMapper flightMapper;
     private final DroneClientService droneClientService;
     private final HubClientService hubClientService;
-    private final ObjectMapper objectMapper;
     private final AirspaceClientService airspaceClientService;
     private final TelemetryClientService telemetryClientService;
     private final WeatherAisClientService weatherAisClientService;
@@ -108,13 +106,12 @@ public class FlightServiceImpl implements FlightService {
             FlightMapper flightMapper,
             DroneClientService droneClientService,
             HubClientService hubClientService,
-            ObjectMapper objectMapper,
             AirspaceClientService airspaceClientService,
             TelemetryClientService telemetryClientService,
             FeasibilityService feasibilityService,
             FlightEventPublisher flightEventPublisher
     ) {
-        this(flightRepository, flightMapper, droneClientService, hubClientService, objectMapper,
+        this(flightRepository, flightMapper, droneClientService, hubClientService,
                 airspaceClientService, telemetryClientService, null, feasibilityService,
                 flightEventPublisher, null, null, null);
     }
@@ -124,14 +121,13 @@ public class FlightServiceImpl implements FlightService {
             FlightMapper flightMapper,
             DroneClientService droneClientService,
             HubClientService hubClientService,
-            ObjectMapper objectMapper,
             AirspaceClientService airspaceClientService,
             TelemetryClientService telemetryClientService,
             WeatherAisClientService weatherAisClientService,
             FeasibilityService feasibilityService,
             FlightEventPublisher flightEventPublisher
     ) {
-        this(flightRepository, flightMapper, droneClientService, hubClientService, objectMapper,
+        this(flightRepository, flightMapper, droneClientService, hubClientService,
                 airspaceClientService, telemetryClientService, weatherAisClientService, feasibilityService,
                 flightEventPublisher, null, null, null);
     }
@@ -142,7 +138,6 @@ public class FlightServiceImpl implements FlightService {
             FlightMapper flightMapper,
             DroneClientService droneClientService,
             HubClientService hubClientService,
-            ObjectMapper objectMapper,
             @Autowired(required = false) AirspaceClientService airspaceClientService,
             @Autowired(required = false) TelemetryClientService telemetryClientService,
             @Autowired(required = false) WeatherAisClientService weatherAisClientService,
@@ -156,7 +151,6 @@ public class FlightServiceImpl implements FlightService {
         this.flightMapper = flightMapper;
         this.droneClientService = droneClientService;
         this.hubClientService = hubClientService;
-        this.objectMapper = objectMapper;
         this.airspaceClientService = airspaceClientService;
         this.telemetryClientService = telemetryClientService;
         this.weatherAisClientService = weatherAisClientService;

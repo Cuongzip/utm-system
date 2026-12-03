@@ -15,6 +15,7 @@ import com.utm.intelligence.viewmodel.IntelligenceDtos.TelemetryClientVm;
 import com.utm.intelligence.viewmodel.IntelligenceDtos.WeatherGoNoGoClientVm;
 
 import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -32,6 +33,10 @@ public interface IntelligenceInteropClientService {
     List<DroneClientVm> getAllDrones();
 
     Optional<TelemetryClientVm> getLatestTelemetryByFlight(String flightId);
+
+    default List<TelemetryClientVm> getActiveTelemetry() {
+        return Collections.emptyList();
+    }
 
     Optional<WeatherGoNoGoClientVm> getWeatherGoNoGo(String hubId);
 

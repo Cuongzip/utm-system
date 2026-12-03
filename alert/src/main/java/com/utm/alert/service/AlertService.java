@@ -28,8 +28,6 @@ public interface AlertService {
 
     List<AlertVm> getActiveAlerts();
 
-    List<AlertVm> getAlertsByFlight(String flightId);
-
     AlertVm acknowledgeAlert(String id, AlertAcknowledgePostVm acknowledgeVm);
 
     AlertVm resolveAlert(String id, AlertResolvePostVm resolveVm);

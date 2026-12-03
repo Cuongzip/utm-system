@@ -80,7 +80,6 @@ public interface EmergencyIncidentMapper {
     }
 
     @Named("objectToDetectionMap")
-    @SuppressWarnings("unchecked")
     default Map<String, Object> objectToDetectionMap(Object data) {
         if (data == null) {
             return null;

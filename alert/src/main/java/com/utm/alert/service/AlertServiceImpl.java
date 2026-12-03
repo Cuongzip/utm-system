@@ -202,12 +202,6 @@ public class AlertServiceImpl implements AlertService {
     }
 
     @Override
-    @Transactional(readOnly = true)
-    public List<AlertVm> getAlertsByFlight(String flightId) {
-        return alertMapper.toVmList(alertRepository.findByFlightIdOrderByCreatedOnDesc(flightId));
-    }
-
-    @Override
     @Transactional
     public AlertVm acknowledgeAlert(String id, AlertAcknowledgePostVm acknowledgeVm) {
         Alert alert = alertRepository.findById(id)

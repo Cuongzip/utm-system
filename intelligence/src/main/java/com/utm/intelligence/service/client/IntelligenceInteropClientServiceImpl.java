@@ -134,6 +134,7 @@ public class IntelligenceInteropClientServiceImpl implements IntelligenceInterop
                     .retrieve()
                     .body(HubClientVm.class));
         } catch (Exception ex) {
+            log.debug("Failed to fetch hub {}: {}", hubId.trim(), ex.getMessage());
             return Optional.empty();
         }
     }
@@ -147,6 +148,7 @@ public class IntelligenceInteropClientServiceImpl implements IntelligenceInterop
                     .body(HubListClientVm.class);
             return res != null && res.items() != null ? res.items() : Collections.emptyList();
         } catch (Exception ex) {
+            log.warn("Intelligence failed to list hubs: {}", ex.getMessage());
             return Collections.emptyList();
         }
     }
@@ -160,6 +162,7 @@ public class IntelligenceInteropClientServiceImpl implements IntelligenceInterop
                     .body(DroneListClientVm.class);
             return res != null && res.items() != null ? res.items() : Collections.emptyList();
         } catch (Exception ex) {
+            log.warn("Intelligence failed to list drones: {}", ex.getMessage());
             return Collections.emptyList();
         }
     }
@@ -175,7 +178,23 @@ public class IntelligenceInteropClientServiceImpl implements IntelligenceInterop
                     .retrieve()
                     .body(TelemetryClientVm.class));
         } catch (Exception ex) {
+            log.debug("No latest telemetry available for flight {}: {}", flightId.trim(), ex.getMessage());
             return Optional.empty();
+        }
+    }
+
+    @Override
+    public List<TelemetryClientVm> getActiveTelemetry() {
+        try {
+            List<TelemetryClientVm> res = restClient.get()
+                    .uri(serviceUrlConfig.getTelemetryUrl() + "/api/v1/telemetry/active")
+                    .retrieve()
+                    .body(new ParameterizedTypeReference<List<TelemetryClientVm>>() {
+                    });
+            return res != null ? res : Collections.emptyList();
+        } catch (Exception ex) {
+            log.debug("Failed to batch-fetch active telemetry in intelligence: {}", ex.getMessage());
+            return Collections.emptyList();
         }
     }
 
@@ -190,6 +209,7 @@ public class IntelligenceInteropClientServiceImpl implements IntelligenceInterop
                     .retrieve()
                     .body(WeatherGoNoGoClientVm.class));
         } catch (Exception ex) {
+            log.debug("Failed to fetch weather Go/No-Go for hub {}: {}", hubId.trim(), ex.getMessage());
             return Optional.empty();
         }
     }
@@ -203,6 +223,7 @@ public class IntelligenceInteropClientServiceImpl implements IntelligenceInterop
                     .body(AdsbResponseClientVm.class);
             return res != null && res.aircraft() != null ? res.aircraft() : Collections.emptyList();
         } catch (Exception ex) {
+            log.debug("Failed to fetch ADS-B aircraft in intelligence: {}", ex.getMessage());
             return Collections.emptyList();
         }
     }
@@ -216,6 +237,7 @@ public class IntelligenceInteropClientServiceImpl implements IntelligenceInterop
                     .body(NotamResponseClientVm.class);
             return res != null && res.items() != null ? res.items() : Collections.emptyList();
         } catch (Exception ex) {
+            log.debug("Failed to fetch NOTAMs in intelligence: {}", ex.getMessage());
             return Collections.emptyList();
         }
     }
@@ -273,6 +295,7 @@ public class IntelligenceInteropClientServiceImpl implements IntelligenceInterop
                     .body(EmergencyPageClientVm.class);
             return page != null && page.items() != null ? page.items() : new ArrayList<>();
         } catch (Exception ex) {
+            log.warn("Intelligence failed to list emergency incidents: {}", ex.getMessage());
             return Collections.emptyList();
         }
     }
@@ -441,37 +464,47 @@ public class IntelligenceInteropClientServiceImpl implements IntelligenceInterop
         if (flightId == null || flightId.isBlank()) {
             return;
         }
+        try {
+            resolveConflictsForFlightFromList(flightId, strategy, actions, getActiveConflicts());
+        } catch (Exception ex) {
+            log.debug("Failed to scan conflicts for flight {}: {}", flightId.trim(), ex.getMessage());
+        }
+    }
+
+    private void resolveConflictsForFlightFromList(
+            String flightId,
+            String strategy,
+            Map<String, Object> actions,
+            List<ConflictClientVm> activeConflicts) {
+        if (flightId == null || flightId.isBlank() || activeConflicts == null || activeConflicts.isEmpty()) {
+            return;
+        }
         String cleanFlightId = flightId.trim();
         String resolvedStrategy = (strategy != null && !strategy.isBlank()) ? strategy.trim() : "auto_cleared";
-        try {
-            List<ConflictClientVm> activeConflicts = getActiveConflicts();
-            for (ConflictClientVm c : activeConflicts) {
-                if (c != null && c.id() != null
-                        && (cleanFlightId.equals(c.primaryFlightId())
-                                || cleanFlightId.equals(c.secondaryFlightId()))) {
-                    Map<String, Object> body = new LinkedHashMap<>();
-                    body.put("strategy", "auto_cleared");
-                    Map<String, Object> actionMeta = new LinkedHashMap<>();
-                    actionMeta.put("appliedForesightStrategy", resolvedStrategy);
-                    if (actions != null) {
-                        actionMeta.putAll(actions);
-                    }
-                    body.put("actions", actionMeta);
-                    try {
-                        restClient.post()
-                                .uri(serviceUrlConfig.getConflictUrl() + "/api/v1/conflicts/{id}/resolve", c.id())
-                                .headers(systemAuthHeaders())
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .body(body)
-                                .retrieve()
-                                .toBodilessEntity();
-                    } catch (Exception inner) {
-                        log.debug("Could not resolve tactical conflict {}: {}", c.id(), inner.getMessage());
-                    }
+        for (ConflictClientVm c : activeConflicts) {
+            if (c != null && c.id() != null
+                    && (cleanFlightId.equals(c.primaryFlightId())
+                            || cleanFlightId.equals(c.secondaryFlightId()))) {
+                Map<String, Object> body = new LinkedHashMap<>();
+                body.put("strategy", "auto_cleared");
+                Map<String, Object> actionMeta = new LinkedHashMap<>();
+                actionMeta.put("appliedForesightStrategy", resolvedStrategy);
+                if (actions != null) {
+                    actionMeta.putAll(actions);
+                }
+                body.put("actions", actionMeta);
+                try {
+                    restClient.post()
+                            .uri(serviceUrlConfig.getConflictUrl() + "/api/v1/conflicts/{id}/resolve", c.id())
+                            .headers(systemAuthHeaders())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .body(body)
+                            .retrieve()
+                            .toBodilessEntity();
+                } catch (Exception inner) {
+                    log.debug("Could not resolve tactical conflict {}: {}", c.id(), inner.getMessage());
                 }
             }
-        } catch (Exception ex) {
-            log.debug("Failed to scan conflicts for flight {}: {}", cleanFlightId, ex.getMessage());
         }
     }
 
@@ -530,8 +563,12 @@ public class IntelligenceInteropClientServiceImpl implements IntelligenceInterop
             resetDemoDroneToHub(entry.getKey(), entry.getValue());
         }
 
-        for (String flightId : targetFlightIds) {
-            resolveConflictsForFlight(flightId, "auto_cleared", Map.of("reason", "4D Foresight demo reset"));
+        if (!targetFlightIds.isEmpty()) {
+            List<ConflictClientVm> activeConflicts = getActiveConflicts();
+            Map<String, Object> resetActions = Map.of("reason", "4D Foresight demo reset");
+            for (String flightId : targetFlightIds) {
+                resolveConflictsForFlightFromList(flightId, "auto_cleared", resetActions, activeConflicts);
+            }
         }
 
         resolveAlertsForDemoTargets(targetFlightIds, targetDrones.keySet());
@@ -613,6 +650,7 @@ public class IntelligenceInteropClientServiceImpl implements IntelligenceInterop
                     .body(DroneListClientVm.class);
             return res != null && res.items() != null ? res.items() : Collections.emptyList();
         } catch (Exception ex) {
+            log.debug("Failed to search drones with query '{}': {}", search, ex.getMessage());
             return Collections.emptyList();
         }
     }
@@ -654,7 +692,8 @@ public class IntelligenceInteropClientServiceImpl implements IntelligenceInterop
                     }
                 }
             }
-        } catch (Exception ignored) {
+        } catch (Exception ex) {
+            log.debug("Could not lookup active simulation session for flight {}: {}", flightId, ex.getMessage());
         }
         return null;
     }
@@ -680,7 +719,8 @@ public class IntelligenceInteropClientServiceImpl implements IntelligenceInterop
                                 .headers(systemAuthHeaders())
                                 .retrieve()
                                 .toBodilessEntity();
-                    } catch (Exception ignored) {
+                    } catch (Exception ex) {
+                        log.debug("Could not stop simulation session {}: {}", s.id(), ex.getMessage());
                     }
                 }
             }
@@ -712,11 +752,13 @@ public class IntelligenceInteropClientServiceImpl implements IntelligenceInterop
                                 .headers(systemAuthHeaders())
                                 .retrieve()
                                 .toBodilessEntity();
-                    } catch (Exception ignored) {
+                    } catch (Exception ex) {
+                        log.debug("Could not stop simulation session {}: {}", s.id(), ex.getMessage());
                     }
                 }
             }
-        } catch (Exception ignored) {
+        } catch (Exception ex) {
+            log.debug("Could not query active simulation sessions for drones {}: {}", droneIds, ex.getMessage());
         }
     }
 
@@ -798,6 +840,7 @@ public class IntelligenceInteropClientServiceImpl implements IntelligenceInterop
             }
             return ids;
         } catch (Exception ex) {
+            log.debug("Failed to list flights for drone {}: {}", droneId, ex.getMessage());
             return Collections.emptySet();
         }
     }
@@ -833,7 +876,8 @@ public class IntelligenceInteropClientServiceImpl implements IntelligenceInterop
                                 .body(Map.of("resolutionNotes", "4D Foresight demo scenario reset"))
                                 .retrieve()
                                 .toBodilessEntity();
-                    } catch (Exception ignored) {
+                    } catch (Exception ex) {
+                        log.debug("Could not resolve demo alert {}: {}", alert.id(), ex.getMessage());
                     }
                 }
             }
@@ -874,7 +918,9 @@ public class IntelligenceInteropClientServiceImpl implements IntelligenceInterop
                                 .body(Map.of("resolutionNotes", "4D Foresight demo scenario reset"))
                                 .retrieve()
                                 .toBodilessEntity();
-                    } catch (Exception ignored) {
+                    } catch (Exception ex) {
+                        log.debug("Could not resolve demo emergency incident {}: {}",
+                                incident.id(), ex.getMessage());
                     }
                 }
             }

@@ -14,13 +14,7 @@ import java.util.Optional;
 @Repository
 public interface AlertRepository extends JpaRepository<Alert, String>, JpaSpecificationExecutor<Alert> {
 
-    List<Alert> findByFlightIdOrderByCreatedOnDesc(String flightId);
-
-    List<Alert> findByDroneIdOrderByCreatedOnDesc(String droneId);
-
     List<Alert> findByStatusNotOrderByCreatedOnDesc(AlertStatus status);
-
-    List<Alert> findByStatusOrderByCreatedOnDesc(AlertStatus status);
 
     List<Alert> findByConflictIdAndStatusIn(String conflictId, Collection<AlertStatus> statuses);
 
@@ -28,6 +22,4 @@ public interface AlertRepository extends JpaRepository<Alert, String>, JpaSpecif
 
     Optional<Alert> findFirstByAlertTypeAndFlightIdAndDroneIdAndStatusInOrderByCreatedOnDesc(
             AlertType alertType, String flightId, String droneId, Collection<AlertStatus> statuses);
-
-    long countByStatusNot(AlertStatus status);
 }

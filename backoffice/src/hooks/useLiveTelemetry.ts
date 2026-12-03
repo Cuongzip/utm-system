@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useQueries } from "@tanstack/react-query";
-import { telemetryService, ApiError } from "@/services";
+import { telemetryService } from "@/services";
 import { useStomp, useTelemetryStream } from "./useStomp";
 import { QUERY_KEYS } from "./useQueryKeys";
 import { ACTIVE_FLIGHT_STATUSES, type Flight, type TelemetryRecord } from "@/types";
@@ -86,50 +86,43 @@ export function useLiveTelemetry(flights: Flight[]) {
             isPollingRef.current = true;
 
             try {
-                const promises = airborneFlights.map(async (flight) => {
-                    const latest = await telemetryService
-                        .getLatestByFlightId(flight.id)
-                        .catch((err) =>
-                            err instanceof ApiError && err.status === 404
-                                ? null
-                                : Promise.reject(err)
-                        );
+                const activeRecords = await telemetryService.getActive();
+                if (!alive) return;
 
-                    if (!latest && flight.droneId) {
-                        const droneLatest = await telemetryService
-                            .getLatestByDroneId(flight.droneId)
-                            .catch((err) =>
-                                err instanceof ApiError && err.status === 404
-                                    ? null
-                                    : Promise.reject(err)
-                            );
+                const byFlightId = new Map<string, TelemetryRecord>();
+                const byDroneId = new Map<string, TelemetryRecord>();
+                for (const rec of activeRecords) {
+                    if (!rec) continue;
+                    if (rec.flightId && !byFlightId.has(rec.flightId)) {
+                        byFlightId.set(rec.flightId, rec);
+                    }
+                    if (rec.droneId && !byDroneId.has(rec.droneId)) {
+                        byDroneId.set(rec.droneId, rec);
+                    }
+                }
+
+                const newTelemetryMap: Record<string, TelemetryRecord> = {};
+                for (const flight of airborneFlights) {
+                    const flightLatest = byFlightId.get(flight.id);
+                    if (flightLatest) {
+                        newTelemetryMap[flight.id] = flightLatest;
+                        continue;
+                    }
+                    if (flight.droneId) {
+                        const droneLatest = byDroneId.get(flight.droneId);
                         if (
                             droneLatest &&
                             (!droneLatest.flightId || droneLatest.flightId === flight.id) &&
                             isTelemetryFresh(droneLatest, 30000)
                         ) {
-                            return {
-                                flightId: flight.id,
-                                latest: droneLatest,
-                            };
+                            newTelemetryMap[flight.id] = droneLatest;
                         }
-                        return { flightId: flight.id, latest: null };
                     }
-                    return { flightId: flight.id, latest };
-                });
+                }
 
-                const results = await Promise.all(promises);
-                if (!alive) return;
-
-                const newTelemetryMap: Record<string, TelemetryRecord> = {};
-
-                results.forEach(({ flightId, latest }) => {
-                    if (latest) {
-                        newTelemetryMap[flightId] = latest;
-                    }
-                });
-
-                setTelemetryMap((prev) => ({ ...prev, ...newTelemetryMap }));
+                setTelemetryMap((prev) =>
+                    Object.keys(newTelemetryMap).length > 0 ? { ...prev, ...newTelemetryMap } : prev
+                );
             } catch (err) {
                 console.error("Error polling telemetry records:", err);
             } finally {

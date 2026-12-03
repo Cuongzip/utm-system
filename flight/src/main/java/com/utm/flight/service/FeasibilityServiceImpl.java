@@ -1,6 +1,5 @@
 package com.utm.flight.service;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.utm.commonlibrary.ai.LlmReasoningClient;
 import com.utm.commonlibrary.constants.MessageCode;
 import com.utm.commonlibrary.exception.BadRequestException;
@@ -65,7 +64,6 @@ public class FeasibilityServiceImpl implements FeasibilityService {
     private final DroneClientService droneClientService;
     private final FeasibilityMapper feasibilityMapper;
     private final FlightMapper flightMapper;
-    private final ObjectMapper objectMapper;
     private final FlightEventPublisher flightEventPublisher;
     private final WeatherAisClientService weatherAisClientService;
     private final MissionClientService missionClientService;
@@ -78,10 +76,9 @@ public class FeasibilityServiceImpl implements FeasibilityService {
             DroneClientService droneClientService,
             FeasibilityMapper feasibilityMapper,
             FlightMapper flightMapper,
-            ObjectMapper objectMapper,
             FlightEventPublisher flightEventPublisher) {
         this(flightRepository, evaluationRepository, energyModelService, droneClientService,
-                feasibilityMapper, flightMapper, objectMapper, flightEventPublisher, null, null, null);
+                feasibilityMapper, flightMapper, flightEventPublisher, null, null, null);
     }
 
     @Autowired
@@ -92,7 +89,6 @@ public class FeasibilityServiceImpl implements FeasibilityService {
             DroneClientService droneClientService,
             FeasibilityMapper feasibilityMapper,
             FlightMapper flightMapper,
-            ObjectMapper objectMapper,
             @Autowired(required = false) FlightEventPublisher flightEventPublisher,
             @Autowired(required = false) WeatherAisClientService weatherAisClientService,
             @Autowired(required = false) MissionClientService missionClientService,
@@ -103,7 +99,6 @@ public class FeasibilityServiceImpl implements FeasibilityService {
         this.droneClientService = droneClientService;
         this.feasibilityMapper = feasibilityMapper;
         this.flightMapper = flightMapper;
-        this.objectMapper = objectMapper;
         this.flightEventPublisher = flightEventPublisher;
         this.weatherAisClientService = weatherAisClientService;
         this.missionClientService = missionClientService;
@@ -154,7 +149,8 @@ public class FeasibilityServiceImpl implements FeasibilityService {
             windSpeedMs = Math.max(0.0, request.weatherOverride().windSpeedMs());
             windSource = "override";
         } else if (weatherAisClientService != null && flight.getDepartureHubId() != null) {
-            Optional<WeatherGoNoGoClientVm> liveWeather = weatherAisClientService.getWeatherGoNoGo(flight.getDepartureHubId());
+            Optional<WeatherGoNoGoClientVm> liveWeather = weatherAisClientService
+                    .getWeatherGoNoGo(flight.getDepartureHubId());
             if (liveWeather.isPresent() && liveWeather.get().windSpeedMs() != null) {
                 windSpeedMs = Math.max(0.0, liveWeather.get().windSpeedMs());
                 windSource = liveWeather.get().windSource() != null ? liveWeather.get().windSource() : "metar";

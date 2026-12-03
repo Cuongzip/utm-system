@@ -16,8 +16,6 @@ public interface DeviceRegistrationRepository extends JpaRepository<DeviceRegist
 
     Optional<DeviceRegistration> findByDroneIdAndRegistrationStatusNot(String droneId, DeviceRegistrationStatus status);
 
-    Optional<DeviceRegistration> findFirstByDroneIdOrderByCreatedOnDesc(String droneId);
-
     Optional<DeviceRegistration> findByDeviceIdentifierAndRegistrationStatusNot(String deviceIdentifier, DeviceRegistrationStatus status);
 
     Optional<DeviceRegistration> findByDeviceIdentifierIgnoreCaseAndRegistrationStatusNot(String deviceIdentifier, DeviceRegistrationStatus status);

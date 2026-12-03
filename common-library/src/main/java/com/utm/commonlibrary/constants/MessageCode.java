@@ -92,6 +92,7 @@ public final class MessageCode {
     public static final String FLEET_ASSIGNMENT_INVALID_STATE = "FLEET_ASSIGNMENT_INVALID_STATE";
     public static final String FLEET_NO_SUITABLE_DRONE = "FLEET_NO_SUITABLE_DRONE";
     public static final String FLEET_CONFIG_NOT_FOUND = "FLEET_CONFIG_NOT_FOUND";
+    public static final String FLEET_CONFIG_NAME_REQUIRED = "FLEET_CONFIG_NAME_REQUIRED";
     public static final String FLEET_CONFIG_NAME_ALREADY_EXISTED = "FLEET_CONFIG_NAME_ALREADY_EXISTED";
     public static final String FLEET_PRESET_IMMUTABLE = "FLEET_PRESET_IMMUTABLE";
     public static final String REBALANCING_TASK_NOT_FOUND = "REBALANCING_TASK_NOT_FOUND";

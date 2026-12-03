@@ -135,7 +135,32 @@ public class FleetInteropClientServiceImpl implements FleetInteropClientService 
                     .body(TelemetryClientVm.class);
             return res != null && res.batteryLevel() != null ? Optional.of(res.batteryLevel()) : Optional.empty();
         } catch (Exception ex) {
+            log.debug("Battery telemetry unavailable for drone {}: {}", droneId, ex.getMessage());
             return Optional.empty();
+        }
+    }
+
+    @Override
+    public Map<String, Double> getActiveBatteryLevelsByDrone() {
+        try {
+            List<TelemetryClientVm> snapshots = restClient.get()
+                    .uri(serviceUrlConfig.getTelemetryUrl() + "/api/v1/telemetry/active")
+                    .retrieve()
+                    .body(new org.springframework.core.ParameterizedTypeReference<List<TelemetryClientVm>>() {
+                    });
+            if (snapshots == null || snapshots.isEmpty()) {
+                return Collections.emptyMap();
+            }
+            Map<String, Double> result = new LinkedHashMap<>();
+            for (TelemetryClientVm item : snapshots) {
+                if (item != null && item.droneId() != null && !item.droneId().isBlank() && item.batteryLevel() != null) {
+                    result.putIfAbsent(item.droneId().trim(), item.batteryLevel());
+                }
+            }
+            return result;
+        } catch (Exception ex) {
+            log.debug("Failed to batch-fetch active battery levels in fleet service: {}", ex.getMessage());
+            return Collections.emptyMap();
         }
     }
 

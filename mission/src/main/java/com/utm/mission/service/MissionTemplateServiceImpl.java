@@ -45,10 +45,12 @@ import java.time.LocalDate;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -340,8 +342,8 @@ public class MissionTemplateServiceImpl implements MissionTemplateService {
         for (Waypoint wp : finalWaypoints) {
             wp.setMission(savedMission);
             wp.setSequence(seq++);
-            waypointRepository.save(wp);
         }
+        waypointRepository.saveAll(finalWaypoints);
 
         template.setUsageCount((template.getUsageCount() != null ? template.getUsageCount() : 0) + 1);
         templateRepository.save(template);
@@ -368,7 +370,8 @@ public class MissionTemplateServiceImpl implements MissionTemplateService {
         if (blueprint == null || blueprint.waypoints() == null) {
             return result;
         }
-        int index = 1;
+        List<String> resolvedHubIds = new ArrayList<>(blueprint.waypoints().size());
+        Set<String> hubIdsToFetch = new LinkedHashSet<>();
         for (WaypointBlueprintVm bp : blueprint.waypoints()) {
             String resolvedHubId = bp.hubId() != null ? interpolateText(bp.hubId(), values) : null;
             if (resolvedHubId != null && resolvedHubId.isBlank()) {
@@ -377,12 +380,37 @@ public class MissionTemplateServiceImpl implements MissionTemplateService {
             WaypointType wpType = bp.waypointType() != null
                     ? bp.waypointType()
                     : (resolvedHubId != null ? WaypointType.HUB : WaypointType.COORDINATE);
+            resolvedHubIds.add(resolvedHubId);
+            if (wpType == WaypointType.HUB && resolvedHubId != null) {
+                hubIdsToFetch.add(resolvedHubId.trim());
+            }
+        }
+
+        Map<String, HubBriefVm> hubsById;
+        if (hubIdsToFetch.isEmpty()) {
+            hubsById = Map.of();
+        } else if (hubIdsToFetch.size() == 1) {
+            String onlyHubId = hubIdsToFetch.iterator().next();
+            hubsById = hubClientService.getHubById(onlyHubId)
+                    .map(h -> Map.of(onlyHubId, h))
+                    .orElseGet(Map::of);
+        } else {
+            hubsById = hubClientService.getHubsByIds(hubIdsToFetch);
+        }
+
+        int index = 1;
+        for (int i = 0; i < blueprint.waypoints().size(); i++) {
+            WaypointBlueprintVm bp = blueprint.waypoints().get(i);
+            String resolvedHubId = resolvedHubIds.get(i);
+            WaypointType wpType = bp.waypointType() != null
+                    ? bp.waypointType()
+                    : (resolvedHubId != null ? WaypointType.HUB : WaypointType.COORDINATE);
 
             double[] coords;
             if (wpType == WaypointType.HUB && resolvedHubId != null) {
-                Optional<HubBriefVm> hubOpt = hubClientService.getHubById(resolvedHubId.trim());
-                if (hubOpt.isPresent() && hubOpt.get().latitude() != null && hubOpt.get().longitude() != null) {
-                    coords = new double[] { hubOpt.get().latitude(), hubOpt.get().longitude() };
+                HubBriefVm hub = hubsById.get(resolvedHubId.trim());
+                if (hub != null && hub.latitude() != null && hub.longitude() != null) {
+                    coords = new double[] { hub.latitude(), hub.longitude() };
                 } else {
                     coords = resolveLatLon(bp.latitude(), bp.longitude(), values);
                 }

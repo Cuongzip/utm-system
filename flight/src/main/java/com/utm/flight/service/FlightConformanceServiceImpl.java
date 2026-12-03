@@ -1,7 +1,5 @@
 package com.utm.flight.service;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.utm.commonlibrary.constants.MessageCode;
 import com.utm.commonlibrary.exception.NotFoundException;
 import com.utm.commonlibrary.kafka.event.FlightLifecycleEvent;
@@ -21,7 +19,6 @@ import com.utm.flight.service.client.EmergencyClientService;
 import com.utm.flight.service.client.TelemetryClientService;
 import com.utm.flight.viewmodel.client.TelemetryBriefVm;
 import com.utm.flight.viewmodel.flight.FlightConformanceVm;
-import com.utm.flight.viewmodel.flight.GeoJsonLineStringVm;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -63,7 +60,6 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
     private final ConflictClientService conflictClientService;
     private final EmergencyClientService emergencyClientService;
     private final FlightConformanceMapper conformanceMapper;
-    private final ObjectMapper objectMapper;
     private final TransactionTemplate transactionTemplate;
     private final FlightEventPublisher flightEventPublisher;
     private final DroneClientService droneClientService;
@@ -83,11 +79,10 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
             ConflictClientService conflictClientService,
             EmergencyClientService emergencyClientService,
             FlightConformanceMapper conformanceMapper,
-            ObjectMapper objectMapper,
             TransactionTemplate transactionTemplate,
             FlightEventPublisher flightEventPublisher) {
         this(flightRepository, conformanceRepository, telemetryClientService, conflictClientService,
-                emergencyClientService, conformanceMapper, objectMapper, transactionTemplate,
+                emergencyClientService, conformanceMapper, transactionTemplate,
                 flightEventPublisher, null);
     }
 
@@ -99,7 +94,6 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
             ConflictClientService conflictClientService,
             EmergencyClientService emergencyClientService,
             FlightConformanceMapper conformanceMapper,
-            ObjectMapper objectMapper,
             TransactionTemplate transactionTemplate,
             @Autowired(required = false) FlightEventPublisher flightEventPublisher,
             @Autowired(required = false) DroneClientService droneClientService) {
@@ -109,7 +103,6 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
         this.conflictClientService = conflictClientService;
         this.emergencyClientService = emergencyClientService;
         this.conformanceMapper = conformanceMapper;
-        this.objectMapper = objectMapper;
         this.transactionTemplate = transactionTemplate;
         this.flightEventPublisher = flightEventPublisher;
         this.droneClientService = droneClientService;
@@ -183,10 +176,12 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
         lastKnownBatteryPct.keySet().retainAll(activeIds);
         commandedAltitudeOverrides.keySet().retainAll(activeIds);
 
+        Map<String, TelemetryBriefVm> activeTelemetry = telemetryClientService.getActiveTelemetryByFlight();
         log.debug("Running 4D conformance watchdog for {} active/diverted flight(s)", activeFlights.size());
         for (Flight flight : activeFlights) {
             try {
-                Optional<TelemetryBriefVm> telemetryOpt = telemetryClientService.getLatestFlightTelemetry(flight.getId());
+                Optional<TelemetryBriefVm> telemetryOpt = Optional.ofNullable(activeTelemetry.get(flight.getId()))
+                        .or(() -> telemetryClientService.getLatestFlightTelemetry(flight.getId()));
                 EvaluationOutcome outcome;
                 if (transactionTemplate != null) {
                     outcome = transactionTemplate.execute(status -> flightRepository.findByIdForUpdate(flight.getId())
