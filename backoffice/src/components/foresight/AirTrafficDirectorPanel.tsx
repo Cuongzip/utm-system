@@ -59,7 +59,7 @@ function AutoResolveCountdownBar({
         return null;
     }
 
-    const progressPct = Math.min(100, Math.max(0, (remainingSec / 40) * 100));
+    const progressPct = Math.min(100, Math.max(0, (remainingSec / 70) * 100));
     const barColorClass =
         remainingSec < 10 ? "bg-rose-400" : remainingSec <= 15 ? "bg-amber-400" : "bg-cyan-400";
 
@@ -287,7 +287,8 @@ export function AirTrafficDirectorPanel({
                                         disabled={isUpdatingAutoResolve}
                                         onCheckedChange={() => onToggleAutoResolve()}
                                         aria-label={t("autoToggleAria")}
-                                        className="data-[state=checked]:bg-[#2B508F] data-[state=checked]:border-[#3c68b3]"
+                                        className="data-[state=checked]:bg-[#3c68b3] data-[state=checked]:hover:bg-[#4f7fd1]"
+                                        trackClassName="group-data-[state=checked]:bg-[#2B508F]"
                                     />
                                 </div>
                             )}

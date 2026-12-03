@@ -62,7 +62,7 @@ export function ForesightControls({
     const liveConflicts = prediction?.predictedConflicts ?? [];
     const activeConflicts = activeData?.predictedConflicts ?? [];
     const displayedConflicts = simulatedPrediction ? liveConflicts : activeConflicts;
-    const hasTrackedObjects = (activeData?.objects?.length ?? 0) > 0;
+    const hasTrackedUavs = (activeData?.objects ?? []).some((obj) => obj.kind !== "manned");
     const demoBusy = isRunningDemo || isResettingDemo;
 
     const statusDotClass =
@@ -76,7 +76,7 @@ export function ForesightControls({
                   ? "bg-emerald-400"
                   : "bg-slate-400";
 
-    const playLabel = !hasTrackedObjects
+    const playLabel = !hasTrackedUavs
         ? t("runDemo")
         : isPlaying
           ? t("pauseTimeline")
@@ -86,7 +86,7 @@ export function ForesightControls({
         <div
             className={cn(
                 "absolute bottom-3 left-3 z-30 pointer-events-none max-w-[calc(100%-1.5rem)]",
-                hasOpenDirector ? "w-[440px] lg:max-w-[calc(100%-24.5rem)]" : "w-[460px]"
+                hasOpenDirector ? "w-[480px] lg:max-w-[calc(100%-24.5rem)]" : "w-[500px]"
             )}
         >
             <ChamferCard
@@ -125,6 +125,20 @@ export function ForesightControls({
                             ))}
                         </div>
 
+                        <button
+                            type="button"
+                            onClick={onRunDemo}
+                            disabled={demoBusy}
+                            className="h-7 px-2 inline-flex items-center gap-1 rounded-[4px] bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/40 text-[11px] font-mono font-semibold text-cyan-100 transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-300 shrink-0"
+                        >
+                            {isRunningDemo ? (
+                                <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
+                            ) : (
+                                <Play className="w-3 h-3 text-cyan-300" aria-hidden="true" />
+                            )}
+                            <span>{t("runDemo")}</span>
+                        </button>
+
                         <Tooltip content={t("resetDemo")} side="top">
                             <button
                                 type="button"
@@ -161,19 +175,19 @@ export function ForesightControls({
                         <button
                             type="button"
                             onClick={() => {
-                                if (!hasTrackedObjects) {
+                                if (!hasTrackedUavs) {
                                     onRunDemo();
                                 } else {
                                     onTogglePlay();
                                 }
                             }}
-                            disabled={demoBusy || (hasTrackedObjects && maxIndex === 0)}
+                            disabled={demoBusy || (hasTrackedUavs && maxIndex === 0)}
                             aria-label={playLabel}
                             className="w-8 h-8 rounded-[5px] bg-slate-900 hover:bg-slate-800 border border-slate-700/90 flex items-center justify-center text-slate-100 shrink-0 cursor-pointer disabled:opacity-40 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-slate-400"
                         >
                             {isRunningDemo ? (
                                 <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                            ) : isPlaying && hasTrackedObjects ? (
+                            ) : isPlaying && hasTrackedUavs ? (
                                 <Pause className="w-3.5 h-3.5" aria-hidden="true" />
                             ) : (
                                 <Play className="w-3.5 h-3.5" aria-hidden="true" />

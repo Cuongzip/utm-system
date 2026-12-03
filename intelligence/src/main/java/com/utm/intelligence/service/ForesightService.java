@@ -41,13 +41,11 @@ import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -76,11 +74,12 @@ public class ForesightService {
     private static final int MAX_MANEUVERS = 16;
     private static final double DEMO_CRUISE_ALT_M = 100.0;
     private static final double DEMO_CRUISE_SPEED_MPS = 16.0;
-    private static final int AUTO_REACTION_TIMEOUT_SEC = 40;
+    private static final int AUTO_ACTIVATION_TCPA_SEC = 120;
     private static final int AUTO_HARD_TCPA_FLOOR_SEC = 50;
     private static final int AUTO_MONITOR_HORIZON_SEC = 600;
     private static final long AUTO_RESOLVE_COOLDOWN_MS = 20_000L;
     private static final long LAST_AUTO_RESOLUTION_TTL_SEC = 120L;
+    private static final long AI_INTENT_CACHE_TTL_MS = 300_000L;
 
     private final IntelligenceInteropClientService interopClient;
     private final LlmReasoningClient llmReasoningClient;
@@ -93,8 +92,8 @@ public class ForesightService {
     private final AtomicBoolean autoResolveEnabled = new AtomicBoolean(true);
     private final AtomicBoolean autoTickInProgress = new AtomicBoolean(false);
     private final AtomicLong policyEpoch = new AtomicLong(0L);
-    private final Map<String, Long> conflictFirstDetectedAtMs = new ConcurrentHashMap<>();
     private final Map<String, Long> conflictAutoResolvedAtMs = new ConcurrentHashMap<>();
+    private final Map<String, CachedAiIntent> cachedAiIntents = new ConcurrentHashMap<>();
     private final AtomicReference<AutoResolutionEventVm> lastAutoResolution = new AtomicReference<>(null);
     private volatile ScheduledFuture<?> watchdogFuture;
     private final ScheduledExecutorService maneuverScheduler = Executors.newScheduledThreadPool(
@@ -122,12 +121,13 @@ public class ForesightService {
 
     public ForesightAutoConfigVm setAutoResolveEnabled(boolean enabled) {
         autoResolveEnabled.set(enabled);
-        if (enabled) {
-            conflictFirstDetectedAtMs.clear();
-        } else {
+        if (!enabled) {
             policyEpoch.incrementAndGet();
         }
-        return new ForesightAutoConfigVm(enabled, AUTO_REACTION_TIMEOUT_SEC, AUTO_HARD_TCPA_FLOOR_SEC);
+        return new ForesightAutoConfigVm(
+                enabled,
+                AUTO_ACTIVATION_TCPA_SEC - AUTO_HARD_TCPA_FLOOR_SEC,
+                AUTO_HARD_TCPA_FLOOR_SEC);
     }
 
     public boolean isAutoResolveEnabled() {
@@ -269,7 +269,7 @@ public class ForesightService {
                                     "C2 command SET_ALTITUDE failed to dispatch for flight " + flightId);
                         }
                         cancelScheduledManeuverForObject(objectId);
-                        clearTimersForConflictAndObject(postVm.conflictId(), objectId, nowMs);
+                        markConflictResolvedCooldown(postVm.conflictId(), nowMs);
                         activeManeuverOverrides.put(objectId, new ActiveManeuverOverride(
                                 "altitude", targetAlt, null, null, null, null, nowMs + 45_000L));
                         interopClient.resolveConflictsForFlight(
@@ -288,7 +288,7 @@ public class ForesightService {
                                     "C2 command HOVER failed to dispatch for flight " + flightId);
                         }
                         cancelScheduledManeuverForObject(objectId);
-                        clearTimersForConflictAndObject(postVm.conflictId(), objectId, nowMs);
+                        markConflictResolvedCooldown(postVm.conflictId(), nowMs);
                         ActiveManeuverOverride holdOverride = new ActiveManeuverOverride(
                                 "hold", baseCruiseAlt, nowMs + delaySec * 1000L, curHeading, DEMO_CRUISE_SPEED_MPS,
                                 null, nowMs + (delaySec + 5L) * 1000L);
@@ -340,7 +340,7 @@ public class ForesightService {
                                     "C2 command GOTO failed to dispatch for flight " + flightId);
                         }
                         cancelScheduledManeuverForObject(objectId);
-                        clearTimersForConflictAndObject(postVm.conflictId(), objectId, nowMs);
+                        markConflictResolvedCooldown(postVm.conflictId(), nowMs);
                         ActiveManeuverOverride lateralOverride = new ActiveManeuverOverride(
                                 "lateral", baseCruiseAlt, null, bypassBearing, DEMO_CRUISE_SPEED_MPS,
                                 bypass, nowMs + (resumeAfterSec + 5L) * 1000L);
@@ -366,7 +366,7 @@ public class ForesightService {
                 }
             }
         } else if (objectId.startsWith("demo:")) {
-            clearTimersForConflictAndObject(postVm.conflictId(), objectId, nowMs);
+            markConflictResolvedCooldown(postVm.conflictId(), nowMs);
             String kind = m.kind() != null ? m.kind().trim().toLowerCase(Locale.ROOT) : "";
             if ("altitude".equals(kind) && m.altitudeDeltaM() != null) {
                 activeManeuverOverrides.put(objectId, new ActiveManeuverOverride(
@@ -384,10 +384,8 @@ public class ForesightService {
 
     public ForesightTimelineVm predict(Integer horizonSec, Integer stepSec, List<ResolutionManeuverVm> maneuvers) {
         List<PredictedObjectState> states = gatherNowState();
-        TimerMode mode = (maneuvers == null || maneuvers.isEmpty())
-                ? TimerMode.COMPUTE_ONLY
-                : TimerMode.NONE;
-        return predictFromStates(states, horizonSec, stepSec, maneuvers, mode);
+        boolean includeAutoCountdown = maneuvers == null || maneuvers.isEmpty();
+        return predictFromStates(states, horizonSec, stepSec, maneuvers, includeAutoCountdown);
     }
 
     public ForesightTimelineVm predictFromObjects(
@@ -398,7 +396,7 @@ public class ForesightService {
         List<PredictedObjectState> states = input.stream()
                 .map(o -> new PredictedObjectState(o, null, 0, o.headingDeg(), o.speedMps(), List.of()))
                 .toList();
-        return predictFromStates(states, horizonOpt, stepOpt, rawManeuvers, TimerMode.NONE);
+        return predictFromStates(states, horizonOpt, stepOpt, rawManeuvers, false);
     }
 
     private ForesightTimelineVm predictFromStates(
@@ -406,7 +404,7 @@ public class ForesightService {
             Integer horizonOpt,
             Integer stepOpt,
             List<ResolutionManeuverVm> rawManeuvers,
-            TimerMode timerMode) {
+            boolean includeAutoCountdown) {
         int stepSec = clamp(stepOpt, MIN_STEP_SEC, MAX_STEP_SEC, 5);
         int horizonSec = clamp(horizonOpt, stepSec, MAX_HORIZON_SEC, 600);
         List<ResolutionManeuverVm> maneuvers = rawManeuvers != null
@@ -471,15 +469,6 @@ public class ForesightService {
             current = next;
         }
 
-        long nowMs = System.currentTimeMillis();
-        Set<String> activeConflictIds = new LinkedHashSet<>();
-        for (String key : bestByPair.keySet()) {
-            activeConflictIds.add("pc-" + key);
-        }
-        if (timerMode == TimerMode.COMPUTE_AND_PRUNE) {
-            conflictFirstDetectedAtMs.keySet().retainAll(activeConflictIds);
-        }
-
         boolean autoOn = autoResolveEnabled.get();
         List<PredictedConflictVm> predictedConflicts = new ArrayList<>();
         for (Map.Entry<String, CpaBest> entry : bestByPair.entrySet()) {
@@ -489,14 +478,8 @@ public class ForesightService {
             CpaBest v = entry.getValue();
             String conflictId = "pc-" + entry.getKey();
             Integer autoResolveInSec = null;
-            if (timerMode != TimerMode.NONE) {
-                long firstSeenMs = conflictFirstDetectedAtMs.computeIfAbsent(conflictId, k -> nowMs);
-                if (autoOn) {
-                    int elapsedSec = (int) Math.max(0L, (nowMs - firstSeenMs) / 1000L);
-                    int reactionRemainingSec = AUTO_REACTION_TIMEOUT_SEC - elapsedSec;
-                    int tcpaMarginSec = v.tSec() - AUTO_HARD_TCPA_FLOOR_SEC;
-                    autoResolveInSec = Math.max(0, Math.min(reactionRemainingSec, tcpaMarginSec));
-                }
+            if (includeAutoCountdown && autoOn && v.tSec() <= AUTO_ACTIVATION_TCPA_SEC) {
+                autoResolveInSec = Math.max(0, v.tSec() - AUTO_HARD_TCPA_FLOOR_SEC);
             }
             predictedConflicts.add(new PredictedConflictVm(
                     conflictId,
@@ -547,13 +530,13 @@ public class ForesightService {
                 return;
             }
             if (states.size() < 2) {
-                conflictFirstDetectedAtMs.clear();
                 return;
             }
             ForesightTimelineVm timeline = predictFromStates(
-                    states, AUTO_MONITOR_HORIZON_SEC, 10, List.of(), TimerMode.COMPUTE_AND_PRUNE);
+                    states, AUTO_MONITOR_HORIZON_SEC, 10, List.of(), true);
             long nowMs = System.currentTimeMillis();
             conflictAutoResolvedAtMs.entrySet().removeIf(e -> nowMs - e.getValue() > AUTO_RESOLVE_COOLDOWN_MS);
+            cachedAiIntents.entrySet().removeIf(e -> nowMs - e.getValue().cachedAtMs() > AI_INTENT_CACHE_TTL_MS);
 
             for (PredictedConflictVm conflict : timeline.predictedConflicts()) {
                 if (conflict.autoResolveInSec() == null || conflict.autoResolveInSec() > 0) {
@@ -569,7 +552,7 @@ public class ForesightService {
                     continue;
                 }
 
-                DirectorAdviceVm advice = advise(conflict, states);
+                DirectorAdviceVm advice = advise(conflict, states, false);
                 if (!autoResolveEnabled.get() || policyEpoch.get() != epoch) {
                     return;
                 }
@@ -578,9 +561,7 @@ public class ForesightService {
                     continue;
                 }
 
-                String reason = conflict.timeToConflictSec() <= AUTO_HARD_TCPA_FLOOR_SEC
-                        ? "hard_tcpa_floor"
-                        : "reaction_timeout";
+                String reason = "hard_tcpa_floor";
                 applyResolution(new ForesightApplyPostVm(
                         new ResolutionManeuverVm(
                                 chosen.objectId(),
@@ -596,7 +577,6 @@ public class ForesightService {
                     return;
                 }
                 conflictAutoResolvedAtMs.put(conflict.id(), System.currentTimeMillis());
-                conflictFirstDetectedAtMs.remove(conflict.id());
                 String targetLabel = resolveConflictObjectLabel(conflict, chosen.objectId());
                 lastAutoResolution.set(new AutoResolutionEventVm(
                         UUID.randomUUID().toString(),
@@ -618,10 +598,13 @@ public class ForesightService {
     }
 
     public DirectorAdviceVm advise(PredictedConflictVm conflict) {
-        return advise(conflict, gatherNowState());
+        return advise(conflict, gatherNowState(), true);
     }
 
-    private DirectorAdviceVm advise(PredictedConflictVm conflict, List<PredictedObjectState> liveStates) {
+    private DirectorAdviceVm advise(
+            PredictedConflictVm conflict,
+            List<PredictedObjectState> liveStates,
+            boolean allowLlm) {
         boolean vi = LocaleUtils.isVietnamese();
         if (conflict == null || conflict.location() == null
                 || conflict.primary() == null || conflict.secondary() == null) {
@@ -658,13 +641,27 @@ public class ForesightService {
                 ? 1
                 : (holdCandidate.clearedAll() ? 0 : (latCandidate.clearedAll() ? 2 : 1));
 
-        if (llmReasoningClient != null && llmReasoningClient.isEnabled()) {
+        if (allowLlm && llmReasoningClient != null && llmReasoningClient.isEnabled()) {
             DirectorAdviceVm aiAdvice = refineAdviceWithLlm(
                     conflict, candidates, verifiedOptions, defaultRecIdx, vi);
             if (aiAdvice != null) {
+                if (conflict.id() != null && !conflict.id().isBlank()
+                        && aiAdvice.recommendedIndex() >= 0
+                        && aiAdvice.recommendedIndex() < aiAdvice.options().size()) {
+                    String recKind = aiAdvice.options().get(aiAdvice.recommendedIndex()).kind();
+                    if (recKind != null && !recKind.isBlank()) {
+                        cachedAiIntents.put(
+                                conflict.id(),
+                                new CachedAiIntent(recKind.trim().toLowerCase(Locale.ROOT), System.currentTimeMillis()));
+                    }
+                }
                 return aiAdvice;
             }
         }
+
+        int resolvedRecIdx = allowLlm
+                ? defaultRecIdx
+                : resolveAutoRecommendedIndex(conflict.id(), candidates, defaultRecIdx);
 
         String summary = vi
                 ? String.format(Locale.US, "Mất phân cách dự báo (%dm) sau %ds tại cao độ %dm.",
@@ -673,7 +670,31 @@ public class ForesightService {
                         conflict.minSeparationM(), conflict.timeToConflictSec(), conflict.altitudeM());
         String cause = describeConvergenceCause(primaryState, secondaryState, conflict, vi);
 
-        return new DirectorAdviceVm(summary, cause, verifiedOptions, defaultRecIdx, "deterministic");
+        return new DirectorAdviceVm(summary, cause, verifiedOptions, resolvedRecIdx, "deterministic");
+    }
+
+    private int resolveAutoRecommendedIndex(
+            String conflictId,
+            List<VerifiedCandidate> candidates,
+            int fallbackRecIdx) {
+        if (conflictId == null || conflictId.isBlank()) {
+            return fallbackRecIdx;
+        }
+        CachedAiIntent cached = cachedAiIntents.get(conflictId);
+        if (cached == null || System.currentTimeMillis() - cached.cachedAtMs() > AI_INTENT_CACHE_TTL_MS) {
+            cachedAiIntents.remove(conflictId);
+            return fallbackRecIdx;
+        }
+        for (int i = 0; i < candidates.size(); i++) {
+            VerifiedCandidate candidate = candidates.get(i);
+            if (cached.kind().equalsIgnoreCase(candidate.option().kind())) {
+                if (candidate.clearedAll() || !candidates.get(fallbackRecIdx).clearedAll()) {
+                    return i;
+                }
+                return fallbackRecIdx;
+            }
+        }
+        return fallbackRecIdx;
     }
 
     private VerifiedCandidate buildVerifiedHoldCandidate(
@@ -695,7 +716,7 @@ public class ForesightService {
             int bestDur = 120;
             for (int dur : durations) {
                 ResolutionManeuverVm m = new ResolutionManeuverVm(targetId, "hold", dur, null, null);
-                ForesightTimelineVm sim = predictFromStates(liveStates, 600, 5, List.of(m), TimerMode.NONE);
+                ForesightTimelineVm sim = predictFromStates(liveStates, 600, 5, List.of(m), false);
                 double sepM = computeMinPairHorizSepM(sim, pairA, pairB);
                 if (isPairTrafficClear(sim, pairA, pairB)) {
                     chosenDelaySec = dur;
@@ -771,7 +792,7 @@ public class ForesightService {
                     continue;
                 }
                 ResolutionManeuverVm m = new ResolutionManeuverVm(targetId, "altitude", null, delta, null);
-                ForesightTimelineVm sim = predictFromStates(liveStates, 600, 5, List.of(m), TimerMode.NONE);
+                ForesightTimelineVm sim = predictFromStates(liveStates, 600, 5, List.of(m), false);
                 if (isPairTrafficClear(sim, pairA, pairB)) {
                     chosenTarget = targetCand;
                     minHorizAfterM = computeMinPairHorizSepM(sim, pairA, pairB);
@@ -837,7 +858,7 @@ public class ForesightService {
             double[] offsets = { 300.0, 400.0, 500.0 };
             for (double offset : offsets) {
                 ResolutionManeuverVm m = new ResolutionManeuverVm(targetId, "lateral", null, null, offset);
-                ForesightTimelineVm sim = predictFromStates(liveStates, 600, 5, List.of(m), TimerMode.NONE);
+                ForesightTimelineVm sim = predictFromStates(liveStates, 600, 5, List.of(m), false);
                 BypassSelection selection = chooseSafeLateralBypass(
                         targetId, curObj.lat(), curObj.lon(), curObj.altitudeM(),
                         curObj.headingDeg(), forwardM, offset, liveStates, wps);
@@ -1766,8 +1787,8 @@ public class ForesightService {
         policyEpoch.incrementAndGet();
         cancelScheduledManeuvers();
         activeManeuverOverrides.clear();
-        conflictFirstDetectedAtMs.clear();
         conflictAutoResolvedAtMs.clear();
+        cachedAiIntents.clear();
         lastAutoResolution.set(null);
         demoStartedAtMs.set(null);
         List<String> flightsSnapshot = new ArrayList<>(activeDemoFlightIds);
@@ -1777,13 +1798,10 @@ public class ForesightService {
         interopClient.cleanupDemoScenario(flightsSnapshot, dronesSnapshot);
     }
 
-    private void clearTimersForConflictAndObject(String conflictId, String objectId, long nowMs) {
+    private void markConflictResolvedCooldown(String conflictId, long nowMs) {
         if (conflictId != null && !conflictId.isBlank()) {
-            conflictFirstDetectedAtMs.remove(conflictId);
             conflictAutoResolvedAtMs.put(conflictId, nowMs);
-        }
-        if (objectId != null && !objectId.isBlank()) {
-            conflictFirstDetectedAtMs.entrySet().removeIf(e -> e.getKey().contains(objectId));
+            cachedAiIntents.remove(conflictId);
         }
     }
 
@@ -1875,15 +1893,12 @@ public class ForesightService {
     ) {
     }
 
-    private enum TimerMode {
-        NONE,
-        COMPUTE_ONLY,
-        COMPUTE_AND_PRUNE
-    }
-
     private record BypassSelection(LatLonVm waypoint, boolean airspaceSafe) {
     }
 
     private record SegmentProjection(double distanceM, double t) {
+    }
+
+    private record CachedAiIntent(String kind, long cachedAtMs) {
     }
 }
