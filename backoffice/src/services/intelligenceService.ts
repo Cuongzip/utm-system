@@ -12,6 +12,8 @@ import type {
     CopilotChatResponse,
     FlightBriefing,
     FlightAssessment,
+    BenchmarkRunPayload,
+    BenchmarkJob,
 } from "@/types";
 
 export const intelligenceService = {
@@ -96,5 +98,29 @@ export const intelligenceService = {
             method: method.toUpperCase(),
             ...(body && Object.keys(body).length > 0 ? { body: JSON.stringify(body) } : {}),
         });
+    },
+
+    startForesightBenchmark: async (payload: BenchmarkRunPayload): Promise<BenchmarkJob> => {
+        return apiClient<BenchmarkJob>(API_ENDPOINTS.INTELLIGENCE.FORESIGHT_BENCHMARK_RUNS, {
+            method: "POST",
+            body: JSON.stringify(payload),
+        });
+    },
+
+    listForesightBenchmarks: async (): Promise<BenchmarkJob[]> => {
+        return apiClient<BenchmarkJob[]>(API_ENDPOINTS.INTELLIGENCE.FORESIGHT_BENCHMARK_RUNS);
+    },
+
+    getForesightBenchmark: async (jobId: string): Promise<BenchmarkJob> => {
+        return apiClient<BenchmarkJob>(
+            API_ENDPOINTS.INTELLIGENCE.FORESIGHT_BENCHMARK_RUN_BY_ID(jobId)
+        );
+    },
+
+    cancelForesightBenchmark: async (jobId: string): Promise<BenchmarkJob> => {
+        return apiClient<BenchmarkJob>(
+            API_ENDPOINTS.INTELLIGENCE.FORESIGHT_BENCHMARK_RUN_CANCEL(jobId),
+            { method: "POST" }
+        );
     },
 };

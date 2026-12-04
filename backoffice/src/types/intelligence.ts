@@ -1,4 +1,5 @@
 import type zod from "zod";
+import { startRunBody, getRunResponse } from "@/generated/intelligence";
 import type {
     predictResponse,
     adviseBody,
@@ -59,3 +60,28 @@ export type CopilotProposedAction = NonNullable<
 
 export type FlightBriefing = NonNullable<zod.infer<typeof getFlightBriefingResponse>>;
 export type FlightAssessment = NonNullable<zod.infer<typeof assessFlightResponse>>;
+
+export const BENCHMARK_MODES = startRunBody.shape.modes.element.options;
+export type BenchmarkMode = (typeof BENCHMARK_MODES)[number];
+
+export const BENCHMARK_MODE = {
+    BASELINE: "BASELINE",
+    ACAS_ONLY: "ACAS_ONLY",
+    TWO_LAYER_DETERMINISTIC: "TWO_LAYER_DETERMINISTIC",
+    TWO_LAYER_HYBRID_AI: "TWO_LAYER_HYBRID_AI",
+} as const satisfies Record<string, BenchmarkMode>;
+
+export const BENCHMARK_JOB_STATUS_OPTIONS = getRunResponse.shape.status.unwrap().options;
+export type BenchmarkJobStatus = (typeof BENCHMARK_JOB_STATUS_OPTIONS)[number];
+
+export const BENCHMARK_JOB_STATUSES = {
+    RUNNING: "RUNNING",
+    COMPLETED: "COMPLETED",
+    CANCELLED: "CANCELLED",
+    FAILED: "FAILED",
+} as const satisfies Record<string, BenchmarkJobStatus>;
+
+export type BenchmarkRunPayload = zod.infer<typeof startRunBody>;
+export type BenchmarkJob = NonNullable<zod.infer<typeof getRunResponse>>;
+export type BenchmarkModeSummary = NonNullable<NonNullable<BenchmarkJob["summaries"]>[number]>;
+export type BenchmarkRunItem = NonNullable<NonNullable<BenchmarkJob["runs"]>[number]>;

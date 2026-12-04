@@ -67,7 +67,7 @@ public class IntelligenceInteropClientServiceImpl implements IntelligenceInterop
     private volatile CachedList<MetarReportClientVm> cachedMetarReports;
 
     public IntelligenceInteropClientServiceImpl(RestClient restClient, ServiceUrlConfig serviceUrlConfig) {
-        this(restClient, serviceUrlConfig, null, new ObjectMapper());
+        this(restClient, serviceUrlConfig, null, null);
     }
 
     @Autowired
@@ -75,11 +75,13 @@ public class IntelligenceInteropClientServiceImpl implements IntelligenceInterop
             RestClient restClient,
             ServiceUrlConfig serviceUrlConfig,
             ObjectProvider<SystemTokenService> systemTokenServiceProvider,
-            @Autowired(required = false) ObjectMapper objectMapper) {
+            ObjectProvider<ObjectMapper> objectMapperProvider) {
         this.restClient = restClient;
         this.serviceUrlConfig = serviceUrlConfig;
         this.systemTokenServiceProvider = systemTokenServiceProvider;
-        this.objectMapper = objectMapper != null ? objectMapper : new ObjectMapper();
+        this.objectMapper = objectMapperProvider != null
+                ? objectMapperProvider.getIfAvailable(ObjectMapper::new)
+                : new ObjectMapper();
     }
 
     private Consumer<HttpHeaders> systemAuthHeaders() {
@@ -196,7 +198,7 @@ public class IntelligenceInteropClientServiceImpl implements IntelligenceInterop
             List<TelemetryClientVm> res = restClient.get()
                     .uri(serviceUrlConfig.getTelemetryUrl() + "/api/v1/telemetry/active")
                     .retrieve()
-                    .body(new ParameterizedTypeReference<List<TelemetryClientVm>>() {
+                    .body(new ParameterizedTypeReference<>() {
                     });
             return res != null ? res : Collections.emptyList();
         } catch (Exception ex) {
@@ -304,7 +306,7 @@ public class IntelligenceInteropClientServiceImpl implements IntelligenceInterop
             List<MetarReportClientVm> res = restClient.get()
                     .uri(serviceUrlConfig.getWeatherAisUrl() + "/api/v1/weather/metar")
                     .retrieve()
-                    .body(new ParameterizedTypeReference<List<MetarReportClientVm>>() {
+                    .body(new ParameterizedTypeReference<>() {
                     });
             List<MetarReportClientVm> items = res != null ? List.copyOf(res) : Collections.emptyList();
             cachedMetarReports = new CachedList<>(items, System.currentTimeMillis());
@@ -321,7 +323,7 @@ public class IntelligenceInteropClientServiceImpl implements IntelligenceInterop
             List<ConflictClientVm> res = restClient.get()
                     .uri(serviceUrlConfig.getConflictUrl() + "/api/v1/conflicts/active")
                     .retrieve()
-                    .body(new ParameterizedTypeReference<List<ConflictClientVm>>() {
+                    .body(new ParameterizedTypeReference<>() {
                     });
             return res != null ? res : Collections.emptyList();
         } catch (Exception ex) {
@@ -337,7 +339,7 @@ public class IntelligenceInteropClientServiceImpl implements IntelligenceInterop
                 List<EmergencyIncidentClientVm> list = restClient.get()
                         .uri(serviceUrlConfig.getEmergencyUrl() + "/api/v1/emergency/incidents/active")
                         .retrieve()
-                        .body(new ParameterizedTypeReference<List<EmergencyIncidentClientVm>>() {
+                        .body(new ParameterizedTypeReference<>() {
                         });
                 return list != null ? list : Collections.emptyList();
             }
@@ -353,13 +355,13 @@ public class IntelligenceInteropClientServiceImpl implements IntelligenceInterop
     }
 
     @Override
-    @SuppressWarnings("unchecked")
     public Map<String, Object> getFleetOverview() {
         try {
             Map<String, Object> map = restClient.get()
                     .uri(serviceUrlConfig.getFleetUrl() + "/api/v1/fleet/overview")
                     .retrieve()
-                    .body(Map.class);
+                    .body(new ParameterizedTypeReference<>() {
+                    });
             return map != null ? map : Map.of("status", "unavailable");
         } catch (Exception ex) {
             return Map.of("status", "unavailable");
@@ -820,7 +822,7 @@ public class IntelligenceInteropClientServiceImpl implements IntelligenceInterop
                     .uri(serviceUrlConfig.getSimulationUrl() + "/api/v1/simulation/sessions/active")
                     .headers(systemAuthHeaders())
                     .retrieve()
-                    .body(new ParameterizedTypeReference<List<SimulationSessionClientVm>>() {
+                    .body(new ParameterizedTypeReference<>() {
                     });
             if (active == null) {
                 return;
@@ -846,11 +848,11 @@ public class IntelligenceInteropClientServiceImpl implements IntelligenceInterop
 
     private void abortFlightIfNonTerminal(String flightId) {
         try {
-            Optional<FlightClientVm> flightOpt = getFlightById(flightId);
-            if (flightOpt.isEmpty()) {
+            FlightClientVm flight = getFlightById(flightId).orElse(null);
+            if (flight == null) {
                 return;
             }
-            String st = flightOpt.get().status();
+            String st = flight.status();
             if (st != null) {
                 String lower = st.trim().toLowerCase(Locale.ROOT);
                 if ("completed".equals(lower) || "cancelled".equals(lower) || "emergency_landing".equals(lower)) {
@@ -936,7 +938,7 @@ public class IntelligenceInteropClientServiceImpl implements IntelligenceInterop
                     .uri(serviceUrlConfig.getAlertUrl() + "/api/v1/alerts/active")
                     .headers(systemAuthHeaders())
                     .retrieve()
-                    .body(new ParameterizedTypeReference<List<AlertClientVm>>() {
+                    .body(new ParameterizedTypeReference<>() {
                     });
             if (activeAlerts == null) {
                 return;
@@ -974,7 +976,7 @@ public class IntelligenceInteropClientServiceImpl implements IntelligenceInterop
                     .uri(serviceUrlConfig.getEmergencyUrl() + "/api/v1/emergency/incidents/active")
                     .headers(systemAuthHeaders())
                     .retrieve()
-                    .body(new ParameterizedTypeReference<List<EmergencyIncidentClientVm>>() {
+                    .body(new ParameterizedTypeReference<>() {
                     });
             if (activeIncidents == null) {
                 return;

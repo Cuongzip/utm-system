@@ -1,5 +1,6 @@
 package com.utm.intelligence.service;
 
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.utm.commonlibrary.ai.LlmReasoningClient;
@@ -65,16 +66,13 @@ public class CopilotService {
         }
 
         if (aiEnabled) {
-            Optional<CopilotChatResponseVm> llmResult = runToolUseLoop(incoming, modelName);
-            if (llmResult.isPresent()) {
-                return llmResult.get();
-            }
+            return runToolUseLoop(incoming, modelName)
+                    .orElseGet(() -> runDeterministicToolAssistant(incoming, true, modelName));
         }
 
-        return runDeterministicToolAssistant(incoming, aiEnabled, modelName);
+        return runDeterministicToolAssistant(incoming, false, modelName);
     }
 
-    @SuppressWarnings("unchecked")
     private Optional<CopilotChatResponseVm> runToolUseLoop(List<ChatMessageVm> incoming, String modelName) {
         boolean vi = LocaleUtils.isVietnamese();
         String systemPrompt = vi
@@ -92,12 +90,11 @@ public class CopilotService {
         List<Map<String, Object>> tools = buildToolDefinitions();
 
         for (int iter = 0; iter < 6; iter++) {
-            Optional<JsonNode> rootOpt = llmReasoningClient.sendMessagesWithTools(
-                    systemPrompt, conversation, tools, 1500);
-            if (rootOpt.isEmpty()) {
+            JsonNode root = llmReasoningClient.sendMessagesWithTools(
+                    systemPrompt, conversation, tools, 1500).orElse(null);
+            if (root == null) {
                 return Optional.empty();
             }
-            JsonNode root = rootOpt.get();
             JsonNode content = root.path("content");
             if (!content.isArray()) {
                 return Optional.empty();
@@ -122,7 +119,7 @@ public class CopilotService {
                     String toolUseId = block.path("id").asText();
                     String name = block.path("name").asText();
                     Map<String, Object> input = block.has("input") && block.get("input").isObject()
-                            ? MAPPER.convertValue(block.get("input"), Map.class)
+                            ? MAPPER.convertValue(block.get("input"), new TypeReference<Map<String, Object>>() {})
                             : Map.of();
 
                     assistantBlocks.add(Map.of(
@@ -168,7 +165,7 @@ public class CopilotService {
 
     private CopilotChatResponseVm runDeterministicToolAssistant(
             List<ChatMessageVm> incoming, boolean aiEnabled, String modelName) {
-        String lastPrompt = String.valueOf(incoming.get(incoming.size() - 1).content());
+        String lastPrompt = String.valueOf(incoming.getLast().content());
         String lower = lastPrompt.toLowerCase(Locale.ROOT);
 
         List<ToolTraceItemVm> trace = new ArrayList<>();
@@ -191,7 +188,7 @@ public class CopilotService {
                         .filter(h -> (h.code() != null && lower.contains(h.code().toLowerCase(Locale.ROOT)))
                                 || (h.name() != null && lower.contains(h.name().toLowerCase(Locale.ROOT))))
                         .findFirst()
-                        .orElse(pool.get(0));
+                        .orElse(pool.getFirst());
                 Map<String, Object> in = Map.of("hub", target.id());
                 DispatchOutcome wxOut = dispatchTool("weather_go_no_go", in);
                 trace.add(new ToolTraceItemVm("weather_go_no_go", in, wxOut.result()));
@@ -512,7 +509,9 @@ public class CopilotService {
                     yield new DispatchOutcome(Map.of("error", "Hub not found"), null);
                 }
                 Optional<WeatherGoNoGoClientVm> wx = interopClient.getWeatherGoNoGo(hub.id());
-                yield new DispatchOutcome(wx.<Object>map(w -> w).orElse(Map.of("status", "unavailable")), null);
+                yield new DispatchOutcome(
+                        wx.map(Object.class::cast).orElse(Map.of("status", "unavailable")),
+                        null);
             }
             case "get_notams" -> {
                 List<NotamItemClientVm> notams = interopClient.getNotams();
@@ -639,7 +638,7 @@ public class CopilotService {
                 .filter(f -> (f.flightNumber() != null && lowerPrompt.contains(f.flightNumber().toLowerCase(Locale.ROOT)))
                         || (f.id() != null && lowerPrompt.contains(f.id().toLowerCase(Locale.ROOT))))
                 .findFirst()
-                .orElse(candidates.get(0));
+                .orElse(candidates.getFirst());
     }
 
     private List<Map<String, Object>> buildToolDefinitions() {

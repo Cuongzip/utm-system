@@ -9,7 +9,6 @@
         <relativePath>../pom.xml</relativePath>
     </parent>
     <artifactId>intelligence</artifactId>
-    <version>1.0-SNAPSHOT</version>
     <name>intelligence</name>
     <description>Pre-Flight Briefing, 4D Foresight Deconfliction and Operations Copilot Microservice</description>
 

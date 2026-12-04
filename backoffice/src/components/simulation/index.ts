@@ -6,3 +6,4 @@ export * from "./SessionChaosPanel";
 export * from "./InjectScenarioModal";
 export * from "./SessionControlsPanel";
 export * from "./SessionLiveFeed";
+export * from "./benchmark";

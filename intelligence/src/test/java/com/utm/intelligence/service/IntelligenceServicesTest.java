@@ -6,6 +6,7 @@ import com.utm.intelligence.viewmodel.client.AirspaceCheckPathClientVm;
 import com.utm.intelligence.viewmodel.copilot.ChatMessageVm;
 import com.utm.intelligence.viewmodel.copilot.CopilotChatPostVm;
 import com.utm.intelligence.viewmodel.copilot.CopilotChatResponseVm;
+import com.utm.intelligence.viewmodel.foresight.AutoResolutionEventVm;
 import com.utm.intelligence.viewmodel.foresight.DirectorAdviceVm;
 import com.utm.intelligence.viewmodel.client.DemoFlightLaunchSpec;
 import com.utm.intelligence.viewmodel.foresight.DemoStateVm;
@@ -989,5 +990,159 @@ class IntelligenceServicesTest {
         Map<?, ?> actions = (Map<?, ?>) payload.get("actions");
         assertThat(actions.get("appliedBy")).isEqualTo("foresight_4d");
         assertThat(actions.get("appliedForesightStrategy")).isEqualTo("hold");
+    }
+
+    @Test
+    @DisplayName("ForesightService - cached AI intent executes fast path without second LLM call on auto tick")
+    void foresightService_cachedAiIntent_executesFastPathOnAutoTick() {
+        java.util.concurrent.atomic.AtomicInteger llmCalls = new java.util.concurrent.atomic.AtomicInteger(0);
+        LlmReasoningClient countingLlm = new LlmReasoningClient("", "https://mock.local", "test-model", 1000) {
+            @Override
+            public boolean isEnabled() {
+                return true;
+            }
+
+            @Override
+            public Optional<String> generateText(String systemPrompt, String userPrompt, int maxTokens) {
+                llmCalls.incrementAndGet();
+                return Optional.of("""
+                        {
+                          "summary": "AI selected lateral avoidance.",
+                          "cause": "Converging crossing trajectories.",
+                          "recommendedIndex": 2,
+                          "options": [
+                            {"index": 0, "label": "Hold", "rationale": "Hold position", "sideEffects": "Minor delay"},
+                            {"index": 1, "label": "Altitude", "rationale": "Climb corridor", "sideEffects": "Energy draw"},
+                            {"index": 2, "label": "Lateral", "rationale": "Lateral bypass", "sideEffects": "Small detour"}
+                          ]
+                        }
+                        """);
+            }
+        };
+
+        ForesightService service = new ForesightService(interopClient, countingLlm);
+        try {
+            FlightClientVm f1 = new FlightClientVm(
+                    "flt-cache-1", "FL-CACHE-1", "drn-cache-1", "hub-1", "hub-2",
+                    "active", 100.0, 140.0,
+                    new GeoJsonRouteVm("LineString", List.of(
+                            List.of(106.7000, 10.7700, 100.0),
+                            List.of(106.7200, 10.7700, 100.0))),
+                    "surveillance");
+            FlightClientVm f2 = new FlightClientVm(
+                    "flt-cache-2", "FL-CACHE-2", "drn-cache-2", "hub-3", "hub-4",
+                    "active", 100.0, 140.0,
+                    new GeoJsonRouteVm("LineString", List.of(
+                            List.of(106.7040, 10.7660, 100.0),
+                            List.of(106.7040, 10.7720, 100.0))),
+                    "delivery");
+
+            when(interopClient.getFlights("active", null)).thenReturn(List.of(f1, f2));
+            when(interopClient.getFlights("diverted", null)).thenReturn(List.of());
+            when(interopClient.getFlightById("flt-cache-2")).thenReturn(Optional.of(f2));
+            when(interopClient.getActiveTelemetry()).thenReturn(List.of(
+                    new TelemetryClientVm("flt-cache-1", "drn-cache-1", 10.7700, 106.7000, 100.0, 15.0, 90.0, 0.0),
+                    new TelemetryClientVm("flt-cache-2", "drn-cache-2", 10.7660, 106.7040, 100.0, 15.0, 0.0, 0.0)));
+            when(interopClient.getAdsbAircraft()).thenReturn(List.of());
+            when(interopClient.checkAirspacePath(anyList()))
+                    .thenReturn(Optional.of(new AirspaceCheckPathClientVm(true, List.of())));
+            when(interopClient.sendDroneCommand(
+                    org.mockito.ArgumentMatchers.anyString(),
+                    org.mockito.ArgumentMatchers.anyString(),
+                    org.mockito.ArgumentMatchers.anyString(),
+                    org.mockito.ArgumentMatchers.anyInt(),
+                    org.mockito.ArgumentMatchers.anyMap())).thenReturn(true);
+
+            ForesightTimelineVm timeline = service.predict(180, 10, List.of());
+            assertThat(timeline.predictedConflicts()).hasSize(1);
+
+            PredictedConflictVm pc = timeline.predictedConflicts().getFirst();
+            DirectorAdviceVm advice = service.advise(pc);
+            assertThat(advice.source()).isEqualTo("ai");
+            assertThat(advice.recommendedIndex()).isEqualTo(2);
+            assertThat(llmCalls.get()).isEqualTo(1);
+
+            service.evaluateAutoDeconflictionTick();
+
+            assertThat(llmCalls.get()).isEqualTo(1);
+            AutoResolutionEventVm event = service.getLastAutoResolution();
+            assertThat(event).isNotNull();
+            assertThat(event.reason()).isEqualTo("cached_ai_intent");
+            assertThat(event.kind()).isEqualTo(advice.options().get(2).kind());
+            org.mockito.Mockito.verify(interopClient, org.mockito.Mockito.times(1)).sendDroneCommand(
+                    org.mockito.ArgumentMatchers.eq("drn-cache-2"),
+                    org.mockito.ArgumentMatchers.anyString(),
+                    org.mockito.ArgumentMatchers.anyString(),
+                    org.mockito.ArgumentMatchers.eq(1),
+                    org.mockito.ArgumentMatchers.anyMap());
+        } finally {
+            service.shutdown();
+        }
+    }
+
+    @Test
+    @DisplayName("ForesightService - multi-UAV auto tick targets unlocked partner without blocking shared high-priority flight")
+    void foresightService_multiUavAutoTick_targetsUnlockedPartnerWhenOneLocked() {
+        FlightClientVm fltA = new FlightClientVm(
+                "flt-mt-a", "FL-MT-A", "drn-mt-a", "hub-1", "hub-2",
+                "active", 100.0, 140.0,
+                new GeoJsonRouteVm("LineString", List.of(
+                        List.of(106.7000, 10.7700, 100.0),
+                        List.of(106.7200, 10.7700, 100.0))),
+                "surveillance");
+        FlightClientVm fltB = new FlightClientVm(
+                "flt-mt-b", "FL-MT-B", "drn-mt-b", "hub-3", "hub-4",
+                "active", 100.0, 140.0,
+                new GeoJsonRouteVm("LineString", List.of(
+                        List.of(106.7028, 10.7673, 100.0),
+                        List.of(106.7028, 10.7873, 100.0))),
+                "delivery");
+        FlightClientVm fltC = new FlightClientVm(
+                "flt-mt-c", "FL-MT-C", "drn-mt-c", "hub-5", "hub-6",
+                "active", 100.0, 140.0,
+                new GeoJsonRouteVm("LineString", List.of(
+                        List.of(106.7062, 10.7639, 100.0),
+                        List.of(106.7062, 10.7839, 100.0))),
+                "delivery");
+
+        when(interopClient.getFlights("active", null)).thenReturn(List.of(fltA, fltB, fltC));
+        when(interopClient.getFlights("diverted", null)).thenReturn(List.of());
+        when(interopClient.getFlightById("flt-mt-b")).thenReturn(Optional.of(fltB));
+        when(interopClient.getFlightById("flt-mt-c")).thenReturn(Optional.of(fltC));
+        when(interopClient.getActiveTelemetry()).thenReturn(List.of(
+                new TelemetryClientVm("flt-mt-a", "drn-mt-a", 10.7700, 106.7000, 100.0, 15.0, 90.0, 0.0),
+                new TelemetryClientVm("flt-mt-b", "drn-mt-b", 10.7673, 106.7028, 100.0, 15.0, 0.0, 0.0),
+                new TelemetryClientVm("flt-mt-c", "drn-mt-c", 10.7639, 106.7062, 100.0, 15.0, 0.0, 0.0)));
+        when(interopClient.getAdsbAircraft()).thenReturn(List.of());
+        when(interopClient.sendDroneCommand(
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyInt(),
+                org.mockito.ArgumentMatchers.anyMap())).thenReturn(true);
+
+        ForesightTimelineVm beforeTick = foresightService.predict(180, 10, List.of());
+        assertThat(beforeTick.predictedConflicts()).hasSize(2);
+
+        foresightService.evaluateAutoDeconflictionTick();
+
+        org.mockito.Mockito.verify(interopClient, org.mockito.Mockito.times(1)).sendDroneCommand(
+                org.mockito.ArgumentMatchers.eq("drn-mt-b"),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.eq(1),
+                org.mockito.ArgumentMatchers.anyMap());
+        org.mockito.Mockito.verify(interopClient, org.mockito.Mockito.times(1)).sendDroneCommand(
+                org.mockito.ArgumentMatchers.eq("drn-mt-c"),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.eq(1),
+                org.mockito.ArgumentMatchers.anyMap());
+        org.mockito.Mockito.verify(interopClient, org.mockito.Mockito.never()).sendDroneCommand(
+                org.mockito.ArgumentMatchers.eq("drn-mt-a"),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyInt(),
+                org.mockito.ArgumentMatchers.anyMap());
     }
 }

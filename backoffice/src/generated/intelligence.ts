@@ -122,6 +122,457 @@ export const resetDemoResponse = zod.object({
 });
 
 /**
+ * @summary List recent benchmark runs
+ */
+export const listRunsResponseConfigModesMax = 4;
+export const listRunsResponseConfigUavCountMin = 10;
+export const listRunsResponseConfigUavCountMax = 100;
+export const listRunsResponseConfigSeedsMax = 10;
+export const listRunsResponseConfigWindSpeedMsMin = 0;
+export const listRunsResponseConfigWindSpeedMsMax = 25;
+export const listRunsResponseConfigWindGustMsMin = 0;
+export const listRunsResponseConfigWindGustMsMax = 30;
+export const listRunsResponseConfigGpsNoiseSigmaMMin = 0;
+export const listRunsResponseConfigGpsNoiseSigmaMMax = 20;
+export const listRunsResponseConfigC2LatencyMaxSecMin = 0;
+export const listRunsResponseConfigC2LatencyMaxSecMax = 10;
+
+export const listRunsResponseItem = zod.object({
+    jobId: zod.string().optional(),
+    status: zod.enum(["RUNNING", "COMPLETED", "CANCELLED", "FAILED"]).optional(),
+    totalTasks: zod.number().optional(),
+    completedTasks: zod.number().optional(),
+    progressPct: zod.number().optional(),
+    currentStepLabel: zod.string().optional(),
+    startedAt: zod.string().optional(),
+    finishedAt: zod.string().optional(),
+    elapsedMs: zod.number().optional(),
+    errorMessage: zod.string().optional(),
+    config: zod
+        .object({
+            modes: zod
+                .array(
+                    zod.enum([
+                        "BASELINE",
+                        "ACAS_ONLY",
+                        "TWO_LAYER_DETERMINISTIC",
+                        "TWO_LAYER_HYBRID_AI",
+                    ])
+                )
+                .min(1)
+                .max(listRunsResponseConfigModesMax),
+            uavCount: zod
+                .number()
+                .min(listRunsResponseConfigUavCountMin)
+                .max(listRunsResponseConfigUavCountMax),
+            seeds: zod.number().min(1).max(listRunsResponseConfigSeedsMax),
+            windSpeedMs: zod
+                .number()
+                .min(listRunsResponseConfigWindSpeedMsMin)
+                .max(listRunsResponseConfigWindSpeedMsMax)
+                .optional(),
+            windGustMs: zod
+                .number()
+                .min(listRunsResponseConfigWindGustMsMin)
+                .max(listRunsResponseConfigWindGustMsMax)
+                .optional(),
+            gpsNoiseSigmaM: zod
+                .number()
+                .min(listRunsResponseConfigGpsNoiseSigmaMMin)
+                .max(listRunsResponseConfigGpsNoiseSigmaMMax)
+                .optional(),
+            c2LatencyMaxSec: zod
+                .number()
+                .min(listRunsResponseConfigC2LatencyMaxSecMin)
+                .max(listRunsResponseConfigC2LatencyMaxSecMax)
+                .optional(),
+            enableDynamicNfz: zod.boolean().optional(),
+            uncertaintyTubeEnabled: zod.boolean().optional(),
+            aStarEnabled: zod.boolean().optional(),
+        })
+        .optional(),
+    summaries: zod
+        .array(
+            zod.object({
+                mode: zod
+                    .enum([
+                        "BASELINE",
+                        "ACAS_ONLY",
+                        "TWO_LAYER_DETERMINISTIC",
+                        "TWO_LAYER_HYBRID_AI",
+                    ])
+                    .optional(),
+                completedSeeds: zod.number().optional(),
+                meanNmac: zod.number().optional(),
+                meanLos: zod.number().optional(),
+                meanNfzBreach: zod.number().optional(),
+                meanAdsbBreach: zod.number().optional(),
+                meanLayer1Resolved: zod.number().optional(),
+                meanAcasRa: zod.number().optional(),
+                meanLayer1InterceptionPct: zod.number().optional(),
+                meanDelaySec: zod.number().optional(),
+                meanDeltaWh: zod.number().optional(),
+                meanDeltaSocPct: zod.number().optional(),
+                meanExtraDistanceM: zod.number().optional(),
+                meanTickLatencyP50Ms: zod.number().optional(),
+                meanTickLatencyP95Ms: zod.number().optional(),
+                meanColdLlmP50Ms: zod.number().optional(),
+                meanCacheHitRatePct: zod.number().optional(),
+            })
+        )
+        .optional(),
+    runs: zod
+        .array(
+            zod.object({
+                mode: zod
+                    .enum([
+                        "BASELINE",
+                        "ACAS_ONLY",
+                        "TWO_LAYER_DETERMINISTIC",
+                        "TWO_LAYER_HYBRID_AI",
+                    ])
+                    .optional(),
+                uavCount: zod.number().optional(),
+                seed: zod.number().optional(),
+                nmacCount: zod.number().optional(),
+                losCount: zod.number().optional(),
+                nfzBreachCount: zod.number().optional(),
+                adsbBreachCount: zod.number().optional(),
+                layer1ResolvedCount: zod.number().optional(),
+                acasRaTriggerCount: zod.number().optional(),
+                layer1InterceptionRatePct: zod.number().optional(),
+                meanDelaySec: zod.number().optional(),
+                meanDeltaWh: zod.number().optional(),
+                meanDeltaSocPct: zod.number().optional(),
+                meanExtraDistanceKm: zod.number().optional(),
+                tickLatencyP50Ms: zod.number().optional(),
+                tickLatencyP95Ms: zod.number().optional(),
+                coldLlmLatencyP50Ms: zod.number().optional(),
+                cacheHitRatePct: zod.number().optional(),
+            })
+        )
+        .optional(),
+});
+export const listRunsResponse = zod.array(listRunsResponseItem);
+
+/**
+ * @summary Launch an asynchronous headless Monte Carlo benchmark run
+ */
+export const startRunBodyModesMax = 4;
+export const startRunBodyUavCountMin = 10;
+export const startRunBodyUavCountMax = 100;
+export const startRunBodySeedsMax = 10;
+export const startRunBodyWindSpeedMsMin = 0;
+export const startRunBodyWindSpeedMsMax = 25;
+export const startRunBodyWindGustMsMin = 0;
+export const startRunBodyWindGustMsMax = 30;
+export const startRunBodyGpsNoiseSigmaMMin = 0;
+export const startRunBodyGpsNoiseSigmaMMax = 20;
+export const startRunBodyC2LatencyMaxSecMin = 0;
+export const startRunBodyC2LatencyMaxSecMax = 10;
+
+export const startRunBody = zod.object({
+    modes: zod
+        .array(
+            zod.enum(["BASELINE", "ACAS_ONLY", "TWO_LAYER_DETERMINISTIC", "TWO_LAYER_HYBRID_AI"])
+        )
+        .min(1)
+        .max(startRunBodyModesMax),
+    uavCount: zod.number().min(startRunBodyUavCountMin).max(startRunBodyUavCountMax),
+    seeds: zod.number().min(1).max(startRunBodySeedsMax),
+    windSpeedMs: zod
+        .number()
+        .min(startRunBodyWindSpeedMsMin)
+        .max(startRunBodyWindSpeedMsMax)
+        .optional(),
+    windGustMs: zod
+        .number()
+        .min(startRunBodyWindGustMsMin)
+        .max(startRunBodyWindGustMsMax)
+        .optional(),
+    gpsNoiseSigmaM: zod
+        .number()
+        .min(startRunBodyGpsNoiseSigmaMMin)
+        .max(startRunBodyGpsNoiseSigmaMMax)
+        .optional(),
+    c2LatencyMaxSec: zod
+        .number()
+        .min(startRunBodyC2LatencyMaxSecMin)
+        .max(startRunBodyC2LatencyMaxSecMax)
+        .optional(),
+    enableDynamicNfz: zod.boolean().optional(),
+    uncertaintyTubeEnabled: zod.boolean().optional(),
+    aStarEnabled: zod.boolean().optional(),
+});
+
+export const startRunResponseConfigModesMax = 4;
+export const startRunResponseConfigUavCountMin = 10;
+export const startRunResponseConfigUavCountMax = 100;
+export const startRunResponseConfigSeedsMax = 10;
+export const startRunResponseConfigWindSpeedMsMin = 0;
+export const startRunResponseConfigWindSpeedMsMax = 25;
+export const startRunResponseConfigWindGustMsMin = 0;
+export const startRunResponseConfigWindGustMsMax = 30;
+export const startRunResponseConfigGpsNoiseSigmaMMin = 0;
+export const startRunResponseConfigGpsNoiseSigmaMMax = 20;
+export const startRunResponseConfigC2LatencyMaxSecMin = 0;
+export const startRunResponseConfigC2LatencyMaxSecMax = 10;
+
+export const startRunResponse = zod.object({
+    jobId: zod.string().optional(),
+    status: zod.enum(["RUNNING", "COMPLETED", "CANCELLED", "FAILED"]).optional(),
+    totalTasks: zod.number().optional(),
+    completedTasks: zod.number().optional(),
+    progressPct: zod.number().optional(),
+    currentStepLabel: zod.string().optional(),
+    startedAt: zod.string().optional(),
+    finishedAt: zod.string().optional(),
+    elapsedMs: zod.number().optional(),
+    errorMessage: zod.string().optional(),
+    config: zod
+        .object({
+            modes: zod
+                .array(
+                    zod.enum([
+                        "BASELINE",
+                        "ACAS_ONLY",
+                        "TWO_LAYER_DETERMINISTIC",
+                        "TWO_LAYER_HYBRID_AI",
+                    ])
+                )
+                .min(1)
+                .max(startRunResponseConfigModesMax),
+            uavCount: zod
+                .number()
+                .min(startRunResponseConfigUavCountMin)
+                .max(startRunResponseConfigUavCountMax),
+            seeds: zod.number().min(1).max(startRunResponseConfigSeedsMax),
+            windSpeedMs: zod
+                .number()
+                .min(startRunResponseConfigWindSpeedMsMin)
+                .max(startRunResponseConfigWindSpeedMsMax)
+                .optional(),
+            windGustMs: zod
+                .number()
+                .min(startRunResponseConfigWindGustMsMin)
+                .max(startRunResponseConfigWindGustMsMax)
+                .optional(),
+            gpsNoiseSigmaM: zod
+                .number()
+                .min(startRunResponseConfigGpsNoiseSigmaMMin)
+                .max(startRunResponseConfigGpsNoiseSigmaMMax)
+                .optional(),
+            c2LatencyMaxSec: zod
+                .number()
+                .min(startRunResponseConfigC2LatencyMaxSecMin)
+                .max(startRunResponseConfigC2LatencyMaxSecMax)
+                .optional(),
+            enableDynamicNfz: zod.boolean().optional(),
+            uncertaintyTubeEnabled: zod.boolean().optional(),
+            aStarEnabled: zod.boolean().optional(),
+        })
+        .optional(),
+    summaries: zod
+        .array(
+            zod.object({
+                mode: zod
+                    .enum([
+                        "BASELINE",
+                        "ACAS_ONLY",
+                        "TWO_LAYER_DETERMINISTIC",
+                        "TWO_LAYER_HYBRID_AI",
+                    ])
+                    .optional(),
+                completedSeeds: zod.number().optional(),
+                meanNmac: zod.number().optional(),
+                meanLos: zod.number().optional(),
+                meanNfzBreach: zod.number().optional(),
+                meanAdsbBreach: zod.number().optional(),
+                meanLayer1Resolved: zod.number().optional(),
+                meanAcasRa: zod.number().optional(),
+                meanLayer1InterceptionPct: zod.number().optional(),
+                meanDelaySec: zod.number().optional(),
+                meanDeltaWh: zod.number().optional(),
+                meanDeltaSocPct: zod.number().optional(),
+                meanExtraDistanceM: zod.number().optional(),
+                meanTickLatencyP50Ms: zod.number().optional(),
+                meanTickLatencyP95Ms: zod.number().optional(),
+                meanColdLlmP50Ms: zod.number().optional(),
+                meanCacheHitRatePct: zod.number().optional(),
+            })
+        )
+        .optional(),
+    runs: zod
+        .array(
+            zod.object({
+                mode: zod
+                    .enum([
+                        "BASELINE",
+                        "ACAS_ONLY",
+                        "TWO_LAYER_DETERMINISTIC",
+                        "TWO_LAYER_HYBRID_AI",
+                    ])
+                    .optional(),
+                uavCount: zod.number().optional(),
+                seed: zod.number().optional(),
+                nmacCount: zod.number().optional(),
+                losCount: zod.number().optional(),
+                nfzBreachCount: zod.number().optional(),
+                adsbBreachCount: zod.number().optional(),
+                layer1ResolvedCount: zod.number().optional(),
+                acasRaTriggerCount: zod.number().optional(),
+                layer1InterceptionRatePct: zod.number().optional(),
+                meanDelaySec: zod.number().optional(),
+                meanDeltaWh: zod.number().optional(),
+                meanDeltaSocPct: zod.number().optional(),
+                meanExtraDistanceKm: zod.number().optional(),
+                tickLatencyP50Ms: zod.number().optional(),
+                tickLatencyP95Ms: zod.number().optional(),
+                coldLlmLatencyP50Ms: zod.number().optional(),
+                cacheHitRatePct: zod.number().optional(),
+            })
+        )
+        .optional(),
+});
+
+/**
+ * @summary Cancel a running benchmark job
+ */
+export const cancelRunParams = zod.object({
+    jobId: zod.string(),
+});
+
+export const cancelRunResponseConfigModesMax = 4;
+export const cancelRunResponseConfigUavCountMin = 10;
+export const cancelRunResponseConfigUavCountMax = 100;
+export const cancelRunResponseConfigSeedsMax = 10;
+export const cancelRunResponseConfigWindSpeedMsMin = 0;
+export const cancelRunResponseConfigWindSpeedMsMax = 25;
+export const cancelRunResponseConfigWindGustMsMin = 0;
+export const cancelRunResponseConfigWindGustMsMax = 30;
+export const cancelRunResponseConfigGpsNoiseSigmaMMin = 0;
+export const cancelRunResponseConfigGpsNoiseSigmaMMax = 20;
+export const cancelRunResponseConfigC2LatencyMaxSecMin = 0;
+export const cancelRunResponseConfigC2LatencyMaxSecMax = 10;
+
+export const cancelRunResponse = zod.object({
+    jobId: zod.string().optional(),
+    status: zod.enum(["RUNNING", "COMPLETED", "CANCELLED", "FAILED"]).optional(),
+    totalTasks: zod.number().optional(),
+    completedTasks: zod.number().optional(),
+    progressPct: zod.number().optional(),
+    currentStepLabel: zod.string().optional(),
+    startedAt: zod.string().optional(),
+    finishedAt: zod.string().optional(),
+    elapsedMs: zod.number().optional(),
+    errorMessage: zod.string().optional(),
+    config: zod
+        .object({
+            modes: zod
+                .array(
+                    zod.enum([
+                        "BASELINE",
+                        "ACAS_ONLY",
+                        "TWO_LAYER_DETERMINISTIC",
+                        "TWO_LAYER_HYBRID_AI",
+                    ])
+                )
+                .min(1)
+                .max(cancelRunResponseConfigModesMax),
+            uavCount: zod
+                .number()
+                .min(cancelRunResponseConfigUavCountMin)
+                .max(cancelRunResponseConfigUavCountMax),
+            seeds: zod.number().min(1).max(cancelRunResponseConfigSeedsMax),
+            windSpeedMs: zod
+                .number()
+                .min(cancelRunResponseConfigWindSpeedMsMin)
+                .max(cancelRunResponseConfigWindSpeedMsMax)
+                .optional(),
+            windGustMs: zod
+                .number()
+                .min(cancelRunResponseConfigWindGustMsMin)
+                .max(cancelRunResponseConfigWindGustMsMax)
+                .optional(),
+            gpsNoiseSigmaM: zod
+                .number()
+                .min(cancelRunResponseConfigGpsNoiseSigmaMMin)
+                .max(cancelRunResponseConfigGpsNoiseSigmaMMax)
+                .optional(),
+            c2LatencyMaxSec: zod
+                .number()
+                .min(cancelRunResponseConfigC2LatencyMaxSecMin)
+                .max(cancelRunResponseConfigC2LatencyMaxSecMax)
+                .optional(),
+            enableDynamicNfz: zod.boolean().optional(),
+            uncertaintyTubeEnabled: zod.boolean().optional(),
+            aStarEnabled: zod.boolean().optional(),
+        })
+        .optional(),
+    summaries: zod
+        .array(
+            zod.object({
+                mode: zod
+                    .enum([
+                        "BASELINE",
+                        "ACAS_ONLY",
+                        "TWO_LAYER_DETERMINISTIC",
+                        "TWO_LAYER_HYBRID_AI",
+                    ])
+                    .optional(),
+                completedSeeds: zod.number().optional(),
+                meanNmac: zod.number().optional(),
+                meanLos: zod.number().optional(),
+                meanNfzBreach: zod.number().optional(),
+                meanAdsbBreach: zod.number().optional(),
+                meanLayer1Resolved: zod.number().optional(),
+                meanAcasRa: zod.number().optional(),
+                meanLayer1InterceptionPct: zod.number().optional(),
+                meanDelaySec: zod.number().optional(),
+                meanDeltaWh: zod.number().optional(),
+                meanDeltaSocPct: zod.number().optional(),
+                meanExtraDistanceM: zod.number().optional(),
+                meanTickLatencyP50Ms: zod.number().optional(),
+                meanTickLatencyP95Ms: zod.number().optional(),
+                meanColdLlmP50Ms: zod.number().optional(),
+                meanCacheHitRatePct: zod.number().optional(),
+            })
+        )
+        .optional(),
+    runs: zod
+        .array(
+            zod.object({
+                mode: zod
+                    .enum([
+                        "BASELINE",
+                        "ACAS_ONLY",
+                        "TWO_LAYER_DETERMINISTIC",
+                        "TWO_LAYER_HYBRID_AI",
+                    ])
+                    .optional(),
+                uavCount: zod.number().optional(),
+                seed: zod.number().optional(),
+                nmacCount: zod.number().optional(),
+                losCount: zod.number().optional(),
+                nfzBreachCount: zod.number().optional(),
+                adsbBreachCount: zod.number().optional(),
+                layer1ResolvedCount: zod.number().optional(),
+                acasRaTriggerCount: zod.number().optional(),
+                layer1InterceptionRatePct: zod.number().optional(),
+                meanDelaySec: zod.number().optional(),
+                meanDeltaWh: zod.number().optional(),
+                meanDeltaSocPct: zod.number().optional(),
+                meanExtraDistanceKm: zod.number().optional(),
+                tickLatencyP50Ms: zod.number().optional(),
+                tickLatencyP95Ms: zod.number().optional(),
+                coldLlmLatencyP50Ms: zod.number().optional(),
+                cacheHitRatePct: zod.number().optional(),
+            })
+        )
+        .optional(),
+});
+
+/**
  * @summary Toggle autonomous 4D Foresight deconfliction watchdog
  */
 export const setAutoResolveConfigBody = zod.object({
@@ -410,6 +861,143 @@ export const predictResponse = zod.object({
             label: zod.string().optional(),
             targetFlightLabel: zod.string().optional(),
         })
+        .optional(),
+});
+
+/**
+ * @summary Get status, progress, and aggregated metrics of a benchmark run
+ */
+export const getRunParams = zod.object({
+    jobId: zod.string(),
+});
+
+export const getRunResponseConfigModesMax = 4;
+export const getRunResponseConfigUavCountMin = 10;
+export const getRunResponseConfigUavCountMax = 100;
+export const getRunResponseConfigSeedsMax = 10;
+export const getRunResponseConfigWindSpeedMsMin = 0;
+export const getRunResponseConfigWindSpeedMsMax = 25;
+export const getRunResponseConfigWindGustMsMin = 0;
+export const getRunResponseConfigWindGustMsMax = 30;
+export const getRunResponseConfigGpsNoiseSigmaMMin = 0;
+export const getRunResponseConfigGpsNoiseSigmaMMax = 20;
+export const getRunResponseConfigC2LatencyMaxSecMin = 0;
+export const getRunResponseConfigC2LatencyMaxSecMax = 10;
+
+export const getRunResponse = zod.object({
+    jobId: zod.string().optional(),
+    status: zod.enum(["RUNNING", "COMPLETED", "CANCELLED", "FAILED"]).optional(),
+    totalTasks: zod.number().optional(),
+    completedTasks: zod.number().optional(),
+    progressPct: zod.number().optional(),
+    currentStepLabel: zod.string().optional(),
+    startedAt: zod.string().optional(),
+    finishedAt: zod.string().optional(),
+    elapsedMs: zod.number().optional(),
+    errorMessage: zod.string().optional(),
+    config: zod
+        .object({
+            modes: zod
+                .array(
+                    zod.enum([
+                        "BASELINE",
+                        "ACAS_ONLY",
+                        "TWO_LAYER_DETERMINISTIC",
+                        "TWO_LAYER_HYBRID_AI",
+                    ])
+                )
+                .min(1)
+                .max(getRunResponseConfigModesMax),
+            uavCount: zod
+                .number()
+                .min(getRunResponseConfigUavCountMin)
+                .max(getRunResponseConfigUavCountMax),
+            seeds: zod.number().min(1).max(getRunResponseConfigSeedsMax),
+            windSpeedMs: zod
+                .number()
+                .min(getRunResponseConfigWindSpeedMsMin)
+                .max(getRunResponseConfigWindSpeedMsMax)
+                .optional(),
+            windGustMs: zod
+                .number()
+                .min(getRunResponseConfigWindGustMsMin)
+                .max(getRunResponseConfigWindGustMsMax)
+                .optional(),
+            gpsNoiseSigmaM: zod
+                .number()
+                .min(getRunResponseConfigGpsNoiseSigmaMMin)
+                .max(getRunResponseConfigGpsNoiseSigmaMMax)
+                .optional(),
+            c2LatencyMaxSec: zod
+                .number()
+                .min(getRunResponseConfigC2LatencyMaxSecMin)
+                .max(getRunResponseConfigC2LatencyMaxSecMax)
+                .optional(),
+            enableDynamicNfz: zod.boolean().optional(),
+            uncertaintyTubeEnabled: zod.boolean().optional(),
+            aStarEnabled: zod.boolean().optional(),
+        })
+        .optional(),
+    summaries: zod
+        .array(
+            zod.object({
+                mode: zod
+                    .enum([
+                        "BASELINE",
+                        "ACAS_ONLY",
+                        "TWO_LAYER_DETERMINISTIC",
+                        "TWO_LAYER_HYBRID_AI",
+                    ])
+                    .optional(),
+                completedSeeds: zod.number().optional(),
+                meanNmac: zod.number().optional(),
+                meanLos: zod.number().optional(),
+                meanNfzBreach: zod.number().optional(),
+                meanAdsbBreach: zod.number().optional(),
+                meanLayer1Resolved: zod.number().optional(),
+                meanAcasRa: zod.number().optional(),
+                meanLayer1InterceptionPct: zod.number().optional(),
+                meanDelaySec: zod.number().optional(),
+                meanDeltaWh: zod.number().optional(),
+                meanDeltaSocPct: zod.number().optional(),
+                meanExtraDistanceM: zod.number().optional(),
+                meanTickLatencyP50Ms: zod.number().optional(),
+                meanTickLatencyP95Ms: zod.number().optional(),
+                meanColdLlmP50Ms: zod.number().optional(),
+                meanCacheHitRatePct: zod.number().optional(),
+            })
+        )
+        .optional(),
+    runs: zod
+        .array(
+            zod.object({
+                mode: zod
+                    .enum([
+                        "BASELINE",
+                        "ACAS_ONLY",
+                        "TWO_LAYER_DETERMINISTIC",
+                        "TWO_LAYER_HYBRID_AI",
+                    ])
+                    .optional(),
+                uavCount: zod.number().optional(),
+                seed: zod.number().optional(),
+                nmacCount: zod.number().optional(),
+                losCount: zod.number().optional(),
+                nfzBreachCount: zod.number().optional(),
+                adsbBreachCount: zod.number().optional(),
+                layer1ResolvedCount: zod.number().optional(),
+                acasRaTriggerCount: zod.number().optional(),
+                layer1InterceptionRatePct: zod.number().optional(),
+                meanDelaySec: zod.number().optional(),
+                meanDeltaWh: zod.number().optional(),
+                meanDeltaSocPct: zod.number().optional(),
+                meanExtraDistanceKm: zod.number().optional(),
+                tickLatencyP50Ms: zod.number().optional(),
+                tickLatencyP95Ms: zod.number().optional(),
+                coldLlmLatencyP50Ms: zod.number().optional(),
+                cacheHitRatePct: zod.number().optional(),
+            })
+        )
         .optional(),
 });
 

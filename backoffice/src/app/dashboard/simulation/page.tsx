@@ -11,7 +11,12 @@ import {
 } from "@/components/ui";
 import { Plus } from "lucide-react";
 import { toast } from "sonner";
-import { SimulationTable, AddSimulationModal, DeviceHeartbeatTable } from "@/components/simulation";
+import {
+    SimulationTable,
+    AddSimulationModal,
+    DeviceHeartbeatTable,
+    BenchmarkTab,
+} from "@/components/simulation";
 import { simulationService } from "@/services/simulationService";
 import { useCrudList, useConnectivityDevices, QUERY_KEYS } from "@/hooks";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -21,7 +26,7 @@ import {
     type CreateSimulationSessionPayload,
 } from "@/types";
 
-type SimulationTab = "sessions" | "devices";
+type SimulationTab = "sessions" | "devices" | "benchmark";
 
 export default function SimulationPage() {
     const t = useTranslations("simulation");
@@ -126,6 +131,7 @@ export default function SimulationPage() {
     const tabs: readonly UnderlineTabItem<SimulationTab>[] = [
         { id: "sessions", label: t("tabSessions"), count: sessions.length },
         { id: "devices", label: t("tabDevices"), count: devices.length },
+        { id: "benchmark", label: t("tabBenchmark") },
     ];
 
     return (
@@ -172,13 +178,15 @@ export default function SimulationPage() {
                         }
                     />
                 )
-            ) : (
+            ) : activeTab === "devices" ? (
                 <DeviceHeartbeatTable
                     devices={devices}
                     loading={devicesLoading}
                     onPowerOnDevice={(id) => powerOnMutation.mutateAsync(id)}
                     onPowerOffDevice={(id) => powerOffMutation.mutateAsync(id)}
                 />
+            ) : (
+                <BenchmarkTab />
             )}
 
             <AddSimulationModal

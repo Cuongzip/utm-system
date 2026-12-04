@@ -117,7 +117,10 @@
         "INSUFFICIENT_BATTERY_FOR_FLIGHT": "Mức pin hiện tại của drone không đủ cho chặng bay kèm ngưỡng dự phòng an toàn.",
         "MISSION_EXECUTION_PAUSED": "Không thể cất cánh chặng bay khi nhiệm vụ cha đang tạm dừng hoặc đã hủy.",
         "DRONE_NOT_AT_DEPARTURE_HUB": "Drone được gán hiện không đỗ tại trạm xuất phát của chặng bay.",
-        "TRAJECTORY_CONFLICT_DETECTED": "Quỹ đạo dự kiến bị trùng lấn hành lang với một chuyến bay đang hoạt động hoặc đã cấp phép."
+        "TRAJECTORY_CONFLICT_DETECTED": "Quỹ đạo dự kiến bị trùng lấn hành lang với một chuyến bay đang hoạt động hoặc đã cấp phép.",
+        "BENCHMARK_ALREADY_RUNNING": "Đang có một lượt benchmark khác chạy. Vui lòng hủy hoặc chờ hoàn tất trước.",
+        "BENCHMARK_JOB_NOT_FOUND": "Không tìm thấy lượt chạy benchmark hoặc đã bị xóa khỏi bộ nhớ tạm.",
+        "INVALID_BENCHMARK_MODE": "Chế độ kiểm chứng benchmark không hợp lệ."
     },
     "validation": {
         "invalidValue": "Giá trị không hợp lệ",

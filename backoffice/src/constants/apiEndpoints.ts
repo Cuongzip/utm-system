@@ -107,6 +107,11 @@ export const API_ENDPOINTS = {
         FORESIGHT_DEMO_START: "/api/api/v1/foresight/demo/start",
         FORESIGHT_DEMO_RESET: "/api/api/v1/foresight/demo/reset",
         FORESIGHT_AUTO_CONFIG: "/api/api/v1/foresight/auto-resolve-config",
+        FORESIGHT_BENCHMARK_RUNS: "/api/api/v1/foresight/benchmark/runs",
+        FORESIGHT_BENCHMARK_RUN_BY_ID: (jobId: string) =>
+            `/api/api/v1/foresight/benchmark/runs/${jobId}`,
+        FORESIGHT_BENCHMARK_RUN_CANCEL: (jobId: string) =>
+            `/api/api/v1/foresight/benchmark/runs/${jobId}/cancel`,
         COPILOT_CHAT: "/api/api/v1/copilot/chat",
     },
     MISSIONS: {

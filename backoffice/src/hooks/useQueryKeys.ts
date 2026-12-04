@@ -107,4 +107,7 @@ export const QUERY_KEYS = {
             : (["intelligence", "briefing", flightId] as const),
     foresightPredict: (horizon: number, step: number) =>
         ["intelligence", "foresight", "predict", horizon, step] as const,
+    foresightBenchmarkRuns: ["intelligence", "foresight", "benchmark", "runs"] as const,
+    foresightBenchmarkRun: (jobId: string) =>
+        ["intelligence", "foresight", "benchmark", "runs", jobId] as const,
 };

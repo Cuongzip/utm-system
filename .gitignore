@@ -40,3 +40,8 @@ compact_disk.bat
 .env
 .env.*
 !.env.example
+
+# Python analysis virtual environments & cache
+benchmarks/analysis/.venv/
+**/__pycache__/
+*.pyc

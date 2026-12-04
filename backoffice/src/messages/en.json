@@ -117,7 +117,10 @@
         "INSUFFICIENT_BATTERY_FOR_FLIGHT": "Drone current battery level is insufficient for the planned flight leg with safety reserve.",
         "MISSION_EXECUTION_PAUSED": "Cannot start flight leg while parent mission execution is paused or aborted.",
         "DRONE_NOT_AT_DEPARTURE_HUB": "Assigned drone is not currently positioned at the leg departure hub.",
-        "TRAJECTORY_CONFLICT_DETECTED": "Planned flight trajectory conflicts with an active or authorized flight corridor."
+        "TRAJECTORY_CONFLICT_DETECTED": "Planned flight trajectory conflicts with an active or authorized flight corridor.",
+        "BENCHMARK_ALREADY_RUNNING": "Another benchmark run is already in progress. Cancel or wait for it to finish first.",
+        "BENCHMARK_JOB_NOT_FOUND": "Benchmark run is not found or has expired from history.",
+        "INVALID_BENCHMARK_MODE": "Unsupported benchmark ablation mode specified."
     },
     "validation": {
         "invalidValue": "Invalid value",

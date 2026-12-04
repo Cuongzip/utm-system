@@ -233,11 +233,11 @@ public class BriefingService {
     }
 
     private Map<String, Object> buildWeatherSection(Optional<WeatherGoNoGoClientVm> wxOpt, int[] rank) {
-        if (wxOpt.isEmpty()) {
+        WeatherGoNoGoClientVm w = wxOpt.orElse(null);
+        if (w == null) {
             raise(rank, 1);
             return Map.of("status", "unavailable");
         }
-        WeatherGoNoGoClientVm w = wxOpt.get();
         String v = w.verdict() != null ? w.verdict().toUpperCase(Locale.ROOT) : "GO";
         if ("NO_GO".equals(v)) {
             raise(rank, 2);
@@ -255,11 +255,11 @@ public class BriefingService {
     }
 
     private Map<String, Object> buildAirspaceSection(Optional<AirspaceCheckPathClientVm> airOpt, int[] rank) {
-        if (airOpt.isEmpty()) {
+        AirspaceCheckPathClientVm a = airOpt.orElse(null);
+        if (a == null) {
             raise(rank, 1);
             return Map.of("status", "unavailable");
         }
-        AirspaceCheckPathClientVm a = airOpt.get();
         List<Map<String, Object>> violations = a.violations() != null ? a.violations() : List.of();
         String worst = "none";
         for (Map<String, Object> b : violations) {
