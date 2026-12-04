@@ -861,4 +861,51 @@ class AirspaceServiceImplTest {
             assertThat(midCorridorLowResult.violations().getFirst().reason()).contains("below floor limit (20.0m)");
         }
     }
+
+    @Nested
+    @DisplayName("Overflight Above Forbidden & Restricted Zone Ceilings")
+    class OverflightCeilingTests {
+
+        @Test
+        @DisplayName("checkPoint returns safe true when flying above No-Fly Zone altitude ceiling")
+        void checkPoint_whenAboveNoFlyZoneCeiling_returnsSafeTrue() {
+            testZone.setZoneType(AirspaceZoneType.NO_FLY_ZONE);
+            testZone.setAltitudeFloor(0.0);
+            testZone.setAltitudeCeiling(120.0);
+
+            when(airspaceZoneRepository.findByStatus(AirspaceZoneStatus.ACTIVE)).thenReturn(List.of(testZone));
+            when(airspaceZoneMapper.toVmList(List.of(testZone))).thenReturn(List.of(testZoneVm));
+            when(spatialCalculationService.isPointInPolygon(10.775, 106.700, testPolygon)).thenReturn(true);
+
+            AirspaceCheckResultVm result = airspaceService.checkPoint(new AirspaceCheckVm(10.775, 106.700, 150.0));
+
+            assertThat(result.safe()).isTrue();
+            assertThat(result.violations()).isEmpty();
+        }
+
+        @Test
+        @DisplayName("checkPath returns safe true when trajectory overflies Restricted Zone altitude ceiling")
+        void checkPath_whenTrajectoryOverfliesRestrictedZoneCeiling_returnsSafeTrue() {
+            testZone.setZoneType(AirspaceZoneType.RESTRICTED);
+            testZone.setAltitudeFloor(0.0);
+            testZone.setAltitudeCeiling(120.0);
+            AirspaceCheckPathVm pathVm = new AirspaceCheckPathVm(
+                    List.of(
+                            new AirspaceCheckPointVm(10.770, 106.690, 150.0),
+                            new AirspaceCheckPointVm(10.780, 106.710, 150.0)),
+                    200.0);
+            SpatialCalculationService.SampledPoint overflightPt = new SpatialCalculationService.SampledPoint(
+                    10.775, 106.700, 150.0, 0, 350.0);
+
+            when(airspaceZoneRepository.findByStatus(AirspaceZoneStatus.ACTIVE)).thenReturn(List.of(testZone));
+            when(spatialCalculationService.samplePolyline(pathVm.points(), 200.0)).thenReturn(List.of(overflightPt));
+            when(airspaceZoneMapper.toVmList(List.of(testZone))).thenReturn(List.of(testZoneVm));
+            when(spatialCalculationService.isPointInPolygon(10.775, 106.700, testPolygon)).thenReturn(true);
+
+            AirspaceCheckPathResultVm result = airspaceService.checkPath(pathVm);
+
+            assertThat(result.safe()).isTrue();
+            assertThat(result.violations()).isEmpty();
+        }
+    }
 }

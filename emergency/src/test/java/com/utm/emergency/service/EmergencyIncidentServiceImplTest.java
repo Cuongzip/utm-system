@@ -195,6 +195,49 @@ class EmergencyIncidentServiceImplTest {
         }
 
         @Test
+        @DisplayName("createIncident escalates open incident severity in-place instead of discarding higher severity")
+        void createIncident_whenActiveDuplicateHasHigherSeverity_escalatesInPlace() {
+            EmergencyIncidentPostVm escalatedPostVm = new EmergencyIncidentPostVm(
+                    null,
+                    "drone-001",
+                    "flight-001",
+                    EmergencyType.BATTERY_CRITICAL,
+                    EmergencySeverity.EMERGENCY,
+                    "Battery exhausted at 4% - landing immediately",
+                    java.util.Map.of("batteryPercentage", 4.0),
+                    10.7630,
+                    106.6610,
+                    85.0);
+
+            EmergencyIncident existing = createSampleIncident("inc-existing", EmergencyType.BATTERY_CRITICAL,
+                    EmergencySeverity.CRITICAL, IncidentStatus.PENDING_CONFIRMATION);
+            existing.setDetectionData(java.util.Map.of("batteryPercentage", 12.0));
+
+            EmergencyIncident mappedIncoming = new EmergencyIncident();
+            mappedIncoming.setDetectionData(java.util.Map.of("batteryPercentage", 4.0));
+
+            EmergencyIncidentVm escalatedVm = createSampleIncidentVm("inc-existing",
+                    EmergencyType.BATTERY_CRITICAL, EmergencySeverity.EMERGENCY, IncidentStatus.PENDING_CONFIRMATION);
+
+            when(incidentRepo.findFirstByDroneIdAndEmergencyTypeAndStatusInOrderByDetectedAtDesc(
+                    eq("drone-001"), eq(EmergencyType.BATTERY_CRITICAL), any())).thenReturn(Optional.of(existing));
+            when(incidentMapper.toEntity(escalatedPostVm)).thenReturn(mappedIncoming);
+            when(incidentRepo.save(existing)).thenReturn(existing);
+            when(incidentMapper.toVm(existing)).thenReturn(escalatedVm);
+
+            EmergencyIncidentVm result = incidentService.createIncident(escalatedPostVm, "telemetry-detector");
+
+            assertThat(result).isNotNull();
+            assertThat(result.severity()).isEqualTo(EmergencySeverity.EMERGENCY);
+            assertThat(existing.getSeverity()).isEqualTo(EmergencySeverity.EMERGENCY);
+            assertThat(existing.getAltitude()).isEqualTo(85.0);
+            assertThat(existing.getDetectionData()).containsEntry("batteryPercentage", 4.0);
+            assertThat(existing.getTimeline()).isNotEmpty();
+            verify(decisionEngine).cancelPendingConfirmation("inc-existing");
+            verify(decisionEngine).processEmergency(existing);
+        }
+
+        @Test
         @DisplayName("createIncident rejects duplicate active incident for same drone and emergency type")
         void createIncident_whenActiveDuplicateExists_throwsDuplicatedException() {
             EmergencyIncidentPostVm postVm = new EmergencyIncidentPostVm(

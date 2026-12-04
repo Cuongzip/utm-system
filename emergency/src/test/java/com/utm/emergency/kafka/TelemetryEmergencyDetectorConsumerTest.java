@@ -160,4 +160,39 @@ class TelemetryEmergencyDetectorConsumerTest {
         assertThat(captor.getValue().emergencyType()).isEqualTo(EmergencyType.BATTERY_LOW);
         assertThat(captor.getValue().severity()).isEqualTo(EmergencySeverity.WARNING);
     }
+
+    @Test
+    @DisplayName("does not emit SIGNAL_WEAK while signal < 20% even if SIGNAL_LOST cooldown suppresses re-alert")
+    void onTelemetryReceived_whenSignalCriticallyLowAndSignalLostOnCooldown_doesNotEmitSignalWeak() {
+        ZonedDateTime t0 = ZonedDateTime.parse("2026-11-23T10:25:00Z");
+
+        consumer.onTelemetryReceived("drone-sig-1", new TelemetryStreamVm(
+                "drone-sig-1", "flight-sig-1", 10.77, 106.70, 60.0, 14.0, 90.0, 80.0, t0,
+                10.0, 0.9, 14, 0.0, "CRUISE"));
+        consumer.onTelemetryReceived("drone-sig-1", new TelemetryStreamVm(
+                "drone-sig-1", "flight-sig-1", 10.77, 106.70, 60.0, 14.0, 90.0, 80.0, t0.plusSeconds(10),
+                12.0, 0.9, 14, 0.0, "CRUISE"));
+
+        ArgumentCaptor<EmergencyIncidentPostVm> captor = ArgumentCaptor.forClass(EmergencyIncidentPostVm.class);
+        verify(emergencyIncidentService, times(1)).createIncident(captor.capture(), eq("telemetry-detector"));
+        assertThat(captor.getValue().emergencyType()).isEqualTo(EmergencyType.SIGNAL_LOST);
+    }
+
+    @Test
+    @DisplayName("ignores telemetry while drone flightMode is LANDED, IDLE, or CHARGING")
+    void onTelemetryReceived_whenDroneOnGroundOrCharging_ignoresEmergencyChecks() {
+        ZonedDateTime t0 = ZonedDateTime.parse("2026-11-23T10:30:00Z");
+
+        consumer.onTelemetryReceived("drone-gnd-1", new TelemetryStreamVm(
+                "drone-gnd-1", "flight-gnd-1", 10.77, 106.70, 1.0, 0.0, 0.0, 5.0, t0,
+                5.0, 10.0, 2, 0.0, "LANDED"));
+        consumer.onTelemetryReceived("drone-gnd-2", new TelemetryStreamVm(
+                "drone-gnd-2", "flight-gnd-2", 10.77, 106.70, 0.0, 0.0, 0.0, 5.0, t0,
+                5.0, 10.0, 2, 0.0, "IDLE"));
+        consumer.onTelemetryReceived("drone-gnd-3", new TelemetryStreamVm(
+                "drone-gnd-3", "flight-gnd-3", 10.77, 106.70, 0.0, 0.0, 0.0, 5.0, t0,
+                5.0, 10.0, 2, 0.0, "CHARGING"));
+
+        verify(emergencyIncidentService, never()).createIncident(any(), any());
+    }
 }

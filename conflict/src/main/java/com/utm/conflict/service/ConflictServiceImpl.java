@@ -293,21 +293,26 @@ public class ConflictServiceImpl implements ConflictService {
                     Math.max(45L, clearanceSec + 30L));
         }
 
+        boolean appliedByForesight = actionsCopy != null
+                && "foresight_4d".equalsIgnoreCase(String.valueOf(actionsCopy.get("appliedBy")).trim());
+
         Runnable afterCommitActions = () -> {
-            DispatchedCommandContext dispatched = dispatchResolutionCommand(
-                    saved.getId(), primaryFlightId, strategy, actionsCopy);
-            if (dispatched != null && shouldScheduleAutoResume(strategy)) {
-                scheduleAutoResume(
-                        saved.getId(),
-                        primaryFlightId,
-                        dispatched.droneId(),
-                        strategy,
-                        dispatched.arrivalHubId(),
-                        clearanceSec);
-            }
-            if (wasAcasResolving) {
-                scheduleSecondaryAcasPartnerResume(
-                        saved.getId(), primaryFlightId, secondaryFlightId, prevActions, clearanceSec);
+            if (!appliedByForesight) {
+                DispatchedCommandContext dispatched = dispatchResolutionCommand(
+                        saved.getId(), primaryFlightId, strategy, actionsCopy);
+                if (dispatched != null && shouldScheduleAutoResume(strategy)) {
+                    scheduleAutoResume(
+                            saved.getId(),
+                            primaryFlightId,
+                            dispatched.droneId(),
+                            strategy,
+                            dispatched.arrivalHubId(),
+                            clearanceSec);
+                }
+                if (wasAcasResolving) {
+                    scheduleSecondaryAcasPartnerResume(
+                            saved.getId(), primaryFlightId, secondaryFlightId, prevActions, clearanceSec);
+                }
             }
             String resolutionNotes = "Conflict resolved by " + resolvedByActor;
             autoResolveLinkedAlerts(saved.getId(), resolutionNotes);

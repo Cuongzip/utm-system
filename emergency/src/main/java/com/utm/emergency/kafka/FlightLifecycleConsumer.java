@@ -4,7 +4,9 @@ import static com.utm.emergency.kafka.FlightKafkaListenerConfig.FLIGHT_LIFECYCLE
 
 import com.utm.commonlibrary.kafka.cdc.BaseCdcConsumer;
 import com.utm.commonlibrary.kafka.cdc.RetrySupportDql;
+import com.utm.commonlibrary.kafka.event.EmergencyStateEvent;
 import com.utm.commonlibrary.kafka.event.FlightLifecycleEvent;
+import com.utm.emergency.kafka.EmergencyEventPublisher;
 import com.utm.emergency.mapper.EmergencyIncidentMapper;
 import com.utm.emergency.model.EmergencyIncident;
 import com.utm.emergency.model.IncidentTimelineEntry;
@@ -14,8 +16,8 @@ import com.utm.emergency.service.DecisionEngineService;
 import com.utm.emergency.service.EmergencyIncidentServiceImpl;
 import com.utm.emergency.service.client.AlertClientService;
 import com.utm.emergency.viewmodel.incident.EmergencyIncidentVm;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.support.KafkaHeaders;
 import org.springframework.messaging.MessageHeaders;
@@ -35,7 +37,6 @@ import java.util.Map;
 
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class FlightLifecycleConsumer extends BaseCdcConsumer<String, FlightLifecycleEvent> {
 
     private final EmergencyIncidentRepository incidentRepository;
@@ -43,6 +44,32 @@ public class FlightLifecycleConsumer extends BaseCdcConsumer<String, FlightLifec
     private final SimpMessagingTemplate messagingTemplate;
     private final DecisionEngineService decisionEngine;
     private final AlertClientService alertClient;
+    private final EmergencyEventPublisher emergencyEventPublisher;
+
+    public FlightLifecycleConsumer(
+            EmergencyIncidentRepository incidentRepository,
+            EmergencyIncidentMapper incidentMapper,
+            SimpMessagingTemplate messagingTemplate,
+            DecisionEngineService decisionEngine,
+            AlertClientService alertClient) {
+        this(incidentRepository, incidentMapper, messagingTemplate, decisionEngine, alertClient, null);
+    }
+
+    @Autowired
+    public FlightLifecycleConsumer(
+            EmergencyIncidentRepository incidentRepository,
+            EmergencyIncidentMapper incidentMapper,
+            SimpMessagingTemplate messagingTemplate,
+            DecisionEngineService decisionEngine,
+            AlertClientService alertClient,
+            @Autowired(required = false) EmergencyEventPublisher emergencyEventPublisher) {
+        this.incidentRepository = incidentRepository;
+        this.incidentMapper = incidentMapper;
+        this.messagingTemplate = messagingTemplate;
+        this.decisionEngine = decisionEngine;
+        this.alertClient = alertClient;
+        this.emergencyEventPublisher = emergencyEventPublisher;
+    }
 
     @KafkaListener(
             id = "emergency-flight-lifecycle",
@@ -65,8 +92,6 @@ public class FlightLifecycleConsumer extends BaseCdcConsumer<String, FlightLifec
             return;
         }
         boolean terminalSafeEvent = FlightLifecycleEvent.FLIGHT_COMPLETED.equals(event.eventType())
-                || FlightLifecycleEvent.FLIGHT_DIVERTED.equals(event.eventType())
-                || FlightLifecycleEvent.FLIGHT_EMERGENCY_LANDING.equals(event.eventType())
                 || FlightLifecycleEvent.FLIGHT_CANCELLED.equals(event.eventType());
         if (!terminalSafeEvent) {
             return;
@@ -95,6 +120,9 @@ public class FlightLifecycleConsumer extends BaseCdcConsumer<String, FlightLifec
                     "flightId", event.flightId(),
                     "landingHubId", event.actualLandingHubId() != null ? event.actualLandingHubId() : ""));
             EmergencyIncident saved = incidentRepository.save(incident);
+            if (emergencyEventPublisher != null) {
+                emergencyEventPublisher.publishStateEvent(EmergencyStateEvent.INCIDENT_RESOLVED, saved);
+            }
             broadcastVms.add(incidentMapper.toVm(saved));
             if (alertClient != null) {
                 alertClient.resolveAlertsByIncident(saved.getId(), notes);

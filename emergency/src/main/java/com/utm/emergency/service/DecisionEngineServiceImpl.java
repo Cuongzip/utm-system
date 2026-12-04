@@ -558,7 +558,8 @@ public class DecisionEngineServiceImpl implements DecisionEngineService {
                 incident.getId() != null ? "/emergency/incidents/" + incident.getId() : "/emergency",
                 incident.getMessage(),
                 ZonedDateTime.now());
-        if (emergencyEventPublisher != null) {
+        if (emergencyEventPublisher != null
+                && EmergencyIncidentServiceImpl.OPEN_STATUSES.contains(incident.getStatus())) {
             emergencyEventPublisher.publishStateEvent(EmergencyStateEvent.INCIDENT_CREATED, incident);
         }
         runAfterCommit(() -> {

@@ -520,6 +520,55 @@ class ConflictServiceImplTest {
                 fullService.shutdownScheduler();
             }
         }
+
+        @Test
+        @DisplayName("whenAppliedByForesight_registersGraceWindowAndSkipsDuplicateC2Dispatch")
+        void whenAppliedByForesight_registersGraceWindowAndSkipsDuplicateC2Dispatch() {
+            var mockRest = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.class);
+            var postUriSpec = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.RequestBodyUriSpec.class);
+            var postSpec = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.RequestBodySpec.class);
+            var postResp = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.ResponseSpec.class);
+            var mockDetector = org.mockito.Mockito.mock(ConflictDetectionService.class);
+
+            var urlCfg = new ServiceUrlConfig(
+                    "http://flight:8086",
+                    "http://telemetry:8089",
+                    "http://drone:8085",
+                    "http://hub:8084",
+                    "http://airspace:8087",
+                    "http://alert:8093",
+                    "http://emergency:8096");
+
+            org.mockito.Mockito.doReturn(postUriSpec).when(mockRest).post();
+            org.mockito.Mockito.doAnswer(inv -> postSpec).when(postUriSpec).uri(org.mockito.ArgumentMatchers.anyString());
+            org.mockito.Mockito.doAnswer(inv -> postSpec).when(postSpec).contentType(any());
+            org.mockito.Mockito.doAnswer(inv -> postSpec).when(postSpec).body(any(Object.class));
+            org.mockito.Mockito.doAnswer(inv -> postResp).when(postSpec).retrieve();
+            org.mockito.Mockito.doReturn(org.springframework.http.ResponseEntity.ok().build()).when(postResp).toBodilessEntity();
+
+            ConflictServiceImpl fullService = new ConflictServiceImpl(
+                    conflictRepository, conflictMapper, new ObjectMapper(), mockRest, urlCfg, null, mockDetector);
+            try {
+                when(conflictRepository.findById(CONFLICT_ID)).thenReturn(Optional.of(testConflict));
+                when(conflictRepository.save(testConflict)).thenReturn(testConflict);
+                when(conflictMapper.toVm(testConflict)).thenReturn(testConflictVm);
+
+                fullService.resolveConflict(
+                        CONFLICT_ID,
+                        new ConflictResolvePostVm(
+                                "altitude_change",
+                                Map.of("targetAltitude", 140.0, "appliedBy", "foresight_4d")),
+                        "foresight-auto");
+
+                verify(mockDetector).registerResolutionGraceWindow(
+                        eq(PRIMARY_FLIGHT_ID), eq(SECONDARY_FLIGHT_ID), org.mockito.ArgumentMatchers.anyLong());
+                verify(postUriSpec, never()).uri(urlCfg.getDroneUrl() + "/api/v1/drones/drn-1/commands");
+                verify(postUriSpec).uri(urlCfg.getAlertUrl() + "/api/v1/alerts/resolve-by-conflict/" + CONFLICT_ID);
+                verify(postUriSpec).uri(urlCfg.getEmergencyUrl() + "/api/v1/emergency/incidents/resolve-by-conflict/" + CONFLICT_ID);
+            } finally {
+                fullService.shutdownScheduler();
+            }
+        }
     }
 
     @Nested

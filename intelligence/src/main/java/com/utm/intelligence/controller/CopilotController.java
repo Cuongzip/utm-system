@@ -1,8 +1,8 @@
 package com.utm.intelligence.controller;
 
 import com.utm.intelligence.service.CopilotService;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.CopilotChatPostVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.CopilotChatResponseVm;
+import com.utm.intelligence.viewmodel.copilot.CopilotChatPostVm;
+import com.utm.intelligence.viewmodel.copilot.CopilotChatResponseVm;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;

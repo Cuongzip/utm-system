@@ -4,32 +4,41 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.utm.commonlibrary.ai.LlmReasoningClient;
 import com.utm.commonlibrary.utils.LocaleUtils;
 import com.utm.intelligence.service.client.IntelligenceInteropClientService;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.AdsbAircraftClientVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.AirspaceCheckPathClientVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.AutoResolutionEventVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.DemoFlightLaunchSpec;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.DemoStateVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.DirectorAdviceVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.DirectorOptionVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.FlightClientVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.ForesightApplyPostVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.ForesightAutoConfigVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.ForesightFrameObjectVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.ForesightFrameVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.ForesightObjectVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.ForesightTimelineVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.HubClientVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.LatLonVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.LaunchedDemoFlightVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.ObjectRefVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.PredictedConflictVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.ResolutionManeuverVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.RoutePointVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.TelemetryClientVm;
+import com.utm.intelligence.service.foresight.DynamicUncertaintyModel;
+import com.utm.intelligence.service.foresight.LocalAStarPathfinder;
+import com.utm.intelligence.service.foresight.MultiObjectiveCostEvaluator;
+import com.utm.intelligence.service.foresight.MultiObjectiveCostEvaluator.CostBreakdown;
+import com.utm.intelligence.service.foresight.MultiObjectiveCostEvaluator.EvaluationInput;
+import com.utm.intelligence.service.foresight.MultiObjectiveCostEvaluator.WeightProfile;
+import com.utm.intelligence.viewmodel.client.AdsbAircraftClientVm;
+import com.utm.intelligence.viewmodel.client.AirspaceCheckPathClientVm;
+import com.utm.intelligence.viewmodel.client.AirspaceZoneClientVm;
+import com.utm.intelligence.viewmodel.foresight.AutoResolutionEventVm;
+import com.utm.intelligence.viewmodel.client.DemoFlightLaunchSpec;
+import com.utm.intelligence.viewmodel.foresight.DemoStateVm;
+import com.utm.intelligence.viewmodel.foresight.DirectorAdviceVm;
+import com.utm.intelligence.viewmodel.foresight.DirectorOptionVm;
+import com.utm.intelligence.viewmodel.client.FlightClientVm;
+import com.utm.intelligence.viewmodel.foresight.ForesightApplyPostVm;
+import com.utm.intelligence.viewmodel.foresight.ForesightAutoConfigVm;
+import com.utm.intelligence.viewmodel.foresight.ForesightFrameObjectVm;
+import com.utm.intelligence.viewmodel.foresight.ForesightFrameVm;
+import com.utm.intelligence.viewmodel.foresight.ForesightObjectVm;
+import com.utm.intelligence.viewmodel.foresight.ForesightTimelineVm;
+import com.utm.intelligence.viewmodel.client.HubClientVm;
+import com.utm.intelligence.viewmodel.foresight.LatLonVm;
+import com.utm.intelligence.viewmodel.client.LaunchedDemoFlightVm;
+import com.utm.intelligence.viewmodel.client.MetarReportClientVm;
+import com.utm.intelligence.viewmodel.foresight.ObjectRefVm;
+import com.utm.intelligence.viewmodel.foresight.PredictedConflictVm;
+import com.utm.intelligence.viewmodel.foresight.ResolutionManeuverVm;
+import com.utm.intelligence.viewmodel.client.RoutePointVm;
+import com.utm.intelligence.viewmodel.client.TelemetryClientVm;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
@@ -40,12 +49,15 @@ import java.time.Instant;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -58,7 +70,6 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
 @Service
-@RequiredArgsConstructor
 @Slf4j
 public class ForesightService {
 
@@ -66,8 +77,6 @@ public class ForesightService {
     private static final double KNOTS_TO_MPS = 0.514444;
     private static final double FTMIN_TO_MPS = 0.00508;
     private static final double FT_TO_M = 0.3048;
-    private static final double HORIZ_THRESHOLD_M = 150.0;
-    private static final double VERT_THRESHOLD_M = 30.0;
     private static final int MAX_HORIZON_SEC = 1800;
     private static final int MIN_STEP_SEC = 1;
     private static final int MAX_STEP_SEC = 60;
@@ -83,6 +92,64 @@ public class ForesightService {
 
     private final IntelligenceInteropClientService interopClient;
     private final LlmReasoningClient llmReasoningClient;
+    private final DynamicUncertaintyModel uncertaintyModel;
+    private final MultiObjectiveCostEvaluator costEvaluator;
+    private final LocalAStarPathfinder aStarPathfinder;
+
+    public ForesightService(
+            IntelligenceInteropClientService interopClient,
+            LlmReasoningClient llmReasoningClient) {
+        this(
+                interopClient,
+                llmReasoningClient,
+                DynamicUncertaintyModel.defaultModel(),
+                new MultiObjectiveCostEvaluator(),
+                new LocalAStarPathfinder());
+    }
+
+    @Autowired
+    public ForesightService(
+            IntelligenceInteropClientService interopClient,
+            LlmReasoningClient llmReasoningClient,
+            @Value("${utm.foresight.uncertainty-tube.enabled:true}") boolean uncertaintyTubeEnabled,
+            @Value("${utm.foresight.uncertainty-tube.base-horiz-m:150.0}") double baseHorizM,
+            @Value("${utm.foresight.uncertainty-tube.base-vert-m:30.0}") double baseVertM,
+            @Value("${utm.foresight.uncertainty-tube.base-horiz-drift-mps:0.20}") double baseHorizDriftMps,
+            @Value("${utm.foresight.uncertainty-tube.wind-coeff:0.04}") double windCoeff,
+            @Value("${utm.foresight.uncertainty-tube.max-horiz-expansion-m:100.0}") double maxHorizExpansionM,
+            @Value("${utm.foresight.uncertainty-tube.base-vert-drift-mps:0.03}") double baseVertDriftMps,
+            @Value("${utm.foresight.uncertainty-tube.max-vert-expansion-m:10.0}") double maxVertExpansionM,
+            @Value("${utm.foresight.astar.enabled:true}") boolean aStarEnabled,
+            @Value("${utm.foresight.astar.cell-size-m:75.0}") double aStarCellSizeM,
+            @Value("${utm.foresight.astar.nfz-buffer-m:60.0}") double aStarNfzBufferM) {
+        this(
+                interopClient,
+                llmReasoningClient,
+                new DynamicUncertaintyModel(
+                        uncertaintyTubeEnabled,
+                        baseHorizM,
+                        baseVertM,
+                        baseHorizDriftMps,
+                        windCoeff,
+                        maxHorizExpansionM,
+                        baseVertDriftMps,
+                        maxVertExpansionM),
+                new MultiObjectiveCostEvaluator(),
+                new LocalAStarPathfinder(aStarEnabled, aStarCellSizeM, aStarNfzBufferM));
+    }
+
+    public ForesightService(
+            IntelligenceInteropClientService interopClient,
+            LlmReasoningClient llmReasoningClient,
+            DynamicUncertaintyModel uncertaintyModel,
+            MultiObjectiveCostEvaluator costEvaluator,
+            LocalAStarPathfinder aStarPathfinder) {
+        this.interopClient = interopClient;
+        this.llmReasoningClient = llmReasoningClient;
+        this.uncertaintyModel = uncertaintyModel != null ? uncertaintyModel : DynamicUncertaintyModel.defaultModel();
+        this.costEvaluator = costEvaluator != null ? costEvaluator : new MultiObjectiveCostEvaluator();
+        this.aStarPathfinder = aStarPathfinder != null ? aStarPathfinder : new LocalAStarPathfinder();
+    }
 
     private final AtomicReference<Long> demoStartedAtMs = new AtomicReference<>(null);
     private final List<String> activeDemoFlightIds = new CopyOnWriteArrayList<>();
@@ -219,6 +286,30 @@ public class ForesightService {
         return !activeDemoFlightIds.isEmpty() || demoStartedAtMs.get() != null;
     }
 
+    private static String extractPartnerFlightId(String conflictId, String actingObjectId) {
+        if (conflictId == null || conflictId.isBlank()) {
+            return null;
+        }
+        String raw = conflictId.trim();
+        if (raw.startsWith("pc-")) {
+            raw = raw.substring("pc-".length());
+        }
+        String[] parts = raw.split("::", 2);
+        if (parts.length < 2) {
+            return null;
+        }
+        for (String part : parts) {
+            String trimmed = part != null ? part.trim() : "";
+            if (!trimmed.isEmpty() && !trimmed.equals(actingObjectId) && trimmed.startsWith("flight:")) {
+                String partnerId = trimmed.substring("flight:".length()).trim();
+                if (!partnerId.isEmpty()) {
+                    return partnerId;
+                }
+            }
+        }
+        return null;
+    }
+
     public ForesightTimelineVm applyResolution(ForesightApplyPostVm postVm) {
         if (postVm == null || postVm.maneuver() == null || postVm.maneuver().objectId() == null) {
             return predict(
@@ -233,6 +324,7 @@ public class ForesightService {
 
         if (objectId.startsWith("flight:")) {
             String flightId = objectId.substring("flight:".length()).trim();
+            String partnerFlightId = extractPartnerFlightId(postVm.conflictId(), objectId);
             FlightClientVm flight = interopClient.getFlightById(flightId).orElse(null);
             if (flight != null && flight.droneId() != null && !flight.droneId().isBlank()) {
                 TelemetryClientVm tel = interopClient.getLatestTelemetryByFlight(flightId).orElse(null);
@@ -273,7 +365,7 @@ public class ForesightService {
                         activeManeuverOverrides.put(objectId, new ActiveManeuverOverride(
                                 "altitude", targetAlt, null, null, null, null, nowMs + 45_000L));
                         interopClient.resolveConflictsForFlight(
-                                flightId, "altitude_change", Map.of("targetAltitude", targetAlt));
+                                flightId, partnerFlightId, "altitude_change", Map.of("targetAltitude", targetAlt));
                     }
                     case "hold" -> {
                         int delaySec = m.delaySec() != null && m.delaySec() > 0 ? m.delaySec() : 120;
@@ -306,7 +398,7 @@ public class ForesightService {
                                 TimeUnit.SECONDS);
                         scheduledManeuverFutures.put(objectId, resumeFuture);
                         interopClient.resolveConflictsForFlight(
-                                flightId, "hold", Map.of("durationSeconds", delaySec));
+                                flightId, partnerFlightId, "hold", Map.of("durationSeconds", delaySec));
                     }
                     case "lateral" -> {
                         double offsetMag = m.lateralOffsetM() != null && Math.abs(m.lateralOffsetM()) >= 100.0
@@ -319,9 +411,10 @@ public class ForesightService {
                                                 remainingWps.getFirst().lat(), remainingWps.getFirst().lon())))
                                 : 600.0;
                         List<PredictedObjectState> liveTrafficStates = gatherNowState();
-                        LatLonVm bypass = chooseSafeLateralBypass(
+                        BypassSelection selection = chooseSafeLateralBypass(
                                 objectId, curLat, curLon, baseCruiseAlt, curHeading,
-                                forwardM, offsetMag, liveTrafficStates, remainingWps).waypoint();
+                                forwardM, offsetMag, null, liveTrafficStates, remainingWps);
+                        LatLonVm bypass = selection.waypoint();
                         double bypassBearing = bearingDeg(curLat, curLon, bypass.lat(), bypass.lon());
                         double distToBypassM = haversineMeters(curLat, curLon, bypass.lat(), bypass.lon());
                         long resumeAfterSec = Math.max(35L, Math.min(180L,
@@ -343,7 +436,7 @@ public class ForesightService {
                         markConflictResolvedCooldown(postVm.conflictId(), nowMs);
                         ActiveManeuverOverride lateralOverride = new ActiveManeuverOverride(
                                 "lateral", baseCruiseAlt, null, bypassBearing, DEMO_CRUISE_SPEED_MPS,
-                                bypass, nowMs + (resumeAfterSec + 5L) * 1000L);
+                                bypass, selection.bypassWaypoints(), nowMs + (resumeAfterSec + 5L) * 1000L);
                         activeManeuverOverrides.put(objectId, lateralOverride);
                         String droneId = flight.droneId();
                         Authentication callerAuth = SecurityContextHolder.getContext().getAuthentication();
@@ -357,10 +450,14 @@ public class ForesightService {
                                 resumeAfterSec,
                                 TimeUnit.SECONDS);
                         scheduledManeuverFutures.put(objectId, resumeFuture);
+                        Map<String, Object> resolveActions = new LinkedHashMap<>();
+                        resolveActions.put("latitude", bypass.lat());
+                        resolveActions.put("longitude", bypass.lon());
+                        resolveActions.put("offsetMeters", offsetMag);
+                        resolveActions.put("usedAStar", selection.usedAStar());
+                        resolveActions.put("waypointCount", selection.bypassWaypoints().size());
                         interopClient.resolveConflictsForFlight(
-                                flightId,
-                                "reroute",
-                                Map.of("latitude", bypass.lat(), "longitude", bypass.lon(), "offsetMeters", offsetMag));
+                                flightId, partnerFlightId, "reroute", resolveActions);
                     }
                     default -> log.warn("Unsupported Foresight resolution kind: {}", kind);
                 }
@@ -422,6 +519,15 @@ public class ForesightService {
             byId.put(o.id(), o);
         }
 
+        List<MetarReportClientVm> metarReports = interopClient.getMetarReports();
+        double[] objectWindMs = new double[initialStates.size()];
+        if (metarReports != null && !metarReports.isEmpty()) {
+            for (int idx = 0; idx < initialStates.size(); idx++) {
+                ForesightObjectVm o = initialStates.get(idx).object();
+                objectWindMs[idx] = uncertaintyModel.effectiveWindSpeedMs(o.lat(), o.lon(), metarReports);
+            }
+        }
+
         int steps = horizonSec / stepSec;
         List<PredictedObjectState> current = new ArrayList<>(initialStates);
         List<ForesightFrameVm> frames = new ArrayList<>(steps + 1);
@@ -429,6 +535,7 @@ public class ForesightService {
 
         for (int i = 0; i <= steps; i++) {
             int tSec = i * stepSec;
+            double vertThresholdM = uncertaintyModel.verticalThresholdM(tSec);
             List<ForesightFrameObjectVm> frameObjs = current.stream()
                     .map(PredictedObjectState::object)
                     .map(o -> new ForesightFrameObjectVm(o.id(), o.lat(), o.lon(), o.altitudeM()))
@@ -442,9 +549,11 @@ public class ForesightService {
                     if ("manned".equals(oa.kind()) && "manned".equals(ob.kind())) {
                         continue;
                     }
+                    double pairWindMs = Math.max(objectWindMs[a], objectWindMs[b]);
+                    double horizThresholdM = uncertaintyModel.horizontalThresholdM(tSec, pairWindMs);
                     double horizM = haversineMeters(oa.lat(), oa.lon(), ob.lat(), ob.lon());
                     double vertM = Math.abs(oa.altitudeM() - ob.altitudeM());
-                    if (horizM >= HORIZ_THRESHOLD_M || vertM >= VERT_THRESHOLD_M) {
+                    if (horizM >= horizThresholdM || vertM >= vertThresholdM) {
                         continue;
                     }
                     String[] pair = new String[] { oa.id(), ob.id() };
@@ -538,17 +647,22 @@ public class ForesightService {
             conflictAutoResolvedAtMs.entrySet().removeIf(e -> nowMs - e.getValue() > AUTO_RESOLVE_COOLDOWN_MS);
             cachedAiIntents.entrySet().removeIf(e -> nowMs - e.getValue().cachedAtMs() > AI_INTENT_CACHE_TTL_MS);
 
-            for (PredictedConflictVm conflict : timeline.predictedConflicts()) {
-                if (conflict.autoResolveInSec() == null || conflict.autoResolveInSec() > 0) {
-                    continue;
-                }
+            List<PredictedConflictVm> dueConflicts = timeline.predictedConflicts().stream()
+                    .filter(pc -> pc.autoResolveInSec() != null && pc.autoResolveInSec() <= 0)
+                    .sorted(Comparator.comparingInt(PredictedConflictVm::timeToConflictSec)
+                            .thenComparingInt(PredictedConflictVm::minSeparationM))
+                    .toList();
+            Set<String> dispatchedObjectsInTick = new HashSet<>();
+
+            for (PredictedConflictVm conflict : dueConflicts) {
                 if (conflictAutoResolvedAtMs.containsKey(conflict.id())) {
                     continue;
                 }
                 String pId = conflict.primary() != null ? conflict.primary().id() : null;
                 String sId = conflict.secondary() != null ? conflict.secondary().id() : null;
-                if ((pId != null && activeManeuverOverrides.containsKey(pId))
-                        || (sId != null && activeManeuverOverrides.containsKey(sId))) {
+                if ((pId != null && (activeManeuverOverrides.containsKey(pId) || dispatchedObjectsInTick.contains(pId)))
+                        || (sId != null && (activeManeuverOverrides.containsKey(sId)
+                                || dispatchedObjectsInTick.contains(sId)))) {
                     continue;
                 }
 
@@ -577,6 +691,14 @@ public class ForesightService {
                     return;
                 }
                 conflictAutoResolvedAtMs.put(conflict.id(), System.currentTimeMillis());
+                if (pId != null) {
+                    dispatchedObjectsInTick.add(pId);
+                }
+                if (sId != null) {
+                    dispatchedObjectsInTick.add(sId);
+                }
+                dispatchedObjectsInTick.add(chosen.objectId());
+
                 String targetLabel = resolveConflictObjectLabel(conflict, chosen.objectId());
                 lastAutoResolution.set(new AutoResolutionEventVm(
                         UUID.randomUUID().toString(),
@@ -588,7 +710,6 @@ public class ForesightService {
                         targetLabel));
                 log.info("Auto-ATC executed {} maneuver '{}' on {} for predicted conflict {} (reason={})",
                         chosen.kind(), chosen.label(), targetLabel, conflict.id(), reason);
-                break;
             }
         } catch (Exception ex) {
             log.warn("Auto-ATC watchdog evaluation tick encountered an error: {}", ex.getMessage());
@@ -621,29 +742,65 @@ public class ForesightService {
         String primaryTargetId = !isMannedObject(primaryId) ? primaryId : secondaryId;
         String secondaryTargetId = !isMannedObject(secondaryId) ? secondaryId : primaryId;
 
-        PredictedObjectState primaryState = findStateById(liveStates, primaryTargetId);
-        PredictedObjectState secondaryState = findStateById(liveStates, secondaryTargetId);
-        boolean hasLiveStates = primaryState != null && secondaryState != null;
+        String altTargetId = primaryTargetId;
+        String yieldTargetId = secondaryTargetId;
+        if (!isMannedObject(primaryId) && !isMannedObject(secondaryId)) {
+            PredictedObjectState sPrimary = findStateById(liveStates, primaryId);
+            PredictedObjectState sSecondary = findStateById(liveStates, secondaryId);
+            int prioPrimary = sPrimary != null
+                    ? costEvaluator.priorityScore(sPrimary.flightType(), sPrimary.batteryPercentage())
+                    : 0;
+            int prioSecondary = sSecondary != null
+                    ? costEvaluator.priorityScore(sSecondary.flightType(), sSecondary.batteryPercentage())
+                    : 0;
+            if (prioPrimary > prioSecondary) {
+                altTargetId = secondaryId;
+                yieldTargetId = secondaryId;
+            } else if (prioSecondary > prioPrimary) {
+                altTargetId = primaryId;
+                yieldTargetId = primaryId;
+            }
+        }
+
+        PredictedObjectState altTargetState = findStateById(liveStates, altTargetId);
+        PredictedObjectState altPartnerState = findStateById(liveStates,
+                altTargetId.equals(primaryId) ? secondaryId : primaryId);
+        PredictedObjectState yieldTargetState = findStateById(liveStates, yieldTargetId);
+        boolean hasLiveStates = altTargetState != null && altPartnerState != null && yieldTargetState != null;
+
+        List<MetarReportClientVm> metarReports = interopClient.getMetarReports();
+        double windMs = uncertaintyModel.effectiveWindSpeedMs(
+                conflict.location().lat(), conflict.location().lon(), metarReports);
+        double horizThresholdM = uncertaintyModel.horizontalThresholdM(conflict.timeToConflictSec(), windMs);
+        double vertThresholdM = uncertaintyModel.verticalThresholdM(conflict.timeToConflictSec());
+
+        WeightProfile altProfile = altTargetState != null
+                ? costEvaluator.resolveProfile(altTargetState.flightType(), altTargetState.batteryPercentage())
+                : WeightProfile.BALANCED;
+        WeightProfile yieldProfile = yieldTargetState != null
+                ? costEvaluator.resolveProfile(yieldTargetState.flightType(), yieldTargetState.batteryPercentage())
+                : WeightProfile.BALANCED;
 
         VerifiedCandidate holdCandidate = buildVerifiedHoldCandidate(
-                conflict, liveStates, hasLiveStates, primaryId, secondaryId, secondaryTargetId, vi);
+                conflict, liveStates, hasLiveStates, yieldTargetState,
+                primaryId, secondaryId, yieldTargetId, horizThresholdM, vertThresholdM, yieldProfile, vi);
         VerifiedCandidate altCandidate = buildVerifiedAltitudeCandidate(
-                conflict, liveStates, hasLiveStates, primaryState, secondaryState, primaryId, secondaryId, primaryTargetId, vi);
+                conflict, liveStates, hasLiveStates, altTargetState, altPartnerState,
+                primaryId, secondaryId, altTargetId, horizThresholdM, vertThresholdM, altProfile, vi);
         VerifiedCandidate latCandidate = buildVerifiedLateralCandidate(
-                conflict, liveStates, hasLiveStates, secondaryState, primaryId, secondaryId, secondaryTargetId, vi);
+                conflict, liveStates, hasLiveStates, yieldTargetState,
+                primaryId, secondaryId, yieldTargetId, horizThresholdM, vertThresholdM, yieldProfile, vi);
 
         List<VerifiedCandidate> candidates = List.of(holdCandidate, altCandidate, latCandidate);
         List<DirectorOptionVm> verifiedOptions = candidates.stream()
                 .map(VerifiedCandidate::option)
                 .toList();
 
-        int defaultRecIdx = altCandidate.clearedAll()
-                ? 1
-                : (holdCandidate.clearedAll() ? 0 : (latCandidate.clearedAll() ? 2 : 1));
+        int defaultRecIdx = selectLowestCostCandidateIndex(candidates);
 
         if (allowLlm && llmReasoningClient != null && llmReasoningClient.isEnabled()) {
             DirectorAdviceVm aiAdvice = refineAdviceWithLlm(
-                    conflict, candidates, verifiedOptions, defaultRecIdx, vi);
+                    conflict, candidates, verifiedOptions, defaultRecIdx, windMs, horizThresholdM, vi);
             if (aiAdvice != null) {
                 if (conflict.id() != null && !conflict.id().isBlank()
                         && aiAdvice.recommendedIndex() >= 0
@@ -663,14 +820,54 @@ public class ForesightService {
                 ? defaultRecIdx
                 : resolveAutoRecommendedIndex(conflict.id(), candidates, defaultRecIdx);
 
+        String windNote = buildWindSummarySuffix(windMs, horizThresholdM, vi);
         String summary = vi
-                ? String.format(Locale.US, "Mất phân cách dự báo (%dm) sau %ds tại cao độ %dm.",
-                        conflict.minSeparationM(), conflict.timeToConflictSec(), conflict.altitudeM())
-                : String.format(Locale.US, "Predicted separation loss (%dm) in %ds at %dm altitude.",
-                        conflict.minSeparationM(), conflict.timeToConflictSec(), conflict.altitudeM());
-        String cause = describeConvergenceCause(primaryState, secondaryState, conflict, vi);
+                ? String.format(Locale.US, "Mất phân cách dự báo (%dm) sau %ds tại cao độ %dm%s.",
+                        conflict.minSeparationM(), conflict.timeToConflictSec(), conflict.altitudeM(), windNote)
+                : String.format(Locale.US, "Predicted separation loss (%dm) in %ds at %dm altitude%s.",
+                        conflict.minSeparationM(), conflict.timeToConflictSec(), conflict.altitudeM(), windNote);
+        String cause = describeConvergenceCause(altTargetState, altPartnerState, conflict, vi);
 
         return new DirectorAdviceVm(summary, cause, verifiedOptions, resolvedRecIdx, "deterministic");
+    }
+
+    private int selectLowestCostCandidateIndex(List<VerifiedCandidate> candidates) {
+        int bestIdx = 1;
+        VerifiedCandidate best = null;
+        for (int i = 0; i < candidates.size(); i++) {
+            VerifiedCandidate cand = candidates.get(i);
+            if (best == null) {
+                best = cand;
+                bestIdx = i;
+                continue;
+            }
+            if (cand.clearedAll() != best.clearedAll()) {
+                if (cand.clearedAll()) {
+                    best = cand;
+                    bestIdx = i;
+                }
+                continue;
+            }
+            double candTotal = cand.cost().totalCost();
+            double bestTotal = best.cost().totalCost();
+            if (candTotal < bestTotal - 1e-6) {
+                best = cand;
+                bestIdx = i;
+            } else if (Math.abs(candTotal - bestTotal) <= 1e-6 && "altitude".equals(cand.option().kind())) {
+                best = cand;
+                bestIdx = i;
+            }
+        }
+        return bestIdx;
+    }
+
+    private String buildWindSummarySuffix(double windMs, double horizThresholdM, boolean vi) {
+        if (!uncertaintyModel.isEnabled() || windMs < 1.0) {
+            return "";
+        }
+        return vi
+                ? String.format(Locale.US, " (ống bất định gió %.0fm/s: ngưỡng %.0fm)", windMs, horizThresholdM)
+                : String.format(Locale.US, " (%.0fm/s wind uncertainty tube: %.0fm)", windMs, horizThresholdM);
     }
 
     private int resolveAutoRecommendedIndex(
@@ -701,58 +898,107 @@ public class ForesightService {
             PredictedConflictVm conflict,
             List<PredictedObjectState> liveStates,
             boolean hasLiveStates,
+            PredictedObjectState targetState,
             String pairA,
             String pairB,
             String targetId,
+            double horizThresholdM,
+            double vertThresholdM,
+            WeightProfile profile,
             boolean vi) {
         int chosenDelaySec = Math.max(60, Math.min(120,
                 conflict.timeToConflictSec() > 0 ? conflict.timeToConflictSec() + 30 : 90));
         boolean cleared = false;
+        boolean clearedPrimary = false;
+        int secConflicts = 0;
         double minHorizAfterM = 180.0;
 
         if (hasLiveStates) {
-            int[] durations = { 45, 60, 90, 120, 150 };
+            int[] durations = { 45, 60, 90, 120, 150, 180 };
             double bestSep = -1.0;
             int bestDur = 120;
+            boolean bestPrimaryCleared = false;
+            int bestSecConflicts = Integer.MAX_VALUE;
             for (int dur : durations) {
                 ResolutionManeuverVm m = new ResolutionManeuverVm(targetId, "hold", dur, null, null);
                 ForesightTimelineVm sim = predictFromStates(liveStates, 600, 5, List.of(m), false);
                 double sepM = computeMinPairHorizSepM(sim, pairA, pairB);
-                if (isPairTrafficClear(sim, pairA, pairB)) {
+                DominoCheckResult domino = evaluateGlobalClearance(sim, pairA, pairB, targetId);
+                if (domino.clearedGlobal()) {
                     chosenDelaySec = dur;
                     minHorizAfterM = sepM;
                     cleared = true;
+                    clearedPrimary = true;
+                    secConflicts = 0;
                     break;
                 }
-                if (sepM > bestSep) {
+                boolean betterFallback = (domino.clearedPrimary() && !bestPrimaryCleared)
+                        || (domino.clearedPrimary() == bestPrimaryCleared
+                                && domino.secondaryConflictCount() < bestSecConflicts)
+                        || (domino.clearedPrimary() == bestPrimaryCleared
+                                && domino.secondaryConflictCount() == bestSecConflicts && sepM > bestSep);
+                if (betterFallback) {
                     bestSep = sepM;
                     bestDur = dur;
+                    bestPrimaryCleared = domino.clearedPrimary();
+                    bestSecConflicts = domino.secondaryConflictCount();
                 }
             }
             if (!cleared) {
                 chosenDelaySec = bestDur;
                 minHorizAfterM = bestSep > 0.0 ? bestSep : 160.0;
+                clearedPrimary = bestPrimaryCleared;
+                secConflicts = bestSecConflicts == Integer.MAX_VALUE ? 0 : bestSecConflicts;
             }
         }
 
+        double speedMps = targetState != null && targetState.object() != null && targetState.object().speedMps() > 1.0
+                ? targetState.object().speedMps()
+                : DEMO_CRUISE_SPEED_MPS;
         int sepDisplayM = (int) Math.round(Math.max(150.0, minHorizAfterM));
+        CostBreakdown cost = costEvaluator.evaluate(
+                new EvaluationInput(
+                        "hold",
+                        hasLiveStates ? clearedPrimary : true,
+                        secConflicts,
+                        sepDisplayM,
+                        horizThresholdM,
+                        0.0,
+                        vertThresholdM,
+                        chosenDelaySec,
+                        0.0,
+                        0.0,
+                        speedMps,
+                        true),
+                profile);
+
         String label = vi
                 ? "Giữ chờ tại chỗ " + chosenDelaySec + "s"
                 : "Hold position for " + chosenDelaySec + "s";
+        String dominoSuffixVi = secConflicts > 0
+                ? String.format(Locale.US, " Cảnh báo: phát sinh %d xung đột domino.", secConflicts)
+                : "";
+        String dominoSuffixEn = secConflicts > 0
+                ? String.format(Locale.US, " Warning: triggers %d domino conflict(s).", secConflicts)
+                : "";
         String rationale = vi
                 ? String.format(Locale.US,
-                        "Kiểm chứng 4D: dừng chờ %ds giúp giãn cách ngang tại điểm cắt tăng lên ~%dm (>150m).",
-                        chosenDelaySec, sepDisplayM)
+                        "Kiểm chứng 4D: dừng chờ %ds giúp giãn cách ngang tại điểm cắt đạt ~%dm (ngưỡng %.0fm).%s",
+                        chosenDelaySec, sepDisplayM, horizThresholdM, dominoSuffixVi)
                 : String.format(Locale.US,
-                        "4D-verified: %ds hold increases horizontal crossing clearance to ~%dm (>150m).",
-                        chosenDelaySec, sepDisplayM);
+                        "4D-verified: %ds hold increases crossing clearance to ~%dm (threshold %.0fm).%s",
+                        chosenDelaySec, sepDisplayM, horizThresholdM, dominoSuffixEn);
         String sideEffects = vi
-                ? "Trễ hành trình +" + chosenDelaySec + "s"
-                : "Arrival delay +" + chosenDelaySec + "s";
+                ? String.format(Locale.US, "Trễ +%ds · ΔE +%.1fWh · J=%.2f (%s)%s",
+                        chosenDelaySec, cost.estimatedDeltaWh(), cost.totalCost(), cost.profile().name(),
+                        secConflicts > 0 ? " · ⚠ +" + secConflicts + " Domino" : "")
+                : String.format(Locale.US, "Delay +%ds · ΔE +%.1fWh · J=%.2f (%s)%s",
+                        chosenDelaySec, cost.estimatedDeltaWh(), cost.totalCost(), cost.profile().name(),
+                        secConflicts > 0 ? " · ⚠ +" + secConflicts + " Domino" : "");
 
         DirectorOptionVm option = new DirectorOptionVm(
                 "hold", label, chosenDelaySec, null, null, targetId, rationale, sideEffects);
-        return new VerifiedCandidate(option, cleared, sepDisplayM);
+        return new VerifiedCandidate(option, cleared, sepDisplayM, cost);
     }
 
     private VerifiedCandidate buildVerifiedAltitudeCandidate(
@@ -764,6 +1010,9 @@ public class ForesightService {
             String pairA,
             String pairB,
             String targetId,
+            double horizThresholdM,
+            double vertThresholdM,
+            WeightProfile profile,
             boolean vi) {
         double baseAlt = primaryState != null ? primaryState.object().altitudeM() : conflict.altitudeM();
         double otherAlt = secondaryState != null ? secondaryState.object().altitudeM() : conflict.altitudeM();
@@ -776,6 +1025,11 @@ public class ForesightService {
         } else if (!preferClimb && Math.abs(downTarget - otherAlt) < Math.abs(upTarget - otherAlt) && upTarget >= baseAlt + 35.0) {
             preferClimb = true;
         }
+        if (profile == WeightProfile.LOW_BATTERY
+                && Math.abs(downTarget - baseAlt) >= 35.0
+                && Math.abs(downTarget - otherAlt) >= 35.0) {
+            preferClimb = false;
+        }
 
         double[] candidateTargets = preferClimb
                 ? new double[] { upTarget, downTarget }
@@ -783,9 +1037,17 @@ public class ForesightService {
 
         double chosenTarget = candidateTargets[0];
         boolean cleared = false;
+        boolean clearedPrimary = false;
+        int secConflicts = 0;
         double minHorizAfterM = conflict.minSeparationM();
+        double effectiveVertSepM = Math.abs(chosenTarget - otherAlt);
 
         if (hasLiveStates) {
+            double bestVertSep = -1.0;
+            double bestTarget = candidateTargets[0];
+            boolean bestPrimaryCleared = false;
+            int bestSecConflicts = Integer.MAX_VALUE;
+            double bestHoriz = conflict.minSeparationM();
             for (double targetCand : candidateTargets) {
                 double delta = targetCand - baseAlt;
                 if (Math.abs(delta) < 35.0) {
@@ -793,12 +1055,37 @@ public class ForesightService {
                 }
                 ResolutionManeuverVm m = new ResolutionManeuverVm(targetId, "altitude", null, delta, null);
                 ForesightTimelineVm sim = predictFromStates(liveStates, 600, 5, List.of(m), false);
-                if (isPairTrafficClear(sim, pairA, pairB)) {
+                DominoCheckResult domino = evaluateGlobalClearance(sim, pairA, pairB, targetId);
+                double vertSep = computeMinVertSepDuringHorizProximity(sim, pairA, pairB, horizThresholdM, Math.abs(delta));
+                double horizSep = computeMinPairHorizSepM(sim, pairA, pairB);
+                if (domino.clearedGlobal()) {
                     chosenTarget = targetCand;
-                    minHorizAfterM = computeMinPairHorizSepM(sim, pairA, pairB);
+                    minHorizAfterM = horizSep;
+                    effectiveVertSepM = vertSep;
                     cleared = true;
+                    clearedPrimary = true;
+                    secConflicts = 0;
                     break;
                 }
+                boolean betterFallback = (domino.clearedPrimary() && !bestPrimaryCleared)
+                        || (domino.clearedPrimary() == bestPrimaryCleared
+                                && domino.secondaryConflictCount() < bestSecConflicts)
+                        || (domino.clearedPrimary() == bestPrimaryCleared
+                                && domino.secondaryConflictCount() == bestSecConflicts && vertSep > bestVertSep);
+                if (betterFallback) {
+                    bestVertSep = vertSep;
+                    bestTarget = targetCand;
+                    bestPrimaryCleared = domino.clearedPrimary();
+                    bestSecConflicts = domino.secondaryConflictCount();
+                    bestHoriz = horizSep;
+                }
+            }
+            if (!cleared && bestVertSep >= 0.0) {
+                chosenTarget = bestTarget;
+                minHorizAfterM = bestHoriz;
+                effectiveVertSepM = bestVertSep;
+                clearedPrimary = bestPrimaryCleared;
+                secConflicts = bestSecConflicts == Integer.MAX_VALUE ? 0 : bestSecConflicts;
             }
         }
 
@@ -812,25 +1099,54 @@ public class ForesightService {
         int transitionSec = Math.max(6, (int) Math.round(absDeltaM / 4.5));
         boolean climbing = altDelta > 0.0;
 
+        double speedMps = primaryState != null && primaryState.object() != null && primaryState.object().speedMps() > 1.0
+                ? primaryState.object().speedMps()
+                : DEMO_CRUISE_SPEED_MPS;
+        CostBreakdown cost = costEvaluator.evaluate(
+                new EvaluationInput(
+                        "altitude",
+                        hasLiveStates ? clearedPrimary : true,
+                        secConflicts,
+                        minHorizAfterM,
+                        horizThresholdM,
+                        Math.max(absDeltaM, effectiveVertSepM),
+                        vertThresholdM,
+                        0,
+                        altDelta,
+                        0.0,
+                        speedMps,
+                        true),
+                profile);
+
         String label = climbing
                 ? (vi ? "Tăng độ cao lên " + targetAltM + "m (+" + absDeltaM + "m)"
                         : "Climb to " + targetAltM + "m (+" + absDeltaM + "m)")
                 : (vi ? "Hạ độ cao xuống " + targetAltM + "m (-" + absDeltaM + "m)"
                         : "Descend to " + targetAltM + "m (-" + absDeltaM + "m)");
+        String dominoSuffixVi = secConflicts > 0
+                ? String.format(Locale.US, " Cảnh báo: phát sinh %d xung đột domino.", secConflicts)
+                : "";
+        String dominoSuffixEn = secConflicts > 0
+                ? String.format(Locale.US, " Warning: triggers %d domino conflict(s).", secConflicts)
+                : "";
         String rationale = vi
                 ? String.format(Locale.US,
-                        "Kiểm chứng 4D: tách phân cách đứng %dm (>30m chuẩn) trong ~%ds chuyển tầng, không làm trễ giờ.",
-                        absDeltaM, transitionSec)
+                        "Kiểm chứng 4D: tách phân cách đứng %dm (>%.0fm ngưỡng) trong ~%ds chuyển tầng, không làm trễ giờ.%s",
+                        absDeltaM, vertThresholdM, transitionSec, dominoSuffixVi)
                 : String.format(Locale.US,
-                        "4D-verified: establishes %dm vertical separation (>30m minimum) within ~%ds climb/descent, zero delay.",
-                        absDeltaM, transitionSec);
+                        "4D-verified: establishes %dm vertical separation (>%.0fm threshold) within ~%ds level change, zero delay.%s",
+                        absDeltaM, vertThresholdM, transitionSec, dominoSuffixEn);
         String sideEffects = vi
-                ? String.format(Locale.US, "Không trễ giờ · Chuyển tầng ~%ds", transitionSec)
-                : String.format(Locale.US, "Zero delay · ~%ds level change", transitionSec);
+                ? String.format(Locale.US, "Không trễ giờ · ~%ds · ΔE +%.1fWh · J=%.2f (%s)%s",
+                        transitionSec, cost.estimatedDeltaWh(), cost.totalCost(), cost.profile().name(),
+                        secConflicts > 0 ? " · ⚠ +" + secConflicts + " Domino" : "")
+                : String.format(Locale.US, "Zero delay · ~%ds · ΔE +%.1fWh · J=%.2f (%s)%s",
+                        transitionSec, cost.estimatedDeltaWh(), cost.totalCost(), cost.profile().name(),
+                        secConflicts > 0 ? " · ⚠ +" + secConflicts + " Domino" : "");
 
         DirectorOptionVm option = new DirectorOptionVm(
                 "altitude", label, null, altDelta, null, targetId, rationale, sideEffects);
-        return new VerifiedCandidate(option, cleared, Math.max(absDeltaM, minHorizAfterM));
+        return new VerifiedCandidate(option, cleared, Math.max(absDeltaM, minHorizAfterM), cost);
     }
 
     private VerifiedCandidate buildVerifiedLateralCandidate(
@@ -841,12 +1157,18 @@ public class ForesightService {
             String pairA,
             String pairB,
             String targetId,
+            double horizThresholdM,
+            double vertThresholdM,
+            WeightProfile profile,
             boolean vi) {
         double chosenOffsetM = 400.0;
         boolean cleared = false;
+        boolean clearedPrimary = false;
+        int secConflicts = 0;
         double minHorizAfterM = 200.0;
         double addedKm = 0.4;
         boolean airspaceSafe = true;
+        boolean usedAStar = false;
 
         if (hasLiveStates && targetState != null) {
             ForesightObjectVm curObj = targetState.object();
@@ -855,61 +1177,149 @@ public class ForesightService {
                     ? Math.max(450.0, Math.min(2500.0,
                             haversineMeters(curObj.lat(), curObj.lon(), wps.getFirst().lat(), wps.getFirst().lon())))
                     : 600.0;
-            double[] offsets = { 300.0, 400.0, 500.0 };
+            double[] offsets = { 300.0, 400.0, 500.0, 650.0 };
+            double bestSep = -1.0;
+            double bestOffset = 400.0;
+            double bestAddedKm = 0.4;
+            boolean bestSafe = true;
+            boolean bestUsedAStar = false;
+            boolean bestPrimaryCleared = false;
+            int bestSecConflicts = Integer.MAX_VALUE;
+
             for (double offset : offsets) {
                 ResolutionManeuverVm m = new ResolutionManeuverVm(targetId, "lateral", null, null, offset);
                 ForesightTimelineVm sim = predictFromStates(liveStates, 600, 5, List.of(m), false);
                 BypassSelection selection = chooseSafeLateralBypass(
                         targetId, curObj.lat(), curObj.lon(), curObj.altitudeM(),
-                        curObj.headingDeg(), forwardM, offset, liveStates, wps);
+                        curObj.headingDeg(), forwardM, offset, conflict.location(), liveStates, wps);
+                DominoCheckResult domino = evaluateGlobalClearance(sim, pairA, pairB, targetId);
                 double sepM = computeMinPairHorizSepM(sim, pairA, pairB);
-                double deltaKm = computeAddedBypassKm(curObj, selection.waypoint(), wps);
+                double deltaKm = selection.usedAStar() && selection.addedKm() > 0.0
+                        ? selection.addedKm()
+                        : computeAddedBypassKm(curObj, selection.bypassWaypoints(), wps);
 
-                chosenOffsetM = offset;
-                minHorizAfterM = sepM;
-                addedKm = deltaKm;
-                airspaceSafe = selection.airspaceSafe();
-
-                if (isPairTrafficClear(sim, pairA, pairB) && selection.airspaceSafe()) {
+                if (domino.clearedGlobal() && selection.airspaceSafe()) {
+                    chosenOffsetM = offset;
+                    minHorizAfterM = sepM;
+                    addedKm = deltaKm;
+                    airspaceSafe = true;
+                    usedAStar = selection.usedAStar();
                     cleared = true;
+                    clearedPrimary = true;
+                    secConflicts = 0;
                     break;
                 }
+
+                boolean candidateValid = domino.clearedPrimary() && selection.airspaceSafe();
+                boolean bestValid = bestPrimaryCleared && bestSafe;
+                boolean betterFallback = (candidateValid && !bestValid)
+                        || (candidateValid == bestValid && domino.secondaryConflictCount() < bestSecConflicts)
+                        || (candidateValid == bestValid
+                                && domino.secondaryConflictCount() == bestSecConflicts && sepM > bestSep);
+                if (betterFallback) {
+                    bestSep = sepM;
+                    bestOffset = offset;
+                    bestAddedKm = deltaKm;
+                    bestSafe = selection.airspaceSafe();
+                    bestUsedAStar = selection.usedAStar();
+                    bestPrimaryCleared = domino.clearedPrimary();
+                    bestSecConflicts = domino.secondaryConflictCount();
+                }
+            }
+            if (!cleared && bestSep >= 0.0) {
+                chosenOffsetM = bestOffset;
+                minHorizAfterM = bestSep;
+                addedKm = bestAddedKm;
+                airspaceSafe = bestSafe;
+                usedAStar = bestUsedAStar;
+                clearedPrimary = bestPrimaryCleared;
+                secConflicts = bestSecConflicts == Integer.MAX_VALUE ? 0 : bestSecConflicts;
             }
         }
 
+        double speedMps = targetState != null && targetState.object() != null && targetState.object().speedMps() > 1.0
+                ? targetState.object().speedMps()
+                : DEMO_CRUISE_SPEED_MPS;
         int offsetInt = (int) Math.round(chosenOffsetM);
         int sepDisplayM = (int) Math.round(Math.max(150.0, minHorizAfterM));
         double formattedKm = Math.max(0.1, Math.round(addedKm * 10.0) / 10.0);
 
+        CostBreakdown cost = costEvaluator.evaluate(
+                new EvaluationInput(
+                        "lateral",
+                        hasLiveStates ? clearedPrimary : true,
+                        secConflicts,
+                        sepDisplayM,
+                        horizThresholdM,
+                        0.0,
+                        vertThresholdM,
+                        0,
+                        0.0,
+                        formattedKm,
+                        speedMps,
+                        airspaceSafe),
+                profile);
+
         String label = vi
-                ? "Dịch ngang lộ trình " + offsetInt + "m"
-                : "Lateral path offset " + offsetInt + "m";
+                ? (usedAStar ? "Dịch ngang A* tránh NFZ (" + offsetInt + "m)" : "Dịch ngang lộ trình " + offsetInt + "m")
+                : (usedAStar ? "A* NFZ-safe lateral bypass (" + offsetInt + "m)" : "Lateral path offset " + offsetInt + "m");
+        String dominoSuffixVi = secConflicts > 0
+                ? String.format(Locale.US, " Cảnh báo: phát sinh %d xung đột domino.", secConflicts)
+                : "";
+        String dominoSuffixEn = secConflicts > 0
+                ? String.format(Locale.US, " Warning: triggers %d domino conflict(s).", secConflicts)
+                : "";
+        String aStarNoteVi = usedAStar ? " (tối ưu A* né vùng cấm bay)" : "";
+        String aStarNoteEn = usedAStar ? " (local A* NFZ avoidance)" : "";
         String rationale = vi
                 ? String.format(Locale.US,
-                        "Kiểm chứng 4D: bay vòng điểm tránh vuông góc hướng bay (%dm), giãn cách ngang đạt ~%dm%s.",
-                        offsetInt, sepDisplayM, airspaceSafe ? "" : " (lưu ý vùng không phận)")
+                        "Kiểm chứng 4D: bay vòng điểm tránh %dm%s, giãn cách ngang đạt ~%dm (ngưỡng %.0fm)%s.%s",
+                        offsetInt, aStarNoteVi, sepDisplayM, horizThresholdM,
+                        airspaceSafe ? "" : " (lưu ý vùng không phận)", dominoSuffixVi)
                 : String.format(Locale.US,
-                        "4D-verified: flies %dm perpendicular bypass waypoint, opening horizontal clearance to ~%dm%s.",
-                        offsetInt, sepDisplayM, airspaceSafe ? "" : " (check airspace boundary)");
+                        "4D-verified: flies %dm bypass%s, opening horizontal clearance to ~%dm (threshold %.0fm)%s.%s",
+                        offsetInt, aStarNoteEn, sepDisplayM, horizThresholdM,
+                        airspaceSafe ? "" : " (check airspace boundary)", dominoSuffixEn);
         String sideEffects = vi
-                ? String.format(Locale.US, "Quãng đường +%.1f km", formattedKm)
-                : String.format(Locale.US, "Path length +%.1f km", formattedKm);
+                ? String.format(Locale.US, "Quãng đường +%.1f km · Trễ +%ds · ΔE +%.1fWh · J=%.2f (%s)%s%s",
+                        formattedKm, cost.estimatedDelaySec(), cost.estimatedDeltaWh(), cost.totalCost(),
+                        cost.profile().name(),
+                        usedAStar ? " · A* né NFZ" : "",
+                        secConflicts > 0 ? " · ⚠ +" + secConflicts + " Domino" : "")
+                : String.format(Locale.US, "Path +%.1f km · Delay +%ds · ΔE +%.1fWh · J=%.2f (%s)%s%s",
+                        formattedKm, cost.estimatedDelaySec(), cost.estimatedDeltaWh(), cost.totalCost(),
+                        cost.profile().name(),
+                        usedAStar ? " · A* NFZ bypass" : "",
+                        secConflicts > 0 ? " · ⚠ +" + secConflicts + " Domino" : "");
 
         DirectorOptionVm option = new DirectorOptionVm(
                 "lateral", label, null, null, chosenOffsetM, targetId, rationale, sideEffects);
-        return new VerifiedCandidate(option, cleared, sepDisplayM);
+        return new VerifiedCandidate(option, cleared, sepDisplayM, cost);
     }
 
-    private boolean isPairTrafficClear(ForesightTimelineVm sim, String pairA, String pairB) {
-        if (sim == null || sim.predictedConflicts() == null) {
-            return true;
+    private DominoCheckResult evaluateGlobalClearance(
+            ForesightTimelineVm sim,
+            String pairA,
+            String pairB,
+            String maneuveredId) {
+        if (sim == null || sim.predictedConflicts() == null || sim.predictedConflicts().isEmpty()) {
+            return new DominoCheckResult(true, 0);
         }
-        return sim.predictedConflicts().stream().noneMatch(pc -> {
+        boolean clearedPrimary = true;
+        int secondaryConflicts = 0;
+        for (PredictedConflictVm pc : sim.predictedConflicts()) {
             String a = pc.primary() != null ? pc.primary().id() : null;
             String b = pc.secondary() != null ? pc.secondary().id() : null;
-            return Objects.equals(pairA, a) || Objects.equals(pairA, b)
-                    || Objects.equals(pairB, a) || Objects.equals(pairB, b);
-        });
+            boolean isPrimaryPair = (Objects.equals(pairA, a) && Objects.equals(pairB, b))
+                    || (Objects.equals(pairA, b) && Objects.equals(pairB, a));
+            if (isPrimaryPair) {
+                clearedPrimary = false;
+            } else if (maneuveredId != null
+                    && (Objects.equals(maneuveredId, a) || Objects.equals(maneuveredId, b))) {
+                secondaryConflicts++;
+            }
+        }
+        return new DominoCheckResult(clearedPrimary, secondaryConflicts);
     }
 
     private DirectorAdviceVm refineAdviceWithLlm(
@@ -917,28 +1327,34 @@ public class ForesightService {
             List<VerifiedCandidate> candidates,
             List<DirectorOptionVm> verifiedOptions,
             int fallbackRecIdx,
+            double windMs,
+            double horizThresholdM,
             boolean vi) {
         String system = "You are the Air Traffic Director for DROPS-UTM Vietnam. "
-                + "All maneuver geometry and 4D conflict clearance have already been physically verified. "
+                + "All maneuver geometry, METAR wind uncertainty tubes, multi-objective cost J, and global Domino checks have already been physically verified. "
                 + "Rank the 3 verified options below and return JSON with keys: "
                 + "summary, cause, recommendedIndex (0..2), and options (array of {index, label, rationale, sideEffects}). "
-                + "Do NOT alter numbers such as delay, altitude, or distance."
+                + "Do NOT alter numbers such as delay, altitude, distance, ΔE Wh, or cost J."
                 + (vi
                         ? " Write summary, cause, label, rationale, and sideEffects in concise civil-aviation Vietnamese (Tiếng Việt) without repeating flight callsigns inside options."
                         : " Keep text concise without repeating flight callsigns inside options.");
 
         StringBuilder userPrompt = new StringBuilder();
         userPrompt.append(String.format(Locale.US,
-                "Conflict %s (%s) x %s (%s), TCPA=%ds, minSep=%dm, alt=%dm.%nVerified candidates:%n",
+                "Conflict %s (%s) x %s (%s), TCPA=%ds, minSep=%dm, alt=%dm, wind=%.1fm/s, dynamicHorizThreshold=%.0fm.%nVerified candidates:%n",
                 conflict.primary().label(), conflict.primary().id(),
                 conflict.secondary().label(), conflict.secondary().id(),
-                conflict.timeToConflictSec(), conflict.minSeparationM(), conflict.altitudeM()));
+                conflict.timeToConflictSec(), conflict.minSeparationM(), conflict.altitudeM(),
+                windMs, horizThresholdM));
         for (int i = 0; i < candidates.size(); i++) {
             VerifiedCandidate c = candidates.get(i);
             DirectorOptionVm o = c.option();
+            CostBreakdown cb = c.cost();
             userPrompt.append(String.format(Locale.US,
-                    "[%d] kind=%s target=%s clearsAll=%s estSepM=%.0f label=\"%s\" sideEffects=\"%s\"%n",
-                    i, o.kind(), o.objectId(), c.clearedAll(), c.resultingMinSepM(), o.label(), o.sideEffects()));
+                    "[%d] kind=%s target=%s clearsAll=%s domino=%d J=%.3f profile=%s deltaWh=%.2f estSepM=%.0f label=\"%s\" sideEffects=\"%s\"%n",
+                    i, o.kind(), o.objectId(), c.clearedAll(), cb.secondaryConflictCount(),
+                    cb.totalCost(), cb.profile().name(), cb.estimatedDeltaWh(),
+                    c.resultingMinSepM(), o.label(), o.sideEffects()));
         }
 
         LlmAdviceOverlay overlay = llmReasoningClient.generateStructuredJson(
@@ -1000,18 +1416,58 @@ public class ForesightService {
 
     private double computeAddedBypassKm(
             ForesightObjectVm curObj,
-            LatLonVm bypass,
+            List<LatLonVm> bypassWaypoints,
             List<LatLonVm> remainingWps) {
+        if (bypassWaypoints == null || bypassWaypoints.isEmpty()) {
+            return 0.4;
+        }
         if (remainingWps != null && remainingWps.size() >= 2) {
             LatLonVm nextOriginal = remainingWps.get(0);
             LatLonVm rejoin = remainingWps.get(1);
             double origDist = haversineMeters(curObj.lat(), curObj.lon(), nextOriginal.lat(), nextOriginal.lon())
                     + haversineMeters(nextOriginal.lat(), nextOriginal.lon(), rejoin.lat(), rejoin.lon());
-            double bypassDist = haversineMeters(curObj.lat(), curObj.lon(), bypass.lat(), bypass.lon())
-                    + haversineMeters(bypass.lat(), bypass.lon(), rejoin.lat(), rejoin.lon());
+            double bypassDist = 0.0;
+            double prevLat = curObj.lat();
+            double prevLon = curObj.lon();
+            for (LatLonVm wp : bypassWaypoints) {
+                bypassDist += haversineMeters(prevLat, prevLon, wp.lat(), wp.lon());
+                prevLat = wp.lat();
+                prevLon = wp.lon();
+            }
+            bypassDist += haversineMeters(prevLat, prevLon, rejoin.lat(), rejoin.lon());
             return Math.max(0.1, (bypassDist - origDist) / 1000.0);
         }
         return 0.4;
+    }
+
+    private double computeMinVertSepDuringHorizProximity(
+            ForesightTimelineVm sim,
+            String idA,
+            String idB,
+            double horizThresholdM,
+            double fallbackVertSepM) {
+        if (sim == null || sim.frames() == null || idA == null || idB == null) {
+            return fallbackVertSepM;
+        }
+        double minVert = Double.MAX_VALUE;
+        for (ForesightFrameVm frame : sim.frames()) {
+            ForesightFrameObjectVm fa = null;
+            ForesightFrameObjectVm fb = null;
+            for (ForesightFrameObjectVm obj : frame.objects()) {
+                if (idA.equals(obj.id())) {
+                    fa = obj;
+                } else if (idB.equals(obj.id())) {
+                    fb = obj;
+                }
+            }
+            if (fa != null && fb != null) {
+                double horiz = haversineMeters(fa.lat(), fa.lon(), fb.lat(), fb.lon());
+                if (horiz < horizThresholdM) {
+                    minVert = Math.min(minVert, Math.abs(fa.altitudeM() - fb.altitudeM()));
+                }
+            }
+        }
+        return minVert == Double.MAX_VALUE ? fallbackVertSepM : minVert;
     }
 
     private double computeMinPairHorizSepM(ForesightTimelineVm sim, String idA, String idB) {
@@ -1219,11 +1675,17 @@ public class ForesightService {
                         resumeSpeed = ov.overrideSpeedMps();
                     }
                 } else if ("lateral".equals(ov.kind())) {
-                    if (ov.bypassTarget() != null
-                            && haversineMeters(lat, lon, ov.bypassTarget().lat(), ov.bypassTarget().lon()) > 25.0) {
-                        remainingWaypoints = insertLateralBypassWaypoint(
-                                remainingWaypoints, ov.bypassTarget(), heading);
-                        heading = bearingDeg(lat, lon, ov.bypassTarget().lat(), ov.bypassTarget().lon());
+                    List<LatLonVm> ovWps = ov.bypassWaypoints() != null && !ov.bypassWaypoints().isEmpty()
+                            ? ov.bypassWaypoints()
+                            : (ov.bypassTarget() != null ? List.of(ov.bypassTarget()) : List.of());
+                    if (!ovWps.isEmpty()
+                            && haversineMeters(lat, lon, ovWps.getFirst().lat(), ovWps.getFirst().lon()) > 25.0) {
+                        boolean dropFirst = remainingWaypoints != null && remainingWaypoints.size() >= 2
+                                && haversineMeters(lat, lon,
+                                        remainingWaypoints.getFirst().lat(), remainingWaypoints.getFirst().lon()) <= 2500.0;
+                        remainingWaypoints = insertLateralBypassWaypoints(
+                                remainingWaypoints, ovWps, heading, dropFirst);
+                        heading = bearingDeg(lat, lon, ovWps.getFirst().lat(), ovWps.getFirst().lon());
                     } else if (ov.overrideHeadingDeg() != null) {
                         heading = ov.overrideHeadingDeg();
                     }
@@ -1244,7 +1706,14 @@ public class ForesightService {
                     speed,
                     vertSpeed);
             states.add(new PredictedObjectState(
-                    obj, cruiseAlt, remainingHoldSec, resumeHeading, resumeSpeed, remainingWaypoints));
+                    obj,
+                    cruiseAlt,
+                    remainingHoldSec,
+                    resumeHeading,
+                    resumeSpeed,
+                    remainingWaypoints,
+                    f.flightType(),
+                    t != null ? t.batteryPercentage() : null));
         }
 
         List<AdsbAircraftClientVm> aircraft = interopClient.getAdsbAircraft();
@@ -1354,10 +1823,13 @@ public class ForesightService {
                                 haversineMeters(out.lat(), out.lon(),
                                         nextWaypoints.getFirst().lat(), nextWaypoints.getFirst().lon())))
                         : 600.0;
-                LatLonVm bypass = chooseSafeLateralBypass(
+                LatLonVm cpaHint = findNearestTrafficMidpoint(out, allStates);
+                BypassSelection selection = chooseSafeLateralBypass(
                         out.id(), out.lat(), out.lon(), out.altitudeM(), out.headingDeg(),
-                        forwardM, offsetMag, allStates, nextWaypoints).waypoint();
-                nextWaypoints = insertLateralBypassWaypoint(nextWaypoints, bypass, out.headingDeg());
+                        forwardM, offsetMag, cpaHint, allStates, nextWaypoints);
+                LatLonVm bypass = selection.waypoint();
+                nextWaypoints = insertLateralBypassWaypoints(
+                        nextWaypoints, selection.bypassWaypoints(), out.headingDeg(), selection.replaceFirstWaypoint());
                 double bypassHeading = bearingDeg(out.lat(), out.lon(), bypass.lat(), bypass.lon());
                 resumeHeading = bypassHeading;
                 out = new ForesightObjectVm(
@@ -1373,7 +1845,8 @@ public class ForesightService {
             }
         }
         return new PredictedObjectState(
-                out, targetAlt, remainingHold, resumeHeading, resumeSpeed, nextWaypoints);
+                out, targetAlt, remainingHold, resumeHeading, resumeSpeed, nextWaypoints,
+                state.flightType(), state.batteryPercentage());
     }
 
     private PredictedObjectState advanceStateWithHold(
@@ -1396,22 +1869,26 @@ public class ForesightService {
                         o.id(), o.kind(), o.label(), o.lat(), o.lon(), o.altitudeM(),
                         resumedHeading, state.resumeSpeedMps(), 0.0);
                 return new PredictedObjectState(
-                        resumed, state.targetAltitudeM(), 0, resumedHeading, state.resumeSpeedMps(), waypoints);
+                        resumed, state.targetAltitudeM(), 0, resumedHeading, state.resumeSpeedMps(), waypoints,
+                        state.flightType(), state.batteryPercentage());
             }
             return new PredictedObjectState(
-                    o, state.targetAltitudeM(), nextHold, state.resumeHeadingDeg(), state.resumeSpeedMps(), waypoints);
+                    o, state.targetAltitudeM(), nextHold, state.resumeHeadingDeg(), state.resumeSpeedMps(), waypoints,
+                    state.flightType(), state.batteryPercentage());
         }
 
         if (waypoints.isEmpty()) {
             ForesightObjectVm advanced = advanceWithTargetCeiling(o, stepSec, state.targetAltitudeM());
             return new PredictedObjectState(
-                    advanced, state.targetAltitudeM(), 0, state.resumeHeadingDeg(), state.resumeSpeedMps(), List.of());
+                    advanced, state.targetAltitudeM(), 0, state.resumeHeadingDeg(), state.resumeSpeedMps(), List.of(),
+                    state.flightType(), state.batteryPercentage());
         }
 
         if (o.speedMps() <= 0.05) {
             ForesightObjectVm settled = advanceWithTargetCeiling(o, stepSec, state.targetAltitudeM());
             return new PredictedObjectState(
-                    settled, state.targetAltitudeM(), 0, state.resumeHeadingDeg(), state.resumeSpeedMps(), waypoints);
+                    settled, state.targetAltitudeM(), 0, state.resumeHeadingDeg(), state.resumeSpeedMps(), waypoints,
+                    state.flightType(), state.batteryPercentage());
         }
 
         double[] vertNext = computeNextAltitude(o.altitudeM(), o.verticalSpeedMps(), stepSec, state.targetAltitudeM());
@@ -1450,7 +1927,8 @@ public class ForesightService {
                 o.id(), o.kind(), o.label(), curLat, curLon, vertNext[0],
                 curHeading, nextSpeed, nextVertSpeed);
         return new PredictedObjectState(
-                nextObj, state.targetAltitudeM(), 0, curHeading, state.resumeSpeedMps(), List.copyOf(remainingWps));
+                nextObj, state.targetAltitudeM(), 0, curHeading, state.resumeSpeedMps(), List.copyOf(remainingWps),
+                state.flightType(), state.batteryPercentage());
     }
 
     private double[] computeNextAltitude(
@@ -1548,6 +2026,29 @@ public class ForesightService {
                 Math.round(crossLon * 1e6) / 1e6);
     }
 
+    private LatLonVm findNearestTrafficMidpoint(ForesightObjectVm self, List<PredictedObjectState> allStates) {
+        if (self == null || allStates == null) {
+            return null;
+        }
+        ForesightObjectVm nearest = null;
+        double bestDist = Double.MAX_VALUE;
+        for (PredictedObjectState otherState : allStates) {
+            if (otherState == null || otherState.object() == null || self.id().equals(otherState.object().id())) {
+                continue;
+            }
+            double dist = haversineMeters(
+                    self.lat(), self.lon(), otherState.object().lat(), otherState.object().lon());
+            if (dist < bestDist) {
+                bestDist = dist;
+                nearest = otherState.object();
+            }
+        }
+        if (nearest == null || bestDist > 6000.0) {
+            return null;
+        }
+        return new LatLonVm((self.lat() + nearest.lat()) / 2.0, (self.lon() + nearest.lon()) / 2.0);
+    }
+
     private BypassSelection chooseSafeLateralBypass(
             String excludeObjectId,
             double curLat,
@@ -1556,14 +2057,60 @@ public class ForesightService {
             double curHeading,
             double forwardMeters,
             double lateralMeters,
+            LatLonVm cpaPoint,
             List<PredictedObjectState> allStates,
             List<LatLonVm> remainingWps) {
+        List<AirspaceZoneClientVm> activeZones = interopClient.getActiveAirspaceZones();
+        if (aStarPathfinder.isEnabled() && activeZones != null && !activeZones.isEmpty()) {
+            LatLonVm rejoinPoint;
+            boolean replaceFirstWaypoint;
+            if (remainingWps != null && remainingWps.size() >= 2) {
+                double firstDistM = haversineMeters(
+                        curLat, curLon, remainingWps.getFirst().lat(), remainingWps.getFirst().lon());
+                if (firstDistM <= 2500.0) {
+                    rejoinPoint = remainingWps.get(1);
+                    replaceFirstWaypoint = true;
+                } else {
+                    rejoinPoint = remainingWps.getFirst();
+                    replaceFirstWaypoint = false;
+                }
+            } else if (remainingWps != null && remainingWps.size() == 1
+                    && haversineMeters(
+                            curLat, curLon, remainingWps.getFirst().lat(), remainingWps.getFirst().lon()) <= 3000.0) {
+                rejoinPoint = remainingWps.getFirst();
+                replaceFirstWaypoint = false;
+            } else {
+                rejoinPoint = moveAlongBearing(
+                        curLat, curLon, curHeading, Math.min(2500.0, Math.max(900.0, forwardMeters * 1.5)));
+                replaceFirstWaypoint = false;
+            }
+
+            LocalAStarPathfinder.PathResult astarRes = aStarPathfinder.findBypassPath(
+                    curLat, curLon,
+                    rejoinPoint.lat(), rejoinPoint.lon(),
+                    altitudeM,
+                    cpaPoint,
+                    Math.max(300.0, lateralMeters),
+                    activeZones);
+            if (astarRes.found() && !astarRes.waypoints().isEmpty()
+                    && isPathAirspaceSafe(curLat, curLon, altitudeM, astarRes.waypoints(), rejoinPoint)) {
+                return new BypassSelection(
+                        astarRes.waypoints().getFirst(),
+                        astarRes.waypoints(),
+                        true,
+                        true,
+                        astarRes.addedPathKm(),
+                        replaceFirstWaypoint);
+            }
+        }
+
         LatLonVm ahead = moveAlongBearing(curLat, curLon, curHeading, forwardMeters);
         LatLonVm rightPt = moveAlongBearing(ahead.lat(), ahead.lon(), (curHeading + 90.0) % 360.0, lateralMeters);
         LatLonVm leftPt = moveAlongBearing(ahead.lat(), ahead.lon(), (curHeading + 270.0) % 360.0, lateralMeters);
 
-        boolean rightSafe = isCoordinateAirspaceSafe(curLat, curLon, altitudeM, rightPt, remainingWps);
-        boolean leftSafe = isCoordinateAirspaceSafe(curLat, curLon, altitudeM, leftPt, remainingWps);
+        LatLonVm resumePoint = (remainingWps != null && remainingWps.size() >= 2) ? remainingWps.get(1) : null;
+        boolean rightSafe = isPathAirspaceSafe(curLat, curLon, altitudeM, List.of(rightPt), resumePoint);
+        boolean leftSafe = isPathAirspaceSafe(curLat, curLon, altitudeM, List.of(leftPt), resumePoint);
         double rightClearance = minClearanceAgainstStates(excludeObjectId, rightPt.lat(), rightPt.lon(), allStates);
         double leftClearance = minClearanceAgainstStates(excludeObjectId, leftPt.lat(), leftPt.lon(), allStates);
 
@@ -1575,28 +2122,38 @@ public class ForesightService {
         LatLonVm rounded = new LatLonVm(
                 Math.round(chosen.lat() * 1e6) / 1e6,
                 Math.round(chosen.lon() * 1e6) / 1e6);
-        return new BypassSelection(rounded, chosenSafe);
+        return new BypassSelection(
+                rounded,
+                List.of(rounded),
+                chosenSafe,
+                false,
+                0.0,
+                remainingWps != null && remainingWps.size() >= 2);
     }
 
-    private boolean isCoordinateAirspaceSafe(
+    private boolean isPathAirspaceSafe(
             double curLat,
             double curLon,
             double altitudeM,
-            LatLonVm bypass,
-            List<LatLonVm> remainingWps) {
+            List<LatLonVm> bypassWaypoints,
+            LatLonVm resumePoint) {
+        if (bypassWaypoints == null || bypassWaypoints.isEmpty()) {
+            return true;
+        }
         try {
             List<RoutePointVm> checkPts = new ArrayList<>();
             checkPts.add(new RoutePointVm(curLat, curLon, altitudeM));
-            checkPts.add(new RoutePointVm(bypass.lat(), bypass.lon(), altitudeM));
-            if (remainingWps != null && remainingWps.size() >= 2) {
-                LatLonVm resume = remainingWps.get(1);
-                checkPts.add(new RoutePointVm(resume.lat(), resume.lon(), altitudeM));
+            for (LatLonVm wp : bypassWaypoints) {
+                checkPts.add(new RoutePointVm(wp.lat(), wp.lon(), altitudeM));
+            }
+            if (resumePoint != null) {
+                checkPts.add(new RoutePointVm(resumePoint.lat(), resumePoint.lon(), altitudeM));
             }
             Optional<AirspaceCheckPathClientVm> res = interopClient.checkAirspacePath(checkPts);
             return res.map(AirspaceCheckPathClientVm::safe).orElse(true);
         } catch (Exception ex) {
-            log.warn("Airspace check failed for bypass coordinate ({}, {}): {}",
-                    bypass.lat(), bypass.lon(), ex.getMessage());
+            log.warn("Airspace check failed for bypass path ({} waypoints): {}",
+                    bypassWaypoints.size(), ex.getMessage());
             return true;
         }
     }
@@ -1622,20 +2179,24 @@ public class ForesightService {
         return minClearance;
     }
 
-    private List<LatLonVm> insertLateralBypassWaypoint(
+    private List<LatLonVm> insertLateralBypassWaypoints(
             List<LatLonVm> waypoints,
-            LatLonVm bypass,
-            double baseHeadingDeg) {
-        List<LatLonVm> updated = new ArrayList<>();
-        updated.add(bypass);
+            List<LatLonVm> bypassWaypoints,
+            double baseHeadingDeg,
+            boolean replaceFirstWaypoint) {
+        if (bypassWaypoints == null || bypassWaypoints.isEmpty()) {
+            return waypoints != null ? waypoints : List.of();
+        }
+        List<LatLonVm> updated = new ArrayList<>(bypassWaypoints);
         if (waypoints != null && !waypoints.isEmpty()) {
-            if (waypoints.size() >= 2) {
+            if (replaceFirstWaypoint && waypoints.size() >= 2) {
                 updated.addAll(waypoints.subList(1, waypoints.size()));
             } else {
                 updated.addAll(waypoints);
             }
         } else {
-            updated.add(moveAlongBearing(bypass.lat(), bypass.lon(), baseHeadingDeg, 6000.0));
+            LatLonVm last = bypassWaypoints.getLast();
+            updated.add(moveAlongBearing(last.lat(), last.lon(), baseHeadingDeg, 6000.0));
         }
         return List.copyOf(updated);
     }
@@ -1855,7 +2416,18 @@ public class ForesightService {
         return Math.min(max, Math.max(min, val));
     }
 
-    private record VerifiedCandidate(DirectorOptionVm option, boolean clearedAll, double resultingMinSepM) {
+    private record VerifiedCandidate(
+            DirectorOptionVm option,
+            boolean clearedAll,
+            double resultingMinSepM,
+            CostBreakdown cost
+    ) {
+    }
+
+    private record DominoCheckResult(boolean clearedPrimary, int secondaryConflictCount) {
+        boolean clearedGlobal() {
+            return clearedPrimary && secondaryConflictCount == 0;
+        }
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
@@ -1879,8 +2451,20 @@ public class ForesightService {
             Double overrideHeadingDeg,
             Double overrideSpeedMps,
             LatLonVm bypassTarget,
+            List<LatLonVm> bypassWaypoints,
             long expiresAtMs
     ) {
+        private ActiveManeuverOverride(
+                String kind,
+                Double targetAltitudeM,
+                Long holdUntilMs,
+                Double overrideHeadingDeg,
+                Double overrideSpeedMps,
+                LatLonVm bypassTarget,
+                long expiresAtMs) {
+            this(kind, targetAltitudeM, holdUntilMs, overrideHeadingDeg, overrideSpeedMps,
+                    bypassTarget, bypassTarget != null ? List.of(bypassTarget) : List.of(), expiresAtMs);
+        }
     }
 
     private record PredictedObjectState(
@@ -1889,11 +2473,30 @@ public class ForesightService {
             int remainingHoldSec,
             double resumeHeadingDeg,
             double resumeSpeedMps,
-            List<LatLonVm> remainingWaypoints
+            List<LatLonVm> remainingWaypoints,
+            String flightType,
+            Double batteryPercentage
     ) {
+        private PredictedObjectState(
+                ForesightObjectVm object,
+                Double targetAltitudeM,
+                int remainingHoldSec,
+                double resumeHeadingDeg,
+                double resumeSpeedMps,
+                List<LatLonVm> remainingWaypoints) {
+            this(object, targetAltitudeM, remainingHoldSec, resumeHeadingDeg, resumeSpeedMps,
+                    remainingWaypoints, null, null);
+        }
     }
 
-    private record BypassSelection(LatLonVm waypoint, boolean airspaceSafe) {
+    private record BypassSelection(
+            LatLonVm waypoint,
+            List<LatLonVm> bypassWaypoints,
+            boolean airspaceSafe,
+            boolean usedAStar,
+            double addedKm,
+            boolean replaceFirstWaypoint
+    ) {
     }
 
     private record SegmentProjection(double distanceM, double t) {

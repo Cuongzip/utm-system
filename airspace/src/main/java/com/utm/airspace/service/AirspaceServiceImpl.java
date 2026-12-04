@@ -100,12 +100,14 @@ public class AirspaceServiceImpl implements AirspaceService {
                 Double effectiveCeiling = resolveEffectiveCeiling(zone);
                 boolean belowFloor = effectiveFloor != null && effectiveFloor > 0.0
                         && checkVm.alt() != null && checkVm.alt() < effectiveFloor;
+                boolean aboveCeiling = effectiveCeiling != null && effectiveCeiling > 0.0
+                        && checkVm.alt() != null && checkVm.alt() > effectiveCeiling;
                 boolean ruleProhibited = isRuleFlagTrue(zone.getRules(), "prohibited")
                         || isRuleFlagTrue(zone.getRules(), "noFly");
                 boolean ruleRequiresAuth = isRuleFlagTrue(zone.getRules(), "authorizationRequired")
                         || isRuleFlagTrue(zone.getRules(), "requiresAuthorization");
                 if (isForbiddenType(zone.getZoneType()) || ruleProhibited) {
-                    if (!belowFloor) {
+                    if (!belowFloor && !aboveCeiling) {
                         safe = false;
                         violations.add(new AirspaceViolationVm(
                                 zone.getId(),
@@ -118,7 +120,7 @@ public class AirspaceServiceImpl implements AirspaceService {
                                 "Point falls inside strictly forbidden airspace"));
                     }
                 } else if (isRestrictedType(zone.getZoneType()) || ruleRequiresAuth) {
-                    if (!belowFloor) {
+                    if (!belowFloor && !aboveCeiling) {
                         safe = false;
                         violations.add(new AirspaceViolationVm(
                                 zone.getId(),
@@ -227,12 +229,14 @@ public class AirspaceServiceImpl implements AirspaceService {
                     Double effectiveCeiling = resolveEffectiveCeiling(zone);
                     boolean belowFloor = effectiveFloor != null && effectiveFloor > 0.0
                             && pt.alt() < effectiveFloor;
+                    boolean aboveCeiling = effectiveCeiling != null && effectiveCeiling > 0.0
+                            && pt.alt() > effectiveCeiling;
                     boolean ruleProhibited = isRuleFlagTrue(zone.getRules(), "prohibited")
                             || isRuleFlagTrue(zone.getRules(), "noFly");
                     boolean ruleRequiresAuth = isRuleFlagTrue(zone.getRules(), "authorizationRequired")
                             || isRuleFlagTrue(zone.getRules(), "requiresAuthorization");
                     if (isForbiddenType(zone.getZoneType()) || ruleProhibited) {
-                        if (!belowFloor) {
+                        if (!belowFloor && !aboveCeiling) {
                             reportedSegmentZonePairs.add(pt.segmentIndex() + ":" + zone.getId());
                             violations.add(new AirspacePathConflictVm(
                                     zone.getId(),
@@ -249,7 +253,7 @@ public class AirspaceServiceImpl implements AirspaceService {
                                             zone.getName())));
                         }
                     } else if (isRestrictedType(zone.getZoneType()) || ruleRequiresAuth) {
-                        if (!belowFloor) {
+                        if (!belowFloor && !aboveCeiling) {
                             reportedSegmentZonePairs.add(pt.segmentIndex() + ":" + zone.getId());
                             violations.add(new AirspacePathConflictVm(
                                     zone.getId(),

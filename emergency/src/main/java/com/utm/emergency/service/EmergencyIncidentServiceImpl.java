@@ -95,11 +95,55 @@ public class EmergencyIncidentServiceImpl implements EmergencyIncidentService {
         var existingOpen = incidentRepo.findFirstByDroneIdAndEmergencyTypeAndStatusInOrderByDetectedAtDesc(
                 droneId, postVm.emergencyType(), OPEN_STATUSES);
         if (existingOpen.isPresent()) {
+            EmergencyIncident existing = existingOpen.get();
+            EmergencySeverity previousSeverity = existing.getSeverity();
+            if (postVm.severity() != null && previousSeverity != null
+                    && postVm.severity().ordinal() > previousSeverity.ordinal()) {
+                decisionEngine.cancelPendingConfirmation(existing.getId());
+                existing.setSeverity(postVm.severity());
+                if (postVm.message() != null && !postVm.message().isBlank()) {
+                    existing.setMessage(postVm.message());
+                }
+                EmergencyIncident mappedIncoming = incidentMapper.toEntity(postVm);
+                Map<String, Object> mergedData = existing.getDetectionData() != null
+                        ? new LinkedHashMap<>(existing.getDetectionData())
+                        : new LinkedHashMap<>();
+                if (mappedIncoming.getDetectionData() != null) {
+                    mergedData.putAll(mappedIncoming.getDetectionData());
+                }
+                existing.setDetectionData(mergedData);
+                if (postVm.latitude() != null) {
+                    existing.setLatitude(postVm.latitude());
+                }
+                if (postVm.longitude() != null) {
+                    existing.setLongitude(postVm.longitude());
+                }
+                if (postVm.altitude() != null) {
+                    existing.setAltitude(postVm.altitude());
+                }
+                List<IncidentTimelineEntry> timeline = existing.getTimeline() != null
+                        ? new ArrayList<>(existing.getTimeline())
+                        : new ArrayList<>();
+                timeline.add(new IncidentTimelineEntry(
+                        ZonedDateTime.now().toString(),
+                        "severity_escalated",
+                        Map.of(
+                                "previousSeverity", previousSeverity.getValue(),
+                                "newSeverity", postVm.severity().getValue(),
+                                "reportedBy", reportedBy != null && !reportedBy.isBlank() ? reportedBy : "system")));
+                existing.setTimeline(timeline);
+                EmergencyIncident savedEscalated = incidentRepo.save(existing);
+                log.warn("Escalated open emergency incident {}: severity {} -> {} (drone={}, type={})",
+                        savedEscalated.getId(), previousSeverity, savedEscalated.getSeverity(),
+                        savedEscalated.getDroneId(), savedEscalated.getEmergencyType());
+                decisionEngine.processEmergency(savedEscalated);
+                return incidentMapper.toVm(savedEscalated);
+            }
             throw new DuplicatedException(
                     MessageCode.EMERGENCY_INCIDENT_ALREADY_ACTIVE,
                     "droneId", droneId,
                     "emergencyType", postVm.emergencyType().getValue(),
-                    "incidentId", existingOpen.get().getId());
+                    "incidentId", existing.getId());
         }
 
         String incidentNumber;

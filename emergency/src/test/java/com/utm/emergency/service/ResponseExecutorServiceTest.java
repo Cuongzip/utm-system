@@ -447,5 +447,109 @@ class ResponseExecutorServiceTest {
             verify(droneClient, never()).sendEmergencyCommand(any(), any(), any(), any());
             verify(droneClient, never()).sendEmergencyCommand(any(), any(), any(), any(), any());
         }
+
+        @Test
+        @DisplayName("executeResponse forces LAND instead of downgrading to HOVER when battery is insufficient for RTH")
+        void executeResponse_whenInsufficientBatteryForRth_forcesLandInsteadOfHoverFallback() {
+            EmergencyIncident incident = EmergencyIncident.builder()
+                    .id("inc-lowbat-rth")
+                    .droneId("drone-205")
+                    .flightId("fl-2")
+                    .latitude(37.98)
+                    .longitude(23.72)
+                    .status(IncidentStatus.ACTIVE)
+                    .detectionData(Map.of("batteryPercent", 12.0))
+                    .detectedAt(ZonedDateTime.now(ZoneOffset.UTC))
+                    .build();
+
+            when(flightClient.getFlightById("fl-2")).thenReturn(Optional.of(
+                    new FlightSummaryVm("fl-2", "FL-200", "drone-205", "hub-ath", "hub-skg", "active")));
+            when(hubClient.getHubById("hub-ath")).thenReturn(Optional.of(
+                    new HubLocationVm("hub-ath", "ATH", "Athens Hub", 40.64, 22.94, "active")));
+            when(telemetryClient.getLatestByDroneId("drone-205")).thenReturn(Optional.empty());
+            when(droneClient.sendEmergencyCommand("drone-205", "LAND", "fl-2", "inc-lowbat-rth"))
+                    .thenReturn(true);
+            BlackboxEntry entry = new BlackboxEntry();
+            when(blackboxMapper.toEmergencyEntity(incident, ResponseAction.LAND)).thenReturn(entry);
+            when(blackboxRepo.save(entry)).thenReturn(entry);
+
+            responseExecutorService.executeResponse(incident, ResponseAction.RTH, ResponseAction.HOVER);
+
+            assertThat(incident.getResponseAction()).isEqualTo(ResponseAction.LAND);
+            verify(droneClient).sendEmergencyCommand("drone-205", "LAND", "fl-2", "inc-lowbat-rth");
+            verify(droneClient, never()).sendEmergencyCommand("drone-205", "HOVER", "fl-2", "inc-lowbat-rth");
+        }
+
+        @Test
+        @DisplayName("validateAction queries telemetryClient battery when detectionData omits battery")
+        void validateAction_whenDetectionDataMissingBattery_fetchesFromTelemetryClient() {
+            EmergencyIncident incident = EmergencyIncident.builder()
+                    .id("inc-tel-bat")
+                    .droneId("drone-tel-1")
+                    .flightId("fl-tel")
+                    .latitude(37.98)
+                    .longitude(23.72)
+                    .detectionData(Map.of("signalStrength", 10.0))
+                    .build();
+
+            when(telemetryClient.getLatestByDroneId("drone-tel-1")).thenReturn(Optional.of(
+                    new TelemetryStreamVm("drone-tel-1", "fl-tel", 37.98, 23.72, 80.0, 12.0, 0.0, 12.0, ZonedDateTime.now(ZoneOffset.UTC))));
+            when(flightClient.getFlightById("fl-tel")).thenReturn(Optional.of(
+                    new FlightSummaryVm("fl-tel", "FL-TEL", "drone-tel-1", "hub-ath", "hub-skg", "active")));
+            when(hubClient.getHubById("hub-ath")).thenReturn(Optional.of(
+                    new HubLocationVm("hub-ath", "ATH", "Athens Hub", 40.64, 22.94, "active")));
+
+            var result = responseExecutorService.validateAction(incident, ResponseAction.RTH);
+
+            assertThat(result.safe()).isFalse();
+            assertThat(result.recommendedAction()).isEqualTo(ResponseAction.LAND);
+            assertThat(result.reason()).contains("Insufficient battery for RTH");
+        }
+
+        @Test
+        @DisplayName("executeResponse clamps DESCEND at low altitude and CLIMB above 120m without inverting direction")
+        void executeResponse_descendLowAltitudeAndClimbHighAltitude_neverInvertsVerticalDirection() {
+            EmergencyIncident lowAltIncident = EmergencyIncident.builder()
+                    .id("inc-low-alt")
+                    .droneId("drone-alt-1")
+                    .flightId("fl-alt-1")
+                    .altitude(10.0)
+                    .status(IncidentStatus.ACTIVE)
+                    .detectedAt(ZonedDateTime.now(ZoneOffset.UTC))
+                    .build();
+            EmergencyIncident highAltIncident = EmergencyIncident.builder()
+                    .id("inc-high-alt")
+                    .droneId("drone-alt-2")
+                    .flightId("fl-alt-2")
+                    .altitude(130.0)
+                    .status(IncidentStatus.ACTIVE)
+                    .detectedAt(ZonedDateTime.now(ZoneOffset.UTC))
+                    .build();
+
+            when(telemetryClient.getLatestByDroneId("drone-alt-1")).thenReturn(Optional.empty());
+            when(telemetryClient.getLatestByDroneId("drone-alt-2")).thenReturn(Optional.empty());
+            when(droneClient.sendEmergencyCommand(any(), any(), any(), any(), any())).thenReturn(true);
+            BlackboxEntry entry = new BlackboxEntry();
+            when(blackboxMapper.toEmergencyEntity(any(), any())).thenReturn(entry);
+            when(blackboxRepo.save(entry)).thenReturn(entry);
+
+            @SuppressWarnings("unchecked")
+            org.mockito.ArgumentCaptor<Map<String, Object>> lowParamsCaptor =
+                    org.mockito.ArgumentCaptor.forClass(Map.class);
+            responseExecutorService.executeResponse(lowAltIncident, ResponseAction.DESCEND, ResponseAction.LAND);
+            verify(droneClient).sendEmergencyCommand(
+                    eq("drone-alt-1"), eq("DESCEND"), eq("fl-alt-1"), eq("inc-low-alt"), lowParamsCaptor.capture());
+            double descendTarget = ((Number) lowParamsCaptor.getValue().get("targetAltitude")).doubleValue();
+            assertThat(descendTarget).isLessThanOrEqualTo(10.0);
+
+            @SuppressWarnings("unchecked")
+            org.mockito.ArgumentCaptor<Map<String, Object>> highParamsCaptor =
+                    org.mockito.ArgumentCaptor.forClass(Map.class);
+            responseExecutorService.executeResponse(highAltIncident, ResponseAction.CLIMB, ResponseAction.LAND);
+            verify(droneClient).sendEmergencyCommand(
+                    eq("drone-alt-2"), eq("CLIMB"), eq("fl-alt-2"), eq("inc-high-alt"), highParamsCaptor.capture());
+            double climbTarget = ((Number) highParamsCaptor.getValue().get("targetAltitude")).doubleValue();
+            assertThat(climbTarget).isGreaterThanOrEqualTo(130.0);
+        }
     }
 }

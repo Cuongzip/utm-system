@@ -1,5 +1,6 @@
 package com.utm.intelligence.config;
 
+import com.utm.commonlibrary.utils.ClientUrlUtils;
 import lombok.Getter;
 import lombok.Setter;
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -25,58 +26,50 @@ public class ServiceUrlConfig {
     private String organization = "http://organization:8083";
 
     public String getHubUrl() {
-        return normalize(hub, "/hub");
+        return ClientUrlUtils.normalizeBaseUrl(hub, "http://hub:8084", "/hub");
     }
 
     public String getDroneUrl() {
-        return normalize(drone, "/drone");
+        return ClientUrlUtils.normalizeBaseUrl(drone, "http://drone:8085", "/drone");
     }
 
     public String getFlightUrl() {
-        return normalize(flight, "/flight");
+        return ClientUrlUtils.normalizeBaseUrl(flight, "http://flight:8086", "/flight");
     }
 
     public String getAirspaceUrl() {
-        return normalize(airspace, "/airspace");
+        return ClientUrlUtils.normalizeBaseUrl(airspace, "http://airspace:8087", "/airspace");
     }
 
     public String getTelemetryUrl() {
-        return normalize(telemetry, "/telemetry");
+        return ClientUrlUtils.normalizeBaseUrl(telemetry, "http://telemetry:8089", "/telemetry");
     }
 
     public String getSimulationUrl() {
-        return normalize(simulation, "/simulation");
+        return ClientUrlUtils.normalizeBaseUrl(simulation, "http://simulation:8090", "/simulation");
     }
 
     public String getConflictUrl() {
-        return normalize(conflict, "/conflict");
+        return ClientUrlUtils.normalizeBaseUrl(conflict, "http://conflict:8092", "/conflict");
     }
 
     public String getAlertUrl() {
-        return normalize(alert, "/alert");
+        return ClientUrlUtils.normalizeBaseUrl(alert, "http://alert:8093", "/alert");
     }
 
     public String getEmergencyUrl() {
-        return normalize(emergency, "/emergency");
+        return ClientUrlUtils.normalizeBaseUrl(emergency, "http://emergency:8096", "/emergency");
     }
 
     public String getWeatherAisUrl() {
-        return normalize(weatherAis, "/weather-ais");
+        return ClientUrlUtils.normalizeBaseUrl(weatherAis, "http://weather-ais:8097", "/weather-ais");
     }
 
     public String getFleetUrl() {
-        return normalize(fleet, "/fleet");
+        return ClientUrlUtils.normalizeBaseUrl(fleet, "http://fleet:8098", "/fleet");
     }
 
     public String getOrganizationUrl() {
-        return normalize(organization, "/organization");
-    }
-
-    private String normalize(String base, String contextPath) {
-        if (base == null || base.isBlank()) {
-            return "";
-        }
-        String trimmed = base.endsWith("/") ? base.substring(0, base.length() - 1) : base;
-        return trimmed.endsWith(contextPath) ? trimmed : trimmed + contextPath;
+        return ClientUrlUtils.normalizeBaseUrl(organization, "http://organization:8083", "/organization");
     }
 }

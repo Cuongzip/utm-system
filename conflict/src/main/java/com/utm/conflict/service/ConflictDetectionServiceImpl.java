@@ -224,13 +224,27 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
             }
         }
 
+        boolean incomingGroundOrPad = isGroundOrTerminalPadPhase(incomingTelemetry);
         for (FlightBriefVm otherFlight : activeFlights) {
             if (otherFlight.id().equals(incomingTelemetry.flightId())) {
+                continue;
+            }
+            if (incomingGroundOrPad && !activePartnerFlightIds.contains(otherFlight.id())) {
                 continue;
             }
             TelemetryBriefVm otherTelemetry = getCachedOrFetchLatestTelemetry(otherFlight.id());
             if (otherTelemetry == null || otherTelemetry.latitude() == null
                     || otherTelemetry.longitude() == null || otherTelemetry.altitude() == null) {
+                continue;
+            }
+            if (incomingGroundOrPad || isGroundOrTerminalPadPhase(otherTelemetry)) {
+                if (activePartnerFlightIds.contains(otherFlight.id())) {
+                    autoResolvePairConflictsLive(
+                            incomingTelemetry.flightId(),
+                            otherFlight.id(),
+                            activeFlights,
+                            "Flight entered ground or terminal pad phase");
+                }
                 continue;
             }
 
@@ -407,25 +421,13 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                                 Math.round(distHoriz), Math.round(distVert));
                     }
                 }
-            } else if (isClearOfConflict(distHoriz, cpa)
+            } else if (isClearOfConflict(distHoriz, distVert, cpa)
                     && activePartnerFlightIds.contains(otherFlight.id())) {
-                List<ResolvedConflictContext> resolvedContexts = runInTransactionResult(() -> {
-                    List<Conflict> activeConflicts = conflictRepository.findActiveBetweenFlights(
-                            incomingTelemetry.flightId(), otherFlight.id(), ACTIVE_STATUSES);
-                    List<ResolvedConflictContext> contexts = new ArrayList<>();
-                    for (Conflict existing : activeConflicts) {
-                        contexts.add(toResolvedContext(existing));
-                        conflictDetectionMapper.resolveConflictAuto(existing, "SYSTEM_AUTO");
-                        conflictRepository.save(existing);
-                        log.info("LIVE CONFLICT AUTO-RESOLVED: Conflict {} cleared buffer", existing.getId());
-                    }
-                    return contexts;
-                });
-                if (resolvedContexts != null) {
-                    for (ResolvedConflictContext ctx : resolvedContexts) {
-                        handlePostClearOfConflict(ctx, activeFlights, "Flights cleared safe separation buffer");
-                    }
-                }
+                autoResolvePairConflictsLive(
+                        incomingTelemetry.flightId(),
+                        otherFlight.id(),
+                        activeFlights,
+                        "Flights cleared safe separation buffer");
             }
         }
     }
@@ -579,9 +581,23 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
         if (flightDataList.size() >= 2) {
             for (int i = 0; i < flightDataList.size(); i++) {
                 for (int j = i + 1; j < flightDataList.size(); j++) {
-                    evaluatedPairs++;
                     FlightWithTelemetry f1 = flightDataList.get(i);
                     FlightWithTelemetry f2 = flightDataList.get(j);
+                    if (isGroundOrTerminalPadPhase(f1.telemetry())
+                            || isGroundOrTerminalPadPhase(f2.telemetry())) {
+                        List<Conflict> openGroundConflicts = openPairByKey.getOrDefault(
+                                canonicalPairKey(f1.flight().id(), f2.flight().id()), Collections.emptyList());
+                        if (!openGroundConflicts.isEmpty()) {
+                            resolvedConflictsCount += resolveScanPairConflicts(
+                                    openGroundConflicts,
+                                    activeFlights,
+                                    "Flight entered ground or terminal pad phase",
+                                    -1.0,
+                                    -1.0);
+                        }
+                        continue;
+                    }
+                    evaluatedPairs++;
 
                     double distHoriz = calculateHaversineDistance(
                             f1.telemetry().latitude(), f1.telemetry().longitude(),
@@ -775,17 +791,13 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                                     f2Label, f2.flight().id(),
                                     Math.round(distHoriz), Math.round(distVert));
                         }
-                    } else if (!activeConflicts.isEmpty() && isClearOfConflict(distHoriz, cpa)) {
-                        for (Conflict existing : activeConflicts) {
-                            ResolvedConflictContext ctx = toResolvedContext(existing);
-                            conflictDetectionMapper.resolveConflictAuto(existing, "SYSTEM_AUTO");
-                            conflictRepository.save(existing);
-                            resolvedConflictsCount++;
-                            handlePostClearOfConflict(ctx, activeFlights, "Flights cleared safe separation buffer");
-                            log.info(
-                                    "CONFLICT AUTO-RESOLVED: Conflict {} cleared safe separation buffer (dist: {}m, vert: {}m)",
-                                    existing.getId(), Math.round(distHoriz), Math.round(distVert));
-                        }
+                    } else if (!activeConflicts.isEmpty() && isClearOfConflict(distHoriz, distVert, cpa)) {
+                        resolvedConflictsCount += resolveScanPairConflicts(
+                                activeConflicts,
+                                activeFlights,
+                                "Flights cleared safe separation buffer",
+                                distHoriz,
+                                distVert);
                     }
                 }
             }
@@ -1367,9 +1379,77 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                 && distHoriz < acasRaMaxDistanceM;
     }
 
-    private boolean isClearOfConflict(double distHoriz, CpaResult cpa) {
-        return distHoriz > (horizontalThresholdM + 50.0)
+    private boolean isClearOfConflict(double distHoriz, double distVert, CpaResult cpa) {
+        boolean horizontallyClear = distHoriz > (horizontalThresholdM + 50.0)
                 && (cpa == null || cpa.tcpa() <= 0.0 || cpa.dcpa() >= horizontalThresholdM);
+        boolean verticallyClear = distVert >= (verticalThresholdM + 10.0)
+                && (cpa == null || cpa.tcpa() <= 0.0 || cpa.projectedVertDist() >= verticalThresholdM);
+        return horizontallyClear || verticallyClear;
+    }
+
+    private boolean isGroundOrTerminalPadPhase(TelemetryBriefVm telemetry) {
+        if (telemetry == null) {
+            return true;
+        }
+        Double alt = telemetry.altitude();
+        if (alt != null && alt <= 5.0) {
+            return true;
+        }
+        String mode = telemetry.flightMode() != null
+                ? telemetry.flightMode().trim().toUpperCase(Locale.ROOT)
+                : "";
+        if ("LANDED".equals(mode) || "EMERGENCY_STOP".equals(mode) || "IDLE".equals(mode)) {
+            return true;
+        }
+        return ("TAKEOFF".equals(mode) || "LANDING".equals(mode)) && alt != null && alt <= 20.0;
+    }
+
+    private void autoResolvePairConflictsLive(
+            String flightAId,
+            String flightBId,
+            List<FlightBriefVm> activeFlights,
+            String reason) {
+        List<ResolvedConflictContext> resolvedContexts = runInTransactionResult(() -> {
+            List<Conflict> activeConflicts = conflictRepository.findActiveBetweenFlights(
+                    flightAId, flightBId, ACTIVE_STATUSES);
+            List<ResolvedConflictContext> contexts = new ArrayList<>();
+            for (Conflict existing : activeConflicts) {
+                contexts.add(toResolvedContext(existing));
+                conflictDetectionMapper.resolveConflictAuto(existing, "SYSTEM_AUTO");
+                conflictRepository.save(existing);
+                log.info("LIVE CONFLICT AUTO-RESOLVED: Conflict {} ({})", existing.getId(), reason);
+            }
+            return contexts;
+        });
+        if (resolvedContexts != null) {
+            for (ResolvedConflictContext ctx : resolvedContexts) {
+                handlePostClearOfConflict(ctx, activeFlights, reason);
+            }
+        }
+    }
+
+    private int resolveScanPairConflicts(
+            List<Conflict> activeConflicts,
+            List<FlightBriefVm> activeFlights,
+            String reason,
+            double distHoriz,
+            double distVert) {
+        int resolvedCount = 0;
+        for (Conflict existing : activeConflicts) {
+            ResolvedConflictContext ctx = toResolvedContext(existing);
+            conflictDetectionMapper.resolveConflictAuto(existing, "SYSTEM_AUTO");
+            conflictRepository.save(existing);
+            resolvedCount++;
+            handlePostClearOfConflict(ctx, activeFlights, reason);
+            if (distHoriz >= 0.0 && distVert >= 0.0) {
+                log.info(
+                        "CONFLICT AUTO-RESOLVED: Conflict {} cleared safe separation buffer (dist: {}m, vert: {}m)",
+                        existing.getId(), Math.round(distHoriz), Math.round(distVert));
+            } else {
+                log.info("CONFLICT AUTO-RESOLVED: Conflict {} ({})", existing.getId(), reason);
+            }
+        }
+        return resolvedCount;
     }
 
     private boolean isAlreadyAcasResolving(Conflict conflict) {

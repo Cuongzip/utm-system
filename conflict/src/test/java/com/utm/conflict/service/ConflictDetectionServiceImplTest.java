@@ -833,4 +833,53 @@ class ConflictDetectionServiceImplTest {
                                         .containsExactly(106.720529, 10.770472, 100.0);
                 }
         }
+
+        @Nested
+        @DisplayName("Safety Hardening Regression Tests")
+        class SafetyHardeningRegressionTests {
+
+                @Test
+                @DisplayName("evaluateLiveTelemetry - auto-resolves active pair conflict when vertical separation reaches threshold + 10m")
+                void evaluateLiveTelemetry_whenVerticalSeparationExceedsThresholdPlus10_autoResolvesActiveConflict() {
+                        TelemetryBriefVm otherAt100m = new TelemetryBriefVm(
+                                        FLIGHT_2_ID, DRONE_2_ID, 10.7769, 106.7009, 100.0, 15.0, 180.0);
+                        TelemetryBriefVm primaryClimbedTo145m = new TelemetryBriefVm(
+                                        FLIGHT_1_ID, DRONE_1_ID, 10.77695, 106.70095, 145.0, 15.0, 0.0);
+
+                        when(postResponseSpec.body(AirspaceCheckResponseVm.class))
+                                        .thenReturn(new AirspaceCheckResponseVm(true, Collections.emptyList()));
+                        when(responseSpec.body(FlightListBriefVm.class))
+                                        .thenReturn(new FlightListBriefVm(List.of(flight1, flight2), 2));
+                        when(conflictRepository.findActivePairConflictsForFlight(eq(FLIGHT_1_ID), anyList()))
+                                        .thenReturn(List.of(testConflict));
+                        when(conflictRepository.findActiveBetweenFlights(eq(FLIGHT_1_ID), eq(FLIGHT_2_ID), anyList()))
+                                        .thenReturn(List.of(testConflict));
+                        when(conflictRepository.save(testConflict)).thenReturn(testConflict);
+
+                        conflictDetectionService.evaluateLiveTelemetry(otherAt100m);
+                        conflictDetectionService.evaluateLiveTelemetry(primaryClimbedTo145m);
+
+                        verify(conflictDetectionMapper).resolveConflictAuto(eq(testConflict), eq("SYSTEM_AUTO"));
+                        verify(conflictRepository).save(testConflict);
+                }
+
+                @Test
+                @DisplayName("evaluateLiveTelemetry - skips pairwise conflict detection during ground and terminal pad phases")
+                void evaluateLiveTelemetry_whenEitherFlightInGroundOrTerminalPadPhase_skipsPairwiseConflictDetection() {
+                        TelemetryBriefVm padDrone2 = new TelemetryBriefVm(
+                                        FLIGHT_2_ID, DRONE_2_ID, 10.7769, 106.7009, 3.0, 0.0, 0.0, 0.0, "LANDED");
+                        TelemetryBriefVm padDrone1 = new TelemetryBriefVm(
+                                        FLIGHT_1_ID, DRONE_1_ID, 10.77692, 106.70092, 12.0, 2.0, 0.0, 1.5, "TAKEOFF");
+
+                        when(postResponseSpec.body(AirspaceCheckResponseVm.class))
+                                        .thenReturn(new AirspaceCheckResponseVm(true, Collections.emptyList()));
+                        when(responseSpec.body(FlightListBriefVm.class))
+                                        .thenReturn(new FlightListBriefVm(List.of(flight1, flight2), 2));
+
+                        conflictDetectionService.evaluateLiveTelemetry(padDrone2);
+                        conflictDetectionService.evaluateLiveTelemetry(padDrone1);
+
+                        verify(conflictRepository, never()).save(any());
+                }
+        }
 }

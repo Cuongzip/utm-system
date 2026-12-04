@@ -2,25 +2,29 @@ package com.utm.intelligence.service;
 
 import com.utm.commonlibrary.ai.LlmReasoningClient;
 import com.utm.intelligence.service.client.IntelligenceInteropClientService;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.AirspaceCheckPathClientVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.ChatMessageVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.CopilotChatPostVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.CopilotChatResponseVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.DirectorAdviceVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.DemoFlightLaunchSpec;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.DemoStateVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.FlightAssessmentVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.FlightBriefingVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.FlightClientVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.ForesightApplyPostVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.ForesightTimelineVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.GeoJsonRouteVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.HubClientVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.LaunchedDemoFlightVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.PredictedConflictVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.ResolutionManeuverVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.TelemetryClientVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.WeatherGoNoGoClientVm;
+import com.utm.intelligence.viewmodel.client.AirspaceCheckPathClientVm;
+import com.utm.intelligence.viewmodel.copilot.ChatMessageVm;
+import com.utm.intelligence.viewmodel.copilot.CopilotChatPostVm;
+import com.utm.intelligence.viewmodel.copilot.CopilotChatResponseVm;
+import com.utm.intelligence.viewmodel.foresight.DirectorAdviceVm;
+import com.utm.intelligence.viewmodel.client.DemoFlightLaunchSpec;
+import com.utm.intelligence.viewmodel.foresight.DemoStateVm;
+import com.utm.intelligence.viewmodel.briefing.FlightAssessmentVm;
+import com.utm.intelligence.viewmodel.briefing.FlightBriefingVm;
+import com.utm.intelligence.viewmodel.client.FlightClientVm;
+import com.utm.intelligence.viewmodel.foresight.ForesightApplyPostVm;
+import com.utm.intelligence.viewmodel.foresight.ForesightTimelineVm;
+import com.utm.intelligence.viewmodel.client.GeoJsonRouteVm;
+import com.utm.intelligence.viewmodel.client.HubClientVm;
+import com.utm.intelligence.viewmodel.client.LaunchedDemoFlightVm;
+import com.utm.intelligence.viewmodel.foresight.PredictedConflictVm;
+import com.utm.intelligence.viewmodel.foresight.ResolutionManeuverVm;
+import com.utm.intelligence.viewmodel.client.TelemetryClientVm;
+import com.utm.intelligence.viewmodel.client.WeatherGoNoGoClientVm;
+import com.utm.intelligence.viewmodel.client.AdsbResponseClientVm;
+import com.utm.intelligence.viewmodel.client.EmergencyPageClientVm;
+import com.utm.intelligence.viewmodel.client.MetarReportClientVm;
+import com.utm.intelligence.viewmodel.client.NotamResponseClientVm;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -341,6 +345,7 @@ class IntelligenceServicesTest {
                 org.mockito.ArgumentMatchers.anyMap());
         org.mockito.Mockito.verify(interopClient, org.mockito.Mockito.times(1)).resolveConflictsForFlight(
                 org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.nullable(String.class),
                 org.mockito.ArgumentMatchers.anyString(),
                 org.mockito.ArgumentMatchers.anyMap());
     }
@@ -387,6 +392,7 @@ class IntelligenceServicesTest {
         assertThat(afterFailedTick.lastAutoResolution()).isNull();
         org.mockito.Mockito.verify(interopClient, org.mockito.Mockito.never()).resolveConflictsForFlight(
                 org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.nullable(String.class),
                 org.mockito.ArgumentMatchers.anyString(),
                 org.mockito.ArgumentMatchers.anyMap());
     }
@@ -637,13 +643,13 @@ class IntelligenceServicesTest {
     }
 
     @Test
-    @DisplayName("IntelligenceDtos - deserializes weather-ais ADS-B, NOTAM, and emergency page aliases cleanly")
-    void intelligenceDtos_deserializesUpstreamAliasesCorrectly() throws Exception {
+    @DisplayName("Client ViewModels - deserializes weather-ais ADS-B, NOTAM, and emergency page aliases cleanly")
+    void clientViewModels_deserializesUpstreamAliasesCorrectly() throws Exception {
         var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
         var adsb = mapper.readValue("""
                 {"count":1,"aircraft":[{"hex":"888123","callsign":"HVN214","latitude":10.82,"longitude":106.66,
                   "altitudeFt":3000.0,"groundSpeedKt":180.0,"headingDeg":250.0,"verticalRateFpm":-500.0,"onGround":false}]}
-                """, com.utm.intelligence.viewmodel.IntelligenceDtos.AdsbResponseClientVm.class);
+                """, AdsbResponseClientVm.class);
         assertThat(adsb.total()).isEqualTo(1);
         assertThat(adsb.aircraft().get(0).lat()).isEqualTo(10.82);
         assertThat(adsb.aircraft().get(0).lon()).isEqualTo(106.66);
@@ -653,7 +659,7 @@ class IntelligenceServicesTest {
                 {"count":1,"notams":[{"id":"N1","icao":"VVTS","subject":"Prohibited area","severity":"critical",
                   "latitude":10.82,"longitude":106.65,"radiusNm":2.0,"lowerLimitM":0.0,"upperLimitM":1200.0,
                   "validFrom":"2026-11-24T00:00:00Z","text":"VIP TFR"}]}
-                """, com.utm.intelligence.viewmodel.IntelligenceDtos.NotamResponseClientVm.class);
+                """, NotamResponseClientVm.class);
         assertThat(notams.total()).isEqualTo(1);
         assertThat(notams.items()).hasSize(1);
         assertThat(notams.items().get(0).significance()).isEqualTo("critical");
@@ -662,7 +668,7 @@ class IntelligenceServicesTest {
         var emPage = mapper.readValue("""
                 {"data":[{"id":"inc-1","incidentNumber":"EMG-001","emergencyType":"battery_critical",
                   "severity":"critical","status":"active","message":"Low battery","droneId":"drn-1"}],"total":1}
-                """, com.utm.intelligence.viewmodel.IntelligenceDtos.EmergencyPageClientVm.class);
+                """, EmergencyPageClientVm.class);
         assertThat(emPage.total()).isEqualTo(1);
         assertThat(emPage.items()).hasSize(1);
         assertThat(emPage.items().get(0).incidentNumber()).isEqualTo("EMG-001");
@@ -733,5 +739,255 @@ class IntelligenceServicesTest {
         org.mockito.Mockito.verify(interopClient).getActiveTelemetry();
         org.mockito.Mockito.verify(interopClient, org.mockito.Mockito.never())
                 .getLatestTelemetryByFlight("flt-batch-1");
+    }
+
+    @Test
+    @DisplayName("ForesightService - 3-UAV Domino check rejects altitude options hitting adjacent altitude layers")
+    void foresightService_threeUavDominoConflict_avoidsSecondaryTrafficAndPicksGloballyClearOption() {
+        FlightClientVm f1 = new FlightClientVm(
+                "flt-dom-1", "FL-DOM-1", "drn-dom-1", "hub-1", "hub-2",
+                "active", 100.0, 150.0,
+                new GeoJsonRouteVm("LineString", List.of(
+                        List.of(106.6996, 10.7700, 100.0),
+                        List.of(106.7400, 10.7700, 100.0))));
+        FlightClientVm f2 = new FlightClientVm(
+                "flt-dom-2", "FL-DOM-2", "drn-dom-2", "hub-3", "hub-4",
+                "active", 100.0, 150.0,
+                new GeoJsonRouteVm("LineString", List.of(
+                        List.of(106.7120, 10.7579, 100.0),
+                        List.of(106.7120, 10.8000, 100.0))));
+        FlightClientVm blockerLow = new FlightClientVm(
+                "flt-dom-low", "FL-DOM-LOW", "drn-dom-low", "hub-2", "hub-1",
+                "active", 50.0, 150.0,
+                new GeoJsonRouteVm("LineString", List.of(
+                        List.of(106.7244, 10.7700, 50.0),
+                        List.of(106.6950, 10.7700, 50.0))));
+        FlightClientVm blockerHigh = new FlightClientVm(
+                "flt-dom-high", "FL-DOM-HIGH", "drn-dom-high", "hub-4", "hub-3",
+                "active", 145.0, 150.0,
+                new GeoJsonRouteVm("LineString", List.of(
+                        List.of(106.7120, 10.7821, 145.0),
+                        List.of(106.7120, 10.7500, 145.0))));
+
+        when(interopClient.getFlights("active", null)).thenReturn(List.of(f1, f2, blockerLow, blockerHigh));
+        when(interopClient.getFlights("diverted", null)).thenReturn(List.of());
+        when(interopClient.getActiveTelemetry()).thenReturn(List.of(
+                new TelemetryClientVm("flt-dom-1", "drn-dom-1", 10.7700, 106.6996, 100.0, 15.0, 90.0, 0.0, "CRUISE", 85.0),
+                new TelemetryClientVm("flt-dom-2", "drn-dom-2", 10.7579, 106.7120, 100.0, 15.0, 0.0, 0.0, "CRUISE", 85.0),
+                new TelemetryClientVm("flt-dom-low", "drn-dom-low", 10.7700, 106.7244, 50.0, 15.0, 270.0, 0.0, "CRUISE", 85.0),
+                new TelemetryClientVm("flt-dom-high", "drn-dom-high", 10.7821, 106.7120, 145.0, 15.0, 180.0, 0.0, "CRUISE", 85.0)));
+        when(interopClient.getAdsbAircraft()).thenReturn(List.of());
+
+        ForesightTimelineVm baseline = foresightService.predict(600, 10, List.of());
+        assertThat(baseline.predictedConflicts()).hasSize(1);
+
+        PredictedConflictVm cpa = baseline.predictedConflicts().getFirst();
+        DirectorAdviceVm advice = foresightService.advise(cpa);
+
+        assertThat(advice.options()).hasSize(3);
+        var altOpt = advice.options().get(1);
+        assertThat(altOpt.kind()).isEqualTo("altitude");
+        assertThat(altOpt.sideEffects()).contains("Domino");
+
+        var recommended = advice.options().get(advice.recommendedIndex());
+        assertThat(recommended.kind()).isIn("lateral", "hold");
+
+        ForesightTimelineVm simulated = foresightService.predict(600, 5, List.of(
+                new ResolutionManeuverVm(recommended.objectId(), recommended.kind(),
+                        recommended.delaySec(), recommended.altitudeDeltaM(), recommended.lateralOffsetM())));
+        assertThat(simulated.predictedConflicts()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("ForesightService - high METAR wind expands horizontal uncertainty tube to detect marginal 220m passes")
+    void foresightService_highMetarWind_expandsUncertaintyTubeAndFlagsMarginalPass() {
+        FlightClientVm w1 = new FlightClientVm(
+                "flt-wind-1", "FL-WIND-1", "drn-wind-1", "hub-1", "hub-2",
+                "active", 100.0, 120.0,
+                new GeoJsonRouteVm("LineString", List.of(
+                        List.of(106.700000, 10.770000, 100.0),
+                        List.of(106.770000, 10.770000, 100.0))));
+        FlightClientVm w2 = new FlightClientVm(
+                "flt-wind-2", "FL-WIND-2", "drn-wind-2", "hub-2", "hub-1",
+                "active", 100.0, 120.0,
+                new GeoJsonRouteVm("LineString", List.of(
+                        List.of(106.768400, 10.771976, 100.0),
+                        List.of(106.690000, 10.771976, 100.0))));
+
+        when(interopClient.getFlights("active", null)).thenReturn(List.of(w1, w2));
+        when(interopClient.getFlights("diverted", null)).thenReturn(List.of());
+        when(interopClient.getActiveTelemetry()).thenReturn(List.of(
+                new TelemetryClientVm("flt-wind-1", "drn-wind-1", 10.770000, 106.700000, 100.0, 15.0, 90.0, 0.0),
+                new TelemetryClientVm("flt-wind-2", "drn-wind-2", 10.771976, 106.768400, 100.0, 15.0, 270.0, 0.0)));
+        when(interopClient.getAdsbAircraft()).thenReturn(List.of());
+        when(interopClient.getMetarReports()).thenReturn(List.of());
+
+        ForesightTimelineVm calmTimeline = foresightService.predict(400, 5, List.of());
+        assertThat(calmTimeline.predictedConflicts()).isEmpty();
+
+        when(interopClient.getMetarReports()).thenReturn(List.of(
+                new MetarReportClientVm(
+                        "VVTS", 10.818, 106.652, 15.0, 18.0)));
+
+        ForesightTimelineVm windyTimeline = foresightService.predict(400, 5, List.of());
+        assertThat(windyTimeline.predictedConflicts()).hasSize(1);
+        assertThat(windyTimeline.predictedConflicts().getFirst().timeToConflictSec()).isBetween(200, 300);
+        assertThat(windyTimeline.predictedConflicts().getFirst().minSeparationM()).isBetween(215, 225);
+    }
+
+    @Test
+    @DisplayName("ForesightService - Auto-ATC resolves multiple independent urgent conflict pairs in a single tick")
+    void foresightService_autoResolveMultiPairSingleTick_resolvesBothPairsConcurrently() {
+        FlightClientVm p1a = new FlightClientVm(
+                "flt-mp-1a", "FL-MP-1A", "drn-mp-1a", "hub-1", "hub-2",
+                "active", 100.0, 140.0,
+                new GeoJsonRouteVm("LineString", List.of(
+                        List.of(106.7000, 10.7700, 100.0),
+                        List.of(106.7200, 10.7700, 100.0))));
+        FlightClientVm p1b = new FlightClientVm(
+                "flt-mp-1b", "FL-MP-1B", "drn-mp-1b", "hub-3", "hub-4",
+                "active", 100.0, 140.0,
+                new GeoJsonRouteVm("LineString", List.of(
+                        List.of(106.7040, 10.7660, 100.0),
+                        List.of(106.7040, 10.7860, 100.0))));
+        FlightClientVm p2a = new FlightClientVm(
+                "flt-mp-2a", "FL-MP-2A", "drn-mp-2a", "hub-1", "hub-2",
+                "active", 100.0, 140.0,
+                new GeoJsonRouteVm("LineString", List.of(
+                        List.of(106.7500, 10.8200, 100.0),
+                        List.of(106.7700, 10.8200, 100.0))));
+        FlightClientVm p2b = new FlightClientVm(
+                "flt-mp-2b", "FL-MP-2B", "drn-mp-2b", "hub-3", "hub-4",
+                "active", 100.0, 140.0,
+                new GeoJsonRouteVm("LineString", List.of(
+                        List.of(106.7540, 10.8160, 100.0),
+                        List.of(106.7540, 10.8360, 100.0))));
+
+        when(interopClient.getFlights("active", null)).thenReturn(List.of(p1a, p1b, p2a, p2b));
+        when(interopClient.getFlights("diverted", null)).thenReturn(List.of());
+        when(interopClient.getFlightById("flt-mp-1a")).thenReturn(Optional.of(p1a));
+        when(interopClient.getFlightById("flt-mp-2a")).thenReturn(Optional.of(p2a));
+        when(interopClient.getActiveTelemetry()).thenReturn(List.of(
+                new TelemetryClientVm("flt-mp-1a", "drn-mp-1a", 10.7700, 106.7000, 100.0, 15.0, 90.0, 0.0),
+                new TelemetryClientVm("flt-mp-1b", "drn-mp-1b", 10.7660, 106.7040, 100.0, 15.0, 0.0, 0.0),
+                new TelemetryClientVm("flt-mp-2a", "drn-mp-2a", 10.8200, 106.7500, 100.0, 15.0, 90.0, 0.0),
+                new TelemetryClientVm("flt-mp-2b", "drn-mp-2b", 10.8160, 106.7540, 100.0, 15.0, 0.0, 0.0)));
+        when(interopClient.getAdsbAircraft()).thenReturn(List.of());
+        when(interopClient.sendDroneCommand(
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyInt(),
+                org.mockito.ArgumentMatchers.anyMap())).thenReturn(true);
+
+        ForesightTimelineVm beforeTick = foresightService.predict(300, 10, List.of());
+        assertThat(beforeTick.predictedConflicts()).hasSize(2);
+
+        foresightService.evaluateAutoDeconflictionTick();
+
+        org.mockito.Mockito.verify(interopClient, org.mockito.Mockito.times(2)).sendDroneCommand(
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.eq(1),
+                org.mockito.ArgumentMatchers.anyMap());
+
+        ForesightTimelineVm afterTick = foresightService.predict(300, 10, List.of());
+        assertThat(afterTick.predictedConflicts()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("ForesightService - applyResolution extracts partnerFlightId from conflictId and passes real strategy")
+    void foresightService_applyResolution_passesPartnerFlightIdAndRealStrategyToConflictBridge() {
+        FlightClientVm f1 = new FlightClientVm(
+                "flt-br-1", "FL-BR-1", "drn-br-1", "hub-1", "hub-2",
+                "active", 100.0, 120.0,
+                new GeoJsonRouteVm("LineString", List.of(
+                        List.of(106.7000, 10.7700, 100.0),
+                        List.of(106.7200, 10.7700, 100.0))));
+        FlightClientVm f2 = new FlightClientVm(
+                "flt-br-2", "FL-BR-2", "drn-br-2", "hub-3", "hub-4",
+                "active", 100.0, 120.0,
+                new GeoJsonRouteVm("LineString", List.of(
+                        List.of(106.7040, 10.7660, 100.0),
+                        List.of(106.7040, 10.7860, 100.0))));
+
+        when(interopClient.getFlightById("flt-br-1")).thenReturn(Optional.of(f1));
+        when(interopClient.getLatestTelemetryByFlight("flt-br-1")).thenReturn(Optional.of(
+                new TelemetryClientVm("flt-br-1", "drn-br-1", 10.7700, 106.7000, 100.0, 15.0, 90.0, 0.0)));
+        when(interopClient.sendDroneCommand(
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyInt(),
+                org.mockito.ArgumentMatchers.anyMap())).thenReturn(true);
+        when(interopClient.getFlights("active", null)).thenReturn(List.of(f1, f2));
+        when(interopClient.getFlights("diverted", null)).thenReturn(List.of());
+        when(interopClient.getAdsbAircraft()).thenReturn(List.of());
+
+        foresightService.applyResolution(new ForesightApplyPostVm(
+                new ResolutionManeuverVm("flight:flt-br-1", "altitude", null, 30.0, null),
+                "pc-flight:flt-br-1::flight:flt-br-2", 300, 10));
+
+        org.mockito.Mockito.verify(interopClient).resolveConflictsForFlight(
+                org.mockito.ArgumentMatchers.eq("flt-br-1"),
+                org.mockito.ArgumentMatchers.eq("flt-br-2"),
+                org.mockito.ArgumentMatchers.eq("altitude_change"),
+                org.mockito.ArgumentMatchers.anyMap());
+    }
+
+    @Test
+    @DisplayName("IntelligenceInteropClientServiceImpl - filters pairwise matching partner and marks appliedBy=foresight_4d")
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    void interopClient_resolveConflictsForFlight_filtersPairwiseAndPartnerAndSetsForesightAppliedBy() {
+        var restClient = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.class);
+        var getUriSpec = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.RequestHeadersUriSpec.class);
+        var getHdrSpec = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.RequestHeadersSpec.class);
+        var getResp = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.ResponseSpec.class);
+        var postUriSpec = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.RequestBodyUriSpec.class);
+        var postSpec = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.RequestBodySpec.class);
+        var postResp = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.ResponseSpec.class);
+
+        var urlCfg = new com.utm.intelligence.config.ServiceUrlConfig();
+
+        var matchConflict = new com.utm.intelligence.viewmodel.client.ConflictClientVm(
+                "c-pair-target", "loss_of_separation", "critical", "DETECTED", "flt-1", "flt-2", null);
+        var otherPairConflict = new com.utm.intelligence.viewmodel.client.ConflictClientVm(
+                "c-pair-other", "loss_of_separation", "high", "DETECTED", "flt-1", "flt-3", null);
+        var singleFlightConflict = new com.utm.intelligence.viewmodel.client.ConflictClientVm(
+                "c-airspace", "airspace_breach", "high", "DETECTED", "flt-1", null, null);
+
+        org.mockito.Mockito.doReturn(getUriSpec).when(restClient).get();
+        org.mockito.Mockito.doReturn(getHdrSpec).when(getUriSpec).uri(org.mockito.ArgumentMatchers.anyString());
+        org.mockito.Mockito.doReturn(getResp).when(getHdrSpec).retrieve();
+        when(getResp.body(org.mockito.ArgumentMatchers.<org.springframework.core.ParameterizedTypeReference<List<com.utm.intelligence.viewmodel.client.ConflictClientVm>>>any()))
+                .thenReturn(List.of(matchConflict, otherPairConflict, singleFlightConflict));
+
+        org.mockito.Mockito.doReturn(postUriSpec).when(restClient).post();
+        org.mockito.Mockito.doReturn(postSpec).when(postUriSpec)
+                .uri(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString());
+        org.mockito.Mockito.doReturn(postSpec).when(postSpec).headers(org.mockito.ArgumentMatchers.any());
+        org.mockito.Mockito.doReturn(postSpec).when(postSpec).contentType(org.mockito.ArgumentMatchers.any());
+        org.mockito.Mockito.doReturn(postSpec).when(postSpec).body(org.mockito.ArgumentMatchers.any(Object.class));
+        org.mockito.Mockito.doReturn(postResp).when(postSpec).retrieve();
+        org.mockito.Mockito.doReturn(org.springframework.http.ResponseEntity.ok().build()).when(postResp).toBodilessEntity();
+
+        var impl = new com.utm.intelligence.service.client.IntelligenceInteropClientServiceImpl(restClient, urlCfg);
+        impl.resolveConflictsForFlight("flt-1", "flt-2", "hold", Map.of("durationSeconds", 15));
+
+        org.mockito.Mockito.verify(postUriSpec, org.mockito.Mockito.times(1))
+                .uri("http://conflict:8092/conflict/api/v1/conflicts/{id}/resolve", "c-pair-target");
+        org.mockito.Mockito.verify(postUriSpec, org.mockito.Mockito.never())
+                .uri("http://conflict:8092/conflict/api/v1/conflicts/{id}/resolve", "c-pair-other");
+        org.mockito.Mockito.verify(postUriSpec, org.mockito.Mockito.never())
+                .uri("http://conflict:8092/conflict/api/v1/conflicts/{id}/resolve", "c-airspace");
+
+        org.mockito.ArgumentCaptor<Map> bodyCaptor = org.mockito.ArgumentCaptor.forClass(Map.class);
+        org.mockito.Mockito.verify(postSpec).body(bodyCaptor.capture());
+        Map<?, ?> payload = bodyCaptor.getValue();
+        assertThat(payload.get("strategy")).isEqualTo("hold");
+        Map<?, ?> actions = (Map<?, ?>) payload.get("actions");
+        assertThat(actions.get("appliedBy")).isEqualTo("foresight_4d");
+        assertThat(actions.get("appliedForesightStrategy")).isEqualTo("hold");
     }
 }

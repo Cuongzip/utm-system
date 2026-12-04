@@ -32,6 +32,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
@@ -94,7 +95,7 @@ public class ResponseExecutorServiceImpl implements ResponseExecutorService {
             return new ValidationResult(false, "Action is null", ResponseAction.LAND);
         }
 
-        double battery = extractBatteryLevel(incident.getDetectionData());
+        double battery = extractBatteryLevel(incident);
 
         return switch (action) {
             case RTH -> {
@@ -171,9 +172,14 @@ public class ResponseExecutorServiceImpl implements ResponseExecutorService {
 
         if (!validation.safe()) {
             log.warn("Action {} not safe: {}. Evaluating fallback.", action, validation.reason());
-            double currentBattery = extractBatteryLevel(incident.getDetectionData());
-            ResponseAction ultimateSafeAction = currentBattery <= 5.0 ? ResponseAction.LAND : ResponseAction.HOVER;
-            if (fallbackAction != null && fallbackAction != ResponseAction.NONE) {
+            ResponseAction ultimateSafeAction = validation.recommendedAction() != null
+                    ? validation.recommendedAction()
+                    : ResponseAction.LAND;
+            boolean insufficientBattery = validation.reason() != null
+                    && validation.reason().toLowerCase(Locale.ROOT).contains("insufficient battery");
+            if (insufficientBattery && ultimateSafeAction == ResponseAction.LAND) {
+                actionToExecute = ResponseAction.LAND;
+            } else if (fallbackAction != null && fallbackAction != ResponseAction.NONE) {
                 ValidationResult fallbackVal = validateAction(incident, fallbackAction);
                 actionToExecute = fallbackVal.safe() ? fallbackAction : ultimateSafeAction;
             } else {
@@ -262,20 +268,34 @@ public class ResponseExecutorServiceImpl implements ResponseExecutorService {
         }
     }
 
-    private double extractBatteryLevel(Map<String, Object> detectionData) {
-        if (detectionData == null) {
-            return 50.0;
-        }
-        for (String key : List.of("batteryPercentage", "batteryPercent", "batteryLevel", "batteryPct")) {
-            Object value = detectionData.get(key);
-            if (value instanceof Number num) {
-                return num.doubleValue();
-            }
-            if (value instanceof String str) {
-                try {
-                    return Double.parseDouble(str.trim());
-                } catch (NumberFormatException ignored) {
+    private double extractBatteryLevel(EmergencyIncident incident) {
+        Map<String, Object> detectionData = incident != null ? incident.getDetectionData() : null;
+        if (detectionData != null) {
+            for (String key : List.of("batteryPercentage", "batteryPercent", "batteryLevel", "batteryPct")) {
+                Object value = detectionData.get(key);
+                if (value instanceof Number num) {
+                    return num.doubleValue();
                 }
+                if (value instanceof String str) {
+                    try {
+                        return Double.parseDouble(str.trim());
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+            }
+        }
+        if (telemetryClient != null
+                && incident != null
+                && incident.getDroneId() != null
+                && !incident.getDroneId().isBlank()) {
+            try {
+                Optional<TelemetryStreamVm> latest = telemetryClient.getLatestByDroneId(incident.getDroneId());
+                if (latest.isPresent() && latest.get().batteryPercentage() != null) {
+                    return latest.get().batteryPercentage();
+                }
+            } catch (Exception ex) {
+                log.debug("Could not fetch telemetry battery for drone {}: {}",
+                        incident.getDroneId(), ex.getMessage());
             }
         }
         return 50.0;
@@ -318,10 +338,11 @@ public class ResponseExecutorServiceImpl implements ResponseExecutorService {
             });
         } else if (action == ResponseAction.DESCEND) {
             double currentAlt = incident.getAltitude() != null ? incident.getAltitude() : 50.0;
-            params.put("targetAltitude", Math.max(15.0, currentAlt - 30.0));
+            double targetAlt = currentAlt >= 45.0 ? currentAlt - 30.0 : Math.max(5.0, currentAlt - 5.0);
+            params.put("targetAltitude", Math.min(currentAlt, targetAlt));
         } else if (action == ResponseAction.CLIMB) {
             double currentAlt = incident.getAltitude() != null ? incident.getAltitude() : 50.0;
-            params.put("targetAltitude", Math.min(120.0, currentAlt + 30.0));
+            params.put("targetAltitude", Math.max(currentAlt, Math.min(120.0, currentAlt + 30.0)));
         }
         return params;
     }

@@ -3,28 +3,31 @@ package com.utm.intelligence.service.client;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.utm.commonlibrary.service.SystemTokenService;
 import com.utm.intelligence.config.ServiceUrlConfig;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.AdsbAircraftClientVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.AdsbResponseClientVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.AirspaceCheckPathClientVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.AlertClientVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.ConflictClientVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.DemoFlightLaunchSpec;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.DroneClientVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.DroneListClientVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.EmergencyIncidentClientVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.EmergencyPageClientVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.FlightClientVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.FlightListClientVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.HubClientVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.HubListClientVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.LaunchedDemoFlightVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.NotamItemClientVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.NotamResponseClientVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.RoutePointVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.SimulationSessionClientVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.SimulationSessionListClientVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.TelemetryClientVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.WeatherGoNoGoClientVm;
+import com.utm.intelligence.viewmodel.client.AdsbAircraftClientVm;
+import com.utm.intelligence.viewmodel.client.AdsbResponseClientVm;
+import com.utm.intelligence.viewmodel.client.AirspaceCheckPathClientVm;
+import com.utm.intelligence.viewmodel.client.AirspaceZoneClientVm;
+import com.utm.intelligence.viewmodel.client.AirspaceZoneListClientVm;
+import com.utm.intelligence.viewmodel.client.AlertClientVm;
+import com.utm.intelligence.viewmodel.client.ConflictClientVm;
+import com.utm.intelligence.viewmodel.client.DemoFlightLaunchSpec;
+import com.utm.intelligence.viewmodel.client.DroneClientVm;
+import com.utm.intelligence.viewmodel.client.DroneListClientVm;
+import com.utm.intelligence.viewmodel.client.EmergencyIncidentClientVm;
+import com.utm.intelligence.viewmodel.client.EmergencyPageClientVm;
+import com.utm.intelligence.viewmodel.client.FlightClientVm;
+import com.utm.intelligence.viewmodel.client.FlightListClientVm;
+import com.utm.intelligence.viewmodel.client.HubClientVm;
+import com.utm.intelligence.viewmodel.client.HubListClientVm;
+import com.utm.intelligence.viewmodel.client.LaunchedDemoFlightVm;
+import com.utm.intelligence.viewmodel.client.MetarReportClientVm;
+import com.utm.intelligence.viewmodel.client.NotamItemClientVm;
+import com.utm.intelligence.viewmodel.client.NotamResponseClientVm;
+import com.utm.intelligence.viewmodel.client.RoutePointVm;
+import com.utm.intelligence.viewmodel.client.SimulationSessionClientVm;
+import com.utm.intelligence.viewmodel.client.SimulationSessionListClientVm;
+import com.utm.intelligence.viewmodel.client.TelemetryClientVm;
+import com.utm.intelligence.viewmodel.client.WeatherGoNoGoClientVm;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -53,11 +56,15 @@ import java.util.function.Consumer;
 public class IntelligenceInteropClientServiceImpl implements IntelligenceInteropClientService {
 
     private static final String DEFAULT_DEMO_OWNER_ID = "f110bb18-c585-459d-adc2-d3f023c93aa3";
+    private static final long AIRSPACE_ZONES_CACHE_TTL_MS = 30_000L;
+    private static final long METAR_CACHE_TTL_MS = 60_000L;
 
     private final RestClient restClient;
     private final ServiceUrlConfig serviceUrlConfig;
     private final ObjectProvider<SystemTokenService> systemTokenServiceProvider;
     private final ObjectMapper objectMapper;
+    private volatile CachedList<AirspaceZoneClientVm> cachedAirspaceZones;
+    private volatile CachedList<MetarReportClientVm> cachedMetarReports;
 
     public IntelligenceInteropClientServiceImpl(RestClient restClient, ServiceUrlConfig serviceUrlConfig) {
         this(restClient, serviceUrlConfig, null, new ObjectMapper());
@@ -264,6 +271,51 @@ public class IntelligenceInteropClientServiceImpl implements IntelligenceInterop
     }
 
     @Override
+    public List<AirspaceZoneClientVm> getActiveAirspaceZones() {
+        long nowMs = System.currentTimeMillis();
+        CachedList<AirspaceZoneClientVm> snapshot = cachedAirspaceZones;
+        if (snapshot != null && nowMs - snapshot.fetchedAtMs() < AIRSPACE_ZONES_CACHE_TTL_MS) {
+            return snapshot.items();
+        }
+        try {
+            AirspaceZoneListClientVm res = restClient.get()
+                    .uri(serviceUrlConfig.getAirspaceUrl() + "/api/v1/airspace/zones?status=active&limit=100")
+                    .retrieve()
+                    .body(AirspaceZoneListClientVm.class);
+            List<AirspaceZoneClientVm> items = res != null && res.items() != null
+                    ? List.copyOf(res.items())
+                    : Collections.emptyList();
+            cachedAirspaceZones = new CachedList<>(items, System.currentTimeMillis());
+            return items;
+        } catch (Exception ex) {
+            log.debug("Failed to fetch active airspace zones in intelligence: {}", ex.getMessage());
+            return snapshot != null ? snapshot.items() : Collections.emptyList();
+        }
+    }
+
+    @Override
+    public List<MetarReportClientVm> getMetarReports() {
+        long nowMs = System.currentTimeMillis();
+        CachedList<MetarReportClientVm> snapshot = cachedMetarReports;
+        if (snapshot != null && nowMs - snapshot.fetchedAtMs() < METAR_CACHE_TTL_MS) {
+            return snapshot.items();
+        }
+        try {
+            List<MetarReportClientVm> res = restClient.get()
+                    .uri(serviceUrlConfig.getWeatherAisUrl() + "/api/v1/weather/metar")
+                    .retrieve()
+                    .body(new ParameterizedTypeReference<List<MetarReportClientVm>>() {
+                    });
+            List<MetarReportClientVm> items = res != null ? List.copyOf(res) : Collections.emptyList();
+            cachedMetarReports = new CachedList<>(items, System.currentTimeMillis());
+            return items;
+        } catch (Exception ex) {
+            log.debug("Failed to fetch METAR reports in intelligence: {}", ex.getMessage());
+            return snapshot != null ? snapshot.items() : Collections.emptyList();
+        }
+    }
+
+    @Override
     public List<ConflictClientVm> getActiveConflicts() {
         try {
             List<ConflictClientVm> res = restClient.get()
@@ -461,11 +513,21 @@ public class IntelligenceInteropClientServiceImpl implements IntelligenceInterop
 
     @Override
     public void resolveConflictsForFlight(String flightId, String strategy, Map<String, Object> actions) {
+        resolveConflictsForFlight(flightId, null, strategy, actions);
+    }
+
+    @Override
+    public void resolveConflictsForFlight(
+            String flightId,
+            String partnerFlightId,
+            String strategy,
+            Map<String, Object> actions) {
         if (flightId == null || flightId.isBlank()) {
             return;
         }
         try {
-            resolveConflictsForFlightFromList(flightId, strategy, actions, getActiveConflicts());
+            resolveConflictsForFlightFromList(
+                    flightId, partnerFlightId, strategy, actions, getActiveConflicts(), true, true);
         } catch (Exception ex) {
             log.debug("Failed to scan conflicts for flight {}: {}", flightId.trim(), ex.getMessage());
         }
@@ -473,37 +535,56 @@ public class IntelligenceInteropClientServiceImpl implements IntelligenceInterop
 
     private void resolveConflictsForFlightFromList(
             String flightId,
+            String partnerFlightId,
             String strategy,
             Map<String, Object> actions,
-            List<ConflictClientVm> activeConflicts) {
+            List<ConflictClientVm> activeConflicts,
+            boolean pairwiseOnly,
+            boolean markForesightApplied) {
         if (flightId == null || flightId.isBlank() || activeConflicts == null || activeConflicts.isEmpty()) {
             return;
         }
         String cleanFlightId = flightId.trim();
+        String cleanPartnerId = (partnerFlightId != null && !partnerFlightId.isBlank()) ? partnerFlightId.trim() : null;
         String resolvedStrategy = (strategy != null && !strategy.isBlank()) ? strategy.trim() : "auto_cleared";
         for (ConflictClientVm c : activeConflicts) {
-            if (c != null && c.id() != null
-                    && (cleanFlightId.equals(c.primaryFlightId())
-                            || cleanFlightId.equals(c.secondaryFlightId()))) {
-                Map<String, Object> body = new LinkedHashMap<>();
-                body.put("strategy", "auto_cleared");
-                Map<String, Object> actionMeta = new LinkedHashMap<>();
-                actionMeta.put("appliedForesightStrategy", resolvedStrategy);
-                if (actions != null) {
-                    actionMeta.putAll(actions);
-                }
-                body.put("actions", actionMeta);
-                try {
-                    restClient.post()
-                            .uri(serviceUrlConfig.getConflictUrl() + "/api/v1/conflicts/{id}/resolve", c.id())
-                            .headers(systemAuthHeaders())
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .body(body)
-                            .retrieve()
-                            .toBodilessEntity();
-                } catch (Exception inner) {
-                    log.debug("Could not resolve tactical conflict {}: {}", c.id(), inner.getMessage());
-                }
+            if (c == null || c.id() == null) {
+                continue;
+            }
+            if (pairwiseOnly && (c.secondaryFlightId() == null || c.secondaryFlightId().isBlank())) {
+                continue;
+            }
+            boolean matchesPrimary = cleanFlightId.equals(c.primaryFlightId())
+                    || cleanFlightId.equals(c.secondaryFlightId());
+            if (!matchesPrimary) {
+                continue;
+            }
+            if (cleanPartnerId != null
+                    && !cleanPartnerId.equals(c.primaryFlightId())
+                    && !cleanPartnerId.equals(c.secondaryFlightId())) {
+                continue;
+            }
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("strategy", resolvedStrategy);
+            Map<String, Object> actionMeta = new LinkedHashMap<>();
+            actionMeta.put("appliedForesightStrategy", resolvedStrategy);
+            if (markForesightApplied) {
+                actionMeta.put("appliedBy", "foresight_4d");
+            }
+            if (actions != null) {
+                actionMeta.putAll(actions);
+            }
+            body.put("actions", actionMeta);
+            try {
+                restClient.post()
+                        .uri(serviceUrlConfig.getConflictUrl() + "/api/v1/conflicts/{id}/resolve", c.id())
+                        .headers(systemAuthHeaders())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body(body)
+                        .retrieve()
+                        .toBodilessEntity();
+            } catch (Exception inner) {
+                log.debug("Could not resolve tactical conflict {}: {}", c.id(), inner.getMessage());
             }
         }
     }
@@ -567,7 +648,8 @@ public class IntelligenceInteropClientServiceImpl implements IntelligenceInterop
             List<ConflictClientVm> activeConflicts = getActiveConflicts();
             Map<String, Object> resetActions = Map.of("reason", "4D Foresight demo reset");
             for (String flightId : targetFlightIds) {
-                resolveConflictsForFlightFromList(flightId, "auto_cleared", resetActions, activeConflicts);
+                resolveConflictsForFlightFromList(
+                        flightId, null, "auto_cleared", resetActions, activeConflicts, false, false);
             }
         }
 
@@ -927,5 +1009,8 @@ public class IntelligenceInteropClientServiceImpl implements IntelligenceInterop
         } catch (Exception ex) {
             log.debug("Could not resolve demo emergency incidents: {}", ex.getMessage());
         }
+    }
+
+    private record CachedList<T>(List<T> items, long fetchedAtMs) {
     }
 }

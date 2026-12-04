@@ -428,6 +428,43 @@ class DecisionEngineServiceTest {
         }
 
         @Test
+        @DisplayName("confirmAction when rejected does not emit INCIDENT_CREATED Kafka state event")
+        void confirmAction_whenRejected_doesNotPublishIncidentCreatedStateEvent() {
+            com.utm.emergency.kafka.EmergencyEventPublisher publisher = org.mockito.Mockito.mock(
+                    com.utm.emergency.kafka.EmergencyEventPublisher.class);
+            DecisionEngineServiceImpl engineWithPublisher = new DecisionEngineServiceImpl(
+                    incidentRepo, protocolRepo, configRepo, configMapper, incidentMapper, protocolMapper,
+                    alertClient, messagingTemplate, responseExecutorService, null, publisher);
+            try {
+                engineWithPublisher.reloadProtocols();
+                EmergencyIncident incident = EmergencyIncident.builder()
+                        .id("inc-reject-event")
+                        .droneId("drone-209")
+                        .flightId("flight-209")
+                        .emergencyType(EmergencyType.BATTERY_LOW)
+                        .severity(EmergencySeverity.WARNING)
+                        .detectedAt(ZonedDateTime.now(ZoneOffset.UTC))
+                        .message("Battery low")
+                        .build();
+
+                when(incidentMapper.toVm(incident)).thenReturn(createSampleIncidentVm("inc-reject-event", "drone-209",
+                        "flight-209", EmergencyType.BATTERY_LOW, EmergencySeverity.WARNING, IncidentStatus.REJECTED));
+                when(protocolMapper.toVm(batteryLowProtocol)).thenReturn(createSampleProtocolVm(batteryLowProtocol));
+
+                engineWithPublisher.processEmergency(incident);
+                org.mockito.Mockito.clearInvocations(publisher);
+
+                engineWithPublisher.confirmAction("inc-reject-event", false, "pilot_mike");
+
+                assertThat(incident.getStatus()).isEqualTo(IncidentStatus.REJECTED);
+                verify(publisher, never()).publishStateEvent(
+                        eq(com.utm.commonlibrary.kafka.event.EmergencyStateEvent.INCIDENT_CREATED), any());
+            } finally {
+                engineWithPublisher.destroy();
+            }
+        }
+
+        @Test
         @DisplayName("confirmAction recovers pending confirmation from DB when in-memory queue was cleared after restart")
         void confirmAction_whenPendingInDbAfterRestart_executesResponse() {
             EmergencyIncident dbIncident = EmergencyIncident.builder()

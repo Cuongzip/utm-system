@@ -1,18 +1,20 @@
 package com.utm.intelligence.service.client;
 
-import com.utm.intelligence.viewmodel.IntelligenceDtos.AdsbAircraftClientVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.AirspaceCheckPathClientVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.ConflictClientVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.DemoFlightLaunchSpec;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.DroneClientVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.EmergencyIncidentClientVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.FlightClientVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.HubClientVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.LaunchedDemoFlightVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.NotamItemClientVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.RoutePointVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.TelemetryClientVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.WeatherGoNoGoClientVm;
+import com.utm.intelligence.viewmodel.client.AdsbAircraftClientVm;
+import com.utm.intelligence.viewmodel.client.AirspaceCheckPathClientVm;
+import com.utm.intelligence.viewmodel.client.AirspaceZoneClientVm;
+import com.utm.intelligence.viewmodel.client.ConflictClientVm;
+import com.utm.intelligence.viewmodel.client.DemoFlightLaunchSpec;
+import com.utm.intelligence.viewmodel.client.DroneClientVm;
+import com.utm.intelligence.viewmodel.client.EmergencyIncidentClientVm;
+import com.utm.intelligence.viewmodel.client.FlightClientVm;
+import com.utm.intelligence.viewmodel.client.HubClientVm;
+import com.utm.intelligence.viewmodel.client.LaunchedDemoFlightVm;
+import com.utm.intelligence.viewmodel.client.MetarReportClientVm;
+import com.utm.intelligence.viewmodel.client.NotamItemClientVm;
+import com.utm.intelligence.viewmodel.client.RoutePointVm;
+import com.utm.intelligence.viewmodel.client.TelemetryClientVm;
+import com.utm.intelligence.viewmodel.client.WeatherGoNoGoClientVm;
 
 import java.util.Collection;
 import java.util.Collections;
@@ -46,6 +48,14 @@ public interface IntelligenceInteropClientService {
 
     Optional<AirspaceCheckPathClientVm> checkAirspacePath(List<RoutePointVm> points);
 
+    default List<AirspaceZoneClientVm> getActiveAirspaceZones() {
+        return Collections.emptyList();
+    }
+
+    default List<MetarReportClientVm> getMetarReports() {
+        return Collections.emptyList();
+    }
+
     List<ConflictClientVm> getActiveConflicts();
 
     List<EmergencyIncidentClientVm> getEmergencyIncidents(boolean activeOnly);
@@ -66,6 +76,14 @@ public interface IntelligenceInteropClientService {
     }
 
     default void resolveConflictsForFlight(String flightId, String strategy, Map<String, Object> actions) {
+        resolveConflictsForFlight(flightId, null, strategy, actions);
+    }
+
+    default void resolveConflictsForFlight(
+            String flightId,
+            String partnerFlightId,
+            String strategy,
+            Map<String, Object> actions) {
     }
 
     default void cleanupDemoScenario(

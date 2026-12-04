@@ -490,4 +490,127 @@ class FlightConformanceServiceImplTest {
                 eq(testFlight), eq(testConformance), eq(acasShiftedTelemetry), anyString(),
                 eq("geofence_violation"), eq("VERTICAL_ALTITUDE_BREACH"));
     }
+
+    @Test
+    @DisplayName("evaluateFlightConformance - enforces minimum safe altitude floor even when SET_ALTITUDE override commands 10m")
+    void evaluateFlightConformance_whenAltitudeDropsBelowMinSafeFloorDespiteOverride_escalatesToContingentAndEmergency() {
+        testConformance.setLastTelemetryTime(ZonedDateTime.now().minusSeconds(60));
+        TelemetryBriefVm lowAltTelemetry = new TelemetryBriefVm(
+                10.7769, 106.7009, 10.0, 15.0, 45.0, 85.0, ZonedDateTime.now()
+        );
+
+        when(flightRepository.findById(FLIGHT_ID)).thenReturn(Optional.of(testFlight));
+        when(conformanceRepository.findByFlightId(FLIGHT_ID)).thenReturn(Optional.of(testConformance));
+        when(telemetryClientService.getLatestFlightTelemetry(FLIGHT_ID)).thenReturn(Optional.of(lowAltTelemetry));
+        when(conformanceRepository.save(testConformance)).thenReturn(testConformance);
+        when(conformanceMapper.toVm(testConformance)).thenReturn(testConformanceVm);
+
+        conformanceService.recordCommandedAltitudeOverride(FLIGHT_ID, 10.0);
+        conformanceService.evaluateFlightConformance(FLIGHT_ID);
+
+        assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONTINGENT);
+        verify(conflictClientService).reportConformanceConflict(
+                eq(testFlight), eq(testConformance), eq(lowAltTelemetry),
+                org.mockito.ArgumentMatchers.contains("minimum safe altitude"),
+                eq("geofence_violation"), eq("VERTICAL_ALTITUDE_BREACH"));
+        verify(emergencyClientService).reportIncident(
+                eq(testFlight), eq("geofence_breach"), eq("critical"),
+                anyString(), eq(lowAltTelemetry), any());
+    }
+
+    @Test
+    @DisplayName("evaluateFlightConformance - escalates pure vertical drift >35m to CONTINGENT and >50m to Emergency")
+    void evaluateFlightConformance_whenPureVerticalDropExceedsContingentThresholdWithoutOverride_escalatesToContingent() {
+        testConformance.setLastTelemetryTime(ZonedDateTime.now().minusSeconds(60));
+        TelemetryBriefVm droppedTelemetry = new TelemetryBriefVm(
+                10.7769, 106.7009, 60.0, 15.0, 45.0, 85.0, ZonedDateTime.now()
+        );
+        TelemetryBriefVm severeDropTelemetry = new TelemetryBriefVm(
+                10.7769, 106.7009, 45.0, 15.0, 45.0, 85.0, ZonedDateTime.now().plusSeconds(60)
+        );
+
+        when(flightRepository.findById(FLIGHT_ID)).thenReturn(Optional.of(testFlight));
+        when(conformanceRepository.findByFlightId(FLIGHT_ID)).thenReturn(Optional.of(testConformance));
+        when(telemetryClientService.getLatestFlightTelemetry(FLIGHT_ID))
+                .thenReturn(Optional.of(droppedTelemetry))
+                .thenReturn(Optional.of(severeDropTelemetry));
+        when(conformanceRepository.save(testConformance)).thenReturn(testConformance);
+        when(conformanceMapper.toVm(testConformance)).thenReturn(testConformanceVm);
+
+        conformanceService.evaluateFlightConformance(FLIGHT_ID);
+
+        assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONTINGENT);
+        verify(conflictClientService).reportConformanceConflict(
+                eq(testFlight), eq(testConformance), eq(droppedTelemetry), anyString(),
+                eq("geofence_violation"), eq("VERTICAL_ALTITUDE_BREACH"));
+        verify(emergencyClientService, never()).reportIncident(any(), anyString(), anyString(), anyString(), any(), any());
+
+        conformanceService.evaluateFlightConformance(FLIGHT_ID);
+
+        assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONTINGENT);
+        verify(emergencyClientService).reportIncident(
+                eq(testFlight), eq("geofence_breach"), eq("critical"),
+                anyString(), eq(severeDropTelemetry), any());
+    }
+
+    @Test
+    @DisplayName("evaluateFlightConformance - allows tactical SET_ALTITUDE within [25m, maxAltitudeM] and blocks above maxAltitudeM")
+    void evaluateFlightConformance_whenTacticalAltitudeWithinSafeBoundsVsExceedsMaxAltitude_enforcesCeiling() {
+        testFlight.setMaxAltitudeM(110.0);
+        testConformance.setLastTelemetryTime(ZonedDateTime.now().minusSeconds(60));
+        TelemetryBriefVm safeTacticalTelemetry = new TelemetryBriefVm(
+                10.7769, 106.7009, 50.0, 15.0, 45.0, 85.0, ZonedDateTime.now()
+        );
+        TelemetryBriefVm ceilingBreachTelemetry = new TelemetryBriefVm(
+                10.7769, 106.7009, 130.0, 15.0, 45.0, 85.0, ZonedDateTime.now().plusSeconds(10)
+        );
+
+        when(flightRepository.findById(FLIGHT_ID)).thenReturn(Optional.of(testFlight));
+        when(conformanceRepository.findByFlightId(FLIGHT_ID)).thenReturn(Optional.of(testConformance));
+        when(telemetryClientService.getLatestFlightTelemetry(FLIGHT_ID))
+                .thenReturn(Optional.of(safeTacticalTelemetry))
+                .thenReturn(Optional.of(ceilingBreachTelemetry));
+        when(conformanceRepository.save(testConformance)).thenReturn(testConformance);
+        when(conformanceMapper.toVm(testConformance)).thenReturn(testConformanceVm);
+
+        conformanceService.recordCommandedAltitudeOverride(FLIGHT_ID, 50.0);
+        conformanceService.evaluateFlightConformance(FLIGHT_ID);
+        assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONFORMANT);
+        verify(conflictClientService, never()).reportConformanceConflict(any(), any(), any(), anyString(), any(), any());
+
+        conformanceService.recordCommandedAltitudeOverride(FLIGHT_ID, 130.0);
+        conformanceService.evaluateFlightConformance(FLIGHT_ID);
+        assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONTINGENT);
+        verify(conflictClientService).reportConformanceConflict(
+                eq(testFlight), eq(testConformance), eq(ceilingBreachTelemetry), anyString(),
+                eq("geofence_violation"), eq("VERTICAL_ALTITUDE_BREACH"));
+        verify(emergencyClientService, never()).reportIncident(any(), anyString(), anyString(), anyString(), any(), any());
+    }
+
+    @Test
+    @DisplayName("evaluateFlightConformance - reports new corridor conflict even when flight is already NON_CONFORMING due to low battery")
+    void evaluateFlightConformance_whenAlreadyNonConformingFromLowBatteryAndDeviates_stillReportsNewConflict() {
+        TelemetryBriefVm lowBatteryOnRoute = new TelemetryBriefVm(
+                10.7769, 106.7009, 100.0, 15.0, 45.0, 18.0, ZonedDateTime.now()
+        );
+        TelemetryBriefVm lowBatteryDeviated = new TelemetryBriefVm(
+                10.7790, 106.7040, 100.0, 15.0, 45.0, 18.0, ZonedDateTime.now().plusSeconds(10)
+        );
+
+        when(flightRepository.findById(FLIGHT_ID)).thenReturn(Optional.of(testFlight));
+        when(conformanceRepository.findByFlightId(FLIGHT_ID)).thenReturn(Optional.of(testConformance));
+        when(telemetryClientService.getLatestFlightTelemetry(FLIGHT_ID))
+                .thenReturn(Optional.of(lowBatteryOnRoute))
+                .thenReturn(Optional.of(lowBatteryDeviated));
+        when(conformanceRepository.save(testConformance)).thenReturn(testConformance);
+        when(conformanceMapper.toVm(testConformance)).thenReturn(testConformanceVm);
+
+        conformanceService.evaluateFlightConformance(FLIGHT_ID);
+        assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.NON_CONFORMING);
+
+        conformanceService.evaluateFlightConformance(FLIGHT_ID);
+        verify(conflictClientService).reportConformanceConflict(
+                eq(testFlight), eq(testConformance), eq(lowBatteryDeviated), anyString(),
+                eq("geofence_violation"), anyString());
+    }
 }

@@ -1,8 +1,8 @@
 package com.utm.intelligence.controller;
 
 import com.utm.intelligence.service.BriefingService;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.FlightAssessmentVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.FlightBriefingVm;
+import com.utm.intelligence.viewmodel.briefing.FlightAssessmentVm;
+import com.utm.intelligence.viewmodel.briefing.FlightBriefingVm;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;

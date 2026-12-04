@@ -28,6 +28,7 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
@@ -84,6 +85,12 @@ public class TelemetryEmergencyDetectorConsumer extends BaseCdcConsumer<String, 
 
     public void onTelemetryReceived(String key, TelemetryStreamVm telemetry) {
         if (telemetry == null || telemetry.droneId() == null || telemetry.droneId().isBlank()) {
+            return;
+        }
+        String mode = telemetry.flightMode() != null
+                ? telemetry.flightMode().trim().toUpperCase(Locale.ROOT)
+                : "";
+        if ("LANDED".equals(mode) || "IDLE".equals(mode) || "CHARGING".equals(mode)) {
             return;
         }
 
@@ -189,7 +196,7 @@ public class TelemetryEmergencyDetectorConsumer extends BaseCdcConsumer<String, 
                         buildSensorData(telemetry, "signalStrength", signal),
                         "EMERGENCY_SIGNAL_LOST",
                         Map.of("signal", Math.round(signal * 10.0) / 10.0));
-            } else if (signal < 50.0 && !isOnCooldown(droneId + ":SIGNAL_WEAK", sampleTime)) {
+            } else if (signal >= 20.0 && signal < 50.0 && !isOnCooldown(droneId + ":SIGNAL_WEAK", sampleTime)) {
                 reportIncidentSafely(droneId, telemetry, EmergencyType.SIGNAL_WEAK, EmergencySeverity.WARNING,
                         String.format("Weak C2 signal quality detected: %.1f%%", signal),
                         buildSensorData(telemetry, "signalStrength", signal),

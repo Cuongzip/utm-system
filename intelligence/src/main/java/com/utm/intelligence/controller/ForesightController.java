@@ -1,14 +1,14 @@
 package com.utm.intelligence.controller;
 
 import com.utm.intelligence.service.ForesightService;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.DemoStateVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.DirectorAdviceVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.ForesightAdvisePostVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.ForesightApplyPostVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.ForesightAutoConfigPostVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.ForesightAutoConfigVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.ForesightSimulatePostVm;
-import com.utm.intelligence.viewmodel.IntelligenceDtos.ForesightTimelineVm;
+import com.utm.intelligence.viewmodel.foresight.DemoStateVm;
+import com.utm.intelligence.viewmodel.foresight.DirectorAdviceVm;
+import com.utm.intelligence.viewmodel.foresight.ForesightAdvisePostVm;
+import com.utm.intelligence.viewmodel.foresight.ForesightApplyPostVm;
+import com.utm.intelligence.viewmodel.foresight.ForesightAutoConfigPostVm;
+import com.utm.intelligence.viewmodel.foresight.ForesightAutoConfigVm;
+import com.utm.intelligence.viewmodel.foresight.ForesightSimulatePostVm;
+import com.utm.intelligence.viewmodel.foresight.ForesightTimelineVm;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
