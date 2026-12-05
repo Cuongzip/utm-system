@@ -86,15 +86,21 @@ Khởi tạo và chạy phiên giả lập bay ảo từ một kế hoạch bay 
   }
   ```
 - **Logic xử lý cốt lõi**:
-  1. Validate `flightId` không rỗng.
-  2. Gọi `FlightClientService.getFlightDetail(flightId)` để lấy chi tiết chuyến bay và `droneId`.
-  3. Kiểm tra chặn trùng lặp: Nếu `droneId` hoặc `flightId` đã có phiên giả lập ở trạng thái `RUNNING` hoặc `PAUSED`, ném `DuplicatedException` (409 Conflict).
-  4. Trích xuất danh sách Waypoint từ `flight.plannedRoute()` (GeoJSON LineString) hoặc `flight.waypoints()`. Nếu số điểm < 2 hoặc tổng quãng đường < 10m, ném `BadRequestException` (400).
-  5. Tính toán heading ban đầu giữa Waypoint 0 và Waypoint 1 bằng công thức `calculateBearing`.
-  6. Lưu entity `SimulationSession` vào DB với trạng thái `RUNNING`, tọa độ và cao độ tại Waypoint 0.
-  7. Lấy JWT Token từ `SecurityContextHolder` (nếu có) để chuyển tiếp cho Telemetry service.
-  8. Khởi tạo `SimulationSessionRuntime` trong bộ nhớ và đăng ký scheduler ảo chạy định kỳ 1 giây/tick (`scheduler.scheduleAtFixedRate(1000ms)`).
+  1. Validate đầu vào (`flightId`, `missionId`, hoặc `droneId` + tối thiểu 2 waypoints).
+  2. Với nhánh `flightId`, gọi `FlightClientService.getFlightDetail(flightId)` để lấy chi tiết chuyến bay và `droneId`.
+  3. Kiểm tra chặn trùng lặp: Nếu `droneId` hoặc `flightId` đã có phiên giả lập ở trạng thái `RUNNING` hoặc `PAUSED`, ném `DuplicatedException` (409 Conflict - `SIMULATION_ALREADY_ACTIVE`).
+  4. Kiểm tra thiết bị phần cứng ngoài (External Hardware Guard - thực hiện cho cả 3 nhánh `flightId`, `missionId`, `waypoints`, **trước** bước tự động `startFlight` đối với chuyến `AUTHORIZED`): Nếu `ConnectivityClientService.hasActiveExternalConnection(droneId)` trả về `true` (`ONLINE`, có `socketId` thật từ MAVLink/WebSocket và `lastSeenAt <= 30s`) hoặc `TelemetryClientService` ghi nhận telemetry nguồn ngoài (`source != "simulation"`) trong 15 giây gần nhất, ném `DuplicatedException` (409 Conflict - `SIMULATION_BLOCKED_EXTERNAL_DEVICE`).
+  5. Trích xuất danh sách Waypoint từ `flight.plannedRoute()` (GeoJSON LineString) hoặc `flight.waypoints()`. Nếu số điểm < 2 hoặc tổng quãng đường < 10m, ném `BadRequestException` (400).
+  6. Nếu chuyến bay đang ở trạng thái `AUTHORIZED`, tự động gọi `startFlight(flightId)` để kích hoạt `ACTIVE`.
+  7. Tính toán heading ban đầu giữa Waypoint 0 và Waypoint 1 bằng công thức `calculateBearing`.
+  8. Lưu entity `SimulationSession` vào DB với trạng thái `RUNNING`, tọa độ và cao độ ban đầu.
+  9. Lấy JWT Token từ `SecurityContextHolder` (nếu có) để chuyển tiếp cho Telemetry service.
+  10. Khởi tạo `SimulationSessionRuntime` trong bộ nhớ và đăng ký scheduler ảo chạy định kỳ (`scheduler.scheduleAtFixedRate`).
 - **Phản hồi thành công**: `201 Created` - Model: `SimulationSessionVm`.
+- **Phản hồi lỗi**:
+  - `400 Bad Request`: Đầu vào không hợp lệ, quãng đường < 10m hoặc trạng thái chuyến bay không cho phép giả lập.
+  - `404 Not Found`: Không tìm thấy chuyến bay / nhiệm vụ.
+  - `409 Conflict`: Đã có phiên giả lập đang chạy (`SIMULATION_ALREADY_ACTIVE`) hoặc drone đang kết nối với thiết bị phần cứng bên ngoài (`SIMULATION_BLOCKED_EXTERNAL_DEVICE`).
 
 ---
 
@@ -356,8 +362,9 @@ Giả lập tắt nguồn phần cứng thiết bị và ngừng phát xung keep
 
 Runtime giả lập (`SimulationServiceImpl`) lắng nghe cả hai topic Kafka `utm.flight.events` (`FlightLifecycleConsumer`) và `utm.drone.commands` (`DroneCommandConsumer`), thực thi động lực học C2 và phản hồi chuỗi trạng thái ACK thực (`ACKNOWLEDGED` -> `EXECUTING` -> `COMPLETED` / `FAILED`) về `utm.drone.command.acks`:
 
-- **Tự động khởi chạy & dừng theo vòng đời chuyến bay (`utm.flight.events`)**:
-  - `FLIGHT_STARTED`: Tự động khởi tạo tối đa **một** phiên giả lập `RUNNING` cho mỗi `flightId` (đồng bộ khóa `flightBootstrapLocks` chống trùng lặp với lệnh `TAKEOFF` song song). Trước khi tự động khởi tạo, kiểm tra `TelemetryClientService.getLatestFlightTelemetry(flightId)`: nếu đã có telemetry phần cứng thực còn mới (`<= 12s`) với `source != "simulation"`, bỏ qua giả lập để bảo vệ dữ liệu Drone thật/MQTT/OEM.
+- **Tự động khởi chạy & dừng theo vòng đời chuyến bay (`utm.flight.events`) và nhường thiết bị ngoài**:
+  - `FLIGHT_STARTED`: Tự động khởi tạo tối đa **một** phiên giả lập `RUNNING` cho mỗi `flightId` (đồng bộ khóa `flightBootstrapLocks` chống trùng lặp với lệnh `TAKEOFF` song song). Trước khi tự động khởi tạo, kiểm tra đồng thời `ConnectivityClientService.hasActiveExternalConnection(droneId)` và telemetry gần nhất (`<= 15s`) với `source != "simulation"`: nếu phát hiện thiết bị ngoài (MAVLink/WebSocket), bỏ qua giả lập để bảo vệ dữ liệu Drone thật.
+  - **Tự động dừng giữa chừng khi thiết bị ngoài kết nối (`EXTERNAL_HARDWARE_TAKEOVER`)**: Định kỳ mỗi 5 giây trong `runSimulationTick`, nếu phiên `RUNNING` phát hiện thiết bị ngoài kết nối (`hasActiveExternalConnection` hoặc telemetry nguồn ngoài mới nhất `<= 15s`) cho cùng `droneId`/`flightId`, runtime tự chuyển phiên sang `STOPPED` và ghi sự kiện `EXTERNAL_HARDWARE_TAKEOVER` (`MEDIUM`) mà **không** gọi `abortFlight`, nhường quyền điều khiển chuyến bay hoàn toàn cho phần cứng ngoài.
   - `FLIGHT_COMPLETED`, `FLIGHT_CANCELLED`, `FLIGHT_EMERGENCY_LANDING`: Tự động hủy lịch phát tick và cập nhật phiên giả lập sang `COMPLETED` (`flightPhase = LANDED`) hoặc `STOPPED` mà không gọi ngược lại `flight` service.
   - Khi đua Kafka giữa `TAKEOFF` và `FLIGHT_STARTED` khiến `FlightClientService.startFlight` nhận lỗi 400 `INVALID_FLIGHT_STATE` (do `flight` service vừa chuyển sang `ACTIVE`), client ghi nhận không lỗi để tiếp tục gắn runtime và phát ACK `TAKEOFF`.
 - **Chế độ bay VTOL `TAKEOFF` & `LANDING` đồng nhất**: Khi phiên bắt đầu từ mặt đất (`alt <= 2.0m`), đảm bảo phân đoạn đầu leo thẳng đứng `4.0 m/s` với `flightMode = TAKEOFF`; ở phân đoạn hạ cánh thẳng đứng cuối cùng về bệ đáp đích (`alt <= 2.0m`), phát `flightMode = LANDING`.

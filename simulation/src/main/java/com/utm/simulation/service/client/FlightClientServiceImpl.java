@@ -2,12 +2,14 @@ package com.utm.simulation.service.client;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.utm.commonlibrary.config.CommonJacksonConfig;
 import com.utm.commonlibrary.exception.BadRequestException;
 import com.utm.commonlibrary.utils.ClientUrlUtils;
 import com.utm.simulation.config.ServiceUrlConfig;
 import com.utm.simulation.viewmodel.client.FlightDetailVm;
 import com.utm.simulation.viewmodel.client.WaypointVm;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
@@ -26,14 +28,17 @@ public class FlightClientServiceImpl implements FlightClientService {
     private final ObjectMapper objectMapper;
 
     public FlightClientServiceImpl(RestClient restClient, ServiceUrlConfig serviceUrlConfig) {
-        this(restClient, serviceUrlConfig, new ObjectMapper());
+        this(restClient, serviceUrlConfig, CommonJacksonConfig.SHARED_MAPPER);
     }
 
-    @org.springframework.beans.factory.annotation.Autowired
-    public FlightClientServiceImpl(RestClient restClient, ServiceUrlConfig serviceUrlConfig, ObjectMapper objectMapper) {
+    @Autowired
+    public FlightClientServiceImpl(
+            RestClient restClient,
+            ServiceUrlConfig serviceUrlConfig,
+            @Autowired(required = false) ObjectMapper objectMapper) {
         this.restClient = restClient;
         this.serviceUrlConfig = serviceUrlConfig;
-        this.objectMapper = objectMapper != null ? objectMapper : new ObjectMapper();
+        this.objectMapper = objectMapper != null ? objectMapper : CommonJacksonConfig.SHARED_MAPPER;
     }
 
     @Override
@@ -74,8 +79,8 @@ public class FlightClientServiceImpl implements FlightClientService {
             return detail.plannedRoute().coordinates().stream()
                     .filter(c -> c != null && c.size() >= 2)
                     .map(c -> new WaypointVm(
-                            c.get(1), // latitude
-                            c.get(0), // longitude
+                            c.get(1),
+                            c.get(0),
                             c.size() > 2 && c.get(2) != null ? c.get(2) : defaultAlt
                     ))
                     .toList();

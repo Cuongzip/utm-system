@@ -51,7 +51,7 @@ public class SimulationController {
                         @ApiResponse(responseCode = "201", description = "Simulation session created and started", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = SimulationSessionVm.class))),
                         @ApiResponse(responseCode = "400", description = "Invalid request payload or insufficient flight waypoints", content = @Content),
                         @ApiResponse(responseCode = "404", description = "Flight plan not found", content = @Content),
-                        @ApiResponse(responseCode = "409", description = "Drone or Flight already has an active simulation", content = @Content)
+                        @ApiResponse(responseCode = "409", description = "Drone or Flight already has an active simulation, or drone is connected to an external device", content = @Content)
         })
         public ResponseEntity<SimulationSessionVm> createSession(
                         @Valid @RequestBody SimulationSessionCreateVm createVm) {

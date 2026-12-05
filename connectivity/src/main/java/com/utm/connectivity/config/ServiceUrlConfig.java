@@ -8,14 +8,19 @@ import org.springframework.boot.context.properties.bind.ConstructorBinding;
 public record ServiceUrlConfig(
         String drone,
         String hub,
-        String telemetry
+        String telemetry,
+        String flight
 ) {
     @ConstructorBinding
     public ServiceUrlConfig {
     }
 
     public ServiceUrlConfig(String drone) {
-        this(drone, "http://hub:8084", "http://telemetry:8089");
+        this(drone, "http://hub:8084", "http://telemetry:8089", "http://flight:8086");
+    }
+
+    public ServiceUrlConfig(String drone, String hub, String telemetry) {
+        this(drone, hub, telemetry, "http://flight:8086");
     }
 
     public String getDroneUrl() {
@@ -28,5 +33,9 @@ public record ServiceUrlConfig(
 
     public String getTelemetryUrl() {
         return ClientUrlUtils.normalizeBaseUrl(telemetry, "http://telemetry:8089", "telemetry");
+    }
+
+    public String getFlightUrl() {
+        return ClientUrlUtils.normalizeBaseUrl(flight, "http://flight:8086", "flight");
     }
 }

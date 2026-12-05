@@ -923,6 +923,33 @@ class SimulationCommandReactionTest {
     }
 
     @Test
+    @DisplayName("real-hardware telemetry with fresh drone-level mavlink source skips simulation auto-bootstrap even without flight telemetry")
+    void handleFlightStartedAndTakeoff_whenFreshDroneTelemetryPresent_skipsAutoBootstrap() {
+        String flightId = "flt-px4-1";
+        String droneId = "drn-px4-1";
+        var ackPublisher = org.mockito.Mockito.mock(com.utm.simulation.kafka.SimulationCommandAckPublisher.class);
+        simulationService.setCommandAckPublisher(ackPublisher);
+
+        TelemetryLatestVm mavlinkDroneTelemetry = new TelemetryLatestVm(
+                droneId, null, 10.7769, 106.7009, 12.5, 0.0, 90.0, 99.0, ZonedDateTime.now(), "mavlink");
+        when(sessionRepository.existsByFlightIdAndStatusIn(eq(flightId), anyList())).thenReturn(false);
+        when(telemetryClientService.getLatestFlightTelemetry(flightId)).thenReturn(Optional.empty());
+        when(telemetryClientService.getLatestDroneTelemetry(droneId)).thenReturn(Optional.of(mavlinkDroneTelemetry));
+
+        FlightLifecycleEvent startedEvent = new FlightLifecycleEvent(
+                FlightLifecycleEvent.FLIGHT_STARTED, flightId, "FLT-PX4-01", null, null,
+                null, null, droneId, "hub-dep", "hub-arr", null, "active", null, null, null, ZonedDateTime.now());
+
+        simulationService.handleFlightStarted(startedEvent);
+        simulationService.handleDroneCommand(new DroneCommandEvent(
+                "cmd-px4-tkof", droneId, flightId, "TAKEOFF", 2, "{}", "PENDING", ZonedDateTime.now()));
+
+        verify(sessionRepository, org.mockito.Mockito.never()).saveAndFlush(any(SimulationSession.class));
+        verify(ackPublisher, org.mockito.Mockito.never())
+                .publishAck(anyString(), anyString(), anyString(), anyString(), eq("FAILED"), anyString());
+    }
+
+    @Test
     @DisplayName("handleDroneCommand RESUME after off-track GOTO intercepts planned leg orthogonally instead of backtracking to passed waypoint")
     void handleDroneCommand_gotoOffTrackPastIntermediateWaypointThenResume_interceptsCorridorOrthogonally() {
         String sessionId = "sim-ortho-resume";
@@ -1211,14 +1238,12 @@ class SimulationCommandReactionTest {
         simulationService.handleDroneCommand(new DroneCommandEvent(
                 "cmd-tkof-2ph", droneId, flightId, "TAKEOFF", 2, "{}", "PENDING", ZonedDateTime.now()));
 
-        // After 5 ticks (0m -> 20m vertical at 4 m/s), drone reaches 20m at pad
         for (int i = 0; i < 5; i++) {
             simulationService.stepSessionOnce(sessionId);
         }
         assertThat(entity.getCurrentAlt()).isCloseTo(20.0, org.assertj.core.data.Offset.offset(0.5));
         assertThat(entity.getCurrentLon()).isCloseTo(106.7000, org.assertj.core.data.Offset.offset(1e-4));
 
-        // Next 10 ticks: drone slant-climbs horizontally eastward while ascending toward TOC (100m)
         for (int i = 0; i < 10; i++) {
             simulationService.stepSessionOnce(sessionId);
         }

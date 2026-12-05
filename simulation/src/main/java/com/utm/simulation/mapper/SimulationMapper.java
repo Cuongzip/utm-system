@@ -6,8 +6,10 @@ import com.utm.simulation.model.enumeration.SimulationStatus;
 import com.utm.simulation.viewmodel.session.SimulationEventVm;
 import com.utm.simulation.viewmodel.session.SimulationSessionCreateVm;
 import com.utm.simulation.viewmodel.session.SimulationSessionVm;
+import org.mapstruct.Builder;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
+import org.mapstruct.MappingConstants;
 import org.mapstruct.Named;
 import org.mapstruct.ReportingPolicy;
 
@@ -15,9 +17,9 @@ import java.util.List;
 import java.util.Map;
 
 @Mapper(
-        componentModel = "spring",
+        componentModel = MappingConstants.ComponentModel.SPRING,
         unmappedTargetPolicy = ReportingPolicy.IGNORE,
-        builder = @org.mapstruct.Builder(disableBuilder = true)
+        builder = @Builder(disableBuilder = true)
 )
 public interface SimulationMapper {
 

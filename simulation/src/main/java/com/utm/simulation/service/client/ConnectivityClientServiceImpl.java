@@ -4,6 +4,7 @@ import com.utm.commonlibrary.constants.MessageCode;
 import com.utm.commonlibrary.exception.NotFoundException;
 import com.utm.commonlibrary.utils.ClientUrlUtils;
 import com.utm.simulation.config.ServiceUrlConfig;
+import com.utm.simulation.viewmodel.client.ConnectivityDeviceBriefVm;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.MediaType;
@@ -11,10 +12,15 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 
+import java.time.Duration;
+import java.time.ZonedDateTime;
+
 @Service
 @RequiredArgsConstructor
 @Slf4j
 public class ConnectivityClientServiceImpl implements ConnectivityClientService {
+
+    private static final long EXTERNAL_HEARTBEAT_STALE_SEC = 30L;
 
     private final RestClient restClient;
     private final ServiceUrlConfig serviceUrlConfig;
@@ -25,14 +31,12 @@ public class ConnectivityClientServiceImpl implements ConnectivityClientService 
             return false;
         }
 
-        if (serviceUrlConfig.connectivity() == null || serviceUrlConfig.connectivity().url() == null
-                || serviceUrlConfig.connectivity().url().isBlank()) {
+        String baseUrl = resolveBaseUrl();
+        if (baseUrl == null) {
             log.warn("Connectivity service URL is not configured");
             return false;
         }
 
-        String baseUrl = ClientUrlUtils.normalizeBaseUrl(serviceUrlConfig.connectivity().url(),
-                "http://connectivity:8094", "connectivity");
         String endpoint = baseUrl + "/api/v1/connectivity/devices/" + deviceId.trim() + "/heartbeat";
 
         try {
@@ -55,12 +59,10 @@ public class ConnectivityClientServiceImpl implements ConnectivityClientService 
 
     @Override
     public boolean disconnectDevice(String deviceId) {
-        if (deviceId == null || deviceId.isBlank() || serviceUrlConfig.connectivity() == null
-                || serviceUrlConfig.connectivity().url() == null || serviceUrlConfig.connectivity().url().isBlank()) {
+        String baseUrl = resolveBaseUrl();
+        if (deviceId == null || deviceId.isBlank() || baseUrl == null) {
             return false;
         }
-        String baseUrl = ClientUrlUtils.normalizeBaseUrl(serviceUrlConfig.connectivity().url(),
-                "http://connectivity:8094", "connectivity");
         String endpoint = baseUrl + "/api/v1/connectivity/devices/" + deviceId.trim() + "/disconnect";
         try {
             var response = restClient.post()
@@ -72,5 +74,44 @@ public class ConnectivityClientServiceImpl implements ConnectivityClientService 
             log.warn("Failed to mark device '{}' offline in connectivity service: {}", deviceId, ex.getMessage());
             return false;
         }
+    }
+
+    @Override
+    public boolean hasActiveExternalConnection(String droneId) {
+        String baseUrl = resolveBaseUrl();
+        if (droneId == null || droneId.isBlank() || baseUrl == null) {
+            return false;
+        }
+        String cleanDroneId = droneId.trim();
+        try {
+            ConnectivityDeviceBriefVm device = restClient.get()
+                    .uri(baseUrl + "/api/v1/connectivity/devices/{id}?enrich=false", cleanDroneId)
+                    .retrieve()
+                    .body(ConnectivityDeviceBriefVm.class);
+            if (device == null
+                    || "revoked".equalsIgnoreCase(device.registrationStatus())
+                    || !"online".equalsIgnoreCase(device.connectionStatus())
+                    || device.socketId() == null || device.socketId().isBlank()
+                    || device.lastSeenAt() == null) {
+                return false;
+            }
+            return Duration.between(device.lastSeenAt(), ZonedDateTime.now()).abs().toSeconds()
+                    <= EXTERNAL_HEARTBEAT_STALE_SEC;
+        } catch (HttpClientErrorException.NotFound ex) {
+            return false;
+        } catch (Exception ex) {
+            log.debug("Failed to check external connectivity for drone '{}': {}", cleanDroneId, ex.getMessage());
+            return false;
+        }
+    }
+
+    private String resolveBaseUrl() {
+        if (serviceUrlConfig.connectivity() == null
+                || serviceUrlConfig.connectivity().url() == null
+                || serviceUrlConfig.connectivity().url().isBlank()) {
+            return null;
+        }
+        return ClientUrlUtils.normalizeBaseUrl(
+                serviceUrlConfig.connectivity().url(), "http://connectivity:8094", "connectivity");
     }
 }

@@ -2,6 +2,7 @@ package com.utm.connectivity.service;
 
 import com.utm.commonlibrary.constants.MessageCode;
 import com.utm.commonlibrary.exception.NotFoundException;
+import com.utm.connectivity.mapper.DeviceCertificateMapper;
 import com.utm.connectivity.model.DeviceCertificate;
 import com.utm.connectivity.model.DeviceRegistration;
 import com.utm.connectivity.model.enumeration.DeviceRegistrationStatus;
@@ -11,8 +12,9 @@ import com.utm.connectivity.viewmodel.certificate.CaCertificateVm;
 import com.utm.connectivity.viewmodel.certificate.DeviceCertificateBundleVm;
 import com.utm.connectivity.viewmodel.certificate.DeviceCertificateVm;
 import jakarta.annotation.PostConstruct;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.mapstruct.factory.Mappers;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.bouncycastle.asn1.x500.X500Name;
 import org.bouncycastle.asn1.x509.BasicConstraints;
 import org.bouncycastle.asn1.x509.Extension;
@@ -39,7 +41,6 @@ import java.util.HexFormat;
 import java.util.List;
 
 @Service
-@RequiredArgsConstructor
 @Slf4j
 public class CertificateServiceImpl implements CertificateService {
 
@@ -50,6 +51,29 @@ public class CertificateServiceImpl implements CertificateService {
     private final DeviceRegistrationService deviceRegistrationService;
     private final DeviceRegistrationRepository deviceRegistrationRepository;
     private final DeviceCertificateRepository certificateRepository;
+    private final DeviceCertificateMapper certificateMapper;
+
+    public CertificateServiceImpl(
+            DeviceRegistrationService deviceRegistrationService,
+            DeviceRegistrationRepository deviceRegistrationRepository,
+            DeviceCertificateRepository certificateRepository) {
+        this(deviceRegistrationService, deviceRegistrationRepository, certificateRepository,
+                Mappers.getMapper(DeviceCertificateMapper.class));
+    }
+
+    @Autowired
+    public CertificateServiceImpl(
+            DeviceRegistrationService deviceRegistrationService,
+            DeviceRegistrationRepository deviceRegistrationRepository,
+            DeviceCertificateRepository certificateRepository,
+            @Autowired(required = false) DeviceCertificateMapper certificateMapper) {
+        this.deviceRegistrationService = deviceRegistrationService;
+        this.deviceRegistrationRepository = deviceRegistrationRepository;
+        this.certificateRepository = certificateRepository;
+        this.certificateMapper = certificateMapper != null
+                ? certificateMapper
+                : Mappers.getMapper(DeviceCertificateMapper.class);
+    }
 
     private volatile KeyPair caKeyPair;
     private volatile X509Certificate caCertificate;
@@ -146,14 +170,8 @@ public class CertificateServiceImpl implements CertificateService {
             String privateKeyPem = toPem(deviceKeys.getPrivate());
             String fingerprint = sha256Hex(x509.getEncoded());
 
-            DeviceCertificate entity = new DeviceCertificate();
-            entity.setDeviceRegistrationId(device.getId());
-            entity.setCertificatePem(certPem);
-            entity.setFingerprint(fingerprint);
-            entity.setCommonName(commonName);
-            entity.setSerialNumber(serialHex);
-            entity.setIssuedAt(now);
-            entity.setExpiresAt(expiresAt);
+            DeviceCertificate entity = certificateMapper.toEntity(
+                    device.getId(), certPem, fingerprint, commonName, serialHex, now, expiresAt);
             certificateRepository.saveAndFlush(entity);
 
             device.setCertificateFingerprint(fingerprint);
@@ -183,7 +201,7 @@ public class CertificateServiceImpl implements CertificateService {
         DeviceCertificate cert = certificateRepository
                 .findFirstByDeviceRegistrationIdAndRevokedAtIsNullOrderByIssuedAtDesc(device.getId())
                 .orElseThrow(() -> new NotFoundException(MessageCode.CERTIFICATE_NOT_FOUND, "deviceId", device.getId()));
-        return toVm(cert, device.getDeviceIdentifier());
+        return certificateMapper.toVm(cert, device.getDeviceIdentifier(), caCertificatePem);
     }
 
     @Override
@@ -201,30 +219,13 @@ public class CertificateServiceImpl implements CertificateService {
 
         device.setCertificateFingerprint(null);
         deviceRegistrationRepository.save(device);
-        return toVm(saved, device.getDeviceIdentifier());
+        return certificateMapper.toVm(saved, device.getDeviceIdentifier(), caCertificatePem);
     }
 
     private void ensureCaInitialized() {
         if (caCertificatePem == null) {
             initializeRootCa();
         }
-    }
-
-    private DeviceCertificateVm toVm(DeviceCertificate cert, String deviceIdentifier) {
-        return new DeviceCertificateVm(
-                cert.getId(),
-                cert.getDeviceRegistrationId(),
-                deviceIdentifier,
-                cert.getCertificatePem(),
-                caCertificatePem,
-                cert.getFingerprint(),
-                cert.getCommonName(),
-                cert.getSerialNumber(),
-                cert.getIssuedAt(),
-                cert.getExpiresAt(),
-                cert.getRevokedAt(),
-                cert.getRevocationReason()
-        );
     }
 
     private static String toPem(Object obj) throws Exception {

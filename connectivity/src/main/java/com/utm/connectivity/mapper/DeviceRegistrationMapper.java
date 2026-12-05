@@ -1,6 +1,7 @@
 package com.utm.connectivity.mapper;
 
 import com.utm.connectivity.model.DeviceRegistration;
+import com.utm.connectivity.model.enumeration.DeviceType;
 import com.utm.connectivity.viewmodel.client.DroneBriefVm;
 import com.utm.connectivity.viewmodel.device.DeviceRegistrationPostVm;
 import com.utm.connectivity.viewmodel.device.DeviceRegistrationVm;
@@ -8,8 +9,14 @@ import org.mapstruct.Builder;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 import org.mapstruct.MappingConstants;
+import org.mapstruct.MappingTarget;
 import org.mapstruct.Named;
+import org.mapstruct.NullValuePropertyMappingStrategy;
 import org.mapstruct.ReportingPolicy;
+
+import java.time.ZonedDateTime;
+import java.util.List;
+import java.util.Map;
 
 @Mapper(componentModel = MappingConstants.ComponentModel.SPRING, builder = @Builder(disableBuilder = true), unmappedTargetPolicy = ReportingPolicy.IGNORE)
 public interface DeviceRegistrationMapper {
@@ -49,8 +56,69 @@ public interface DeviceRegistrationMapper {
     @Mapping(target = "lastModifiedBy", ignore = true)
     DeviceRegistration toEntity(DeviceRegistrationPostVm postVm);
 
+    @Mapping(target = "id", ignore = true)
+    @Mapping(target = "deviceType", constant = "DRONE")
+    @Mapping(target = "droneId", source = "droneId")
+    @Mapping(target = "hubId", source = "hubId")
+    @Mapping(target = "deviceIdentifier", source = "deviceIdentifier")
+    @Mapping(target = "registrationStatus", constant = "ACTIVE")
+    @Mapping(target = "connectionStatus", constant = "ONLINE")
+    @Mapping(target = "telemetryMode", constant = "NORMAL")
+    @Mapping(target = "supportedProtocols", expression = "java(java.util.List.of(\"rest_api\"))")
+    @Mapping(target = "metadata", source = "metadata")
+    @Mapping(target = "lastSeenAt", source = "lastSeenAt")
+    @Mapping(target = "socketId", ignore = true)
+    @Mapping(target = "certificateFingerprint", ignore = true)
+    @Mapping(target = "telemetryModeReason", ignore = true)
+    @Mapping(target = "version", ignore = true)
+    @Mapping(target = "createdOn", ignore = true)
+    @Mapping(target = "createdBy", ignore = true)
+    @Mapping(target = "lastModifiedOn", ignore = true)
+    @Mapping(target = "lastModifiedBy", ignore = true)
+    DeviceRegistration toOemEntity(
+            String droneId,
+            String hubId,
+            String deviceIdentifier,
+            Map<String, Object> metadata,
+            ZonedDateTime lastSeenAt);
+
+    @Mapping(target = "id", ignore = true)
+    @Mapping(target = "deviceType", source = "effectiveType")
+    @Mapping(target = "droneId", source = "trimmedDroneId")
+    @Mapping(target = "hubId", source = "trimmedHubId")
+    @Mapping(target = "deviceIdentifier", source = "trimmedIdentifier")
+    @Mapping(target = "registrationStatus", constant = "ACTIVE")
+    @Mapping(target = "connectionStatus", constant = "OFFLINE")
+    @Mapping(target = "socketId", expression = "java(null)")
+    @Mapping(target = "certificateFingerprint", source = "postVm.certificateFingerprint", qualifiedByName = "trimBlankToNull")
+    @Mapping(target = "supportedProtocols", source = "postVm.supportedProtocols", qualifiedByName = "nonEmptyProtocols", nullValuePropertyMappingStrategy = NullValuePropertyMappingStrategy.IGNORE)
+    @Mapping(target = "metadata", source = "postVm.metadata", nullValuePropertyMappingStrategy = NullValuePropertyMappingStrategy.IGNORE)
+    @Mapping(target = "telemetryMode", expression = "java(target.getTelemetryMode() != null ? target.getTelemetryMode() : com.utm.connectivity.model.enumeration.TelemetryMode.NORMAL)")
+    @Mapping(target = "version", ignore = true)
+    @Mapping(target = "createdOn", ignore = true)
+    @Mapping(target = "createdBy", ignore = true)
+    @Mapping(target = "lastModifiedOn", ignore = true)
+    @Mapping(target = "lastModifiedBy", ignore = true)
+    void reactivateEntity(
+            @MappingTarget DeviceRegistration target,
+            DeviceRegistrationPostVm postVm,
+            DeviceType effectiveType,
+            String trimmedDroneId,
+            String trimmedHubId,
+            String trimmedIdentifier);
+
     @Named("trimString")
     default String trimString(String value) {
         return value != null ? value.trim() : null;
+    }
+
+    @Named("trimBlankToNull")
+    default String trimBlankToNull(String value) {
+        return value != null && !value.isBlank() ? value.trim() : null;
+    }
+
+    @Named("nonEmptyProtocols")
+    default List<String> nonEmptyProtocols(List<String> protocols) {
+        return protocols != null && !protocols.isEmpty() ? protocols : null;
     }
 }

@@ -108,10 +108,10 @@ services:
     image: drone:latest
     ports:
       - "8085:8085"
-    mem_limit: 320m
+    mem_limit: 384m
     environment:
       - SERVER_PORT=8085
-      - JAVA_TOOL_OPTIONS=-XX:+UseSerialGC -Xms32m -Xmx128m -XX:MaxMetaspaceSize=128m -XX:TieredStopAtLevel=1 -Xss512k -XX:ReservedCodeCacheSize=48m
+      - JAVA_TOOL_OPTIONS=-XX:+UseSerialGC -Xms32m -Xmx128m -XX:MaxMetaspaceSize=160m -XX:TieredStopAtLevel=1 -Xss512k -XX:ReservedCodeCacheSize=48m
       - SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE=3
       - SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE=1
       - POSTGRES_HOST=postgres
@@ -284,10 +284,10 @@ services:
     image: simulation:latest
     ports:
       - "8090:8090"
-    mem_limit: 320m
+    mem_limit: 384m
     environment:
       - SERVER_PORT=8090
-      - JAVA_TOOL_OPTIONS=-XX:+UseSerialGC -Xms32m -Xmx128m -XX:MaxMetaspaceSize=128m -XX:TieredStopAtLevel=1 -Xss512k -XX:ReservedCodeCacheSize=48m
+      - JAVA_TOOL_OPTIONS=-XX:+UseSerialGC -Xms32m -Xmx128m -XX:MaxMetaspaceSize=160m -XX:TieredStopAtLevel=1 -Xss512k -XX:ReservedCodeCacheSize=48m
       - SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE=3
       - SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE=1
       - POSTGRES_HOST=postgres
@@ -398,10 +398,11 @@ services:
     image: connectivity:latest
     ports:
       - "8094:8094"
-    mem_limit: 320m
+      - "${MAVLINK_UDP_PORT:-14540}:14540/udp"
+    mem_limit: 448m
     environment:
       - SERVER_PORT=8094
-      - JAVA_TOOL_OPTIONS=-XX:+UseSerialGC -Xms32m -Xmx128m -XX:MaxMetaspaceSize=128m -XX:TieredStopAtLevel=1 -Xss512k -XX:ReservedCodeCacheSize=48m
+      - JAVA_TOOL_OPTIONS=-XX:+UseSerialGC -Xms32m -Xmx160m -XX:MaxMetaspaceSize=192m -XX:TieredStopAtLevel=1 -Xss512k -XX:ReservedCodeCacheSize=48m
       - SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE=3
       - SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE=1
       - POSTGRES_HOST=postgres
@@ -413,6 +414,10 @@ services:
       - DRONE_SERVICE_URL=http://drone:8085
       - HUB_SERVICE_URL=http://hub:8084
       - TELEMETRY_SERVICE_URL=http://telemetry:8089
+      - FLIGHT_SERVICE_URL=http://flight:8086
+      - MAVLINK_ENABLED=${MAVLINK_ENABLED:-true}
+      - MAVLINK_UDP_PORT=${MAVLINK_UDP_PORT:-14540}
+      - MAVLINK_AUTO_UPLOAD_MISSION=${MAVLINK_AUTO_UPLOAD_MISSION:-true}
       - UTM_SYSTEM_AUTH_CLIENT_ID=${UTM_SYSTEM_AUTH_CLIENT_ID:-backoffice-bff}
       - UTM_SYSTEM_AUTH_CLIENT_SECRET=${UTM_SYSTEM_AUTH_CLIENT_SECRET:-${KEYCLOAK_CLIENT_SECRET:-}}
       - UTM_SYSTEM_AUTH_PASSWORD=${UTM_SYSTEM_AUTH_PASSWORD:-}
@@ -434,10 +439,10 @@ services:
     image: mission:latest
     ports:
       - "8095:8095"
-    mem_limit: 320m
+    mem_limit: 384m
     environment:
       - SERVER_PORT=8095
-      - JAVA_TOOL_OPTIONS=-XX:+UseSerialGC -Xms32m -Xmx128m -XX:MaxMetaspaceSize=128m -XX:TieredStopAtLevel=1 -Xss512k -XX:ReservedCodeCacheSize=48m
+      - JAVA_TOOL_OPTIONS=-XX:+UseSerialGC -Xms32m -Xmx128m -XX:MaxMetaspaceSize=160m -XX:TieredStopAtLevel=1 -Xss512k -XX:ReservedCodeCacheSize=48m
       - SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE=3
       - SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE=1
       - POSTGRES_HOST=postgres
@@ -476,10 +481,10 @@ services:
     image: emergency:latest
     ports:
       - "8096:8096"
-    mem_limit: 352m
+    mem_limit: 384m
     environment:
       - SERVER_PORT=8096
-      - JAVA_TOOL_OPTIONS=-XX:+UseSerialGC -Xms32m -Xmx128m -XX:MaxMetaspaceSize=128m -XX:TieredStopAtLevel=1 -Xss512k -XX:ReservedCodeCacheSize=48m
+      - JAVA_TOOL_OPTIONS=-XX:+UseSerialGC -Xms32m -Xmx128m -XX:MaxMetaspaceSize=160m -XX:TieredStopAtLevel=1 -Xss512k -XX:ReservedCodeCacheSize=48m
       - SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE=3
       - SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE=1
       - POSTGRES_HOST=postgres
@@ -528,6 +533,9 @@ services:
       - JAVA_TOOL_OPTIONS=-XX:+UseSerialGC -Xms32m -Xmx128m -XX:MaxMetaspaceSize=128m -XX:TieredStopAtLevel=1 -Xss512k -XX:ReservedCodeCacheSize=48m
       - KEYCLOAK_URL=http://identity
       - HUB_SERVICE_URL=http://hub:8084
+      - UTM_SYSTEM_AUTH_CLIENT_ID=${UTM_SYSTEM_AUTH_CLIENT_ID:-backoffice-bff}
+      - UTM_SYSTEM_AUTH_CLIENT_SECRET=${UTM_SYSTEM_AUTH_CLIENT_SECRET:-${KEYCLOAK_CLIENT_SECRET:-}}
+      - UTM_SYSTEM_AUTH_PASSWORD=${UTM_SYSTEM_AUTH_PASSWORD:-}
       - OPENAIP_API_KEY=${OPENAIP_API_KEY:-}
       - AUTOROUTER_CLIENT_ID=${AUTOROUTER_CLIENT_ID:-}
       - AUTOROUTER_CLIENT_SECRET=${AUTOROUTER_CLIENT_SECRET:-}
@@ -545,10 +553,10 @@ services:
     image: fleet:latest
     ports:
       - "8098:8098"
-    mem_limit: 320m
+    mem_limit: 384m
     environment:
       - SERVER_PORT=8098
-      - JAVA_TOOL_OPTIONS=-XX:+UseSerialGC -Xms32m -Xmx128m -XX:MaxMetaspaceSize=128m -XX:TieredStopAtLevel=1 -Xss512k -XX:ReservedCodeCacheSize=48m
+      - JAVA_TOOL_OPTIONS=-XX:+UseSerialGC -Xms32m -Xmx128m -XX:MaxMetaspaceSize=160m -XX:TieredStopAtLevel=1 -Xss512k -XX:ReservedCodeCacheSize=48m
       - SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE=3
       - SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE=1
       - POSTGRES_HOST=postgres

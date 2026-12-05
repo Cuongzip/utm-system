@@ -10,6 +10,8 @@ import com.utm.connectivity.model.enumeration.DeviceConnectionStatus;
 import com.utm.connectivity.model.enumeration.DeviceRegistrationStatus;
 import com.utm.connectivity.model.enumeration.DeviceType;
 import com.utm.connectivity.model.enumeration.TelemetryMode;
+import com.utm.connectivity.protocol.ProtocolGatewayService;
+import com.utm.connectivity.protocol.model.OutboundDroneCommand;
 import com.utm.connectivity.repository.DeviceCertificateRepository;
 import com.utm.connectivity.repository.DeviceRegistrationRepository;
 import com.utm.connectivity.repository.ManufacturerApiKeyRepository;
@@ -18,6 +20,9 @@ import com.utm.connectivity.service.client.TelemetryClientService;
 import com.utm.connectivity.viewmodel.certificate.CaCertificateVm;
 import com.utm.connectivity.viewmodel.certificate.DeviceCertificateBundleVm;
 import com.utm.connectivity.viewmodel.client.DroneBriefVm;
+import com.utm.connectivity.viewmodel.client.DroneCreateClientVm;
+import com.utm.connectivity.viewmodel.integration.IntegrationDroneRegisteredVm;
+import com.utm.connectivity.viewmodel.integration.IntegrationRegisterDronePostVm;
 import com.utm.connectivity.viewmodel.integration.IntegrationTelemetryPostVm;
 import com.utm.connectivity.viewmodel.integration.IntegrationTelemetryResultVm;
 import com.utm.connectivity.viewmodel.integration.ManufacturerApiKeyCreatedVm;
@@ -28,12 +33,14 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.kafka.core.KafkaTemplate;
 
 import java.time.ZonedDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -68,6 +75,9 @@ class ConnectivityPkiAndIntegrationTest {
     @Mock
     private KafkaTemplate<String, Object> kafkaTemplate;
 
+    @Mock
+    private ProtocolGatewayService protocolGatewayService;
+
     private CertificateServiceImpl certificateService;
     private AdaptiveRateServiceImpl adaptiveRateService;
     private CommandRouterServiceImpl commandRouterService;
@@ -84,7 +94,8 @@ class ConnectivityPkiAndIntegrationTest {
                 deviceRegistrationService, deviceRegistrationRepository);
 
         commandRouterService = new CommandRouterServiceImpl(
-                deviceRegistrationRepository, adaptiveRateService, kafkaTemplate, "utm.drone.command.acks");
+                deviceRegistrationRepository, adaptiveRateService, kafkaTemplate,
+                protocolGatewayService, "utm.drone.command.acks");
 
         integrationService = new IntegrationServiceImpl(
                 apiKeyRepository, deviceRegistrationRepository, droneClientService, telemetryClientService);
@@ -186,10 +197,13 @@ class ConnectivityPkiAndIntegrationTest {
     }
 
     @Test
-    @DisplayName("Should route P0 emergency_stop command to online device and emit ACK event")
+    @DisplayName("Should route P0 emergency_stop command to connected device via ProtocolGatewayService and emit SENT ACK")
     void routeCommand_onlineDeviceEmergencyStop_routesPriorityZeroAndPublishesAck() {
         when(deviceRegistrationRepository.findByDroneIdAndRegistrationStatusNot(
                 "drone-001", DeviceRegistrationStatus.REVOKED)).thenReturn(Optional.of(sampleDevice));
+        when(protocolGatewayService.isDeviceConnected("dev-001")).thenReturn(true);
+        when(protocolGatewayService.sendCommand(eq("dev-001"), any(OutboundDroneCommand.class)))
+                .thenReturn(Optional.of("mavlink"));
 
         DroneCommandEvent cmd = new DroneCommandEvent(
                 "cmd-001", "drone-001", "flt-001", "emergency_stop", null, null, "pending", ZonedDateTime.now());
@@ -197,8 +211,10 @@ class ConnectivityPkiAndIntegrationTest {
 
         CommandStatsVm stats = commandRouterService.getCommandStats();
         assertThat(stats.totalRouted()).isEqualTo(1L);
+        assertThat(stats.pendingCount()).isEqualTo(1L);
         assertThat(stats.byPriority().get(0)).isEqualTo(1L);
         verify(kafkaTemplate, org.mockito.Mockito.atLeastOnce()).send(eq("utm.drone.command.acks"), eq("drone-001"), any());
+        commandRouterService.shutdownScheduler();
     }
 
     @Test
@@ -248,6 +264,22 @@ class ConnectivityPkiAndIntegrationTest {
     }
 
     @Test
+    @DisplayName("Should transition telemetry mode atomically via updateTelemetryMode without full entity save")
+    void onDroneModeTransition_updatesModeWithoutOptimisticSave() {
+        AdaptiveRateServiceImpl rateService = new AdaptiveRateServiceImpl(
+                deviceRegistrationService, deviceRegistrationRepository, protocolGatewayService);
+        when(deviceRegistrationRepository.findByDroneIdAndRegistrationStatusNot(
+                "drone-001", DeviceRegistrationStatus.REVOKED)).thenReturn(Optional.of(sampleDevice));
+
+        rateService.onDroneModeTransition("drone-001", TelemetryMode.EMERGENCY, "Geofence breach");
+
+        verify(deviceRegistrationRepository).updateTelemetryMode(
+                "dev-001", TelemetryMode.EMERGENCY, "Geofence breach");
+        verify(deviceRegistrationRepository, org.mockito.Mockito.never()).save(any());
+        verify(protocolGatewayService).pushTelemetryRate("dev-001", TelemetryMode.EMERGENCY, 10.0, 100L);
+    }
+
+    @Test
     @DisplayName("Should reject OEM telemetry when X-API-Key is missing or invalid")
     void ingestManufacturerTelemetry_invalidKey_throwsAccessDeniedException() {
         IntegrationTelemetryPostVm payload = new IntegrationTelemetryPostVm(
@@ -256,5 +288,65 @@ class ConnectivityPkiAndIntegrationTest {
 
         assertThatThrownBy(() -> integrationService.ingestManufacturerTelemetry("", payload))
                 .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    @DisplayName("Should register OEM drone and map DeviceRegistration via MapStruct toOemEntity")
+    void registerManufacturerDrone_newDevice_mapsAndPersistsOemDeviceRegistration() {
+        String rawKey = "utm_live_oem_register_test_key_001";
+        ManufacturerApiKey storedKey = ManufacturerApiKey.builder()
+                .id("key-oem-99")
+                .name("DJI Register")
+                .manufacturerName("DJI")
+                .keyPrefix(rawKey.substring(0, 14))
+                .keyHash(IntegrationServiceImpl.sha256Hex(rawKey))
+                .scopes(List.of("drone:register"))
+                .isActive(true)
+                .build();
+
+        when(apiKeyRepository.findByKeyHash(storedKey.getKeyHash())).thenReturn(Optional.of(storedKey));
+        when(droneClientService.getAllDrones()).thenReturn(List.of());
+        when(droneClientService.createDrone(any(DroneCreateClientVm.class))).thenReturn(Optional.of(
+                new DroneBriefVm("drone-oem-99", "VN-OEM-99", "Matrice 350", "DJI", "available")));
+        when(deviceRegistrationRepository.findByDroneIdAndRegistrationStatusNot(
+                "drone-oem-99", DeviceRegistrationStatus.REVOKED)).thenReturn(Optional.empty());
+        when(deviceRegistrationRepository.saveAndFlush(any(DeviceRegistration.class))).thenAnswer(inv -> {
+            DeviceRegistration entity = inv.getArgument(0);
+            entity.setId("dev-oem-99");
+            return entity;
+        });
+
+        IntegrationDroneRegisteredVm result = integrationService.registerManufacturerDrone(
+                rawKey,
+                new IntegrationRegisterDronePostVm(
+                        "vn-oem-99",
+                        "DJI",
+                        "Matrice 350",
+                        "SN-99",
+                        "owner-1",
+                        "hub-1",
+                        520.0,
+                        2.7,
+                        45,
+                        25000.0,
+                        18.0));
+
+        assertThat(result.id()).isEqualTo("drone-oem-99");
+        assertThat(result.deviceId()).isEqualTo("dev-oem-99");
+        assertThat(result.deviceIdentifier()).isEqualTo("OEM-VN-OEM-99");
+
+        ArgumentCaptor<DeviceRegistration> captor = ArgumentCaptor.forClass(DeviceRegistration.class);
+        verify(deviceRegistrationRepository).saveAndFlush(captor.capture());
+        DeviceRegistration saved = captor.getValue();
+        assertThat(saved.getDeviceType()).isEqualTo(DeviceType.DRONE);
+        assertThat(saved.getDroneId()).isEqualTo("drone-oem-99");
+        assertThat(saved.getHubId()).isEqualTo("hub-1");
+        assertThat(saved.getDeviceIdentifier()).isEqualTo("OEM-VN-OEM-99");
+        assertThat(saved.getRegistrationStatus()).isEqualTo(DeviceRegistrationStatus.ACTIVE);
+        assertThat(saved.getConnectionStatus()).isEqualTo(DeviceConnectionStatus.ONLINE);
+        assertThat(saved.getTelemetryMode()).isEqualTo(TelemetryMode.NORMAL);
+        assertThat(saved.getSupportedProtocols()).containsExactly("rest_api");
+        assertThat(saved.getMetadata()).containsExactlyInAnyOrderEntriesOf(Map.of("manufacturer", "DJI"));
+        assertThat(saved.getLastSeenAt()).isNotNull();
     }
 }

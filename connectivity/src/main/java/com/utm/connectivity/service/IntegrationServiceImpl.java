@@ -3,12 +3,12 @@ package com.utm.connectivity.service;
 import com.utm.commonlibrary.constants.MessageCode;
 import com.utm.commonlibrary.exception.AccessDeniedException;
 import com.utm.commonlibrary.exception.NotFoundException;
+import com.utm.connectivity.mapper.DeviceRegistrationMapper;
+import com.utm.connectivity.mapper.ManufacturerApiKeyMapper;
 import com.utm.connectivity.model.DeviceRegistration;
 import com.utm.connectivity.model.ManufacturerApiKey;
 import com.utm.connectivity.model.enumeration.DeviceConnectionStatus;
 import com.utm.connectivity.model.enumeration.DeviceRegistrationStatus;
-import com.utm.connectivity.model.enumeration.DeviceType;
-import com.utm.connectivity.model.enumeration.TelemetryMode;
 import com.utm.connectivity.repository.DeviceRegistrationRepository;
 import com.utm.connectivity.repository.ManufacturerApiKeyRepository;
 import com.utm.connectivity.service.client.DroneClientService;
@@ -25,10 +25,12 @@ import com.utm.connectivity.viewmodel.integration.IntegrationTelemetryResultVm;
 import com.utm.connectivity.viewmodel.integration.ManufacturerApiKeyCreatedVm;
 import com.utm.connectivity.viewmodel.integration.ManufacturerApiKeyPostVm;
 import com.utm.connectivity.viewmodel.integration.ManufacturerApiKeyVm;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.mapstruct.factory.Mappers;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -44,7 +46,6 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Service
-@RequiredArgsConstructor
 @Slf4j
 public class IntegrationServiceImpl implements IntegrationService {
 
@@ -56,6 +57,40 @@ public class IntegrationServiceImpl implements IntegrationService {
     private final DeviceRegistrationRepository deviceRegistrationRepository;
     private final DroneClientService droneClientService;
     private final TelemetryClientService telemetryClientService;
+    private final ManufacturerApiKeyMapper apiKeyMapper;
+    private final DeviceRegistrationMapper deviceRegistrationMapper;
+    private final TransactionTemplate transactionTemplate;
+
+    public IntegrationServiceImpl(
+            ManufacturerApiKeyRepository apiKeyRepository,
+            DeviceRegistrationRepository deviceRegistrationRepository,
+            DroneClientService droneClientService,
+            TelemetryClientService telemetryClientService) {
+        this(apiKeyRepository, deviceRegistrationRepository, droneClientService, telemetryClientService,
+                Mappers.getMapper(ManufacturerApiKeyMapper.class),
+                Mappers.getMapper(DeviceRegistrationMapper.class),
+                null);
+    }
+
+    @Autowired
+    public IntegrationServiceImpl(
+            ManufacturerApiKeyRepository apiKeyRepository,
+            DeviceRegistrationRepository deviceRegistrationRepository,
+            DroneClientService droneClientService,
+            TelemetryClientService telemetryClientService,
+            @Autowired(required = false) ManufacturerApiKeyMapper apiKeyMapper,
+            @Autowired(required = false) DeviceRegistrationMapper deviceRegistrationMapper,
+            @Autowired(required = false) TransactionTemplate transactionTemplate) {
+        this.apiKeyRepository = apiKeyRepository;
+        this.deviceRegistrationRepository = deviceRegistrationRepository;
+        this.droneClientService = droneClientService;
+        this.telemetryClientService = telemetryClientService;
+        this.apiKeyMapper = apiKeyMapper != null ? apiKeyMapper : Mappers.getMapper(ManufacturerApiKeyMapper.class);
+        this.deviceRegistrationMapper = deviceRegistrationMapper != null
+                ? deviceRegistrationMapper
+                : Mappers.getMapper(DeviceRegistrationMapper.class);
+        this.transactionTemplate = transactionTemplate;
+    }
 
     @Override
     @Transactional
@@ -72,25 +107,15 @@ public class IntegrationServiceImpl implements IntegrationService {
             expiresAt = ZonedDateTime.now(ZoneOffset.UTC).plusDays(postVm.expiresInDays());
         }
 
-        ManufacturerApiKey entity = new ManufacturerApiKey();
-        entity.setName(postVm.name().trim());
-        entity.setManufacturerName(postVm.manufacturerName().trim());
-        entity.setKeyPrefix(keyPrefix);
-        entity.setKeyHash(keyHash);
-        entity.setScopes(scopes);
-        entity.setActive(true);
-        entity.setExpiresAt(expiresAt);
-
+        ManufacturerApiKey entity = apiKeyMapper.toEntity(postVm, keyPrefix, keyHash, scopes, expiresAt);
         ManufacturerApiKey saved = apiKeyRepository.saveAndFlush(entity);
-        return new ManufacturerApiKeyCreatedVm(rawKey, toVm(saved));
+        return new ManufacturerApiKeyCreatedVm(rawKey, apiKeyMapper.toVm(saved));
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<ManufacturerApiKeyVm> listApiKeys() {
-        return apiKeyRepository.findAllByOrderByCreatedOnDesc().stream()
-                .map(this::toVm)
-                .toList();
+        return apiKeyMapper.toVmList(apiKeyRepository.findAllByOrderByCreatedOnDesc());
     }
 
     @Override
@@ -100,27 +125,27 @@ public class IntegrationServiceImpl implements IntegrationService {
                 .orElseThrow(() -> new NotFoundException(MessageCode.API_KEY_NOT_FOUND, "id", id));
         key.setActive(false);
         key.setRevokedAt(ZonedDateTime.now(ZoneOffset.UTC));
-        return toVm(apiKeyRepository.saveAndFlush(key));
+        return apiKeyMapper.toVm(apiKeyRepository.saveAndFlush(key));
     }
 
     @Override
-    @Transactional
     public IntegrationTelemetryResultVm ingestManufacturerTelemetry(String rawApiKey, IntegrationTelemetryPostVm postVm) {
-        verifyAndTouchKey(rawApiKey, "telemetry:write");
+        runInTransactionResult(() -> verifyAndTouchKey(rawApiKey, "telemetry:write"));
         ZonedDateTime now = ZonedDateTime.now(ZoneOffset.UTC);
 
         String resolvedDroneId = resolveDroneId(postVm.droneId());
-        String deviceId = null;
-
-        Optional<DeviceRegistration> regOpt = deviceRegistrationRepository
-                .findByDroneIdAndRegistrationStatusNot(resolvedDroneId, DeviceRegistrationStatus.REVOKED);
-        if (regOpt.isPresent()) {
-            DeviceRegistration reg = regOpt.get();
-            reg.setConnectionStatus(DeviceConnectionStatus.ONLINE);
-            reg.setLastSeenAt(now);
-            deviceRegistrationRepository.save(reg);
-            deviceId = reg.getId();
-        }
+        String deviceId = runInTransactionResult(() -> {
+            Optional<DeviceRegistration> regOpt = deviceRegistrationRepository
+                    .findByDroneIdAndRegistrationStatusNot(resolvedDroneId, DeviceRegistrationStatus.REVOKED);
+            if (regOpt.isPresent()) {
+                DeviceRegistration reg = regOpt.get();
+                reg.setConnectionStatus(DeviceConnectionStatus.ONLINE);
+                reg.setLastSeenAt(now);
+                deviceRegistrationRepository.save(reg);
+                return reg.getId();
+            }
+            return null;
+        });
 
         telemetryClientService.forwardTelemetry(new TelemetryIngestClientVm(
                 resolvedDroneId,
@@ -144,9 +169,8 @@ public class IntegrationServiceImpl implements IntegrationService {
     }
 
     @Override
-    @Transactional
     public IntegrationDroneRegisteredVm registerManufacturerDrone(String rawApiKey, IntegrationRegisterDronePostVm postVm) {
-        ManufacturerApiKey apiKey = verifyAndTouchKey(rawApiKey, "drone:register");
+        ManufacturerApiKey apiKey = runInTransactionResult(() -> verifyAndTouchKey(rawApiKey, "drone:register"));
         String manufacturer = (postVm.manufacturer() != null && !postVm.manufacturer().isBlank())
                 ? postVm.manufacturer().trim()
                 : apiKey.getManufacturerName();
@@ -169,22 +193,17 @@ public class IntegrationServiceImpl implements IntegrationService {
                         postVm.serialNumber()
                 )).orElseThrow(() -> new NotFoundException(MessageCode.DRONE_NOT_FOUND, "registrationNumber", regNum)));
 
-        DeviceRegistration device = deviceRegistrationRepository
+        DeviceRegistration device = runInTransactionResult(() -> deviceRegistrationRepository
                 .findByDroneIdAndRegistrationStatusNot(drone.id(), DeviceRegistrationStatus.REVOKED)
                 .orElseGet(() -> {
-                    DeviceRegistration created = new DeviceRegistration();
-                    created.setDeviceType(DeviceType.DRONE);
-                    created.setDroneId(drone.id());
-                    created.setHubId(postVm.homeHubId());
-                    created.setDeviceIdentifier("OEM-" + regNum);
-                    created.setRegistrationStatus(DeviceRegistrationStatus.ACTIVE);
-                    created.setConnectionStatus(DeviceConnectionStatus.ONLINE);
-                    created.setTelemetryMode(TelemetryMode.NORMAL);
-                    created.setSupportedProtocols(List.of("rest_api"));
-                    created.setMetadata(Map.of("manufacturer", manufacturer));
-                    created.setLastSeenAt(ZonedDateTime.now(ZoneOffset.UTC));
+                    DeviceRegistration created = deviceRegistrationMapper.toOemEntity(
+                            drone.id(),
+                            postVm.homeHubId(),
+                            "OEM-" + regNum,
+                            Map.of("manufacturer", manufacturer),
+                            ZonedDateTime.now(ZoneOffset.UTC));
                     return deviceRegistrationRepository.saveAndFlush(created);
-                });
+                }));
 
         return new IntegrationDroneRegisteredVm(
                 drone.id(),
@@ -199,9 +218,8 @@ public class IntegrationServiceImpl implements IntegrationService {
     }
 
     @Override
-    @Transactional
     public IntegrationStatusVm getManufacturerStatus(String rawApiKey) {
-        ManufacturerApiKey apiKey = verifyAndTouchKey(rawApiKey, "status:read");
+        ManufacturerApiKey apiKey = runInTransactionResult(() -> verifyAndTouchKey(rawApiKey, "status:read"));
         String manufacturer = apiKey.getManufacturerName();
 
         List<DroneBriefVm> matchingDrones = droneClientService.getAllDrones().stream()
@@ -220,7 +238,9 @@ public class IntegrationServiceImpl implements IntegrationService {
         List<IntegrationDroneStatusVm> items = new java.util.ArrayList<>();
         for (DroneBriefVm d : matchingDrones) {
             DeviceRegistration reg = regMap.get(d.id());
-            String conn = reg != null ? reg.getConnectionStatus().getValue() : "unregistered";
+            String conn = (reg != null && reg.getConnectionStatus() != null)
+                    ? reg.getConnectionStatus().getValue()
+                    : "unregistered";
             if (reg != null && reg.getConnectionStatus() == DeviceConnectionStatus.ONLINE) {
                 onlineCount++;
             }
@@ -235,6 +255,13 @@ public class IntegrationServiceImpl implements IntegrationService {
         }
 
         return new IntegrationStatusVm(manufacturer, items.size(), onlineCount, items);
+    }
+
+    private <T> T runInTransactionResult(java.util.function.Supplier<T> supplier) {
+        if (transactionTemplate != null) {
+            return transactionTemplate.execute(status -> supplier.get());
+        }
+        return supplier.get();
     }
 
     private ManufacturerApiKey verifyAndTouchKey(String rawApiKey, String requiredScope) {
@@ -270,22 +297,6 @@ public class IntegrationServiceImpl implements IntegrationService {
                 .map(DroneBriefVm::id)
                 .findFirst()
                 .orElse(trimmed);
-    }
-
-    private ManufacturerApiKeyVm toVm(ManufacturerApiKey entity) {
-        return new ManufacturerApiKeyVm(
-                entity.getId(),
-                entity.getName(),
-                entity.getManufacturerName(),
-                entity.getKeyPrefix(),
-                entity.getScopes(),
-                entity.isActive(),
-                entity.getExpiresAt(),
-                entity.getLastUsedAt(),
-                entity.getRevokedAt(),
-                entity.getCreatedOn(),
-                entity.getCreatedBy()
-        );
     }
 
     private static String generateRawApiKey() {

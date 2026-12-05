@@ -7,9 +7,11 @@ import com.utm.commonlibrary.kafka.event.DroneCommandEvent;
 import com.utm.commonlibrary.kafka.event.FlightLifecycleEvent;
 import com.utm.commonlibrary.service.SystemTokenService;
 import com.utm.simulation.kafka.SimulationCommandAckPublisher;
+import com.utm.simulation.service.client.ConnectivityClientService;
 import com.utm.simulation.service.client.FlightClientService;
 import com.utm.simulation.service.client.MissionClientService;
 import com.utm.simulation.service.client.TelemetryClientService;
+import com.utm.simulation.viewmodel.client.MissionSimulationVm;
 import com.utm.simulation.viewmodel.client.TelemetryLatestVm;
 
 import java.time.Duration;
@@ -29,12 +31,14 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.utm.commonlibrary.constants.MessageCode;
 import com.utm.commonlibrary.exception.BadRequestException;
@@ -89,26 +93,22 @@ public class SimulationServiceImpl implements SimulationService {
     private final FlightClientService flightClientService;
     private final ObjectMapper objectMapper;
     private final MissionClientService missionClientService;
-
-    @Autowired(required = false)
-    private SystemTokenService systemTokenService;
-
-    @Autowired(required = false)
+    private final SystemTokenService systemTokenService;
+    private final TransactionTemplate transactionTemplate;
     private SimulationCommandAckPublisher commandAckPublisher;
+    private ConnectivityClientService connectivityClientService;
+    private long externalTakeoverCheckIntervalMs = 5_000L;
 
     void setCommandAckPublisher(SimulationCommandAckPublisher commandAckPublisher) {
         this.commandAckPublisher = commandAckPublisher;
     }
 
-    public SimulationServiceImpl(
-            SimulationSessionRepository sessionRepository,
-            SimulationEventRepository eventRepository,
-            SimulationMapper simulationMapper,
-            TelemetryClientService telemetryClientService,
-            FlightClientService flightClientService,
-            ObjectMapper objectMapper) {
-        this(sessionRepository, eventRepository, simulationMapper, telemetryClientService,
-                flightClientService, objectMapper, null);
+    void setConnectivityClientService(ConnectivityClientService connectivityClientService) {
+        this.connectivityClientService = connectivityClientService;
+    }
+
+    void setExternalTakeoverCheckIntervalMs(long externalTakeoverCheckIntervalMs) {
+        this.externalTakeoverCheckIntervalMs = Math.max(0L, externalTakeoverCheckIntervalMs);
     }
 
     @Autowired
@@ -119,7 +119,11 @@ public class SimulationServiceImpl implements SimulationService {
             TelemetryClientService telemetryClientService,
             FlightClientService flightClientService,
             ObjectMapper objectMapper,
-            @Autowired(required = false) MissionClientService missionClientService) {
+            @Autowired(required = false) MissionClientService missionClientService,
+            @Autowired(required = false) SystemTokenService systemTokenService,
+            @Autowired(required = false) SimulationCommandAckPublisher commandAckPublisher,
+            @Autowired(required = false) TransactionTemplate transactionTemplate,
+            @Autowired(required = false) ConnectivityClientService connectivityClientService) {
         this.sessionRepository = sessionRepository;
         this.eventRepository = eventRepository;
         this.simulationMapper = simulationMapper;
@@ -127,6 +131,10 @@ public class SimulationServiceImpl implements SimulationService {
         this.flightClientService = flightClientService;
         this.objectMapper = objectMapper;
         this.missionClientService = missionClientService;
+        this.systemTokenService = systemTokenService;
+        this.commandAckPublisher = commandAckPublisher;
+        this.transactionTemplate = transactionTemplate;
+        this.connectivityClientService = connectivityClientService;
     }
 
     private static final int FLIGHT_LOCK_STRIPES = 256;
@@ -166,7 +174,6 @@ public class SimulationServiceImpl implements SimulationService {
     }
 
     @Override
-    @Transactional
     public SimulationSessionVm createSession(SimulationSessionCreateVm createVm) {
         String flightId = createVm.flightId();
         if (flightId != null && !flightId.isBlank()) {
@@ -221,6 +228,9 @@ public class SimulationServiceImpl implements SimulationService {
                     || findActiveRuntime(flightId.trim(), droneId) != null) {
                 throw new DuplicatedException(MessageCode.SIMULATION_ALREADY_ACTIVE, "flightId", flightId);
             }
+            if (isExternalHardwareActive(droneId, flightId.trim())) {
+                throw new DuplicatedException(MessageCode.SIMULATION_BLOCKED_EXTERNAL_DEVICE, "droneId", droneId);
+            }
             waypoints = resolveWaypoints(flight);
             if (calculateTotalDistance(waypoints) < 10.0) {
                 throw new BadRequestException(MessageCode.INVALID_SIMULATION_WAYPOINTS);
@@ -239,7 +249,7 @@ public class SimulationServiceImpl implements SimulationService {
         } else if (hasMissionId) {
             var missionOpt = missionClientService != null
                     ? missionClientService.getMissionById(resolvedMissionId)
-                    : Optional.<MissionClientService.MissionSimulationVm>empty();
+                    : Optional.<MissionSimulationVm>empty();
             if (missionOpt.isEmpty()) {
                 throw new NotFoundException(MessageCode.MISSION_NOT_FOUND, "id", resolvedMissionId);
             }
@@ -253,6 +263,9 @@ public class SimulationServiceImpl implements SimulationService {
                     List.of(SimulationStatus.RUNNING, SimulationStatus.PAUSED))) {
                 throw new DuplicatedException(MessageCode.SIMULATION_ALREADY_ACTIVE, "droneId", droneId);
             }
+            if (isExternalHardwareActive(droneId, null)) {
+                throw new DuplicatedException(MessageCode.SIMULATION_BLOCKED_EXTERNAL_DEVICE, "droneId", droneId);
+            }
             waypoints = hasManualWaypoints ? createVm.waypoints() : missionClientService.toSimulationWaypoints(missionOpt.get());
             if (waypoints.size() < 2) {
                 throw new BadRequestException(MessageCode.INVALID_SIMULATION_WAYPOINTS);
@@ -264,6 +277,9 @@ public class SimulationServiceImpl implements SimulationService {
             if (sessionRepository.existsByDroneIdAndStatusIn(droneId,
                     List.of(SimulationStatus.RUNNING, SimulationStatus.PAUSED))) {
                 throw new DuplicatedException(MessageCode.SIMULATION_ALREADY_ACTIVE, "droneId", droneId);
+            }
+            if (isExternalHardwareActive(droneId, null)) {
+                throw new DuplicatedException(MessageCode.SIMULATION_BLOCKED_EXTERNAL_DEVICE, "droneId", droneId);
             }
             waypoints = createVm.waypoints();
         }
@@ -299,7 +315,7 @@ public class SimulationServiceImpl implements SimulationService {
         entity.setCurrentHeading(initialHeading);
         entity.setTotalDistance(totalDist);
 
-        SimulationSession saved = sessionRepository.saveAndFlush(entity);
+        SimulationSession saved = runInTransactionResult(() -> sessionRepository.saveAndFlush(entity));
 
         long tickPeriodMs = Math.max(100L, Math.round(1000.0 / createVm.tickRate()));
         String currentBearerToken = extractCurrentBearerToken();
@@ -418,7 +434,6 @@ public class SimulationServiceImpl implements SimulationService {
     }
 
     @Override
-    @Transactional
     public void deleteSession(String id) {
         SimulationSession session = sessionRepository.findById(id)
                 .orElseThrow(() -> new NotFoundException(MessageCode.SIMULATION_NOT_FOUND, "id", id));
@@ -432,12 +447,14 @@ public class SimulationServiceImpl implements SimulationService {
             runtime.cancelFutures(true);
         }
 
-        List<SimulationEvent> events = eventRepository.findBySessionIdOrderByCreatedOnAsc(id);
-        if (!events.isEmpty()) {
-            eventRepository.deleteAll(events);
-        }
-
-        sessionRepository.delete(session);
+        runInTransactionResult(() -> {
+            List<SimulationEvent> events = eventRepository.findBySessionIdOrderByCreatedOnAsc(id);
+            if (!events.isEmpty()) {
+                eventRepository.deleteAll(events);
+            }
+            sessionRepository.delete(session);
+            return null;
+        });
         if (wasActive && linkedFlightId != null && !linkedFlightId.isBlank()) {
             flightClientService.abortFlight(linkedFlightId, "Simulation session deleted while active");
         }
@@ -687,7 +704,6 @@ public class SimulationServiceImpl implements SimulationService {
     }
 
     @Override
-    @Transactional
     public SimulationSessionVm stopSession(String id) {
         SimulationSession session = sessionRepository.findById(id)
                 .orElseThrow(() -> new NotFoundException(MessageCode.SIMULATION_NOT_FOUND, "id", id));
@@ -712,10 +728,12 @@ public class SimulationServiceImpl implements SimulationService {
             runtime.cancelFutures(true);
         }
 
-        session.setStatus(SimulationStatus.STOPPED);
-        SimulationSession saved = sessionRepository.save(session);
-
-        recordEvent(id, "SESSION_STOPPED", null, "Simulation session stopped by operator", "LOW", null);
+        SimulationSession saved = runInTransactionResult(() -> {
+            session.setStatus(SimulationStatus.STOPPED);
+            SimulationSession persisted = sessionRepository.save(session);
+            recordEvent(id, "SESSION_STOPPED", null, "Simulation session stopped by operator", "LOW", null);
+            return persisted;
+        });
         if (session.getFlightId() != null && !session.getFlightId().isBlank()) {
             flightClientService.abortFlight(session.getFlightId(), "Simulation session stopped by operator");
         }
@@ -738,6 +756,9 @@ public class SimulationServiceImpl implements SimulationService {
     @Override
     @Transactional(readOnly = true)
     public List<SimulationEventVm> getSessionEvents(String id) {
+        if (!sessionRepository.existsById(id)) {
+            throw new NotFoundException(MessageCode.SIMULATION_NOT_FOUND, "id", id);
+        }
         return simulationMapper.toEventVmList(eventRepository.findBySessionIdOrderByCreatedOnAsc(id));
     }
 
@@ -762,7 +783,7 @@ public class SimulationServiceImpl implements SimulationService {
                     return;
                 }
                 Optional<TelemetryLatestVm> latestTelOpt = safeGetLatestFlightTelemetry(flightId);
-                if (isRecentExternalTelemetry(latestTelOpt.orElse(null), flightId)) {
+                if (isExternalHardwareActive(event.droneId(), flightId, latestTelOpt)) {
                     return;
                 }
 
@@ -779,6 +800,11 @@ public class SimulationServiceImpl implements SimulationService {
                         ? flight.droneId().trim()
                         : (event.droneId() != null ? event.droneId().trim() : null);
                 if (droneId == null || droneId.isBlank()) {
+                    return;
+                }
+                if (!droneId.equals(event.droneId())
+                        && (safeHasActiveExternalConnection(droneId, flightId)
+                                || isRecentExternalTelemetry(safeGetLatestDroneTelemetry(droneId).orElse(null), flightId))) {
                     return;
                 }
                 if (findActiveRuntime(flightId, droneId) != null
@@ -828,7 +854,7 @@ public class SimulationServiceImpl implements SimulationService {
                 entity.setCurrentBattery(startBattery);
                 entity.setTotalDistance(totalDist);
 
-                SimulationSession saved = sessionRepository.saveAndFlush(entity);
+                SimulationSession saved = runInTransactionResult(() -> sessionRepository.saveAndFlush(entity));
                 SimulationSessionRuntime runtime = new SimulationSessionRuntime(
                         saved,
                         waypoints,
@@ -1336,7 +1362,7 @@ public class SimulationServiceImpl implements SimulationService {
                 }
 
                 Optional<TelemetryLatestVm> latestOpt = safeGetLatestFlightTelemetry(lockFlightId);
-                if (isRecentExternalTelemetry(latestOpt.orElse(null), lockFlightId)) {
+                if (isExternalHardwareActive(commandEvent.droneId(), lockFlightId, latestOpt)) {
                     return new BootstrapAttempt(null, true);
                 }
 
@@ -1346,6 +1372,11 @@ public class SimulationServiceImpl implements SimulationService {
                 if (flight == null || flight.id() == null || flight.droneId() == null || flight.droneId().isBlank()
                         || flight.status() == null) {
                     return new BootstrapAttempt(null, false);
+                }
+                if (!flight.droneId().equals(commandEvent.droneId())
+                        && (safeHasActiveExternalConnection(flight.droneId(), lockFlightId)
+                                || isRecentExternalTelemetry(safeGetLatestDroneTelemetry(flight.droneId()).orElse(null), lockFlightId))) {
+                    return new BootstrapAttempt(null, true);
                 }
                 String fStatus = flight.status().trim().toLowerCase(Locale.ROOT);
                 if ("TAKEOFF".equals(cmdType)) {
@@ -1434,7 +1465,7 @@ public class SimulationServiceImpl implements SimulationService {
                 entity.setCurrentBattery(startBattery);
                 entity.setTotalDistance(totalDist);
 
-                SimulationSession saved = sessionRepository.saveAndFlush(entity);
+                SimulationSession saved = runInTransactionResult(() -> sessionRepository.saveAndFlush(entity));
                 SimulationSessionRuntime runtime = new SimulationSessionRuntime(
                         saved,
                         waypoints,
@@ -1483,6 +1514,62 @@ public class SimulationServiceImpl implements SimulationService {
         }
     }
 
+    private Optional<TelemetryLatestVm> safeGetLatestDroneTelemetry(String droneId) {
+        if (droneId == null || droneId.isBlank() || telemetryClientService == null) {
+            return Optional.empty();
+        }
+        try {
+            Optional<TelemetryLatestVm> result = telemetryClientService.getLatestDroneTelemetry(droneId);
+            return result != null ? result : Optional.empty();
+        } catch (Exception ex) {
+            log.debug("Could not fetch latest telemetry for drone '{}': {}", droneId, ex.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    private boolean isExternalHardwareActive(String droneId, String flightId) {
+        return isExternalHardwareActive(droneId, flightId, null);
+    }
+
+    private boolean isExternalHardwareActive(
+            String droneId,
+            String flightId,
+            Optional<TelemetryLatestVm> preloadedFlightTel) {
+        if (safeHasActiveExternalConnection(droneId, flightId)) {
+            return true;
+        }
+        if (flightId != null && !flightId.isBlank()) {
+            TelemetryLatestVm flightTel = preloadedFlightTel != null
+                    ? preloadedFlightTel.orElse(null)
+                    : safeGetLatestFlightTelemetry(flightId).orElse(null);
+            if (isRecentExternalTelemetry(flightTel, flightId)) {
+                return true;
+            }
+        }
+        if (droneId != null && !droneId.isBlank()) {
+            String logContext = (flightId != null && !flightId.isBlank()) ? flightId : droneId;
+            return isRecentExternalTelemetry(safeGetLatestDroneTelemetry(droneId).orElse(null), logContext);
+        }
+        return false;
+    }
+
+    private boolean safeHasActiveExternalConnection(String droneId, String flightId) {
+        if (droneId == null || droneId.isBlank() || connectivityClientService == null) {
+            return false;
+        }
+        String cleanDroneId = droneId.trim();
+        try {
+            if (connectivityClientService.hasActiveExternalConnection(cleanDroneId)) {
+                log.info("External device connection active on connectivity service for drone '{}' (flight='{}')",
+                        cleanDroneId, flightId);
+                return true;
+            }
+        } catch (Exception ex) {
+            log.debug("Could not check external connectivity for drone '{}': {}", cleanDroneId, ex.getMessage());
+        }
+        return false;
+    }
+
     private boolean isRecentExternalTelemetry(TelemetryLatestVm tel, String flightId) {
         if (tel == null || tel.timestamp() == null || tel.source() == null || tel.source().isBlank()) {
             return false;
@@ -1491,7 +1578,7 @@ public class SimulationServiceImpl implements SimulationService {
         if ("simulation".equalsIgnoreCase(src) || "simulator".equalsIgnoreCase(src)) {
             return false;
         }
-        if (Duration.between(tel.timestamp(), ZonedDateTime.now()).abs().toSeconds() <= 12) {
+        if (Duration.between(tel.timestamp(), ZonedDateTime.now()).abs().toSeconds() <= 15) {
             log.info("Skipping simulation auto-bootstrap for flight '{}': active external telemetry detected (source='{}', timestamp={})",
                     flightId, src, tel.timestamp());
             return true;
@@ -1822,6 +1909,43 @@ public class SimulationServiceImpl implements SimulationService {
 
     private void runSimulationTick(SimulationSessionRuntime runtime) {
         try {
+            if (runtime.status == SimulationStatus.RUNNING) {
+                long nowMs = System.currentTimeMillis();
+                if (nowMs - runtime.lastExternalCheckMs >= externalTakeoverCheckIntervalMs) {
+                    runtime.lastExternalCheckMs = nowMs;
+                    if (isExternalHardwareActive(runtime.droneId, runtime.flightId)) {
+                        RuntimeSnapshot takeoverSnapshot = null;
+                        runtime.lock.lock();
+                        try {
+                            if (runtime.status == SimulationStatus.RUNNING) {
+                                runtime.status = SimulationStatus.STOPPED;
+                                runtime.cancelFutures(false);
+                                activeRuntimes.remove(runtime.sessionId, runtime);
+                                runtime.activeCommandIds.clear();
+                                runtime.activeCommandType = null;
+                                takeoverSnapshot = runtime.snapshot();
+                            }
+                        } finally {
+                            runtime.lock.unlock();
+                        }
+                        if (takeoverSnapshot != null) {
+                            persistRuntimeState(takeoverSnapshot);
+                            recordEvent(
+                                    runtime.sessionId,
+                                    "EXTERNAL_HARDWARE_TAKEOVER",
+                                    null,
+                                    "Simulation session automatically stopped because external hardware is active for drone '"
+                                            + runtime.droneId + "'",
+                                    "MEDIUM",
+                                    null);
+                            log.info("Auto-stopped simulation session '{}' for drone '{}' (flight='{}'): external hardware takeover detected",
+                                    runtime.sessionId, runtime.droneId, runtime.flightId);
+                        }
+                        return;
+                    }
+                }
+            }
+
             TelemetryPushVm telemetryPush = null;
             RuntimeSnapshot snapshotToPersist = null;
             PendingEvent pendingEvent = null;
@@ -2471,31 +2595,53 @@ public class SimulationServiceImpl implements SimulationService {
         return runtime != null ? runtime.bearerToken : null;
     }
 
+    private <T> T runInTransactionResult(java.util.function.Supplier<T> supplier) {
+        if (transactionTemplate != null) {
+            return transactionTemplate.execute(status -> supplier.get());
+        }
+        return supplier.get();
+    }
+
     private void persistRuntimeState(RuntimeSnapshot snapshot) {
-        try {
-            sessionRepository.findById(snapshot.sessionId()).ifPresent(s -> {
-                s.setStatus(snapshot.status());
-                boolean isC2Loitering = "c2_lost".equalsIgnoreCase(snapshot.activeScenario())
-                        && !snapshot.failsafeRerouteActive();
-                s.setSpeed(isC2Loitering ? 0.0 : snapshot.speed());
-                s.setTimeScale(snapshot.timeScale());
-                s.setCurrentLat(snapshot.currentLat());
-                s.setCurrentLon(snapshot.currentLon());
-                s.setCurrentAlt(snapshot.currentAlt());
-                s.setCurrentHeading(snapshot.currentHeading());
-                s.setCurrentBattery("c2_lost".equalsIgnoreCase(snapshot.activeScenario())
-                        ? snapshot.lastReportedBattery()
-                        : snapshot.currentBattery());
-                s.setProgress(snapshot.progress());
-                s.setTraveledDistance(snapshot.cumulativeTraveled());
-                s.setCurrentSegment(snapshot.currentSegment());
-                s.setActiveScenario(snapshot.activeScenario());
-                String phase = computeFlightPhase(snapshot);
-                s.setFlightPhase(phase);
-                sessionRepository.save(s);
-            });
-        } catch (Exception ex) {
-            log.warn("Failed to persist simulation state for session '{}': {}", snapshot.sessionId(), ex.getMessage());
+        boolean isTerminal = snapshot.status() == SimulationStatus.COMPLETED
+                || snapshot.status() == SimulationStatus.STOPPED;
+        int maxAttempts = isTerminal ? 2 : 1;
+        for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+            try {
+                sessionRepository.findById(snapshot.sessionId()).ifPresent(s -> {
+                    s.setStatus(snapshot.status());
+                    boolean isC2Loitering = "c2_lost".equalsIgnoreCase(snapshot.activeScenario())
+                            && !snapshot.failsafeRerouteActive();
+                    s.setSpeed(isC2Loitering ? 0.0 : snapshot.speed());
+                    s.setTimeScale(snapshot.timeScale());
+                    s.setCurrentLat(snapshot.currentLat());
+                    s.setCurrentLon(snapshot.currentLon());
+                    s.setCurrentAlt(snapshot.currentAlt());
+                    s.setCurrentHeading(snapshot.currentHeading());
+                    s.setCurrentBattery("c2_lost".equalsIgnoreCase(snapshot.activeScenario())
+                            ? snapshot.lastReportedBattery()
+                            : snapshot.currentBattery());
+                    s.setProgress(snapshot.progress());
+                    s.setTraveledDistance(snapshot.cumulativeTraveled());
+                    s.setCurrentSegment(snapshot.currentSegment());
+                    s.setActiveScenario(snapshot.activeScenario());
+                    s.setFlightPhase(computeFlightPhase(snapshot));
+                    sessionRepository.save(s);
+                });
+                return;
+            } catch (OptimisticLockingFailureException ex) {
+                if (attempt < maxAttempts) {
+                    log.debug("Retrying terminal simulation state save after optimistic lock conflict for '{}'",
+                            snapshot.sessionId());
+                } else {
+                    log.warn("Optimistic lock conflict persisting simulation state for session '{}': {}",
+                            snapshot.sessionId(), ex.getMessage());
+                }
+            } catch (Exception ex) {
+                log.warn("Failed to persist simulation state for session '{}': {}",
+                        snapshot.sessionId(), ex.getMessage());
+                return;
+            }
         }
     }
 
@@ -2772,6 +2918,7 @@ public class SimulationServiceImpl implements SimulationService {
         String forcedDescentReason = null;
         Double targetAltitudeOverride = null;
         long tickCount = 0;
+        volatile long lastExternalCheckMs = System.currentTimeMillis();
         volatile ScheduledFuture<?> scheduledFuture;
         volatile ScheduledFuture<?> scenarioClearFuture;
 

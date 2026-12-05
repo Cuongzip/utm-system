@@ -1,7 +1,10 @@
 package com.utm.simulation.viewmodel.client;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+
 import java.time.ZonedDateTime;
 
+@JsonIgnoreProperties(ignoreUnknown = true)
 public record TelemetryPushVm(
         String droneId,
         String flightId,

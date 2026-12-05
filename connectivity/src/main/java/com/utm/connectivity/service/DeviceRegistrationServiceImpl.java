@@ -12,6 +12,7 @@ import com.utm.connectivity.model.enumeration.DeviceConnectionStatus;
 import com.utm.connectivity.model.enumeration.DeviceRegistrationStatus;
 import com.utm.connectivity.model.enumeration.DeviceType;
 import com.utm.connectivity.model.enumeration.TelemetryMode;
+import com.utm.connectivity.protocol.ProtocolGatewayService;
 import com.utm.connectivity.repository.DeviceRegistrationRepository;
 import com.utm.connectivity.service.client.DroneClientService;
 import com.utm.connectivity.service.client.HubClientService;
@@ -33,6 +34,7 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
@@ -51,12 +53,22 @@ public class DeviceRegistrationServiceImpl implements DeviceRegistrationService 
     private final DroneClientService droneClientService;
     private final HubClientService hubClientService;
     private final DeviceRegistrationMapper mapper;
+    private final TransactionTemplate transactionTemplate;
+    private final ProtocolGatewayService protocolGatewayService;
 
     public DeviceRegistrationServiceImpl(
             DeviceRegistrationRepository deviceRegistrationRepository,
             DroneClientService droneClientService,
             DeviceRegistrationMapper mapper) {
-        this(deviceRegistrationRepository, droneClientService, null, mapper);
+        this(deviceRegistrationRepository, droneClientService, null, mapper, null, null);
+    }
+
+    public DeviceRegistrationServiceImpl(
+            DeviceRegistrationRepository deviceRegistrationRepository,
+            DroneClientService droneClientService,
+            HubClientService hubClientService,
+            DeviceRegistrationMapper mapper) {
+        this(deviceRegistrationRepository, droneClientService, hubClientService, mapper, null, null);
     }
 
     @Autowired
@@ -64,15 +76,18 @@ public class DeviceRegistrationServiceImpl implements DeviceRegistrationService 
             DeviceRegistrationRepository deviceRegistrationRepository,
             DroneClientService droneClientService,
             @Autowired(required = false) HubClientService hubClientService,
-            DeviceRegistrationMapper mapper) {
+            DeviceRegistrationMapper mapper,
+            @Autowired(required = false) TransactionTemplate transactionTemplate,
+            @Autowired(required = false) ProtocolGatewayService protocolGatewayService) {
         this.deviceRegistrationRepository = deviceRegistrationRepository;
         this.droneClientService = droneClientService;
         this.hubClientService = hubClientService;
         this.mapper = mapper;
+        this.transactionTemplate = transactionTemplate;
+        this.protocolGatewayService = protocolGatewayService;
     }
 
     @Override
-    @Transactional
     public DeviceRegistrationVm registerDevice(DeviceRegistrationPostVm postVm) {
         DeviceType effectiveType = postVm.deviceType() != null ? postVm.deviceType() : DeviceType.DRONE;
         DroneBriefVm drone = null;
@@ -87,12 +102,6 @@ public class DeviceRegistrationServiceImpl implements DeviceRegistrationService 
             String lookupDroneId = trimmedDroneId;
             drone = droneClientService.getDroneById(lookupDroneId)
                     .orElseThrow(() -> new NotFoundException(MessageCode.DRONE_NOT_FOUND, "id", lookupDroneId));
-
-            if (deviceRegistrationRepository
-                    .findByDroneIdAndRegistrationStatusNot(trimmedDroneId, DeviceRegistrationStatus.REVOKED).isPresent()) {
-                throw new DuplicatedException(MessageCode.DRONE_ALREADY_HAS_DEVICE_REGISTRATION, "registrationNumber",
-                        drone.registrationNumber() != null ? drone.registrationNumber() : trimmedDroneId);
-            }
         } else if (effectiveType == DeviceType.GATEWAY) {
             if (trimmedHubId == null) {
                 throw new BadRequestException(MessageCode.DEVICE_TYPE_INVALID_TARGET, "hubId", "required");
@@ -102,84 +111,78 @@ public class DeviceRegistrationServiceImpl implements DeviceRegistrationService 
             }
         }
 
-        String trimmedIdentifier;
-        if (postVm.deviceIdentifier() == null || postVm.deviceIdentifier().trim().isBlank()) {
-            if (effectiveType == DeviceType.GATEWAY) {
-                trimmedIdentifier = "GATEWAY-" + trimmedHubId.toUpperCase(Locale.ROOT);
-            } else if (effectiveType == DeviceType.GCS) {
-                trimmedIdentifier = "GCS-" + System.currentTimeMillis();
+        final DroneBriefVm resolvedDrone = drone;
+        final String finalDroneId = trimmedDroneId;
+        return runInTransactionResult(() -> {
+            if (effectiveType == DeviceType.DRONE && deviceRegistrationRepository
+                    .findByDroneIdAndRegistrationStatusNot(finalDroneId, DeviceRegistrationStatus.REVOKED).isPresent()) {
+                throw new DuplicatedException(MessageCode.DRONE_ALREADY_HAS_DEVICE_REGISTRATION, "registrationNumber",
+                        resolvedDrone.registrationNumber() != null ? resolvedDrone.registrationNumber() : finalDroneId);
+            }
+
+            String trimmedIdentifier;
+            if (postVm.deviceIdentifier() == null || postVm.deviceIdentifier().trim().isBlank()) {
+                if (effectiveType == DeviceType.GATEWAY) {
+                    trimmedIdentifier = "GATEWAY-" + trimmedHubId.toUpperCase(Locale.ROOT);
+                } else if (effectiveType == DeviceType.GCS) {
+                    trimmedIdentifier = "GCS-" + System.currentTimeMillis();
+                } else {
+                    trimmedIdentifier = BusinessCodeGenerator.generateUnique(
+                            CodePatternRule.DEVICE_IDENTIFIER,
+                            id -> deviceRegistrationRepository
+                                    .findByDeviceIdentifierAndRegistrationStatusNot(id, DeviceRegistrationStatus.REVOKED)
+                                    .isPresent());
+                }
             } else {
-                trimmedIdentifier = BusinessCodeGenerator.generateUnique(
-                        CodePatternRule.DEVICE_IDENTIFIER,
-                        id -> deviceRegistrationRepository
-                                .findByDeviceIdentifierAndRegistrationStatusNot(id, DeviceRegistrationStatus.REVOKED)
-                                .isPresent());
+                trimmedIdentifier = postVm.deviceIdentifier().trim().toUpperCase(Locale.ROOT);
+                if (deviceRegistrationRepository
+                        .findByDeviceIdentifierAndRegistrationStatusNot(trimmedIdentifier, DeviceRegistrationStatus.REVOKED)
+                        .isPresent()) {
+                    throw new DuplicatedException(MessageCode.DEVICE_IDENTIFIER_ALREADY_EXISTED, "identifier",
+                            trimmedIdentifier);
+                }
             }
-        } else {
-            trimmedIdentifier = postVm.deviceIdentifier().trim().toUpperCase(Locale.ROOT);
-            if (deviceRegistrationRepository
-                    .findByDeviceIdentifierAndRegistrationStatusNot(trimmedIdentifier, DeviceRegistrationStatus.REVOKED)
-                    .isPresent()) {
-                throw new DuplicatedException(MessageCode.DEVICE_IDENTIFIER_ALREADY_EXISTED, "identifier",
+
+            Optional<DeviceRegistration> revokedMatch = deviceRegistrationRepository
+                    .findFirstByDeviceIdentifierIgnoreCaseOrderByCreatedOnDesc(trimmedIdentifier)
+                    .filter(existing -> existing.getRegistrationStatus() == DeviceRegistrationStatus.REVOKED);
+
+            DeviceRegistration registration;
+            if (revokedMatch.isPresent()) {
+                registration = revokedMatch.get();
+                mapper.reactivateEntity(registration, postVm, effectiveType, finalDroneId, trimmedHubId,
                         trimmedIdentifier);
+                if (registration.getTelemetryMode() == null) {
+                    registration.setTelemetryMode(TelemetryMode.NORMAL);
+                }
+            } else {
+                registration = mapper.toEntity(postVm);
+                registration.setDeviceType(effectiveType);
+                registration.setDroneId(finalDroneId);
+                registration.setHubId(trimmedHubId);
+                registration.setDeviceIdentifier(trimmedIdentifier);
+                if (registration.getRegistrationStatus() == null) {
+                    registration.setRegistrationStatus(DeviceRegistrationStatus.ACTIVE);
+                }
+                if (registration.getTelemetryMode() == null) {
+                    registration.setTelemetryMode(TelemetryMode.NORMAL);
+                }
             }
-        }
 
-        Optional<DeviceRegistration> revokedMatch = deviceRegistrationRepository
-                .findFirstByDeviceIdentifierIgnoreCaseOrderByCreatedOnDesc(trimmedIdentifier)
-                .filter(existing -> existing.getRegistrationStatus() == DeviceRegistrationStatus.REVOKED);
-
-        DeviceRegistration registration;
-        if (revokedMatch.isPresent()) {
-            registration = revokedMatch.get();
-            registration.setDeviceType(effectiveType);
-            registration.setDroneId(trimmedDroneId);
-            registration.setHubId(trimmedHubId);
-            registration.setDeviceIdentifier(trimmedIdentifier);
-            registration.setRegistrationStatus(DeviceRegistrationStatus.ACTIVE);
-            registration.setConnectionStatus(DeviceConnectionStatus.OFFLINE);
-            registration.setSocketId(null);
-            if (postVm.certificateFingerprint() != null && !postVm.certificateFingerprint().isBlank()) {
-                registration.setCertificateFingerprint(postVm.certificateFingerprint().trim());
-            }
-            if (postVm.supportedProtocols() != null && !postVm.supportedProtocols().isEmpty()) {
-                registration.setSupportedProtocols(postVm.supportedProtocols());
-            }
-            if (postVm.metadata() != null) {
-                registration.setMetadata(postVm.metadata());
-            }
-            if (registration.getTelemetryMode() == null) {
-                registration.setTelemetryMode(TelemetryMode.NORMAL);
-            }
-        } else {
-            registration = mapper.toEntity(postVm);
-            registration.setDeviceType(effectiveType);
-            registration.setDroneId(trimmedDroneId);
-            registration.setHubId(trimmedHubId);
-            registration.setDeviceIdentifier(trimmedIdentifier);
-            if (registration.getRegistrationStatus() == null) {
-                registration.setRegistrationStatus(DeviceRegistrationStatus.ACTIVE);
-            }
-            if (registration.getTelemetryMode() == null) {
-                registration.setTelemetryMode(TelemetryMode.NORMAL);
-            }
-        }
-
-        DeviceRegistration saved = deviceRegistrationRepository.save(registration);
-        log.info("Registered {} device {} (drone={}, hub={}, reactivated={})",
-                effectiveType, trimmedIdentifier, trimmedDroneId, trimmedHubId, revokedMatch.isPresent());
-        return mapper.toVm(saved, drone);
+            DeviceRegistration saved = deviceRegistrationRepository.save(registration);
+            log.info("Registered {} device {} (drone={}, hub={}, reactivated={})",
+                    effectiveType, trimmedIdentifier, finalDroneId, trimmedHubId, revokedMatch.isPresent());
+            return mapper.toVm(saved, resolvedDrone);
+        });
     }
 
     @Override
-    @Transactional(readOnly = true)
     public DeviceRegistrationListVm getDevices(DeviceConnectionStatus connectionStatus, String search, int limit,
             int offset) {
         return getDevices(connectionStatus, null, search, limit, offset);
     }
 
     @Override
-    @Transactional(readOnly = true)
     public DeviceRegistrationListVm getDevices(
             DeviceConnectionStatus connectionStatus,
             String hubId,
@@ -222,28 +225,29 @@ public class DeviceRegistrationServiceImpl implements DeviceRegistrationService 
     }
 
     @Override
-    @Transactional
     public List<DeviceRegistrationVm> getOnlineDevices() {
-        ZonedDateTime cutoff = ZonedDateTime.now().minusSeconds(30);
+        List<DeviceRegistration> stillOnline = runInTransactionResult(() -> {
+            ZonedDateTime cutoff = ZonedDateTime.now().minusSeconds(30);
+            List<DeviceRegistration> allOnline = deviceRegistrationRepository
+                    .findByConnectionStatus(DeviceConnectionStatus.ONLINE);
+            List<DeviceRegistration> expired = new ArrayList<>();
+            List<DeviceRegistration> activeOnline = new ArrayList<>();
 
-        List<DeviceRegistration> allOnline = deviceRegistrationRepository
-                .findByConnectionStatus(DeviceConnectionStatus.ONLINE);
-        List<DeviceRegistration> expired = new ArrayList<>();
-        List<DeviceRegistration> stillOnline = new ArrayList<>();
-
-        for (DeviceRegistration dev : allOnline) {
-            if (dev.getRegistrationStatus() == DeviceRegistrationStatus.REVOKED
-                    || dev.getLastSeenAt() == null
-                    || dev.getLastSeenAt().isBefore(cutoff)) {
-                dev.setConnectionStatus(DeviceConnectionStatus.OFFLINE);
-                expired.add(dev);
-            } else {
-                stillOnline.add(dev);
+            for (DeviceRegistration dev : allOnline) {
+                if (dev.getRegistrationStatus() == DeviceRegistrationStatus.REVOKED
+                        || dev.getLastSeenAt() == null
+                        || dev.getLastSeenAt().isBefore(cutoff)) {
+                    dev.setConnectionStatus(DeviceConnectionStatus.OFFLINE);
+                    expired.add(dev);
+                } else {
+                    activeOnline.add(dev);
+                }
             }
-        }
-        if (!expired.isEmpty()) {
-            deviceRegistrationRepository.saveAll(expired);
-        }
+            if (!expired.isEmpty()) {
+                deviceRegistrationRepository.saveAll(expired);
+            }
+            return activeOnline;
+        });
 
         return enrichWithDrones(stillOnline);
     }
@@ -310,13 +314,11 @@ public class DeviceRegistrationServiceImpl implements DeviceRegistrationService 
     }
 
     @Override
-    @Transactional(readOnly = true)
     public DeviceRegistrationVm getDeviceById(String id) {
         return getDeviceById(id, true);
     }
 
     @Override
-    @Transactional(readOnly = true)
     public DeviceRegistrationVm getDeviceById(String id, boolean enrich) {
         DeviceRegistration reg = requireEntityByKey(id);
         Optional<DroneBriefVm> droneOpt = (enrich && reg.getDroneId() != null)
@@ -331,7 +333,7 @@ public class DeviceRegistrationServiceImpl implements DeviceRegistrationService 
         DeviceRegistration reg = requireEntityByKey(idOrIdentifier);
 
         if (reg.getRegistrationStatus() == DeviceRegistrationStatus.REVOKED) {
-            throw new BadRequestException("Device registration has been revoked");
+            throw new BadRequestException(MessageCode.DEVICE_REGISTRATION_REVOKED);
         }
 
         reg.setConnectionStatus(DeviceConnectionStatus.ONLINE);
@@ -351,11 +353,13 @@ public class DeviceRegistrationServiceImpl implements DeviceRegistrationService 
         reg.setConnectionStatus(DeviceConnectionStatus.OFFLINE);
         reg.setSocketId(null);
         deviceRegistrationRepository.save(reg);
+        if (protocolGatewayService != null) {
+            protocolGatewayService.evictDeviceState(reg.getId());
+        }
         return new HeartbeatResultVm(true, ZonedDateTime.now());
     }
 
     @Override
-    @Transactional
     public RevokeResultVm revokeDeviceRegistration(String id) {
         DeviceRegistration reg = requireEntityByKey(id);
 
@@ -363,18 +367,32 @@ public class DeviceRegistrationServiceImpl implements DeviceRegistrationService 
             Optional<DroneBriefVm> droneOpt = droneClientService.getDroneById(reg.getDroneId());
             if (droneOpt.isPresent()) {
                 String status = droneOpt.get().status();
-                if (status != null && status.equalsIgnoreCase("in_flight")) {
+                if (status != null && (status.equalsIgnoreCase("in_flight")
+                        || status.equalsIgnoreCase("in_mission"))) {
                     throw new BadRequestException(MessageCode.DRONE_IN_FLIGHT_CANNOT_REVOKE, "registrationNumber",
                             droneOpt.get().registrationNumber() != null ? droneOpt.get().registrationNumber() : reg.getDroneId());
                 }
             }
         }
 
-        reg.setRegistrationStatus(DeviceRegistrationStatus.REVOKED);
-        reg.setConnectionStatus(DeviceConnectionStatus.OFFLINE);
-        reg.setSocketId(null);
-        deviceRegistrationRepository.save(reg);
+        runInTransactionResult(() -> {
+            reg.setRegistrationStatus(DeviceRegistrationStatus.REVOKED);
+            reg.setConnectionStatus(DeviceConnectionStatus.OFFLINE);
+            reg.setSocketId(null);
+            deviceRegistrationRepository.save(reg);
+            return null;
+        });
+        if (protocolGatewayService != null) {
+            protocolGatewayService.evictDeviceState(reg.getId());
+        }
         log.info("Soft-revoked device registration for ID: {}", reg.getId());
         return new RevokeResultVm("Device registration revoked successfully");
+    }
+
+    private <T> T runInTransactionResult(java.util.function.Supplier<T> supplier) {
+        if (transactionTemplate != null) {
+            return transactionTemplate.execute(status -> supplier.get());
+        }
+        return supplier.get();
     }
 }

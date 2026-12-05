@@ -47,7 +47,15 @@ public class SimulationCommandAckPublisher {
                     0,
                     message,
                     ZonedDateTime.now());
-            kafkaTemplate.send(commandAcksTopic, droneId, event);
+            var future = kafkaTemplate.send(commandAcksTopic, droneId, event);
+            if (future != null) {
+                future.whenComplete((res, ex) -> {
+                    if (ex != null) {
+                        log.error("Async Kafka send failed for Simulation C2 ACK [status={}, command={}, topic={}]: {}",
+                                status, commandId, commandAcksTopic, ex.getMessage());
+                    }
+                });
+            }
             log.info("Published Simulation C2 ACK [status={}] for command {} (type={}, drone={})",
                     status, commandId, commandType, droneId);
         } catch (Exception ex) {

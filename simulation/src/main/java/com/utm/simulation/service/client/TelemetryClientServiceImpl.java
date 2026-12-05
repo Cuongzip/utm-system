@@ -71,4 +71,24 @@ public class TelemetryClientServiceImpl implements TelemetryClientService {
             return Optional.empty();
         }
     }
+
+    @Override
+    public Optional<TelemetryLatestVm> getLatestDroneTelemetry(String droneId) {
+        if (droneId == null || droneId.isBlank()) {
+            return Optional.empty();
+        }
+        String configured = serviceUrlConfig.telemetry() != null ? serviceUrlConfig.telemetry().url() : null;
+        String baseUrl = ClientUrlUtils.normalizeBaseUrl(configured, "http://telemetry:8089", "telemetry");
+        String endpoint = baseUrl + "/api/v1/telemetry/drone/" + droneId.trim() + "/latest";
+        try {
+            TelemetryLatestVm latest = restClient.get()
+                    .uri(endpoint)
+                    .retrieve()
+                    .body(TelemetryLatestVm.class);
+            return Optional.ofNullable(latest);
+        } catch (Exception ex) {
+            log.debug("No existing telemetry found for drone '{}': {}", droneId, ex.getMessage());
+            return Optional.empty();
+        }
+    }
 }

@@ -13,4 +13,8 @@ public interface TelemetryClientService {
     default Optional<TelemetryLatestVm> getLatestFlightTelemetry(String flightId) {
         return Optional.empty();
     }
+
+    default Optional<TelemetryLatestVm> getLatestDroneTelemetry(String droneId) {
+        return Optional.empty();
+    }
 }

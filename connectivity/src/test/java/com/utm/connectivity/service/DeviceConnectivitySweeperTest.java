@@ -1,16 +1,14 @@
 package com.utm.connectivity.service;
 
-import com.utm.connectivity.mapper.DeviceRegistrationMapper;
 import com.utm.connectivity.model.DeviceRegistration;
 import com.utm.connectivity.model.enumeration.DeviceConnectionStatus;
 import com.utm.connectivity.model.enumeration.DeviceRegistrationStatus;
 import com.utm.connectivity.repository.DeviceRegistrationRepository;
-import com.utm.connectivity.service.client.DroneClientService;
 import com.utm.connectivity.viewmodel.device.DeviceHeartbeatPostVm;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -30,14 +28,12 @@ class DeviceConnectivitySweeperTest {
     @Mock
     private DeviceRegistrationRepository repository;
 
-    @Mock
-    private DroneClientService droneClientService;
-
-    @Mock
-    private DeviceRegistrationMapper mapper;
-
-    @InjectMocks
     private DeviceRegistrationServiceImpl service;
+
+    @BeforeEach
+    void setUp() {
+        service = new DeviceRegistrationServiceImpl(repository, null, null);
+    }
 
     @Test
     @DisplayName("sweepExpiredDevices marks devices unseen for >30s as OFFLINE while keeping fresh ones ONLINE")

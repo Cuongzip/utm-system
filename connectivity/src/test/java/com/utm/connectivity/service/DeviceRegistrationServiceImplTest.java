@@ -259,6 +259,12 @@ class DeviceRegistrationServiceImplTest {
                         when(deviceRegistrationRepository.findFirstByDeviceIdentifierIgnoreCaseOrderByCreatedOnDesc(
                                         "DRONE-MAC-9876543210AB"))
                                         .thenReturn(Optional.of(testRegistration));
+                        org.mockito.Mockito.doAnswer(inv -> {
+                                testRegistration.setRegistrationStatus(DeviceRegistrationStatus.ACTIVE);
+                                testRegistration.setConnectionStatus(DeviceConnectionStatus.OFFLINE);
+                                return null;
+                        }).when(mapper).reactivateEntity(
+                                        eq(testRegistration), eq(testPostVm), any(), any(), any(), any());
                         when(deviceRegistrationRepository.save(testRegistration)).thenReturn(testRegistration);
                         when(mapper.toVm(testRegistration, testDrone)).thenReturn(testRegistrationVm);
 
@@ -266,6 +272,9 @@ class DeviceRegistrationServiceImplTest {
 
                         assertThat(result).isNotNull();
                         assertThat(testRegistration.getRegistrationStatus()).isEqualTo(DeviceRegistrationStatus.ACTIVE);
+                        verify(mapper).reactivateEntity(
+                                        eq(testRegistration), eq(testPostVm), any(), any(), any(),
+                                        eq("DRONE-MAC-9876543210AB"));
                         verify(deviceRegistrationRepository).save(testRegistration);
                         verify(mapper, never()).toEntity(any());
                 }

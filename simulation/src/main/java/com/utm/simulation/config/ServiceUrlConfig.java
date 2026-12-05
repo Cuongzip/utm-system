@@ -15,13 +15,6 @@ public record ServiceUrlConfig(
     public ServiceUrlConfig {
     }
 
-    public ServiceUrlConfig(
-            TelemetryUrlConfig telemetry,
-            FlightUrlConfig flight,
-            ConnectivityUrlConfig connectivity) {
-        this(telemetry, flight, connectivity, null);
-    }
-
     public record TelemetryUrlConfig(String url) {}
     public record FlightUrlConfig(String url) {}
     public record ConnectivityUrlConfig(String url) {}

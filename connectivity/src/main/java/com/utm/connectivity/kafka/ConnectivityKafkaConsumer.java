@@ -10,10 +10,13 @@ import com.utm.commonlibrary.kafka.event.DroneCommandEvent;
 import com.utm.commonlibrary.kafka.event.EmergencyStateEvent;
 import com.utm.commonlibrary.kafka.event.FlightLifecycleEvent;
 import com.utm.connectivity.model.enumeration.TelemetryMode;
+import com.utm.connectivity.protocol.ProtocolGatewayService;
 import com.utm.connectivity.service.AdaptiveRateService;
 import com.utm.connectivity.service.CommandRouterService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.kafka.annotation.DltHandler;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.support.KafkaHeaders;
 import org.springframework.messaging.MessageHeaders;
@@ -26,10 +29,22 @@ import org.springframework.stereotype.Service;
 public class ConnectivityKafkaConsumer {
 
     @Service
-    @RequiredArgsConstructor
     public static class FlightEventsConsumer extends BaseCdcConsumer<String, FlightLifecycleEvent> {
 
         private final AdaptiveRateService adaptiveRateService;
+        private final ProtocolGatewayService protocolGatewayService;
+
+        public FlightEventsConsumer(AdaptiveRateService adaptiveRateService) {
+            this(adaptiveRateService, null);
+        }
+
+        @Autowired
+        public FlightEventsConsumer(
+                AdaptiveRateService adaptiveRateService,
+                @Autowired(required = false) ProtocolGatewayService protocolGatewayService) {
+            this.adaptiveRateService = adaptiveRateService;
+            this.protocolGatewayService = protocolGatewayService;
+        }
 
         @KafkaListener(
                 id = "connectivity-flight-events",
@@ -46,6 +61,9 @@ public class ConnectivityKafkaConsumer {
                 if (e == null || e.droneId() == null) {
                     return;
                 }
+                if (protocolGatewayService != null) {
+                    protocolGatewayService.onFlightLifecycleEvent(e);
+                }
                 if (FlightLifecycleEvent.FLIGHT_STARTED.equals(e.eventType())) {
                     adaptiveRateService.onDroneModeTransition(e.droneId(), TelemetryMode.NORMAL, "Flight started: " + e.flightNumber());
                 } else if (FlightLifecycleEvent.FLIGHT_EMERGENCY_LANDING.equals(e.eventType())
@@ -56,6 +74,13 @@ public class ConnectivityKafkaConsumer {
                     adaptiveRateService.onDroneModeTransition(e.droneId(), TelemetryMode.IDLE, "Flight ended: " + e.eventType());
                 }
             });
+        }
+
+        @DltHandler
+        public void onFlightEventDlt(
+                @Payload(required = false) FlightLifecycleEvent event,
+                @Header(value = KafkaHeaders.RECEIVED_TOPIC, required = false) String topic) {
+            LOGGER.warn("Consumed and discarded flight DLT event from {}: {}", topic, event);
         }
     }
 
@@ -89,6 +114,13 @@ public class ConnectivityKafkaConsumer {
                 }
             });
         }
+
+        @DltHandler
+        public void onEmergencyEventDlt(
+                @Payload(required = false) EmergencyStateEvent event,
+                @Header(value = KafkaHeaders.RECEIVED_TOPIC, required = false) String topic) {
+            LOGGER.warn("Consumed and discarded emergency DLT event from {}: {}", topic, event);
+        }
     }
 
     @Service
@@ -109,6 +141,13 @@ public class ConnectivityKafkaConsumer {
                 @Payload(required = false) DroneCommandEvent event,
                 @Headers MessageHeaders headers) {
             processMessage(key, event, headers, (k, e) -> commandRouterService.routeCommand(e));
+        }
+
+        @DltHandler
+        public void onCommandEventDlt(
+                @Payload(required = false) DroneCommandEvent event,
+                @Header(value = KafkaHeaders.RECEIVED_TOPIC, required = false) String topic) {
+            LOGGER.warn("Consumed and discarded command DLT event from {}: {}", topic, event);
         }
     }
 }

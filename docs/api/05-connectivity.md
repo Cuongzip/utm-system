@@ -196,3 +196,26 @@ Hủy bỏ liên kết phần cứng thiết bị.
 ### 5.4.8 Nhóm Cổng Tích Hợp Hãng Sản Xuất OEM (`/api/v1/integration`)
 - **`POST /api/v1/integration/keys`**, **`GET /api/v1/integration/keys`**, **`POST /api/v1/integration/keys/{id}/revoke`** *(`admin` via JWT)*: Cấp khóa API OEM mới (trả về khóa gốc một lần duy nhất, lưu băm SHA-256), liệt kê và thu hồi khóa.
 - **`POST /api/v1/integration/register`**, **`POST /api/v1/integration/telemetry`**, **`GET /api/v1/integration/status`** *(Xác thực qua header `X-API-Key`)*: Cho phép nền tảng đám mây của hãng chế tạo (DJI Cloud, Wingtra, Autel) tự động đăng ký thiết bị, đẩy luồng telemetry chuẩn hóa sang `telemetry` service và kiểm tra trạng thái tích hợp.
+
+---
+
+### 5.4.9 Giao Thức Kết Nối Thời Gian Thực (MAVLink v2 UDP & WebSocket `/ws/devices`)
+
+Ngoài REST API, `connectivity` triển khai tầng **Protocol Gateway** đa giao thức (`ProtocolGatewayService`) kết nối 2 chiều trực tiếp tới thiết bị bay và simulator:
+
+1. **Native MAVLink v2 UDP Adapter (`UDP :14540`)**:
+   - Lắng nghe gói MAVLink v2 từ **PX4 SITL + Gazebo**, **ArduPilot**, hoặc phần cứng thật qua cổng UDP (`MAVLINK_UDP_PORT=14540`).
+   - Tự động ánh xạ `MAV_SYS_ID = N` sang bản ghi `DeviceRegistration` theo `metadata.mavlinkSystemId == N` (ưu tiên 1) hoặc `deviceIdentifier = "PX4-{N}"` / `"MAVLINK-SYS-{N}"` (ưu tiên 2), cập nhật trạng thái `ONLINE` và endpoint `udp://<ip>:<port> (sysId=N)`.
+   - Gửi **GCS Heartbeat 1 Hz** (`sysId=255, compId=190`) về drone để duy trì C2 Data Link, giải mã `GLOBAL_POSITION_INT`, `ATTITUDE`, `SYS_STATUS`, `BATTERY_STATUS`, `GPS_RAW_INT`, `VFR_HUD`, `STATUSTEXT` và đẩy telemetry chuẩn hóa sang `telemetry` (`source = "mavlink"`, tự động gắn `flightId` đang hoạt động).
+   - Dịch toàn bộ lệnh C2 từ Kafka `utm.drone.commands` (`TAKEOFF`, `LAND`, `RTL`, `HOVER`, `PAUSE`, `RESUME`, `GOTO` qua `COMMAND_INT`, `SET_ALTITUDE`, `EMERGENCY_STOP`, `SET_HOME`, `CONFIGURE`, `UPDATE_MISSION` qua MAVLink Mission Upload Protocol) và đối soát `COMMAND_ACK (#77)` thật về `utm.drone.command.acks`.
+   - Hỗ trợ tự động upload waypoints chuyến bay khi `FLIGHT_STARTED` (`MAVLINK_AUTO_UPLOAD_MISSION=true`) và đẩy thay đổi tần suất qua `MAV_CMD_SET_MESSAGE_INTERVAL`.
+
+2. **Bidirectional WebSocket Device Adapter (`/connectivity/ws/devices`)**:
+   - Endpoint WebSocket JSON 2 chiều hỗ trợ sự kiện:
+     - Inbound: `device_connect` (xác thực theo `certificateFingerprint` hoặc `deviceIdentifier`), `device_telemetry`, `device_command_ack`, `device_heartbeat`.
+     - Outbound: `device_command`, `telemetry_rate_change`, `device_disconnect`.
+
+3. **Command Router Retry & ACK Correlation**:
+   - Khi thiết bị đang có phiên kết nối thực (`mavlink` hoặc `websocket`), `CommandRouterService` phát lệnh xuống adapter và theo dõi timeout + retry theo tầng ưu tiên (`P0: 500ms/3`, `P1: 1000ms/2`, `P2: 2000ms/2`, `P3: 5000ms/1`), chỉ phát `ACKNOWLEDGED`/`COMPLETED`/`FAILED` dựa trên phản hồi thực từ thiết bị. Nếu thiết bị không có phiên kết nối phần cứng, lệnh fallback sang `simulation` service.
+
+> Xem chi tiết hướng dẫn chạy thử với PX4 SITL + Gazebo trên WSL2 tại [px4-sitl-gazebo-guide.md](../px4-sitl-gazebo-guide.md).

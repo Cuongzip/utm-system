@@ -38,16 +38,20 @@ public class DeviceKeepAliveServiceImpl implements DeviceKeepAliveService {
         if (activeDeviceIds.isEmpty()) {
             return;
         }
-        for (String id : activeDeviceIds) {
-            try {
-                connectivityClientService.sendHeartbeat(id);
-            } catch (NotFoundException ex) {
-                log.warn(
-                        "Device '{}' not found in connectivity service during keepalive tick. Removing from active simulation.",
-                        id);
-                activeDeviceIds.remove(id);
-            } catch (Exception ex) {
-                log.warn("Error sending periodic heartbeat for device '{}': {}", id, ex.getMessage());
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            for (String id : activeDeviceIds) {
+                executor.submit(() -> {
+                    try {
+                        connectivityClientService.sendHeartbeat(id);
+                    } catch (NotFoundException ex) {
+                        log.warn(
+                                "Device '{}' not found in connectivity service during keepalive tick. Removing from active simulation.",
+                                id);
+                        activeDeviceIds.remove(id);
+                    } catch (Exception ex) {
+                        log.warn("Error sending periodic heartbeat for device '{}': {}", id, ex.getMessage());
+                    }
+                });
             }
         }
     }

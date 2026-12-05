@@ -7,6 +7,10 @@ public interface ConnectivityClientService {
     default boolean disconnectDevice(String deviceId) {
         return true;
     }
+
+    default boolean hasActiveExternalConnection(String droneId) {
+        return false;
+    }
 }
 
 

@@ -5,6 +5,8 @@ import com.utm.commonlibrary.constants.MessageCode;
 import com.utm.commonlibrary.exception.BadRequestException;
 import com.utm.commonlibrary.exception.DuplicatedException;
 import com.utm.commonlibrary.exception.NotFoundException;
+import com.utm.commonlibrary.kafka.event.DroneCommandEvent;
+import com.utm.commonlibrary.kafka.event.FlightLifecycleEvent;
 import com.utm.simulation.mapper.SimulationMapper;
 import com.utm.simulation.model.SimulationEvent;
 import com.utm.simulation.model.SimulationSession;
@@ -12,10 +14,15 @@ import com.utm.simulation.model.enumeration.EmergencyScenarioType;
 import com.utm.simulation.model.enumeration.SimulationStatus;
 import com.utm.simulation.repository.SimulationEventRepository;
 import com.utm.simulation.repository.SimulationSessionRepository;
+import com.utm.simulation.service.client.ConnectivityClientService;
 import com.utm.simulation.service.client.FlightClientService;
+import com.utm.simulation.service.client.MissionClientService;
 import com.utm.simulation.service.client.TelemetryClientService;
 import com.utm.simulation.viewmodel.client.FlightDetailVm;
 import com.utm.simulation.viewmodel.client.GeoJsonLineStringVm;
+import com.utm.simulation.viewmodel.client.MissionSimulationVm;
+import com.utm.simulation.viewmodel.client.MissionWaypointItemVm;
+import com.utm.simulation.viewmodel.client.TelemetryLatestVm;
 import com.utm.simulation.viewmodel.client.WaypointVm;
 import com.utm.simulation.viewmodel.scenario.InjectScenarioResultVm;
 import com.utm.simulation.viewmodel.scenario.InjectScenarioVm;
@@ -81,6 +88,12 @@ class SimulationServiceImplTest {
 
     @Mock
     private FlightClientService flightClientService;
+
+    @Mock
+    private ConnectivityClientService connectivityClientService;
+
+    @Mock
+    private MissionClientService missionClientService;
 
     @Spy
     private ObjectMapper objectMapper = new ObjectMapper();
@@ -173,6 +186,7 @@ class SimulationServiceImplTest {
     @AfterEach
     void tearDown() {
         simulationService.cleanup();
+        simulationService.setExternalTakeoverCheckIntervalMs(5_000L);
     }
 
     @Nested
@@ -896,6 +910,7 @@ class SimulationServiceImplTest {
         @Test
         @DisplayName("whenCalled_returnsOrderedSessionEvents")
         void whenCalled_returnsOrderedSessionEvents() {
+            when(sessionRepository.existsById(SESSION_ID)).thenReturn(true);
             when(eventRepository.findBySessionIdOrderByCreatedOnAsc(SESSION_ID)).thenReturn(List.of(testEvent));
             when(simulationMapper.toEventVmList(List.of(testEvent))).thenReturn(List.of(testEventVm));
 
@@ -906,6 +921,17 @@ class SimulationServiceImplTest {
             assertThat(events.getFirst().scenario()).isEqualTo("battery_drain");
             verify(eventRepository).findBySessionIdOrderByCreatedOnAsc(SESSION_ID);
             verify(simulationMapper).toEventVmList(List.of(testEvent));
+        }
+
+        @Test
+        @DisplayName("whenNotFound_throwsNotFoundException")
+        void whenNotFound_throwsNotFoundException() {
+            when(sessionRepository.existsById("unknown-session")).thenReturn(false);
+
+            assertThatThrownBy(() -> simulationService.getSessionEvents("unknown-session"))
+                    .isInstanceOf(NotFoundException.class);
+
+            verify(eventRepository, never()).findBySessionIdOrderByCreatedOnAsc(anyString());
         }
     }
 
@@ -936,5 +962,184 @@ class SimulationServiceImplTest {
         assertThat(SimulationServiceImpl.evaluateScenarioTrigger(
                 java.util.Map.of("type", "position", "value", java.util.Map.of("lat", 10.7701, "lon", 106.7001)),
                 10.0, 0, 90.0, 10.7700, 106.7000)).isTrue();
+    }
+
+    @Nested
+    @DisplayName("ExternalHardwareGuard")
+    class ExternalHardwareGuard {
+
+        @Test
+        @DisplayName("createSession with flightId blocks when connectivity reports active external socket without starting flight")
+        void createSession_withFlightIdAndActiveExternalConnection_throwsBlockedExceptionWithoutStartingFlight() {
+            FlightDetailVm authorizedFlight = new FlightDetailVm(
+                    FLIGHT_ID, "FL-EXT-01", DRONE_ID, "hub-alpha", "hub-bravo", 50.0,
+                    testFlight.plannedRoute(), 3, Collections.emptyList(), "authorized");
+            SimulationSessionCreateVm createVm = new SimulationSessionCreateVm(FLIGHT_ID, 15.0, 1.0, 100.0);
+
+            when(flightClientService.getFlightDetail(FLIGHT_ID)).thenReturn(authorizedFlight);
+            when(sessionRepository.existsByDroneIdAndStatusIn(eq(DRONE_ID), anyList())).thenReturn(false);
+            when(sessionRepository.existsByFlightIdAndStatusIn(eq(FLIGHT_ID), anyList())).thenReturn(false);
+            when(connectivityClientService.hasActiveExternalConnection(DRONE_ID)).thenReturn(true);
+
+            assertThatThrownBy(() -> simulationService.createSession(createVm))
+                    .isInstanceOf(DuplicatedException.class)
+                    .satisfies(ex -> {
+                        DuplicatedException de = (DuplicatedException) ex;
+                        assertThat(de.getErrorCode()).isEqualTo(MessageCode.SIMULATION_BLOCKED_EXTERNAL_DEVICE);
+                        assertThat(de.getParams()).containsEntry("droneId", DRONE_ID);
+                    });
+
+            verify(flightClientService, never()).startFlight(anyString());
+            verify(sessionRepository, never()).saveAndFlush(any(SimulationSession.class));
+        }
+
+        @Test
+        @DisplayName("createSession with flightId blocks when drone has recent mavlink telemetry without starting flight")
+        void createSession_withFlightIdAndRecentExternalTelemetry_throwsBlockedExceptionWithoutStartingFlight() {
+            FlightDetailVm authorizedFlight = new FlightDetailVm(
+                    FLIGHT_ID, "FL-EXT-02", DRONE_ID, "hub-alpha", "hub-bravo", 50.0,
+                    testFlight.plannedRoute(), 3, Collections.emptyList(), "authorized");
+            SimulationSessionCreateVm createVm = new SimulationSessionCreateVm(FLIGHT_ID, 15.0, 1.0, 100.0);
+            TelemetryLatestVm recentMavlink = new TelemetryLatestVm(
+                    DRONE_ID, null, 10.7769, 106.7009, 12.5, 0.0, 90.0, 100.0, ZonedDateTime.now(), "mavlink");
+
+            when(flightClientService.getFlightDetail(FLIGHT_ID)).thenReturn(authorizedFlight);
+            when(sessionRepository.existsByDroneIdAndStatusIn(eq(DRONE_ID), anyList())).thenReturn(false);
+            when(sessionRepository.existsByFlightIdAndStatusIn(eq(FLIGHT_ID), anyList())).thenReturn(false);
+            when(connectivityClientService.hasActiveExternalConnection(DRONE_ID)).thenReturn(false);
+            when(telemetryClientService.getLatestFlightTelemetry(FLIGHT_ID)).thenReturn(Optional.empty());
+            when(telemetryClientService.getLatestDroneTelemetry(DRONE_ID)).thenReturn(Optional.of(recentMavlink));
+
+            assertThatThrownBy(() -> simulationService.createSession(createVm))
+                    .isInstanceOf(DuplicatedException.class)
+                    .satisfies(ex -> {
+                        DuplicatedException de = (DuplicatedException) ex;
+                        assertThat(de.getErrorCode()).isEqualTo(MessageCode.SIMULATION_BLOCKED_EXTERNAL_DEVICE);
+                        assertThat(de.getParams()).containsEntry("droneId", DRONE_ID);
+                    });
+
+            verify(flightClientService, never()).startFlight(anyString());
+            verify(sessionRepository, never()).saveAndFlush(any(SimulationSession.class));
+        }
+
+        @Test
+        @DisplayName("createSession with missionId blocks when drone is connected to external device")
+        void createSession_withMissionIdAndExternalDevice_throwsBlockedException() {
+            String missionId = "mission-ext-01";
+            MissionSimulationVm mission = new MissionSimulationVm(
+                    missionId,
+                    DRONE_ID,
+                    List.of(
+                            new MissionWaypointItemVm(1, 10.7769, 106.7009, 40.0, 12.0, null, null),
+                            new MissionWaypointItemVm(2, 10.7850, 106.7100, 40.0, 12.0, null, null)));
+            SimulationSessionCreateVm createVm = new SimulationSessionCreateVm(
+                    null, 15.0, 1.0, 100.0, missionId, null, null, 1.0);
+
+            when(missionClientService.getMissionById(missionId)).thenReturn(Optional.of(mission));
+            when(sessionRepository.existsByDroneIdAndStatusIn(eq(DRONE_ID), anyList())).thenReturn(false);
+            when(connectivityClientService.hasActiveExternalConnection(DRONE_ID)).thenReturn(true);
+
+            assertThatThrownBy(() -> simulationService.createSession(createVm))
+                    .isInstanceOf(DuplicatedException.class)
+                    .satisfies(ex -> {
+                        DuplicatedException de = (DuplicatedException) ex;
+                        assertThat(de.getErrorCode()).isEqualTo(MessageCode.SIMULATION_BLOCKED_EXTERNAL_DEVICE);
+                        assertThat(de.getParams()).containsEntry("droneId", DRONE_ID);
+                    });
+
+            verify(sessionRepository, never()).saveAndFlush(any(SimulationSession.class));
+        }
+
+        @Test
+        @DisplayName("createSession with manual waypoints blocks when drone is connected to external device")
+        void createSession_withManualWaypointsAndExternalDevice_throwsBlockedException() {
+            List<WaypointVm> manualWaypoints = List.of(
+                    new WaypointVm(10.7769, 106.7009, 50.0),
+                    new WaypointVm(10.7850, 106.7100, 50.0));
+            SimulationSessionCreateVm createVm = new SimulationSessionCreateVm(
+                    null, 15.0, 1.0, 100.0, null, DRONE_ID, manualWaypoints, 1.0);
+
+            when(sessionRepository.existsByDroneIdAndStatusIn(eq(DRONE_ID), anyList())).thenReturn(false);
+            when(connectivityClientService.hasActiveExternalConnection(DRONE_ID)).thenReturn(true);
+
+            assertThatThrownBy(() -> simulationService.createSession(createVm))
+                    .isInstanceOf(DuplicatedException.class)
+                    .satisfies(ex -> {
+                        DuplicatedException de = (DuplicatedException) ex;
+                        assertThat(de.getErrorCode()).isEqualTo(MessageCode.SIMULATION_BLOCKED_EXTERNAL_DEVICE);
+                        assertThat(de.getParams()).containsEntry("droneId", DRONE_ID);
+                    });
+
+            verify(sessionRepository, never()).saveAndFlush(any(SimulationSession.class));
+        }
+
+        @Test
+        @DisplayName("handleFlightStarted and handleDroneCommand skip auto-bootstrap when connectivity has active external connection even without telemetry")
+        void handleFlightStartedAndCommand_whenExternalConnectionActiveWithoutTelemetry_skipsAutoBootstrap() {
+            when(sessionRepository.existsByFlightIdAndStatusIn(eq(FLIGHT_ID), anyList())).thenReturn(false);
+            when(telemetryClientService.getLatestFlightTelemetry(FLIGHT_ID)).thenReturn(Optional.empty());
+            when(connectivityClientService.hasActiveExternalConnection(DRONE_ID)).thenReturn(true);
+
+            FlightLifecycleEvent startedEvent = new FlightLifecycleEvent(
+                    FlightLifecycleEvent.FLIGHT_STARTED, FLIGHT_ID, "FLT-EXT-LIVE", null, null,
+                    null, null, DRONE_ID, "hub-alpha", "hub-bravo", null, "active",
+                    null, null, null, ZonedDateTime.now());
+            DroneCommandEvent takeoffCommand = new DroneCommandEvent(
+                    "cmd-ext-tkof", DRONE_ID, FLIGHT_ID, "TAKEOFF", 2, "{}", "PENDING", ZonedDateTime.now());
+
+            simulationService.handleFlightStarted(startedEvent);
+            simulationService.handleDroneCommand(takeoffCommand);
+
+            verify(sessionRepository, never()).saveAndFlush(any(SimulationSession.class));
+            verify(flightClientService, never()).startFlight(anyString());
+        }
+
+        @Test
+        @DisplayName("running simulation tick stops session cleanly on external hardware takeover without aborting flight")
+        void runningTick_whenExternalDeviceConnectsMidFlight_stopsSessionWithoutAbortingFlight() {
+            SimulationSessionCreateVm createVm = new SimulationSessionCreateVm(FLIGHT_ID, 15.0, 1.0, 100.0);
+            SimulationEvent takeoverEvent = SimulationEvent.builder()
+                    .id("evt-takeover-1")
+                    .sessionId(SESSION_ID)
+                    .eventType("EXTERNAL_HARDWARE_TAKEOVER")
+                    .message("Simulation session automatically stopped because external hardware is active for drone '"
+                            + DRONE_ID + "'")
+                    .severity("MEDIUM")
+                    .build();
+
+            when(flightClientService.getFlightDetail(FLIGHT_ID)).thenReturn(testFlight);
+            when(sessionRepository.existsByDroneIdAndStatusIn(eq(DRONE_ID), anyList())).thenReturn(false);
+            when(sessionRepository.existsByFlightIdAndStatusIn(eq(FLIGHT_ID), anyList())).thenReturn(false);
+            when(connectivityClientService.hasActiveExternalConnection(DRONE_ID)).thenReturn(false);
+            when(telemetryClientService.getLatestFlightTelemetry(FLIGHT_ID)).thenReturn(Optional.empty());
+            when(telemetryClientService.getLatestDroneTelemetry(DRONE_ID)).thenReturn(Optional.empty());
+            when(simulationMapper.toEntity(createVm)).thenReturn(testSession);
+            when(sessionRepository.saveAndFlush(testSession)).thenReturn(testSession);
+            when(simulationMapper.toVm(testSession)).thenReturn(testSessionVm);
+            when(sessionRepository.findById(SESSION_ID)).thenReturn(Optional.of(testSession));
+            when(sessionRepository.save(testSession)).thenReturn(testSession);
+            when(simulationMapper.toEventEntity(
+                    eq(SESSION_ID), eq("EXTERNAL_HARDWARE_TAKEOVER"), isNull(), anyString(), eq("MEDIUM"), isNull()))
+                    .thenReturn(takeoverEvent);
+            when(eventRepository.save(takeoverEvent)).thenReturn(takeoverEvent);
+
+            SimulationSessionVm created = simulationService.createSession(createVm);
+            assertThat(created.status()).isEqualTo(SimulationStatus.RUNNING);
+
+            simulationService.setExternalTakeoverCheckIntervalMs(0L);
+            when(connectivityClientService.hasActiveExternalConnection(DRONE_ID)).thenReturn(true);
+
+            simulationService.stepSessionOnce(SESSION_ID);
+
+            assertThat(testSession.getStatus()).isEqualTo(SimulationStatus.STOPPED);
+            verify(sessionRepository).save(testSession);
+            verify(eventRepository).save(takeoverEvent);
+            verify(flightClientService, never()).abortFlight(anyString(), anyString());
+            verify(flightClientService, never()).abortFlight(anyString(), anyString(), any());
+
+            org.mockito.Mockito.clearInvocations(telemetryClientService);
+            simulationService.stepSessionOnce(SESSION_ID);
+            verify(telemetryClientService, never()).pushTelemetry(any());
+        }
     }
 }

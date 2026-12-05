@@ -3,10 +3,16 @@ package com.utm.connectivity.repository;
 import com.utm.connectivity.model.DeviceRegistration;
 import com.utm.connectivity.model.enumeration.DeviceConnectionStatus;
 import com.utm.connectivity.model.enumeration.DeviceRegistrationStatus;
+import com.utm.connectivity.model.enumeration.TelemetryMode;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.time.ZonedDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -30,4 +36,22 @@ public interface DeviceRegistrationRepository extends JpaRepository<DeviceRegist
     List<DeviceRegistration> findByRegistrationStatusNot(DeviceRegistrationStatus status);
 
     List<DeviceRegistration> findByDroneIdInAndRegistrationStatusNot(Collection<String> droneIds, DeviceRegistrationStatus status);
+
+    @Transactional
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("UPDATE DeviceRegistration d SET d.connectionStatus = :status, d.lastSeenAt = :lastSeenAt "
+            + "WHERE d.id = :id AND d.registrationStatus <> com.utm.connectivity.model.enumeration.DeviceRegistrationStatus.REVOKED")
+    int touchPresence(
+            @Param("id") String id,
+            @Param("status") DeviceConnectionStatus status,
+            @Param("lastSeenAt") ZonedDateTime lastSeenAt);
+
+    @Transactional
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("UPDATE DeviceRegistration d SET d.telemetryMode = :mode, d.telemetryModeReason = :reason "
+            + "WHERE d.id = :id AND d.registrationStatus <> com.utm.connectivity.model.enumeration.DeviceRegistrationStatus.REVOKED")
+    int updateTelemetryMode(
+            @Param("id") String id,
+            @Param("mode") TelemetryMode mode,
+            @Param("reason") String reason);
 }
