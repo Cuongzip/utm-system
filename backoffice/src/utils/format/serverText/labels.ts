@@ -70,12 +70,12 @@ export const TIMELINE_EVENT_LABELS: Record<string, { en: string; vi: string }> =
         vi: "Đã từ chối lệnh ứng phó",
     },
     confirmation_timeout_auto_executed: {
-        en: "Confirmation Timeout — Auto-Executed",
-        vi: "Hết thời gian chờ — Tự động thực thi",
+        en: "Confirmation Timeout: Auto-Executed",
+        vi: "Hết thời gian chờ: Tự động thực thi",
     },
     confirmation_timeout_escalated: {
-        en: "Confirmation Timeout — Escalated",
-        vi: "Hết thời gian chờ — Đã leo thang",
+        en: "Confirmation Timeout: Escalated",
+        vi: "Hết thời gian chờ: Đã leo thang",
     },
     incident_detected: {
         en: "Incident Detected",

@@ -1,6 +1,11 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import { EmergencyIncidentDetailView } from "@/components/emergency/detail/EmergencyIncidentDetailView";
 import { IncidentDetailSkeleton } from "@/components/emergency/detail/IncidentDetailSkeleton";
+
+export const metadata: Metadata = {
+    title: "Incident Details",
+};
 
 interface IncidentDetailPageProps {
     params: Promise<{ id: string }>;

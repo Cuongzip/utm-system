@@ -3,7 +3,6 @@
 import { memo } from "react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { ArrowRight } from "lucide-react";
 import { ConfirmDialog } from "@/components/ui";
 import type { GotoDraftTarget } from "../FlightDeckMapOverlay";
 import type { Drone, Flight, Hub, TelemetryRecord } from "@/types";
@@ -88,16 +87,15 @@ export const CockpitCommandDock = memo(function CockpitCommandDock({
     return (
         <div className="absolute bottom-3.5 left-1/2 -translate-x-1/2 z-30 max-w-[calc(100vw-1.5rem)] flex flex-col items-center gap-2 pointer-events-auto">
             {!isControllableStatus && (
-                <div className="px-3.5 py-2 rounded-md border border-slate-700 bg-slate-900/95 text-slate-200 text-xs font-mono shadow-xl backdrop-blur-md flex flex-wrap items-center justify-center gap-3">
+                <div className="px-3.5 py-2 rounded-md border border-[#64748B]/80 bg-[#0B1220] text-slate-100 text-xs font-mono shadow-xl flex flex-wrap items-center justify-center gap-3">
                     <span>
                         {isTerminal ? t("postFlightReadOnlyNotice") : t("awaitingAuthNotice")}
                     </span>
                     <Link
                         href={`/dashboard/flights/${flight.id}`}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[11px] no-underline shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 chamfer-xs bg-white hover:bg-slate-200 text-slate-950 font-sans font-bold text-[11px] no-underline shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]"
                     >
                         <span>{isTerminal ? t("openReplayDossier") : t("exitToDossier")}</span>
-                        <ArrowRight className="w-3 h-3" aria-hidden="true" />
                     </Link>
                 </div>
             )}

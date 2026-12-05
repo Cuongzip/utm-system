@@ -280,7 +280,7 @@ export function HubEditorPanel({
             >
                 <div
                     ref={scrollContainerRef}
-                    className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 py-3.5 flex flex-col gap-4"
+                    className="flex-1 min-h-0 overflow-y-auto overscroll-contain utm-scroll px-5 py-3.5 flex flex-col gap-4"
                 >
                     <HubIdentitySection
                         isEditMode={isEditMode}

@@ -3,7 +3,6 @@
 import { useMemo } from "react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
-import { ArrowRight } from "lucide-react";
 import { ChamferCard, StatusBadge, EmptyState, Skeleton } from "@/components/ui";
 import { compareCreatedDesc, formatDateTime } from "@/utils";
 import {
@@ -46,9 +45,9 @@ export function DashboardFlightLog({
         <ChamferCard size="md" className="w-full">
             <div className="px-4 py-3 border-b border-[var(--color-border-subtle)] flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2 min-w-0">
-                    <span className="text-xs font-bold text-[var(--color-text-primary)] font-mono uppercase tracking-wider truncate">
+                    <h2 className="text-xs font-sans font-bold text-[var(--color-text-primary)] uppercase tracking-wide truncate">
                         {t("recentFlights")}
-                    </span>
+                    </h2>
                     {!isLoading && flights.length > 0 && (
                         <span className="text-[11px] font-mono text-[var(--color-text-muted)] shrink-0">
                             {t("ofTotalFlights", {
@@ -60,10 +59,9 @@ export function DashboardFlightLog({
                 </div>
                 <Link
                     href="/dashboard/flights"
-                    className="inline-flex items-center gap-1 text-xs font-mono font-semibold text-slate-600 hover:text-slate-900 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 rounded px-1 shrink-0"
+                    className="inline-flex items-center min-h-11 lg:min-h-0 px-2 lg:px-1 text-xs font-sans font-semibold text-[var(--color-accent-hover)] hover:underline transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] rounded shrink-0"
                 >
                     <span>{tc("viewAll")}</span>
-                    <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
                 </Link>
             </div>
 
@@ -80,7 +78,11 @@ export function DashboardFlightLog({
                     ))}
                 </div>
             ) : recentFlights.length === 0 ? (
-                <EmptyState compact title={t("noRecentFlights")} />
+                <EmptyState
+                    compact
+                    title={t("noRecentFlights")}
+                    description={t("noRecentFlightsDesc")}
+                />
             ) : (
                 <div className="divide-y divide-[var(--color-border-subtle)]">
                     {recentFlights.map((flight, idx) => {
@@ -112,7 +114,7 @@ export function DashboardFlightLog({
                                             : `/dashboard/flights/${flight.id}`
                                         : "/dashboard/flights"
                                 }
-                                className="px-4 py-2.5 flex items-center justify-between gap-3 hover:bg-[var(--color-surface-subtle)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-slate-400"
+                                className="px-4 py-3 lg:py-2.5 flex items-center justify-between gap-3 hover:bg-[var(--color-surface-subtle)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]"
                             >
                                 <div className="min-w-0">
                                     <div className="text-xs font-bold font-mono text-[var(--color-text-primary)] truncate">

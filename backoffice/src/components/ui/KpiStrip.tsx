@@ -1,9 +1,12 @@
 "use client";
 
 import React from "react";
+import Link from "next/link";
 import { cn } from "@/lib";
 import { ChamferCard } from "./ChamferCard";
 import { Skeleton } from "./Skeleton";
+
+export type KpiTone = "neutral" | "accent" | "warning" | "critical";
 
 export interface KpiItem {
     id: string;
@@ -11,6 +14,8 @@ export interface KpiItem {
     value: string | number;
     subValue?: React.ReactNode;
     icon?: React.ComponentType<{ className?: string }>;
+    tone?: KpiTone;
+    href?: string;
     active?: boolean;
     onClick?: () => void;
 }
@@ -28,6 +33,34 @@ const GRID_COL_CLASSES: Record<NonNullable<KpiStripProps["columns"]>, string> = 
     4: "grid-cols-2 lg:grid-cols-4",
     5: "grid-cols-2 sm:grid-cols-3 xl:grid-cols-5",
     6: "grid-cols-2 sm:grid-cols-3 xl:grid-cols-6",
+};
+
+const TONE_CELL_CLASSES: Record<KpiTone, string> = {
+    neutral: "bg-[var(--color-surface-panel)]",
+    accent: "bg-[var(--color-surface-panel)]",
+    warning: "bg-[var(--color-surface-panel)]",
+    critical: "bg-[var(--color-surface-panel)]",
+};
+
+const TONE_VALUE_CLASSES: Record<KpiTone, string> = {
+    neutral: "text-[var(--color-text-primary)]",
+    accent: "text-[var(--color-accent-hover)]",
+    warning: "text-[var(--color-status-connecting-text)]",
+    critical: "text-[var(--color-status-alert-text)]",
+};
+
+const TONE_SUBVALUE_CLASSES: Record<KpiTone, string> = {
+    neutral: "text-[var(--color-text-muted)]",
+    accent: "text-[var(--color-accent-hover)] font-medium",
+    warning: "text-[var(--color-status-connecting-text)] font-semibold",
+    critical: "text-[var(--color-status-alert-text)] font-semibold",
+};
+
+const TONE_ICON_CLASSES: Record<KpiTone, string> = {
+    neutral: "text-[var(--color-text-muted)]",
+    accent: "text-[var(--color-accent)]",
+    warning: "text-[var(--color-status-connecting-text)]",
+    critical: "text-[var(--color-status-alert-text)]",
 };
 
 export function KpiStrip({ items, loading = false, columns, footerBar, className }: KpiStripProps) {
@@ -48,16 +81,17 @@ export function KpiStrip({ items, loading = false, columns, footerBar, className
             >
                 {items.map((item) => {
                     const Icon = item.icon;
-                    const isInteractive = Boolean(item.onClick);
+                    const tone: KpiTone = item.tone ?? "neutral";
+                    const isButton = Boolean(item.onClick);
                     const cellContent = (
                         <>
                             <div className="flex items-center justify-between gap-2 w-full">
-                                <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[var(--color-text-secondary)] truncate">
+                                <span className="text-xs font-sans font-semibold text-[var(--color-text-secondary)] truncate">
                                     {item.label}
                                 </span>
                                 {Icon && (
                                     <Icon
-                                        className="w-3.5 h-3.5 shrink-0 text-slate-400"
+                                        className={cn("w-4 h-4 shrink-0", TONE_ICON_CLASSES[tone])}
                                         aria-hidden="true"
                                     />
                                 )}
@@ -70,11 +104,21 @@ export function KpiStrip({ items, loading = false, columns, footerBar, className
                                 </div>
                             ) : (
                                 <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 pt-0.5">
-                                    <span className="font-mono text-2xl font-bold text-[var(--color-text-primary)] tabular-nums tracking-tight leading-tight">
+                                    <span
+                                        className={cn(
+                                            "font-mono text-2xl font-bold tabular-nums tracking-tight leading-tight",
+                                            TONE_VALUE_CLASSES[tone]
+                                        )}
+                                    >
                                         {item.value}
                                     </span>
                                     {item.subValue && (
-                                        <span className="text-[11px] font-mono text-[var(--color-text-muted)] truncate">
+                                        <span
+                                            className={cn(
+                                                "text-[11px] font-sans truncate",
+                                                TONE_SUBVALUE_CLASSES[tone]
+                                            )}
+                                        >
                                             {item.subValue}
                                         </span>
                                     )}
@@ -83,7 +127,7 @@ export function KpiStrip({ items, loading = false, columns, footerBar, className
                         </>
                     );
 
-                    if (isInteractive) {
+                    if (isButton) {
                         return (
                             <button
                                 key={item.id}
@@ -91,27 +135,42 @@ export function KpiStrip({ items, loading = false, columns, footerBar, className
                                 aria-pressed={item.active}
                                 onClick={item.onClick}
                                 className={cn(
-                                    "relative px-4 py-3 flex flex-col justify-between gap-1 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-slate-400",
+                                    "relative px-4 py-3 min-h-[44px] flex flex-col justify-start gap-1.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]",
                                     item.active
-                                        ? "bg-slate-100/90"
-                                        : "bg-[var(--color-surface-panel)] hover:bg-[var(--color-surface-subtle)]"
+                                        ? "bg-[var(--color-accent-tint)] ring-1 ring-inset ring-[var(--color-accent)]/35"
+                                        : cn(
+                                              TONE_CELL_CLASSES[tone],
+                                              "hover:bg-[var(--color-surface-card)]"
+                                          )
                                 )}
                             >
-                                {item.active && (
-                                    <span
-                                        aria-hidden="true"
-                                        className="absolute inset-x-0 bottom-0 h-[2px] bg-slate-900"
-                                    />
-                                )}
                                 {cellContent}
                             </button>
+                        );
+                    }
+
+                    if (item.href) {
+                        return (
+                            <Link
+                                key={item.id}
+                                href={item.href}
+                                className={cn(
+                                    "relative px-4 py-3 min-h-[44px] flex flex-col justify-start gap-1.5 text-left no-underline transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)] hover:bg-[var(--color-surface-card)]",
+                                    TONE_CELL_CLASSES[tone]
+                                )}
+                            >
+                                {cellContent}
+                            </Link>
                         );
                     }
 
                     return (
                         <div
                             key={item.id}
-                            className="px-4 py-3 bg-[var(--color-surface-panel)] flex flex-col justify-between gap-1 min-w-0"
+                            className={cn(
+                                "px-4 py-3 flex flex-col justify-start gap-1.5 min-w-0",
+                                TONE_CELL_CLASSES[tone]
+                            )}
                         >
                             {cellContent}
                         </div>

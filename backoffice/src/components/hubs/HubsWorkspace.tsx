@@ -111,17 +111,17 @@ export function HubsWorkspace() {
                 <div
                     role="group"
                     aria-label={t("layoutAria")}
-                    className="inline-flex items-center rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-panel)] p-0.5"
+                    className="inline-flex items-center min-h-11 lg:min-h-0 lg:h-[36px] chamfer-border-xs [--chamfer-bg:var(--color-surface-panel)] p-0.5"
                 >
                     <button
                         type="button"
                         aria-pressed={viewMode === "split"}
                         onClick={() => setViewMode("split")}
                         className={cn(
-                            "inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400",
+                            "h-full inline-flex items-center gap-1.5 px-3 py-1.5 lg:py-1 chamfer-xs text-xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]",
                             viewMode === "split"
-                                ? "bg-slate-800 text-white"
-                                : "text-slate-600 hover:text-slate-900"
+                                ? "bg-[var(--color-accent)] text-white"
+                                : "text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]"
                         )}
                     >
                         <Columns2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -135,10 +135,10 @@ export function HubsWorkspace() {
                             setViewMode("table");
                         }}
                         className={cn(
-                            "inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400",
+                            "h-full inline-flex items-center gap-1.5 px-3 py-1.5 lg:py-1 chamfer-xs text-xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]",
                             viewMode === "table"
-                                ? "bg-slate-800 text-white"
-                                : "text-slate-600 hover:text-slate-900"
+                                ? "bg-[var(--color-accent)] text-white"
+                                : "text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]"
                         )}
                     >
                         <Table2 className="w-3.5 h-3.5" aria-hidden="true" />

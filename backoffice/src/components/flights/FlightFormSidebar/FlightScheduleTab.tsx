@@ -30,7 +30,7 @@ export function FlightScheduleTab({
 
             <div className="p-4 rounded-md border border-[var(--color-border-dark)] bg-[var(--color-surface-card)] shadow-xs flex flex-col gap-3.5">
                 <div className="flex items-start gap-3.5">
-                    <div className="w-8 h-8 rounded flex items-center justify-center shrink-0 border bg-slate-900 text-white border-slate-700">
+                    <div className="w-8 h-8 rounded flex items-center justify-center shrink-0 border bg-[var(--color-accent)] text-white border-[var(--color-accent)]">
                         <Clock className="w-4 h-4" />
                     </div>
                     <div className="flex-1">

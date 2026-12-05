@@ -37,6 +37,8 @@ export function DashboardKpiStrip({
                       ? t("airborne")
                       : t("standby"),
             icon: Plane,
+            tone: activeFlightsCount > 0 ? "accent" : "neutral",
+            href: "/dashboard/flights",
         },
         {
             id: "hubs-online",
@@ -44,6 +46,7 @@ export function DashboardKpiStrip({
             value: hubsCount,
             subValue: t("ofTotal", { total: totalHubsCount }),
             icon: Building2,
+            href: "/dashboard/hubs",
         },
         {
             id: "fleet",
@@ -51,6 +54,7 @@ export function DashboardKpiStrip({
             value: fleetCount,
             subValue: t("uavUnits"),
             icon: Drone,
+            href: "/dashboard/drones",
         },
         {
             id: "conflicts",
@@ -58,6 +62,8 @@ export function DashboardKpiStrip({
             value: conflictsCount,
             subValue: conflictsCount > 0 ? t("actionRequired") : t("clear"),
             icon: AlertTriangle,
+            tone: conflictsCount > 0 ? "critical" : "neutral",
+            href: "/dashboard/conflicts",
         },
     ];
 

@@ -8,7 +8,7 @@ import {
     Shield,
     Plane,
     FileWarning,
-    Sparkles,
+    ClipboardCheck,
     Loader2,
     CheckCircle2,
     AlertTriangle,
@@ -124,7 +124,7 @@ export function PreFlightBriefingModal({
                         {assessMutation.isPending ? (
                             <Loader2 className="w-3.5 h-3.5 animate-spin" />
                         ) : (
-                            <Sparkles className="w-3.5 h-3.5" />
+                            <ClipboardCheck className="w-3.5 h-3.5" aria-hidden="true" />
                         )}
                         <span>
                             {assessMutation.isPending ? t("assessing") : t("runAssessment")}
@@ -177,7 +177,7 @@ export function PreFlightBriefingModal({
                             </span>
                             <span className="text-[11px] font-mono text-slate-500 tabular-nums">
                                 {t("cruiseSummary", {
-                                    alt: briefing.route?.altitudeM ?? "—",
+                                    alt: briefing.route?.altitudeM ?? "--",
                                     count: briefing.route?.points?.length ?? 0,
                                 })}
                                 {briefing.generatedAt
@@ -304,7 +304,7 @@ export function PreFlightBriefingModal({
                     {assessment && (
                         <TacticalCallout
                             tone={assessmentTone}
-                            icon={Sparkles}
+                            icon={ClipboardCheck}
                             title={
                                 <span className="inline-flex items-center gap-2">
                                     <span>{t("assessmentTitle")}</span>

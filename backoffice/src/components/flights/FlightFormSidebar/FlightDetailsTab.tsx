@@ -275,7 +275,7 @@ export function FlightDetailsTab({
                     value={formData.notes || ""}
                     disabled={isReadOnly}
                     onChange={(e) => onFormChange("notes", e.target.value)}
-                    className="w-full rounded-md border border-[var(--color-border-default)] bg-[var(--color-surface-panel)] p-2.5 text-xs text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)] focus:outline-hidden focus:border-[var(--color-border-dark)] font-sans resize-none disabled:opacity-70"
+                    className="w-full rounded-md border border-[var(--color-border-default)] bg-[var(--color-surface-panel)] p-2.5 text-xs text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)] focus:outline-hidden focus:border-[var(--color-border-dark)] font-sans utm-scroll resize-none disabled:opacity-70"
                 />
             </div>
 
@@ -337,7 +337,7 @@ export function FlightDetailsTab({
                             onClearFieldError("feasibilityOverride");
                         }}
                         className={cn(
-                            "form-input resize-none text-xs",
+                            "form-input utm-scroll resize-none text-xs",
                             fieldErrors.feasibilityOverride && "form-input-error"
                         )}
                     />

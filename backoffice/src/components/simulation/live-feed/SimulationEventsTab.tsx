@@ -27,7 +27,7 @@ export function SimulationEventsTab({ events }: SimulationEventsTabProps) {
                     description={t("emptyEventsDesc")}
                 />
             ) : (
-                <div className="flex flex-col divide-y divide-slate-100 max-h-[380px] overflow-y-auto">
+                <div className="flex flex-col divide-y divide-slate-100 max-h-[380px] overflow-y-auto utm-scroll">
                     {[...events].reverse().map((evt, idx) => {
                         const timeStr = formatTime(evt.createdOn);
                         return (
@@ -36,7 +36,7 @@ export function SimulationEventsTab({ events }: SimulationEventsTabProps) {
                                 className="py-2.5 px-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 hover:bg-slate-50/80 transition-colors"
                             >
                                 <div className="flex items-center gap-3">
-                                    <span className="text-xs font-mono font-semibold text-slate-400 shrink-0 tabular-nums">
+                                    <span className="text-xs font-mono font-semibold text-[var(--color-text-muted)] shrink-0 tabular-nums">
                                         {timeStr}
                                     </span>
                                     <StatusBadge
@@ -60,7 +60,7 @@ export function SimulationEventsTab({ events }: SimulationEventsTabProps) {
                                 </div>
 
                                 {evt.type && (
-                                    <span className="text-[10px] font-mono text-slate-400 uppercase shrink-0">
+                                    <span className="text-[10px] font-mono text-[var(--color-text-muted)] uppercase shrink-0">
                                         {localizeSimEventType(evt.type, locale)}
                                     </span>
                                 )}

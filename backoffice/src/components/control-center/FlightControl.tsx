@@ -193,12 +193,12 @@ export function FlightControl({
 
     return (
         <>
-            <ChamferCard size="lg" className="h-[272px]">
+            <ChamferCard size="lg" className="min-h-[272px] lg:h-[272px]">
                 <div className="px-4 py-3 border-b border-[var(--color-border-subtle)] flex items-center justify-between gap-3 shrink-0">
-                    <span className="text-xs font-bold text-[var(--color-text-primary)] font-mono tracking-wider uppercase truncate">
+                    <h2 className="text-xs font-sans font-bold text-[var(--color-text-primary)] tracking-wide uppercase truncate">
                         {t("flightControl")}
-                    </span>
-                    <span className="text-[10px] font-mono font-semibold text-slate-400 shrink-0">
+                    </h2>
+                    <span className="text-[11px] font-mono font-semibold text-[var(--color-text-muted)] shrink-0">
                         {statusIndicator}
                     </span>
                 </div>
@@ -226,17 +226,19 @@ export function FlightControl({
                                     }
                                     onClick={() => handleTriggerCommand(action)}
                                     className={cn(
-                                        "h-[62px] px-1 flex flex-col items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:bg-slate-50 disabled:text-slate-400 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-slate-400",
+                                        "h-[62px] px-1 flex flex-col items-center justify-center gap-1.5 transition-colors disabled:bg-slate-50 disabled:text-[var(--color-text-muted)] disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]",
                                         isCommandActive
-                                            ? "bg-slate-900 text-white hover:bg-slate-800"
-                                            : "bg-[var(--color-surface-panel)] hover:bg-slate-100 active:bg-slate-200/70 text-slate-900 disabled:hover:bg-slate-50"
+                                            ? "bg-[var(--color-accent)] text-white hover:bg-[var(--color-accent-hover)]"
+                                            : "bg-[var(--color-surface-panel)] hover:bg-[var(--color-surface-card)] active:bg-slate-200/70 text-[var(--color-text-primary)] disabled:hover:bg-slate-50"
                                     )}
                                 >
                                     {isDispatching || isCommandActive ? (
                                         <Loader2
                                             className={cn(
                                                 "h-4 w-4 animate-spin",
-                                                isCommandActive ? "text-white" : "text-slate-600"
+                                                isCommandActive
+                                                    ? "text-white"
+                                                    : "text-[var(--color-text-secondary)]"
                                             )}
                                             aria-hidden="true"
                                         />
@@ -244,12 +246,14 @@ export function FlightControl({
                                         <Icon
                                             className={cn(
                                                 "h-4 w-4",
-                                                isDisabled ? "text-slate-400" : "text-slate-700"
+                                                isDisabled
+                                                    ? "text-[var(--color-text-muted)]"
+                                                    : "text-[var(--color-text-secondary)]"
                                             )}
                                             aria-hidden="true"
                                         />
                                     )}
-                                    <span className="text-[11px] font-bold font-mono tracking-wide leading-tight truncate max-w-full">
+                                    <span className="text-[11px] font-bold font-sans tracking-wide leading-tight truncate max-w-full">
                                         {action.label}
                                     </span>
                                 </button>
@@ -261,7 +265,7 @@ export function FlightControl({
                         type="button"
                         disabled={!isAvailable || sendCommandMutation.isPending}
                         onClick={() => handleTriggerCommand(emergencyStopConfig)}
-                        className="chamfer-sm w-full h-9 bg-red-600 hover:bg-red-700 text-white flex items-center justify-center gap-2 text-xs font-bold font-mono tracking-wider transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
+                        className="chamfer-sm w-full min-h-11 lg:min-h-0 lg:h-9 mt-3 lg:mt-0 bg-red-600 hover:bg-red-700 text-white flex items-center justify-center gap-2 text-xs font-bold font-sans tracking-wider transition-colors cursor-pointer disabled:opacity-65 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white"
                     >
                         {isEstopExecuting ? (
                             <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />

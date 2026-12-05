@@ -73,7 +73,7 @@ export function SideDrawer({
     return (
         <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
             <DialogPrimitive.Portal>
-                <DialogPrimitive.Overlay className="utm-drawer-overlay fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-[1.5px]" />
+                <DialogPrimitive.Overlay className="utm-drawer-overlay fixed inset-0 z-50 bg-[#0F172A]/45" />
                 <DialogPrimitive.Content
                     aria-describedby={undefined}
                     className="utm-drawer-content fixed inset-y-0 right-0 z-50 w-full max-w-[448px] bg-white border-l border-[var(--color-border-strong)] shadow-2xl flex flex-col focus:outline-none"
@@ -82,7 +82,7 @@ export function SideDrawer({
                         <div className="flex items-center gap-2.5 min-w-0">
                             {Icon && (
                                 <span
-                                    className="chamfer-xs w-8 h-8 flex items-center justify-center shrink-0 border bg-slate-100 border-slate-200 text-slate-700"
+                                    className="chamfer-border-xs [--chamfer-border:#e2e8f0] [--chamfer-bg:#f1f5f9] w-8 h-8 flex items-center justify-center shrink-0 text-slate-700"
                                     aria-hidden="true"
                                 >
                                     <Icon className="w-4 h-4" />
@@ -90,7 +90,7 @@ export function SideDrawer({
                             )}
 
                             <div className="min-w-0">
-                                <DialogPrimitive.Title className="text-xs sm:text-[13px] font-mono font-bold uppercase tracking-wider text-slate-900 truncate leading-tight">
+                                <DialogPrimitive.Title className="text-xs sm:text-[13px] font-sans font-bold uppercase tracking-wide text-slate-900 truncate leading-tight">
                                     {title}
                                 </DialogPrimitive.Title>
                                 {subtitle && (
@@ -105,7 +105,7 @@ export function SideDrawer({
                             <button
                                 type="button"
                                 aria-label={closeLabel}
-                                className="btn-icon focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 shrink-0"
+                                className="btn-icon shrink-0"
                             >
                                 <X className="w-4 h-4" aria-hidden="true" />
                             </button>
@@ -142,10 +142,10 @@ export function SideDrawer({
                                         </div>
                                         <div
                                             className={cn(
-                                                "mt-0.5 text-[10px] font-mono uppercase tracking-wider truncate",
+                                                "mt-0.5 text-[10px] font-sans uppercase tracking-wide truncate",
                                                 selected
                                                     ? "font-bold text-slate-900"
-                                                    : "font-medium text-slate-500"
+                                                    : "font-semibold text-[var(--color-text-muted)]"
                                             )}
                                         >
                                             {tab.label}
@@ -159,7 +159,7 @@ export function SideDrawer({
                                             key={tab.key}
                                             className={cn(
                                                 "py-2.5 px-1.5 text-center",
-                                                tab.muted && "opacity-60"
+                                                tab.muted && "opacity-85"
                                             )}
                                         >
                                             {inner}
@@ -216,12 +216,12 @@ export function SideDrawer({
                                                 : undefined
                                         }
                                         className={cn(
-                                            "relative py-2.5 px-1.5 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-slate-400",
-                                            isDisabled ? "cursor-default" : "cursor-pointer",
+                                            "relative min-h-[44px] py-2.5 px-1.5 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]",
+                                            isDisabled ? "cursor-not-allowed" : "cursor-pointer",
                                             selected
-                                                ? "bg-white shadow-[inset_0_-2px_0_0_#0f172a]"
+                                                ? "bg-white shadow-[inset_0_-2px_0_0_var(--color-accent)]"
                                                 : !isDisabled && "hover:bg-white/80",
-                                            tab.muted && "opacity-60"
+                                            tab.muted && "opacity-85"
                                         )}
                                     >
                                         {inner}
@@ -235,7 +235,7 @@ export function SideDrawer({
                         <div className="px-3.5 sm:px-4 py-2 bg-white border-b border-[var(--color-border-default)] shrink-0">
                             <div className="relative flex items-center">
                                 <Search
-                                    className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 pointer-events-none"
+                                    className="w-3.5 h-3.5 text-[var(--color-text-muted)] absolute left-2.5 pointer-events-none"
                                     aria-hidden="true"
                                 />
                                 <input
@@ -244,14 +244,14 @@ export function SideDrawer({
                                     onChange={(e) => search.onChange(e.target.value)}
                                     placeholder={search.placeholder}
                                     aria-label={search.ariaLabel}
-                                    className="w-full h-8 pl-8 pr-7 text-xs rounded-md border border-[var(--color-border-default)] bg-slate-50/75 text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[var(--color-border-dark)] focus:bg-white transition-colors [&::-webkit-search-cancel-button]:hidden"
+                                    className="w-full min-h-11 lg:min-h-0 lg:h-8 pl-8 pr-8 text-xs rounded-md border border-[var(--color-border-control)] bg-white text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)] focus-visible:outline-none focus-visible:border-[var(--color-accent)] focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] transition-colors [&::-webkit-search-cancel-button]:hidden"
                                 />
                                 {search.value && (
                                     <button
                                         type="button"
                                         onClick={() => search.onChange("")}
                                         aria-label={search.clearLabel}
-                                        className="absolute right-2 p-0.5 rounded text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+                                        className="absolute right-1.5 min-h-9 min-w-9 lg:min-h-0 lg:min-w-0 lg:p-0.5 rounded text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card)] inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]"
                                     >
                                         <X className="w-3.5 h-3.5" aria-hidden="true" />
                                     </button>

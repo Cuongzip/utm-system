@@ -65,7 +65,7 @@ export function ActiveProfileCard({ activeConfig, weightFields, onEdit }: Active
                                     </div>
                                     <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
                                         <div
-                                            className="h-full bg-slate-700"
+                                            className="h-full bg-[var(--color-accent)]"
                                             style={{ width: `${pct}%` }}
                                         />
                                     </div>
@@ -80,43 +80,43 @@ export function ActiveProfileCard({ activeConfig, weightFields, onEdit }: Active
                         </span>
                         <dl className="grid grid-cols-2 gap-x-6 text-xs">
                             <div className="py-2 border-b border-slate-100">
-                                <dt className="text-[10px] font-mono uppercase text-slate-500">
+                                <dt className="text-[10px] font-mono uppercase text-[var(--color-text-muted)]">
                                     {t("minDronesPerHub")}
                                 </dt>
                                 <dd className="font-mono text-sm font-bold text-slate-900 tabular-nums mt-0.5">
-                                    {activeConfig.thresholds?.minDronesPerHub ?? "—"}
+                                    {activeConfig.thresholds?.minDronesPerHub ?? "--"}
                                 </dd>
                             </div>
                             <div className="py-2 border-b border-slate-100">
-                                <dt className="text-[10px] font-mono uppercase text-slate-500">
+                                <dt className="text-[10px] font-mono uppercase text-[var(--color-text-muted)]">
                                     {t("minDonorReserve")}
                                 </dt>
                                 <dd className="font-mono text-sm font-bold text-slate-900 tabular-nums mt-0.5">
-                                    {activeConfig.thresholds?.minDonorReserve ?? "—"}
+                                    {activeConfig.thresholds?.minDonorReserve ?? "--"}
                                 </dd>
                             </div>
                             <div className="py-2 border-b border-slate-100">
-                                <dt className="text-[10px] font-mono uppercase text-slate-500">
+                                <dt className="text-[10px] font-mono uppercase text-[var(--color-text-muted)]">
                                     {t("minBattery")}
                                 </dt>
                                 <dd className="font-mono text-sm font-bold text-slate-900 tabular-nums mt-0.5">
-                                    {activeConfig.thresholds?.minBatteryForReposition ?? "—"}%
+                                    {activeConfig.thresholds?.minBatteryForReposition ?? "--"}%
                                 </dd>
                             </div>
                             <div className="py-2 border-b border-slate-100">
-                                <dt className="text-[10px] font-mono uppercase text-slate-500">
+                                <dt className="text-[10px] font-mono uppercase text-[var(--color-text-muted)]">
                                     {t("maxConcurrent")}
                                 </dt>
                                 <dd className="font-mono text-sm font-bold text-slate-900 tabular-nums mt-0.5">
-                                    {activeConfig.thresholds?.maxConcurrentRepositions ?? "—"}
+                                    {activeConfig.thresholds?.maxConcurrentRepositions ?? "--"}
                                 </dd>
                             </div>
                             <div className="py-2">
-                                <dt className="text-[10px] font-mono uppercase text-slate-500">
+                                <dt className="text-[10px] font-mono uppercase text-[var(--color-text-muted)]">
                                     {t("cooldown")}
                                 </dt>
                                 <dd className="font-mono text-sm font-bold text-slate-900 tabular-nums mt-0.5">
-                                    {activeConfig.thresholds?.rebalanceCooldownMinutes ?? "—"}{" "}
+                                    {activeConfig.thresholds?.rebalanceCooldownMinutes ?? "--"}{" "}
                                     {t("minUnit")}
                                 </dd>
                             </div>

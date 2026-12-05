@@ -105,7 +105,7 @@ export function EmergencyConfirmationModal({
         incident.emergencyType &&
         (EMERGENCY_TYPES as readonly string[]).includes(incident.emergencyType)
             ? t(`types.${incident.emergencyType as EmergencyType}`)
-            : incident.emergencyType?.replace(/_/g, " ") || "—";
+            : incident.emergencyType?.replace(/_/g, " ") || "--";
 
     const footer = (
         <div className="flex items-center justify-between w-full gap-2">
@@ -190,7 +190,7 @@ export function EmergencyConfirmationModal({
                             {t("modals.confirm.flight")}
                         </dt>
                         <dd className="font-semibold text-[var(--color-text-primary)] mt-0.5 truncate">
-                            {flightLabel || "—"}
+                            {flightLabel || "--"}
                         </dd>
                     </div>
                     <div className="bg-[var(--color-surface-panel)] px-3 py-2.5">
@@ -222,7 +222,7 @@ export function EmergencyConfirmationModal({
                             {actionDescription}
                         </span>
                     </div>
-                    <span className="px-2.5 py-1 text-xs font-mono font-bold rounded bg-slate-900 text-white shrink-0">
+                    <span className="px-2.5 py-1 text-xs font-mono font-bold rounded bg-[var(--color-accent)] text-white shrink-0">
                         {localizeResponseAction(proposedAction, locale, true)}
                     </span>
                 </div>

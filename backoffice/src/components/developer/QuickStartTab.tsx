@@ -171,10 +171,10 @@ export function QuickStartTab() {
                                         key={item.id}
                                         type="button"
                                         onClick={() => setLang(item.id)}
-                                        className={`px-2.5 py-1 rounded text-[11px] font-mono font-bold transition-colors cursor-pointer ${
+                                        className={`px-2.5 py-1 rounded text-[11px] font-mono font-bold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] ${
                                             lang === item.id
-                                                ? "bg-slate-800 text-white"
-                                                : "text-slate-600 hover:text-slate-900"
+                                                ? "bg-[var(--color-accent)] text-white"
+                                                : "text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]"
                                         }`}
                                     >
                                         {item.label}
@@ -192,7 +192,7 @@ export function QuickStartTab() {
                         </div>
                     </div>
                     <div className="p-4">
-                        <pre className="rounded-md bg-slate-900 text-slate-100 p-4 text-xs font-mono overflow-x-auto leading-relaxed">
+                        <pre className="rounded-md bg-[var(--color-tactical-bg)] text-slate-100 p-4 text-xs font-mono overflow-x-auto utm-scroll-dark leading-relaxed">
                             {snippets[lang]}
                         </pre>
                     </div>
@@ -212,8 +212,8 @@ export function QuickStartTab() {
                                         <span
                                             className={`px-2 py-0.5 rounded font-mono text-[11px] font-bold ${
                                                 ep.method === "POST"
-                                                    ? "bg-slate-800 text-white"
-                                                    : "bg-slate-200 text-slate-800"
+                                                    ? "bg-[var(--color-accent)] text-white"
+                                                    : "bg-slate-200 text-[var(--color-text-secondary)]"
                                             }`}
                                         >
                                             {ep.method}
@@ -284,7 +284,7 @@ export function QuickStartTab() {
                                     </span>
                                 )}
                             </div>
-                            <pre className="rounded-md bg-slate-900 text-slate-200 p-3 text-[11px] font-mono max-h-48 overflow-auto">
+                            <pre className="rounded-md bg-[var(--color-tactical-bg)] text-slate-200 p-3 text-[11px] font-mono max-h-48 overflow-auto utm-scroll-dark">
                                 {caCert.caCertificatePem}
                             </pre>
                         </>

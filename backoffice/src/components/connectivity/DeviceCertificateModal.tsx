@@ -64,7 +64,7 @@ function PemBlock({ label, pem, filename }: { label: string; pem?: string; filen
                     <button
                         type="button"
                         onClick={handleCopy}
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-200 bg-white text-[11px] font-mono text-slate-700 hover:bg-slate-100 cursor-pointer"
+                        className="inline-flex items-center gap-1 px-2 py-1 chamfer-border-xs [--chamfer-bg:#ffffff] hover:[--chamfer-bg:#f1f5f9] hover:[--chamfer-border:var(--color-border-dark)] text-[11px] font-mono text-slate-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]"
                     >
                         {copied ? (
                             <Check className="w-3 h-3 text-emerald-600" />
@@ -76,14 +76,14 @@ function PemBlock({ label, pem, filename }: { label: string; pem?: string; filen
                     <button
                         type="button"
                         onClick={() => downloadTextFile(filename, pem)}
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-200 bg-white text-[11px] font-mono text-slate-700 hover:bg-slate-100 cursor-pointer"
+                        className="inline-flex items-center gap-1 px-2 py-1 chamfer-border-xs [--chamfer-bg:#ffffff] hover:[--chamfer-bg:#f1f5f9] hover:[--chamfer-border:var(--color-border-dark)] text-[11px] font-mono text-slate-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]"
                     >
                         <Download className="w-3 h-3" />
                         <span>.pem</span>
                     </button>
                 </div>
             </div>
-            <pre className="text-[10px] font-mono text-slate-700 bg-white border border-slate-200 rounded p-2.5 max-h-32 overflow-auto whitespace-pre-wrap break-all">
+            <pre className="text-[10px] font-mono text-slate-700 bg-white border border-slate-200 rounded p-2.5 max-h-32 overflow-auto utm-scroll whitespace-pre-wrap break-all">
                 {pem}
             </pre>
         </div>
@@ -278,46 +278,46 @@ function DeviceCertificateModalBody({
 
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs font-mono">
                                     <div>
-                                        <span className="text-[10px] text-slate-400 uppercase block">
+                                        <span className="text-[10px] text-[var(--color-text-muted)] uppercase block">
                                             {t("commonName")}
                                         </span>
                                         <span className="text-slate-900 font-semibold break-all">
-                                            {activeCert.commonName || "—"}
+                                            {activeCert.commonName || "--"}
                                         </span>
                                     </div>
                                     <div>
-                                        <span className="text-[10px] text-slate-400 uppercase block">
+                                        <span className="text-[10px] text-[var(--color-text-muted)] uppercase block">
                                             {t("serialNumber")}
                                         </span>
                                         <span className="text-slate-900 break-all">
-                                            {activeCert.serialNumber || "—"}
+                                            {activeCert.serialNumber || "--"}
                                         </span>
                                     </div>
                                     <div>
-                                        <span className="text-[10px] text-slate-400 uppercase block">
+                                        <span className="text-[10px] text-[var(--color-text-muted)] uppercase block">
                                             {t("issuedAt")}
                                         </span>
                                         <span className="text-slate-700">
                                             {activeCert.issuedAt
                                                 ? formatDateTime(activeCert.issuedAt)
-                                                : "—"}
+                                                : "--"}
                                         </span>
                                     </div>
                                     <div>
-                                        <span className="text-[10px] text-slate-400 uppercase block">
+                                        <span className="text-[10px] text-[var(--color-text-muted)] uppercase block">
                                             {t("expiresAt")}
                                         </span>
                                         <span className="text-slate-700">
                                             {activeCert.expiresAt
                                                 ? formatDateTime(activeCert.expiresAt)
-                                                : "—"}
+                                                : "--"}
                                         </span>
                                     </div>
                                 </div>
 
                                 {activeCert.fingerprint && (
                                     <div className="pt-2 border-t border-slate-200">
-                                        <span className="text-[10px] font-mono text-slate-400 uppercase block">
+                                        <span className="text-[10px] font-mono text-[var(--color-text-muted)] uppercase block">
                                             {t("sha256Fingerprint")}
                                         </span>
                                         <span className="text-[11px] font-mono text-slate-700 break-all">
@@ -338,7 +338,7 @@ function DeviceCertificateModalBody({
                     ) : (
                         !issuedBundle && (
                             <div className="rounded border border-dashed border-slate-300 bg-slate-50/70 p-8 text-center flex flex-col items-center gap-2">
-                                <KeyRound className="w-7 h-7 text-slate-400" />
+                                <KeyRound className="w-7 h-7 text-[var(--color-text-muted)]" />
                                 <p className="text-sm font-semibold text-slate-800">
                                     {t("noCertTitle")}
                                 </p>

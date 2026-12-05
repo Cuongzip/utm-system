@@ -3,7 +3,7 @@
 import { useState, useMemo } from "react";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
-import { ArrowUpRight, Compass } from "lucide-react";
+import { Compass } from "lucide-react";
 import { ChamferCard, StatusBadge, Tooltip } from "@/components/ui";
 import { isTelemetryFresh, useFlightConformance } from "@/hooks";
 import { formatCoordinates } from "@/utils";
@@ -76,7 +76,7 @@ export function LiveTelemetry({
     const activeDroneId = telemetry?.droneId || flight?.droneId;
     const droneRegistration = activeDroneId
         ? droneRegMap.get(activeDroneId) || t("assignedUav")
-        : "—";
+        : "--";
     const uavId =
         flight?.flightNumber ||
         (activeDroneId ? droneRegistration : translateStatusLabel("standby", locale) || "STANDBY");
@@ -107,38 +107,37 @@ export function LiveTelemetry({
 
     const batteryColorClass =
         batteryPercent == null
-            ? "text-slate-400"
+            ? "text-[var(--color-text-muted)]"
             : batteryPercent < 20
-              ? "text-red-600"
+              ? "text-[var(--color-status-alert-text)]"
               : batteryPercent <= 40
-                ? "text-amber-600"
-                : "text-slate-900";
+                ? "text-[var(--color-status-connecting-text)]"
+                : "text-[var(--color-text-primary)]";
 
     const batteryBarClass =
         batteryPercent == null
             ? "bg-slate-200"
             : batteryPercent < 20
-              ? "bg-red-600"
+              ? "bg-[var(--color-status-alert-text)]"
               : batteryPercent <= 40
-                ? "bg-amber-500"
-                : "bg-slate-800";
+                ? "bg-[var(--color-status-connecting-text)]"
+                : "bg-[var(--color-accent)]";
 
     return (
-        <ChamferCard size="lg" className="h-[520px]">
-            <div className="p-4 flex flex-col justify-between h-full">
+        <ChamferCard size="lg" className="lg:h-[520px]">
+            <div className="p-4 flex flex-col justify-between h-full gap-4">
                 <div className="flex flex-col gap-3.5">
-                    <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200">
-                        <span className="text-xs font-bold font-mono tracking-wider text-slate-900 uppercase">
+                    <div className="flex items-center justify-between gap-2 pb-3 border-b border-[var(--color-border-default)]">
+                        <h2 className="text-xs font-sans font-bold tracking-wide text-[var(--color-text-primary)] uppercase">
                             {t("liveTelemetry")}
-                        </span>
+                        </h2>
                         <div className="flex items-center gap-2">
                             {flight?.id && (
                                 <Link
                                     href={`/dashboard/flights/${flight.id}/cockpit`}
-                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-slate-300 bg-slate-50 hover:bg-slate-100 text-[10px] font-mono font-bold uppercase text-slate-800 transition-colors no-underline"
+                                    className="inline-flex items-center h-8 px-2.5 chamfer-border-xs [--chamfer-bg:#ffffff] hover:[--chamfer-bg:var(--color-surface-card)] hover:[--chamfer-border:var(--color-border-dark)] text-xs font-sans font-semibold text-[var(--color-accent-hover)] transition-colors no-underline whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]"
                                 >
                                     <span>{t("openFlightDeck")}</span>
-                                    <ArrowUpRight className="w-3 h-3" aria-hidden="true" />
                                 </Link>
                             )}
                             <StatusBadge status={linkBadgeStatus} />
@@ -160,15 +159,15 @@ export function LiveTelemetry({
                     />
 
                     <div className="grid grid-cols-2 gap-px bg-[var(--color-border-default)] border border-[var(--color-border-default)] rounded-md overflow-hidden">
-                        <div className="bg-[var(--color-surface-panel)] p-4 flex flex-col justify-between min-h-[126px]">
-                            <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-500">
+                        <div className="bg-[var(--color-surface-panel)] p-3.5 sm:p-4 flex flex-col justify-between min-h-[118px]">
+                            <span className="text-[11px] font-sans font-semibold text-[var(--color-text-secondary)]">
                                 {t("altitudeAgl")}
                             </span>
                             <div>
-                                <div className="font-mono text-2xl font-bold text-slate-900 tabular-nums leading-tight">
-                                    {altitudeMeters != null ? `${altitudeMeters} m` : "—"}
+                                <div className="font-mono text-2xl font-bold text-[var(--color-text-primary)] tabular-nums leading-tight">
+                                    {altitudeMeters != null ? `${altitudeMeters} m` : "--"}
                                 </div>
-                                <div className="text-[10px] font-mono text-slate-400 mt-1">
+                                <div className="text-[11px] font-mono text-[var(--color-text-muted)] mt-1">
                                     {flight?.maxAltitudeM != null
                                         ? t("ceilingM", { alt: Math.round(flight.maxAltitudeM) })
                                         : t("barometricGnss")}
@@ -176,33 +175,33 @@ export function LiveTelemetry({
                             </div>
                         </div>
 
-                        <div className="bg-[var(--color-surface-panel)] p-4 flex flex-col justify-between min-h-[126px]">
-                            <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-500">
+                        <div className="bg-[var(--color-surface-panel)] p-3.5 sm:p-4 flex flex-col justify-between min-h-[118px]">
+                            <span className="text-[11px] font-sans font-semibold text-[var(--color-text-secondary)]">
                                 {t("groundSpeed")}
                             </span>
                             <div>
-                                <div className="font-mono text-2xl font-bold text-slate-900 tabular-nums leading-tight">
-                                    {speedKmh != null ? `${speedKmh} km/h` : "—"}
+                                <div className="font-mono text-2xl font-bold text-[var(--color-text-primary)] tabular-nums leading-tight">
+                                    {speedKmh != null ? `${speedKmh} km/h` : "--"}
                                 </div>
-                                <div className="text-[10px] font-mono text-slate-400 mt-1">
+                                <div className="text-[11px] font-mono text-[var(--color-text-muted)] mt-1">
                                     {telemetry?.speed != null
                                         ? `${telemetry.speed.toFixed(1)} m/s`
-                                        : "—"}
+                                        : "--"}
                                 </div>
                             </div>
                         </div>
 
-                        <div className="bg-[var(--color-surface-panel)] p-4 flex flex-col justify-between min-h-[126px]">
-                            <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-500">
+                        <div className="bg-[var(--color-surface-panel)] p-3.5 sm:p-4 flex flex-col justify-between min-h-[118px]">
+                            <span className="text-[11px] font-sans font-semibold text-[var(--color-text-secondary)]">
                                 {t("batteryPack")}
                             </span>
                             <div>
                                 <div
                                     className={`font-mono text-2xl font-bold tabular-nums leading-tight ${batteryColorClass}`}
                                 >
-                                    {batteryPercent != null ? `${batteryPercent}%` : "—"}
+                                    {batteryPercent != null ? `${batteryPercent}%` : "--"}
                                 </div>
-                                <div className="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden mt-2">
+                                <div className="w-full h-1.5 rounded-full bg-slate-200 overflow-hidden mt-2">
                                     <div
                                         className={`h-full transition-[width] duration-300 ${batteryBarClass}`}
                                         style={{
@@ -213,29 +212,29 @@ export function LiveTelemetry({
                             </div>
                         </div>
 
-                        <div className="bg-[var(--color-surface-panel)] p-4 flex flex-col justify-between min-h-[126px]">
+                        <div className="bg-[var(--color-surface-panel)] p-3.5 sm:p-4 flex flex-col justify-between min-h-[118px]">
                             <div className="flex items-center justify-between gap-1">
-                                <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-500">
+                                <span className="text-[11px] font-sans font-semibold text-[var(--color-text-secondary)]">
                                     {t("heading")}
                                 </span>
                                 {headingDegrees != null && (
                                     <Compass
-                                        className="w-3.5 h-3.5 text-slate-400 transition-transform duration-300"
+                                        className="w-3.5 h-3.5 text-[var(--color-text-muted)] transition-transform duration-300"
                                         style={{ transform: `rotate(${headingDegrees}deg)` }}
                                         aria-hidden="true"
                                     />
                                 )}
                             </div>
                             <div>
-                                <div className="font-mono text-2xl font-bold text-slate-900 tabular-nums leading-tight">
-                                    {headingDegrees != null ? `${headingDegrees}°` : "—"}
+                                <div className="font-mono text-2xl font-bold text-[var(--color-text-primary)] tabular-nums leading-tight">
+                                    {headingDegrees != null ? `${headingDegrees}°` : "--"}
                                 </div>
-                                <div className="text-[10px] font-mono text-slate-400 mt-1">
+                                <div className="text-[11px] font-mono text-[var(--color-text-muted)] mt-1">
                                     {headingDegrees != null
                                         ? t("courseDir", {
                                               dir: getCardinalDirection(headingDegrees),
                                           })
-                                        : "—"}
+                                        : "--"}
                                 </div>
                             </div>
                         </div>
@@ -244,18 +243,18 @@ export function LiveTelemetry({
 
                 <div className="pt-3 border-t border-slate-200 grid grid-cols-3 gap-2 text-xs font-mono">
                     <div className="min-w-0">
-                        <span className="text-[10px] text-slate-500 uppercase font-semibold block">
+                        <span className="text-[10px] font-sans text-[var(--color-text-muted)] uppercase font-semibold block">
                             {t("mode")}
                         </span>
                         <span
-                            className="text-[11px] font-bold text-slate-900 block mt-0.5 truncate"
+                            className="text-[11px] font-sans font-bold text-slate-900 block mt-0.5 truncate"
                             title={flightModeLabel}
                         >
                             {flightModeLabel}
                         </span>
                     </div>
                     <div className="min-w-0">
-                        <span className="text-[10px] text-slate-500 uppercase font-semibold block">
+                        <span className="text-[10px] font-sans text-[var(--color-text-muted)] uppercase font-semibold block">
                             {t("corridor")}
                         </span>
                         <div className="mt-0.5 flex items-center h-[18px]">
@@ -267,7 +266,7 @@ export function LiveTelemetry({
                         </div>
                     </div>
                     <div className="min-w-0">
-                        <span className="text-[10px] text-slate-500 uppercase font-semibold block">
+                        <span className="text-[10px] font-sans text-[var(--color-text-muted)] uppercase font-semibold block">
                             {t("position")}
                         </span>
                         <span

@@ -159,7 +159,7 @@ export function MissionDetailsTab({
                     value={formData.description || ""}
                     disabled={isReadOnly}
                     onChange={(e) => onFormChange("description", e.target.value)}
-                    className="form-input resize-none"
+                    className="form-input utm-scroll resize-none"
                 />
             </div>
 
@@ -296,7 +296,7 @@ export function MissionDetailsTab({
                                         className="w-full px-3 py-2 hover:bg-slate-50 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer disabled:cursor-default"
                                     >
                                         <div className="font-mono text-xs flex items-center gap-2 min-w-0">
-                                            <span className="text-[11px] text-slate-400 font-semibold tabular-nums shrink-0">
+                                            <span className="text-[11px] text-[var(--color-text-muted)] font-semibold tabular-nums shrink-0">
                                                 L{(leg.legIndex ?? 0) + 1}
                                             </span>
                                             <span className="text-slate-900 font-semibold truncate">
@@ -312,7 +312,7 @@ export function MissionDetailsTab({
                                                 }
                                             />
                                             {leg.flightId && (
-                                                <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                                                <ChevronRight className="w-3.5 h-3.5 text-[var(--color-text-muted)]" />
                                             )}
                                         </div>
                                     </button>

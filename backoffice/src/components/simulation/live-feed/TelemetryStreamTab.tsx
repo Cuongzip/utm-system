@@ -32,7 +32,7 @@ export function TelemetryStreamTab({ records }: TelemetryStreamTabProps) {
                     description={t("emptyTelemetryDesc")}
                 />
             ) : (
-                <Table fixed={false} wrapperClassName="max-h-[420px] overflow-y-auto">
+                <Table fixed={false} wrapperClassName="max-h-[420px] overflow-y-auto utm-scroll">
                     <TableHeader className="sticky top-0 bg-slate-50 z-10 border-b border-slate-200">
                         <TableRow>
                             <TableHead>{t("colTime")}</TableHead>
@@ -48,12 +48,12 @@ export function TelemetryStreamTab({ records }: TelemetryStreamTabProps) {
                         {records.map((rec, index) => {
                             const coords = formatCoordinates(rec, 6);
                             const alt = formatAltitude(rec.altitude);
-                            const spd = rec.speed != null ? `${rec.speed.toFixed(1)} m/s` : "—";
-                            const hdg = rec.heading != null ? `${rec.heading.toFixed(0)}°` : "—";
+                            const spd = rec.speed != null ? `${rec.speed.toFixed(1)} m/s` : "--";
+                            const hdg = rec.heading != null ? `${rec.heading.toFixed(0)}°` : "--";
                             const bat =
                                 rec.batteryPercentage != null
                                     ? `${rec.batteryPercentage.toFixed(1)}%`
-                                    : "—";
+                                    : "--";
                             const isFirst = index === 0;
 
                             return (
@@ -93,7 +93,7 @@ export function TelemetryStreamTab({ records }: TelemetryStreamTabProps) {
                                         {isFirst ? (
                                             <StatusBadge status="live" dotShape="circle" />
                                         ) : (
-                                            <span className="text-[10px] font-mono text-slate-400">
+                                            <span className="text-[10px] font-mono text-[var(--color-text-muted)]">
                                                 {t("sampleTag")}
                                             </span>
                                         )}

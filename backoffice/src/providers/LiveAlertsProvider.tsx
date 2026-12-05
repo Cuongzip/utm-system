@@ -215,8 +215,6 @@ export function LiveAlertsProvider({ children }: { children: ReactNode }) {
         for (const inc of initialIncidents) {
             if (!inc.id || dismissedIds.has(inc.id) || removedIds.has(inc.id)) continue;
             if (CLOSED_INCIDENT_STATUSES.includes(inc.status)) continue;
-            const isPending = inc.status === INCIDENT_STATUS.PENDING_CONFIRMATION;
-            if (!isFreshAlert(inc.detectedAt ?? inc.createdOn, isPending)) continue;
 
             activeIncidentIds.add(inc.id);
             merged.set(inc.id, normalizeIncidentItem(inc, localizeCtx));
@@ -238,7 +236,6 @@ export function LiveAlertsProvider({ children }: { children: ReactNode }) {
             ) {
                 continue;
             }
-            if (!isFreshAlert(a.createdOn, false)) continue;
 
             if (a.incidentId && activeIncidentIds.has(a.incidentId)) continue;
 
@@ -294,7 +291,16 @@ export function LiveAlertsProvider({ children }: { children: ReactNode }) {
         return getAlertSeverityTier(alerts[0]);
     }, [alerts]);
 
-    const hasElevated = highestTier === "critical" || highestTier === "warning";
+    const hasFreshElevated = useMemo(
+        () =>
+            alerts.some((item) => {
+                if (!isElevatedAlert(item)) return false;
+                if (realtimeMap.has(item.id)) return true;
+                const isPending = item.status === INCIDENT_STATUS.PENDING_CONFIRMATION;
+                return isFreshAlert(item.timestamp, isPending);
+            }),
+        [alerts, realtimeMap]
+    );
     const hasActiveTransient = Boolean(
         transientAlertId && alerts.some((a) => a.id === transientAlertId)
     );
@@ -302,18 +308,18 @@ export function LiveAlertsProvider({ children }: { children: ReactNode }) {
     const isOverlayVisible =
         totalCount > 0 &&
         !isOverlayMinimized &&
-        (hasElevated || isOverlayPinned || hasActiveTransient);
+        (hasFreshElevated || isOverlayPinned || hasActiveTransient);
 
     const safeIndex = totalCount === 0 || currentIndex >= totalCount ? 0 : currentIndex;
 
     const activeAlert = useMemo(() => {
         if (totalCount === 0) return null;
-        if (!hasElevated && !isOverlayPinned && transientAlertId) {
+        if (!hasFreshElevated && !isOverlayPinned && transientAlertId) {
             const found = alerts.find((a) => a.id === transientAlertId);
             if (found) return found;
         }
         return alerts[safeIndex] ?? null;
-    }, [alerts, totalCount, hasElevated, isOverlayPinned, transientAlertId, safeIndex]);
+    }, [alerts, totalCount, hasFreshElevated, isOverlayPinned, transientAlertId, safeIndex]);
 
     const nextAlert = useCallback(() => {
         if (totalCount > 1) {

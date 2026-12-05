@@ -35,7 +35,7 @@ export function ManualRebalanceModal({
         () =>
             (activeHubs.length > 0 ? activeHubs : hubs).map((h) => ({
                 value: h.id,
-                label: `${h.code ? `${h.code} — ` : ""}${h.name || h.id}`,
+                label: `${h.code ? `${h.code} - ` : ""}${h.name || h.id}`,
             })),
         [activeHubs, hubs]
     );

@@ -27,6 +27,7 @@ export function EmergencyKpiStrip({
             value: activeCount,
             subValue: activeCount > 0 ? t("actionRequired") : t("allClear"),
             icon: AlertTriangle,
+            tone: activeCount > 0 ? "critical" : "neutral",
         },
         {
             id: "pending-confirmation",
@@ -34,6 +35,7 @@ export function EmergencyKpiStrip({
             value: pendingCount,
             subValue: pendingCount > 0 ? t("awaitingOperator") : t("none"),
             icon: Clock,
+            tone: pendingCount > 0 ? "warning" : "neutral",
         },
         {
             id: "resolved",

@@ -36,7 +36,7 @@ export function ChamferCard({
             onClick={onClick}
             className={cn(
                 "relative flex flex-col min-h-0",
-                !flat && "bg-[var(--color-border-strong)] p-[1.5px] drop-shadow-sm",
+                !flat && "bg-[var(--color-border-strong)] p-[1.5px]",
                 !flat && SIZE_CLASSES[size],
                 className
             )}

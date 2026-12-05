@@ -66,19 +66,19 @@ export function AirspaceMapEditor({
             className={className}
             header={
                 <div className="px-[18px] py-2.5 border-b border-[var(--color-border-subtle)] flex flex-wrap items-center justify-between gap-3 bg-[var(--color-surface-panel)] z-10">
-                    <div className="flex items-center h-[34px] gap-1 bg-[var(--color-surface-card)] p-1 rounded border border-[var(--color-border-default)]">
+                    <div className="flex items-center h-[34px] gap-1 chamfer-border-xs [--chamfer-bg:var(--color-surface-card)] p-0.5">
                         <button
                             type="button"
                             onClick={() => onGeometryModeChange("radius")}
                             className={cn(
-                                "inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded transition-colors cursor-pointer",
+                                "h-full inline-flex items-center gap-1.5 px-2.5 text-xs font-semibold chamfer-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]",
                                 geometryMode === "radius"
-                                    ? "bg-slate-800 text-white shadow-2xs"
+                                    ? "bg-[var(--color-accent)] text-white"
                                     : "text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-base)]"
                             )}
                             title={t("boundary.circleModeTitle")}
                         >
-                            <Circle className="w-3.5 h-3.5" />
+                            <Circle className="w-3.5 h-3.5" aria-hidden="true" />
                             <span>{t("boundary.radiusCircle")}</span>
                         </button>
 
@@ -86,14 +86,14 @@ export function AirspaceMapEditor({
                             type="button"
                             onClick={() => onGeometryModeChange("polygon")}
                             className={cn(
-                                "inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded transition-colors cursor-pointer",
+                                "h-full inline-flex items-center gap-1.5 px-2.5 text-xs font-semibold chamfer-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]",
                                 geometryMode === "polygon"
-                                    ? "bg-slate-800 text-white shadow-2xs"
+                                    ? "bg-[var(--color-accent)] text-white"
                                     : "text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-base)]"
                             )}
                             title={t("boundary.polygonModeTitle")}
                         >
-                            <Pentagon className="w-3.5 h-3.5" />
+                            <Pentagon className="w-3.5 h-3.5" aria-hidden="true" />
                             <span>{t("boundary.drawPolygon")}</span>
                         </button>
                     </div>
@@ -115,63 +115,52 @@ export function AirspaceMapEditor({
                     </div>
                 </div>
             }
-            overlay={
-                <div className="absolute bottom-3 left-3 z-20 pointer-events-none max-w-[calc(100%-1.5rem)]">
-                    <div className="px-3 py-1.5 bg-slate-900/90 backdrop-blur border border-slate-700/80 text-xs font-mono rounded shadow-lg flex flex-wrap items-center gap-2.5 text-slate-100">
-                        {geometryMode === "radius" ? (
-                            <>
-                                <span>
-                                    {t("boundary.hudCenter")}{" "}
-                                    <strong className="text-white">
-                                        {formatCoordinates(
-                                            { latitude: center.lat, longitude: center.lng },
-                                            5
-                                        )}
-                                    </strong>
-                                </span>
-                                <span className="text-slate-600">|</span>
-                                <span>
-                                    {t("boundary.hudRadius")}{" "}
-                                    <strong className="text-white font-bold">
-                                        {radiusMeters}m
-                                    </strong>
-                                </span>
-                                <span className="text-slate-600">|</span>
-                                <span>
-                                    {t("boundary.hudArea")}{" "}
-                                    <strong className="text-cyan-300 font-bold">
-                                        {formatArea(computedAreaSqM)}
-                                    </strong>
-                                </span>
-                            </>
-                        ) : (
-                            <>
-                                <span>
-                                    {t("boundary.hudVertices")}{" "}
-                                    <strong className="text-white">
-                                        {t("boundary.hudPts", { count: polygonPoints.length })}
-                                    </strong>
-                                    {polygonPoints.length < 3 && (
-                                        <span className="text-amber-400 ml-1.5 font-medium">
-                                            {t("boundary.hudMin3")}
-                                        </span>
-                                    )}
-                                </span>
-                                {computedAreaSqM > 0 && (
-                                    <>
-                                        <span className="text-slate-600">|</span>
-                                        <span>
-                                            {t("boundary.hudArea")}{" "}
-                                            <strong className="text-cyan-300 font-bold">
-                                                {formatArea(computedAreaSqM)}
-                                            </strong>
-                                        </span>
-                                    </>
+            legendSlot={
+                geometryMode === "radius" ? (
+                    <>
+                        <span>
+                            {t("boundary.hudCenter")}{" "}
+                            <strong className="text-white">
+                                {formatCoordinates(
+                                    { latitude: center.lat, longitude: center.lng },
+                                    5
                                 )}
-                            </>
+                            </strong>
+                        </span>
+                        <span>
+                            {t("boundary.hudRadius")}{" "}
+                            <strong className="text-white font-bold">{radiusMeters}m</strong>
+                        </span>
+                        <span>
+                            {t("boundary.hudArea")}{" "}
+                            <strong className="text-sky-300 font-bold">
+                                {formatArea(computedAreaSqM)}
+                            </strong>
+                        </span>
+                    </>
+                ) : (
+                    <>
+                        <span>
+                            {t("boundary.hudVertices")}{" "}
+                            <strong className="text-white">
+                                {t("boundary.hudPts", { count: polygonPoints.length })}
+                            </strong>
+                            {polygonPoints.length < 3 && (
+                                <span className="text-amber-300 ml-1.5 font-medium">
+                                    {t("boundary.hudMin3")}
+                                </span>
+                            )}
+                        </span>
+                        {computedAreaSqM > 0 && (
+                            <span>
+                                {t("boundary.hudArea")}{" "}
+                                <strong className="text-sky-300 font-bold">
+                                    {formatArea(computedAreaSqM)}
+                                </strong>
+                            </span>
                         )}
-                    </div>
-                </div>
+                    </>
+                )
             }
         >
             <AirspaceCameraController

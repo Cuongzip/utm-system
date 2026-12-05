@@ -89,9 +89,9 @@ export function AirspaceBoundaryTab({
                         type="button"
                         onClick={() => onGeometryModeChange(GEOMETRY_MODE.RADIUS)}
                         className={cn(
-                            "flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 text-xs font-semibold rounded transition-colors cursor-pointer",
+                            "flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 text-xs font-semibold rounded transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]",
                             geometryMode === GEOMETRY_MODE.RADIUS
-                                ? "bg-slate-800 text-white shadow-2xs"
+                                ? "bg-[var(--color-accent)] text-white"
                                 : "text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-base)]"
                         )}
                     >
@@ -103,9 +103,9 @@ export function AirspaceBoundaryTab({
                         type="button"
                         onClick={() => onGeometryModeChange(GEOMETRY_MODE.POLYGON)}
                         className={cn(
-                            "flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 text-xs font-semibold rounded transition-colors cursor-pointer",
+                            "flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 text-xs font-semibold rounded transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]",
                             geometryMode === GEOMETRY_MODE.POLYGON
-                                ? "bg-slate-800 text-white shadow-2xs"
+                                ? "bg-[var(--color-accent)] text-white"
                                 : "text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-base)]"
                         )}
                     >
@@ -204,7 +204,7 @@ export function AirspaceBoundaryTab({
                                 {t("boundary.noPointsHint")}
                             </div>
                         ) : (
-                            <div className="max-h-[220px] overflow-y-auto space-y-1.5 pr-1">
+                            <div className="max-h-[220px] overflow-y-auto utm-scroll space-y-1.5 pr-1">
                                 {polygonPoints.map((pt, idx) => (
                                     <div
                                         key={idx}
@@ -224,7 +224,7 @@ export function AirspaceBoundaryTab({
                                             onClick={() => onRemovePolygonPoint(idx)}
                                             title={t("boundary.deleteVertex")}
                                             aria-label={t("boundary.deleteVertex")}
-                                            className="text-slate-400 hover:text-red-500 p-1 cursor-pointer transition-colors"
+                                            className="text-[var(--color-text-muted)] hover:text-red-600 p-1 cursor-pointer transition-colors"
                                         >
                                             <Trash2 className="w-3.5 h-3.5" />
                                         </button>

@@ -45,10 +45,12 @@ export function TelemetryDistribution({
         <ChamferCard size="sm" className="w-full">
             <div className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
-                    <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-700">
+                    <span className="text-[11px] font-sans font-bold uppercase tracking-wide text-slate-700">
                         {t("heading")}
                     </span>
-                    <span className="text-[10px] font-mono text-slate-400">· {resolvedBand}</span>
+                    <span className="text-[10px] font-mono text-[var(--color-text-muted)]">
+                        · {resolvedBand}
+                    </span>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs font-mono">
@@ -57,8 +59,10 @@ export function TelemetryDistribution({
                         const count = byMode[modeId] ?? 0;
                         return (
                             <div key={modeId} className="flex items-center gap-1.5">
-                                <span className="text-slate-500">{tModes(modeId)}</span>
-                                <span className="text-[10px] text-slate-400">({rate})</span>
+                                <span className="text-slate-600">{tModes(modeId)}</span>
+                                <span className="text-[10px] text-[var(--color-text-muted)]">
+                                    ({rate})
+                                </span>
                                 <span className="font-bold text-slate-900 tabular-nums">
                                     {count}
                                 </span>

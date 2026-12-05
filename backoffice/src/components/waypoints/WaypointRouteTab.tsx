@@ -118,7 +118,7 @@ export function WaypointRouteTab<T extends WaypointItem>({
                         ) : (
                             <div className="p-3 rounded-md border border-dashed border-[var(--color-border-default)] bg-[var(--color-surface-panel)] flex items-center justify-between opacity-80">
                                 <div className="flex items-center gap-2.5">
-                                    <span className="w-5 h-5 rounded-full bg-slate-700 text-slate-200 font-mono text-[10px] flex items-center justify-center font-bold">
+                                    <span className="w-5 h-5 rounded-full bg-[var(--color-accent)] text-white font-mono text-[10px] flex items-center justify-center font-bold">
                                         1
                                     </span>
                                     <div className="text-xs font-mono">
@@ -176,7 +176,7 @@ export function WaypointRouteTab<T extends WaypointItem>({
                         ) : (
                             <div className="p-3 rounded-md border border-dashed border-[var(--color-border-default)] bg-[var(--color-surface-panel)] flex items-center justify-between opacity-80">
                                 <div className="flex items-center gap-2.5">
-                                    <span className="w-5 h-5 rounded-full bg-slate-700 text-slate-200 font-mono text-[10px] flex items-center justify-center font-bold">
+                                    <span className="w-5 h-5 rounded-full bg-[var(--color-accent)] text-white font-mono text-[10px] flex items-center justify-center font-bold">
                                         {(departureHub ? 2 : 1) + waypoints.length}
                                     </span>
                                     <div className="text-xs font-mono">

@@ -21,11 +21,11 @@ export function IncidentCategoryBreakdownCard({
     return (
         <ChamferCard size="lg" className="w-full">
             <div className="p-5 flex flex-col gap-4 h-full">
-                <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-                    <span className="text-xs font-mono font-bold uppercase tracking-wider text-slate-900">
+                <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+                    <h2 className="text-xs font-sans font-bold uppercase tracking-wide text-slate-900">
                         {t("trends.byTypeHeading")}
-                    </span>
-                    <span className="text-[11px] font-mono text-slate-400">
+                    </h2>
+                    <span className="text-[11px] font-mono text-[var(--color-text-muted)] shrink-0">
                         {sortedTypes.length === 1
                             ? t("trends.categorySingle")
                             : t("trends.categoryPlural", {
@@ -36,14 +36,15 @@ export function IncidentCategoryBreakdownCard({
 
                 {sortedTypes.length === 0 ? (
                     <EmptyState
+                        as="h3"
                         compact
                         icon={PieChart}
                         title={t("trends.noTypeTitle")}
                         description={t("trends.noTypeDesc")}
                     />
                 ) : (
-                    <div className="flex flex-col gap-3">
-                        {sortedTypes.slice(0, 8).map((item) => {
+                    <div className="flex flex-col gap-2.5">
+                        {sortedTypes.map((item) => {
                             const count = Number(item.count ?? 0);
                             const pct =
                                 totalByType > 0 ? Math.round((count / totalByType) * 100) : 0;
@@ -55,14 +56,14 @@ export function IncidentCategoryBreakdownCard({
                                         </span>
                                         <span className="font-mono font-bold text-slate-900 tabular-nums">
                                             {count}{" "}
-                                            <span className="text-slate-400 font-normal">
+                                            <span className="text-[var(--color-text-muted)] font-normal">
                                                 ({pct}%)
                                             </span>
                                         </span>
                                     </div>
                                     <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden">
                                         <div
-                                            className="h-full rounded-full bg-slate-800 transition-[width]"
+                                            className="h-full rounded-full bg-[var(--color-accent)] transition-[width]"
                                             style={{ width: `${pct}%` }}
                                         />
                                     </div>

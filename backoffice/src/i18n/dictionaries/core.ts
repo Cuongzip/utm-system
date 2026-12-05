@@ -57,6 +57,9 @@ export const enCore = {
         closeModal: "Close modal",
     },
     nav: {
+        menuLabel: "Menu",
+        skipToContent: "Skip to main content",
+        alerts: "Alerts",
         openMenu: "Open navigation menu",
         closeMenu: "Close navigation menu",
         mainNavigation: "Main navigation",
@@ -100,7 +103,7 @@ export const enCore = {
         alertAcknowledged: "Alert acknowledged",
         failedToAcknowledge: "Failed to acknowledge alert",
         alertCenterTitle: "Alert Center",
-        fabTooltip: "Alert Center (Click to open · Drag to move)",
+        fabTooltip: "Alert Center",
         openAlertCenter: "Open alert center",
         openAlertCenterWithCount: "Open alert center ({count} active)",
         closeAlertCenter: "Close alert center",
@@ -210,6 +213,7 @@ export const enCore = {
         recentFlights: "Recent Flights",
         ofTotalFlights: "· {shown} of {total}",
         noRecentFlights: "No recent flight entries",
+        noRecentFlightsDesc: "Newly filed or active flights will appear here automatically.",
         unnumberedFlight: "Unnumbered Flight",
     },
     controlCenter: {
@@ -283,7 +287,10 @@ export const enCore = {
         recentCommands: "Recent Commands",
         loggedCount: "{count} LOGGED",
         noDroneSelected: "No drone selected",
+        selectDroneForCommandsDesc: "Select an active flight above to view its C2 command history.",
         noRecentCommands: "No recent commands",
+        noRecentCommandsDesc:
+            "Commands dispatched from Flight Control appear here for the selected aircraft.",
         loadingCommands: "Loading commands...",
         activeAlerts: "Active Alerts",
         unackCount: "{count} UNACK",
@@ -296,7 +303,7 @@ export const enCore = {
     },
     copilot: {
         openLabel: "Open Operations Copilot",
-        launcherTooltip: "Operations Copilot (Click to open · Drag to move)",
+        launcherTooltip: "Operations Copilot",
         dragTooltip: "Drag header to reposition Copilot",
         title: "Operations Copilot",
         subtitle: "Live UTM Intelligence Assistant",
@@ -390,6 +397,9 @@ export const viCore: typeof enCore = {
         closeModal: "Đóng hộp thoại",
     },
     nav: {
+        menuLabel: "Menu",
+        skipToContent: "Bỏ qua tới nội dung chính",
+        alerts: "Cảnh báo",
         openMenu: "Mở menu điều hướng",
         closeMenu: "Đóng menu điều hướng",
         mainNavigation: "Điều hướng chính",
@@ -433,7 +443,7 @@ export const viCore: typeof enCore = {
         alertAcknowledged: "Đã ghi nhận cảnh báo",
         failedToAcknowledge: "Không thể xác nhận cảnh báo",
         alertCenterTitle: "Trung tâm cảnh báo",
-        fabTooltip: "Trung tâm cảnh báo (Bấm để mở · Kéo để di chuyển)",
+        fabTooltip: "Trung tâm cảnh báo",
         openAlertCenter: "Mở trung tâm cảnh báo",
         openAlertCenterWithCount: "Mở trung tâm cảnh báo ({count} đang mở)",
         closeAlertCenter: "Đóng trung tâm cảnh báo",
@@ -545,6 +555,8 @@ export const viCore: typeof enCore = {
         recentFlights: "Chuyến bay mới nhất",
         ofTotalFlights: "· {shown} / {total}",
         noRecentFlights: "Chưa có chuyến bay nào",
+        noRecentFlightsDesc:
+            "Các chuyến bay mới đăng ký hoặc đang hoạt động sẽ tự động hiển thị tại đây.",
         unnumberedFlight: "Chưa cấp mã",
     },
     controlCenter: {
@@ -618,7 +630,11 @@ export const viCore: typeof enCore = {
         recentCommands: "Lịch sử lệnh điều khiển",
         loggedCount: "{count} LỆNH",
         noDroneSelected: "Chưa chọn Drone",
+        selectDroneForCommandsDesc:
+            "Chọn một chuyến bay đang hoạt động ở trên để xem lịch sử lệnh C2.",
         noRecentCommands: "Chưa có lệnh điều khiển nào",
+        noRecentCommandsDesc:
+            "Lệnh gửi từ bảng Lệnh điều khiển sẽ hiển thị tại đây cho tàu bay đã chọn.",
         loadingCommands: "Đang tải lịch sử lệnh...",
         activeAlerts: "Cảnh báo đang mở",
         unackCount: "{count} CHƯA NHẬN",
@@ -631,7 +647,7 @@ export const viCore: typeof enCore = {
     },
     copilot: {
         openLabel: "Mở trợ lý điều hành Copilot",
-        launcherTooltip: "Trợ lý Copilot (Bấm để mở · Kéo để di chuyển)",
+        launcherTooltip: "Trợ lý điều hành Copilot",
         dragTooltip: "Kéo thanh tiêu đề để di chuyển Copilot",
         title: "Trợ lý điều hành Copilot",
         subtitle: "Trí tuệ nhân tạo hỗ trợ không lưu UTM",

@@ -113,7 +113,7 @@ export function MissionFormSidebar({
                         className={cn(
                             "py-3 text-center border-b-2 transition-colors cursor-pointer text-xs font-bold tracking-wide flex items-center justify-center gap-1.5",
                             activeTab === "details"
-                                ? "border-[var(--color-border-dark)] text-[var(--color-text-primary)] bg-[var(--color-surface-card)]/50"
+                                ? "border-[var(--color-accent)] text-[var(--color-text-primary)] bg-[var(--color-surface-card)]/50"
                                 : "border-transparent text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)]",
                             (fieldErrors.code ||
                                 fieldErrors.name ||
@@ -137,7 +137,7 @@ export function MissionFormSidebar({
                         className={cn(
                             "py-3 text-center border-b-2 transition-colors cursor-pointer text-xs font-bold tracking-wide flex items-center justify-center gap-1.5",
                             activeTab === "waypoints"
-                                ? "border-[var(--color-border-dark)] text-[var(--color-text-primary)] bg-[var(--color-surface-card)]/50"
+                                ? "border-[var(--color-accent)] text-[var(--color-text-primary)] bg-[var(--color-surface-card)]/50"
                                 : "border-transparent text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)]",
                             hasWaypointErrors && "text-red-600"
                         )}
@@ -156,7 +156,7 @@ export function MissionFormSidebar({
                         className={cn(
                             "py-3 text-center border-b-2 transition-colors cursor-pointer text-xs font-bold tracking-wide flex items-center justify-center gap-1.5",
                             activeTab === "schedule"
-                                ? "border-[var(--color-border-dark)] text-[var(--color-text-primary)] bg-[var(--color-surface-card)]/50"
+                                ? "border-[var(--color-accent)] text-[var(--color-text-primary)] bg-[var(--color-surface-card)]/50"
                                 : "border-transparent text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)]",
                             fieldErrors.scheduledAt && "text-red-600"
                         )}

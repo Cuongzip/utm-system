@@ -60,7 +60,7 @@ export default function DeveloperPage() {
     const activeKeysCount = keys.filter((k) => k.isActive !== false && !k.revokedAt).length;
 
     const tabs: readonly UnderlineTabItem<DeveloperTab>[] = [
-        { id: "keys", label: t("tabKeys"), count: activeKeysCount },
+        { id: "keys", label: t("tabKeys"), count: keys.length },
         { id: "tester", label: t("tabTester") },
         { id: "docs", label: t("tabDocs") },
     ];
@@ -74,6 +74,14 @@ export default function DeveloperPage() {
                 activeTab={activeTab}
                 onTabChange={setActiveTab}
                 ariaLabel={t("tabsAria")}
+                rightSlot={
+                    activeTab === "keys" && keys.length > 0 ? (
+                        <span className="text-xs font-mono text-[var(--color-text-secondary)] tabular-nums">
+                            <strong className="text-emerald-700">{activeKeysCount}</strong> /{" "}
+                            {keys.length}
+                        </span>
+                    ) : undefined
+                }
             />
 
             {activeTab === "keys" && <ApiKeysTab />}

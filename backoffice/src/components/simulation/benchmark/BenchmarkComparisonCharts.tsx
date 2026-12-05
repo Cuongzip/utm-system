@@ -107,7 +107,7 @@ export function BenchmarkComparisonCharts({ summaries }: BenchmarkComparisonChar
                         </div>
                     </div>
 
-                    <div className="w-full overflow-x-auto">
+                    <div className="w-full overflow-x-auto utm-scroll">
                         <svg
                             viewBox={`0 0 ${svgWidth} ${svgHeight}`}
                             className="w-full h-auto min-w-[300px]"

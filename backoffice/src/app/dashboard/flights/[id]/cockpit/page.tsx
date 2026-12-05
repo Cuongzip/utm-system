@@ -1,6 +1,11 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import { PageEditorSkeleton } from "@/components/ui";
 import { FlightCockpitClient } from "./FlightCockpitClient";
+
+export const metadata: Metadata = {
+    title: "Flight Cockpit",
+};
 
 export default function FlightCockpitPage() {
     return (

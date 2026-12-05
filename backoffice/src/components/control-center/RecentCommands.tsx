@@ -52,9 +52,9 @@ export function RecentCommands({ droneId }: RecentCommandsProps) {
     return (
         <ChamferCard size="lg" className="h-[272px]">
             <div className="px-4 py-3 border-b border-[var(--color-border-subtle)] flex items-center justify-between gap-3 shrink-0">
-                <span className="text-xs font-bold text-[var(--color-text-primary)] font-mono tracking-wider uppercase truncate">
+                <h2 className="text-xs font-sans font-bold text-[var(--color-text-primary)] tracking-wide uppercase truncate">
                     {t("recentCommands")}
-                </span>
+                </h2>
                 {commands.length > 0 && (
                     <span className="text-[10px] font-mono text-[var(--color-text-muted)] font-semibold shrink-0">
                         {t("loggedCount", { count: commands.length })}
@@ -62,12 +62,13 @@ export function RecentCommands({ droneId }: RecentCommandsProps) {
                 )}
             </div>
 
-            <div className="overflow-y-auto overscroll-contain divide-y divide-[var(--color-border-subtle)] text-[11px] font-mono flex-1 mr-0.5 my-0.5 max-h-[224px]">
+            <div className="overflow-y-auto overscroll-contain utm-scroll divide-y divide-[var(--color-border-subtle)] text-[11px] font-mono flex-1 mr-0.5 my-0.5 max-h-[224px]">
                 {!droneId ? (
                     <EmptyState
                         compact
                         icon={Terminal}
                         title={t("noDroneSelected")}
+                        description={t("selectDroneForCommandsDesc")}
                         className="py-8"
                     />
                 ) : isLoading ? (
@@ -96,6 +97,7 @@ export function RecentCommands({ droneId }: RecentCommandsProps) {
                         compact
                         icon={Clock}
                         title={t("noRecentCommands")}
+                        description={t("noRecentCommandsDesc")}
                         className="py-8"
                     />
                 ) : (

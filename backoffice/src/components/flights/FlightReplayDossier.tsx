@@ -46,6 +46,7 @@ export function FlightReplayDossier({
 
     const [activeTab, setActiveTab] = useState<ReplaySidebarTab>("telemetry");
     const [followUav, setFollowUav] = useState(false);
+    const [isRouteFitted, setIsRouteFitted] = useState(false);
     const [filterAirspace, setFilterAirspace] = useState(true);
     const [filterHubs, setFilterHubs] = useState(true);
     const [filterAdsb, setFilterAdsb] = useState(false);
@@ -142,9 +143,17 @@ export function FlightReplayDossier({
                             header={
                                 <ReplayMapToolbar
                                     followUav={followUav}
-                                    onToggleFollowUav={() => setFollowUav((prev) => !prev)}
+                                    isRouteFitted={isRouteFitted}
+                                    onToggleFollowUav={() => {
+                                        setFollowUav((prev) => {
+                                            const next = !prev;
+                                            if (next) setIsRouteFitted(false);
+                                            return next;
+                                        });
+                                    }}
                                     onFitRoute={() => {
                                         setFollowUav(false);
+                                        setIsRouteFitted(true);
                                         setFitTrigger((n) => n + 1);
                                     }}
                                     filterAirspace={filterAirspace}
@@ -232,10 +241,10 @@ export function FlightReplayDossier({
                                     aria-selected={activeTab === "telemetry"}
                                     onClick={() => setActiveTab("telemetry")}
                                     className={cn(
-                                        "py-3 px-2 text-center border-b-2 font-bold transition-colors cursor-pointer truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-slate-400",
+                                        "py-3 px-2 text-center border-b-2 font-sans font-semibold transition-colors cursor-pointer truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]",
                                         activeTab === "telemetry"
-                                            ? "border-slate-800 text-slate-900 bg-slate-50/70"
-                                            : "border-transparent text-slate-500 hover:text-slate-800"
+                                            ? "border-[var(--color-accent)] text-[var(--color-text-primary)] bg-[var(--color-accent-tint)]"
+                                            : "border-transparent text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]"
                                     )}
                                 >
                                     {td("replayTabTelemetry")}
@@ -246,27 +255,27 @@ export function FlightReplayDossier({
                                     aria-selected={activeTab === "audit"}
                                     onClick={() => setActiveTab("audit")}
                                     className={cn(
-                                        "py-3 px-2 text-center border-b-2 font-bold transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5 truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-slate-400",
+                                        "py-3 px-2 text-center border-b-2 font-sans font-semibold transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5 truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]",
                                         activeTab === "audit"
-                                            ? "border-slate-800 text-slate-900 bg-slate-50/70"
-                                            : "border-transparent text-slate-500 hover:text-slate-800"
+                                            ? "border-[var(--color-accent)] text-[var(--color-text-primary)] bg-[var(--color-accent-tint)]"
+                                            : "border-transparent text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]"
                                     )}
                                 >
                                     <span className="truncate">{td("replayTabAudit")}</span>
                                     {(sortedCommands.length > 0 || auditBadgeCount > 0) && (
-                                        <span
-                                            className={cn(
-                                                "px-1.5 py-0.2 rounded-full text-white text-[10px] font-mono leading-tight shrink-0",
-                                                auditBadgeCount > 0 ? "bg-red-600" : "bg-slate-800"
-                                            )}
-                                        >
+                                        <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono font-semibold tabular-nums leading-none shrink-0 bg-[#E2E8F0] text-[#334155]">
                                             {sortedCommands.length + auditBadgeCount}
                                         </span>
                                     )}
                                 </button>
                             </div>
 
-                            <div className="flex-1 min-h-0 overflow-y-auto utm-scroll p-3.5 space-y-3.5 text-xs">
+                            <div
+                                className={cn(
+                                    "flex-1 min-h-0 overflow-y-auto utm-scroll text-xs",
+                                    activeTab === "telemetry" ? "p-3.5 space-y-3.5" : ""
+                                )}
+                            >
                                 {activeTab === "telemetry" ? (
                                     <ReplayTelemetryTab
                                         flight={flight}

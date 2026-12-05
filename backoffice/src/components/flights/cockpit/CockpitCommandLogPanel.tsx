@@ -48,9 +48,9 @@ export function CockpitCommandLogPanel({
     });
 
     return (
-        <div className="overflow-y-auto utm-scroll divide-y divide-slate-800 max-h-80">
+        <div className="overflow-y-auto utm-scroll-dark divide-y divide-slate-800 max-h-80">
             {sortedCommands.length === 0 ? (
-                <div className="px-3 py-8 text-center text-xs font-mono text-slate-400">
+                <div className="px-3 py-8 text-center text-xs font-mono text-slate-300">
                     {tCtrl("noRecentCommands")}
                 </div>
             ) : (
@@ -72,7 +72,7 @@ export function CockpitCommandLogPanel({
                         >
                             <div className="min-w-0 flex-1">
                                 <div className="flex items-center gap-1.5 truncate">
-                                    <span className="text-slate-400 tabular-nums shrink-0">
+                                    <span className="text-slate-300 tabular-nums shrink-0">
                                         {cmd.issuedAt || cmd.createdOn
                                             ? formatTime(cmd.issuedAt || cmd.createdOn)
                                             : "--:--:--"}
@@ -87,7 +87,7 @@ export function CockpitCommandLogPanel({
                                     )}
                                 </div>
                                 {(ackMs != null || cmd.errorMessage) && (
-                                    <div className="text-[10px] text-slate-400 truncate mt-0.5">
+                                    <div className="text-[10px] text-slate-300 truncate mt-0.5">
                                         {ackMs != null && <span>ACK {ackMs}ms</span>}
                                         {cmd.errorMessage && (
                                             <span className="text-red-400 ml-1">

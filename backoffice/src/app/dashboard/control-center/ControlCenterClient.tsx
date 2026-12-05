@@ -164,26 +164,26 @@ export function ControlCenterClient() {
                         legendSlot={<MapTrajectoryLegend items={["plan", "live"]} />}
                         header={
                             <div className="px-4 py-2 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--color-border-subtle)] bg-[var(--color-surface-panel)] z-10">
-                                <span className="text-xs font-bold font-mono tracking-wider text-[var(--color-text-primary)] uppercase">
+                                <h2 className="text-xs font-sans font-bold tracking-wide text-[var(--color-text-primary)] uppercase">
                                     {t("operationsRadar")}
-                                </span>
-                                <div className="flex flex-wrap items-center gap-1.5">
+                                </h2>
+                                <div className="flex items-center gap-1.5 overflow-x-auto max-w-full flex-nowrap utm-scroll pb-0.5">
                                     <button
                                         type="button"
                                         aria-pressed={filterAirspace}
                                         onClick={() => setFilterAirspace((prev) => !prev)}
                                         className={cn(
-                                            "inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-mono font-semibold transition-colors cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400",
+                                            "inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-sans font-semibold transition-colors shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]",
                                             filterAirspace
-                                                ? "bg-slate-800 text-white shadow-2xs"
-                                                : "border border-[var(--color-border-default)] bg-[var(--color-surface-card)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-base)]"
+                                                ? "chamfer-xs bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] text-white"
+                                                : "chamfer-border-xs [--chamfer-bg:#ffffff] hover:[--chamfer-bg:var(--color-surface-card)] hover:[--chamfer-border:var(--color-border-dark)] text-[var(--color-text-secondary)]"
                                         )}
                                     >
                                         <span
                                             aria-hidden="true"
                                             className={cn(
-                                                "w-1.5 h-1.5 rounded-full bg-rose-400 shrink-0",
-                                                !filterAirspace && "opacity-45"
+                                                "w-2 h-2 rounded-full shrink-0",
+                                                filterAirspace ? "bg-rose-300" : "bg-[#B91C1C]"
                                             )}
                                         />
                                         <span>{t("layerAirspace")}</span>
@@ -193,17 +193,19 @@ export function ControlCenterClient() {
                                         aria-pressed={filterHubs}
                                         onClick={() => setFilterHubs((prev) => !prev)}
                                         className={cn(
-                                            "inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-mono font-semibold transition-colors cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400",
+                                            "inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-sans font-semibold transition-colors shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]",
                                             filterHubs
-                                                ? "bg-slate-800 text-white shadow-2xs"
-                                                : "border border-[var(--color-border-default)] bg-[var(--color-surface-card)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-base)]"
+                                                ? "chamfer-xs bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] text-white"
+                                                : "chamfer-border-xs [--chamfer-bg:#ffffff] hover:[--chamfer-bg:var(--color-surface-card)] hover:[--chamfer-border:var(--color-border-dark)] text-[var(--color-text-secondary)]"
                                         )}
                                     >
                                         <span
                                             aria-hidden="true"
                                             className={cn(
-                                                "w-1.5 h-1.5 rounded-full bg-cyan-400 shrink-0",
-                                                !filterHubs && "opacity-45"
+                                                "w-2 h-2 rounded-full shrink-0",
+                                                filterHubs
+                                                    ? "bg-sky-300"
+                                                    : "bg-[var(--color-accent)]"
                                             )}
                                         />
                                         <span>{t("layerHubs")}</span>
@@ -213,17 +215,17 @@ export function ControlCenterClient() {
                                         aria-pressed={filterAdsb}
                                         onClick={() => setFilterAdsb((prev) => !prev)}
                                         className={cn(
-                                            "inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-mono font-semibold transition-colors cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400",
+                                            "inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-sans font-semibold transition-colors shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]",
                                             filterAdsb
-                                                ? "bg-slate-800 text-white shadow-2xs"
-                                                : "border border-[var(--color-border-default)] bg-[var(--color-surface-card)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-base)]"
+                                                ? "chamfer-xs bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] text-white"
+                                                : "chamfer-border-xs [--chamfer-bg:#ffffff] hover:[--chamfer-bg:var(--color-surface-card)] hover:[--chamfer-border:var(--color-border-dark)] text-[var(--color-text-secondary)]"
                                         )}
                                     >
                                         <span
                                             aria-hidden="true"
                                             className={cn(
-                                                "w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0",
-                                                !filterAdsb && "opacity-45"
+                                                "w-2 h-2 rounded-full shrink-0",
+                                                filterAdsb ? "bg-amber-300" : "bg-[#B45309]"
                                             )}
                                         />
                                         <span>
@@ -289,7 +291,7 @@ export function ControlCenterClient() {
                 </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
                 <FlightControl
                     droneId={selectedFlight?.droneId}
                     flightId={selectedFlight?.id}

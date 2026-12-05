@@ -20,10 +20,10 @@ export function IncidentDetailSkeleton() {
             <KpiStrip
                 loading
                 items={[
-                    { id: "detected", label: t("detail.kpiDetectedAt"), value: "—" },
-                    { id: "aircraft", label: t("detail.kpiAircraft"), value: "—" },
-                    { id: "action", label: t("detail.kpiResponseAction"), value: "—" },
-                    { id: "outcome", label: t("detail.kpiOutcome"), value: "—" },
+                    { id: "detected", label: t("detail.kpiDetectedAt"), value: "--" },
+                    { id: "aircraft", label: t("detail.kpiAircraft"), value: "--" },
+                    { id: "action", label: t("detail.kpiResponseAction"), value: "--" },
+                    { id: "outcome", label: t("detail.kpiOutcome"), value: "--" },
                 ]}
             />
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">

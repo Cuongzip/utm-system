@@ -27,7 +27,7 @@ export function PinnedHubWaypointItem({ type, hub, sequence }: PinnedHubWaypoint
     return (
         <div className="p-3 rounded-md border border-[var(--color-border-default)] bg-[var(--color-surface-subtle)] flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
-                <span className="w-5 h-5 rounded-full bg-slate-800 text-white font-mono text-[10px] flex items-center justify-center font-bold shrink-0">
+                <span className="w-5 h-5 rounded-full bg-[var(--color-accent)] text-white font-mono text-[10px] flex items-center justify-center font-bold shrink-0">
                     {sequence}
                 </span>
                 <div className="text-xs font-mono min-w-0">

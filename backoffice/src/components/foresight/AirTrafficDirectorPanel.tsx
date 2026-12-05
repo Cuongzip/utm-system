@@ -61,27 +61,29 @@ function AutoResolveCountdownBar({
 
     const progressPct = Math.min(100, Math.max(0, (remainingSec / 70) * 100));
     const barColorClass =
-        remainingSec < 10 ? "bg-rose-400" : remainingSec <= 15 ? "bg-amber-400" : "bg-cyan-400";
+        remainingSec < 10 ? "bg-rose-400" : remainingSec <= 15 ? "bg-amber-400" : "bg-slate-300";
 
     return (
-        <div className="px-3.5 py-2 border-b border-slate-800/90 bg-slate-900/60 flex flex-col gap-1.5 shrink-0">
-            <span
-                className={cn(
-                    "truncate text-[10px] font-mono font-semibold tabular-nums",
-                    remainingSec < 10
-                        ? "text-rose-300"
-                        : remainingSec <= 15
-                          ? "text-amber-300"
-                          : "text-cyan-200"
-                )}
-            >
-                {remainingSec === 0
-                    ? t("autoExecuting")
-                    : t("autoCountdown", { sec: remainingSec })}
-            </span>
-            <div className="w-full h-1 rounded-full bg-slate-800 overflow-hidden">
+        <div className="border-b border-slate-700/80 bg-[#0F172A]/40 shrink-0">
+            <div className="px-3.5 py-1.5 flex items-center justify-between gap-2">
+                <span
+                    className={cn(
+                        "truncate text-[10px] font-mono font-semibold tabular-nums",
+                        remainingSec < 10
+                            ? "text-rose-300"
+                            : remainingSec <= 15
+                              ? "text-amber-300"
+                              : "text-slate-200"
+                    )}
+                >
+                    {remainingSec === 0
+                        ? t("autoExecuting")
+                        : t("autoCountdown", { sec: remainingSec })}
+                </span>
+            </div>
+            <div className="w-full h-[2px] bg-slate-700/80 overflow-hidden">
                 <div
-                    className={cn("h-full transition-all duration-500 rounded-full", barColorClass)}
+                    className={cn("h-full transition-all duration-500", barColorClass)}
                     style={{ width: `${progressPct}%` }}
                 />
             </div>
@@ -245,7 +247,7 @@ export function AirTrafficDirectorPanel({
         if (estSepM !== null) {
             parts.push(t("director.sepSummary", { sep: estSepM }));
         }
-        return parts.join(" • ");
+        return parts.join(" · ");
     };
 
     const orderedOptions = (advice?.options ?? [])
@@ -262,20 +264,20 @@ export function AirTrafficDirectorPanel({
         <div className="absolute top-14 right-3 bottom-3 z-30 flex flex-col justify-start pointer-events-none max-w-[calc(100%-1.5rem)]">
             <ChamferCard
                 size="sm"
-                className="pointer-events-auto w-[364px] max-w-full max-h-full bg-slate-700/80 p-[1px] drop-shadow-[0_14px_28px_rgba(2,6,23,0.48)]"
-                innerClassName="bg-slate-950/92 backdrop-blur-md text-slate-100 overflow-hidden"
+                className="pointer-events-auto w-[328px] max-w-full max-h-full bg-slate-500/80 p-[1px] drop-shadow-[0_12px_24px_rgba(15,23,42,0.38)]"
+                innerClassName="bg-[#1E293B]/96 text-slate-100 overflow-hidden"
             >
-                <div className="px-3.5 py-3 border-b border-slate-800/90 flex flex-col gap-2 shrink-0">
+                <div className="px-3.5 py-2.5 border-b border-slate-700/80 flex flex-col gap-1.5 shrink-0">
                     <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 min-w-0">
                             <span
                                 aria-hidden="true"
                                 className={cn(
                                     "w-2 h-2 rounded-full shrink-0",
-                                    isPreviewClear ? "bg-cyan-400" : "bg-rose-500"
+                                    isPreviewClear ? "bg-emerald-400" : "bg-rose-400"
                                 )}
                             />
-                            <span className="text-xs font-mono font-bold uppercase tracking-wider text-slate-100 truncate">
+                            <span className="text-xs font-sans font-bold uppercase tracking-wide text-slate-100 truncate">
                                 {t("director.title")}
                             </span>
                         </div>
@@ -283,7 +285,7 @@ export function AirTrafficDirectorPanel({
                         <div className="flex items-center gap-2 shrink-0">
                             {onToggleAutoResolve && (
                                 <div className="inline-flex items-center gap-1.5">
-                                    <span className="text-[11px] text-slate-400 select-none">
+                                    <span className="text-[11px] font-sans text-slate-300 select-none">
                                         {t("autoShort")}
                                     </span>
                                     <Switch
@@ -291,8 +293,8 @@ export function AirTrafficDirectorPanel({
                                         disabled={isUpdatingAutoResolve}
                                         onCheckedChange={() => onToggleAutoResolve()}
                                         aria-label={t("autoToggleAria")}
-                                        className="data-[state=checked]:bg-[#3c68b3] data-[state=checked]:hover:bg-[#4f7fd1]"
-                                        trackClassName="group-data-[state=checked]:bg-[#2B508F]"
+                                        className="data-[state=checked]:bg-[#475569] data-[state=checked]:hover:bg-[#64748B]"
+                                        trackClassName="group-data-[state=checked]:bg-[#334155]"
                                     />
                                 </div>
                             )}
@@ -300,7 +302,7 @@ export function AirTrafficDirectorPanel({
                                 type="button"
                                 onClick={onClose}
                                 aria-label={t("director.closeAria")}
-                                className="w-7 h-7 rounded-[4px] text-slate-400 hover:text-white hover:bg-slate-800/80 inline-flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-slate-400"
+                                className="w-7 h-7 rounded-[4px] text-slate-300 hover:text-white hover:bg-[#334155] inline-flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-slate-300"
                             >
                                 <X className="w-4 h-4" aria-hidden="true" />
                             </button>
@@ -311,10 +313,10 @@ export function AirTrafficDirectorPanel({
                         type="button"
                         onClick={onFocusCpa}
                         title={t("director.focusCpaTitle")}
-                        className="flex items-center gap-1.5 text-left font-mono text-xs font-bold text-slate-100 hover:text-white transition-colors cursor-pointer min-w-0 truncate focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-slate-400 rounded-[3px]"
+                        className="flex items-center gap-1.5 text-left font-mono text-xs font-semibold text-slate-100 hover:text-white transition-colors cursor-pointer min-w-0 truncate focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-slate-300 rounded-[3px]"
                     >
                         <span className="truncate">{primaryLabel}</span>
-                        <span className="text-slate-500 shrink-0" aria-hidden="true">
+                        <span className="text-slate-300 shrink-0" aria-hidden="true">
                             ↔
                         </span>
                         <span className="truncate">{secondaryLabel}</span>
@@ -327,18 +329,45 @@ export function AirTrafficDirectorPanel({
                     enabled={autoResolveEnabled}
                 />
 
+                <div className="px-3.5 py-2 border-b border-slate-700/80 bg-[#0F172A]/35 flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums shrink-0">
+                    <span className="font-bold text-white">T+{cpaTimeSec}s</span>
+                    <span className="text-slate-500" aria-hidden="true">
+                        ·
+                    </span>
+                    <Tooltip content={t("director.minBufferSub")} side="top">
+                        <span className="inline-flex items-center gap-1 cursor-help min-w-0 truncate">
+                            <span className="font-sans text-[10px] text-slate-300">
+                                {t("director.metricHorizSep")}
+                            </span>
+                            <span className="font-bold text-rose-300">{minSepM}m</span>
+                        </span>
+                    </Tooltip>
+                    <span className="text-slate-500" aria-hidden="true">
+                        ·
+                    </span>
+                    <span className="inline-flex items-center gap-1 shrink-0">
+                        <span className="font-sans text-[10px] text-slate-300">
+                            {t("director.metricAltitude")}
+                        </span>
+                        <span className="font-bold text-white">{cpaAltM}m</span>
+                    </span>
+                </div>
+
                 {simulatedPrediction && activePreviewIndex !== null && (
                     <div
                         className={cn(
                             "px-3.5 py-1.5 border-b flex items-center justify-between gap-2 text-[11px] font-mono shrink-0",
                             isPreviewClear
-                                ? "bg-cyan-950/35 border-cyan-500/30 text-cyan-200"
-                                : "bg-slate-900/90 border-slate-700 text-slate-200"
+                                ? "bg-emerald-950/60 border-emerald-500/40 text-emerald-200"
+                                : "bg-[#0F172A]/75 border-slate-600/80 text-slate-200"
                         )}
                     >
                         <span className="inline-flex items-center gap-1.5 min-w-0 truncate font-semibold">
                             <Eye
-                                className="w-3.5 h-3.5 text-cyan-300 shrink-0"
+                                className={cn(
+                                    "w-3.5 h-3.5 shrink-0",
+                                    isPreviewClear ? "text-emerald-300" : "text-slate-200"
+                                )}
                                 aria-hidden="true"
                             />
                             <span className="truncate">
@@ -355,72 +384,36 @@ export function AirTrafficDirectorPanel({
                         <button
                             type="button"
                             onClick={onClearPreview}
-                            className="text-[10px] font-mono text-slate-300 hover:text-white underline underline-offset-2 shrink-0 cursor-pointer"
+                            className="text-[10px] font-sans font-semibold text-slate-200 hover:text-white underline underline-offset-2 shrink-0 cursor-pointer"
                         >
                             {t("director.exitPreviewShort")}
                         </button>
                     </div>
                 )}
 
-                <div className="p-3.5 overflow-y-auto utm-scroll-dark flex flex-col gap-3 text-xs min-h-0">
-                    <div className="rounded-md border border-slate-800/90 bg-slate-900/55 px-3 py-2.5 grid grid-cols-3 divide-x divide-slate-800/90 shrink-0">
-                        <div className="pr-2 flex flex-col gap-1 min-w-0">
-                            <span className="text-[10px] font-mono uppercase tracking-wider text-slate-400 truncate">
-                                {t("director.metricCpaTime")}
-                            </span>
-                            <span className="text-sm font-mono font-bold text-white tabular-nums">
-                                T+{cpaTimeSec}s
-                            </span>
-                        </div>
-                        <Tooltip content={t("director.minBufferSub")} side="top">
-                            <div className="px-2.5 flex flex-col gap-1 min-w-0 cursor-help">
-                                <span className="text-[10px] font-mono uppercase tracking-wider text-slate-400 truncate">
-                                    {t("director.metricHorizSep")}
-                                </span>
-                                <span className="text-sm font-mono font-bold text-rose-400 tabular-nums">
-                                    {minSepM}m
-                                </span>
-                            </div>
-                        </Tooltip>
-                        <div className="pl-2.5 flex flex-col gap-1 min-w-0">
-                            <span className="text-[10px] font-mono uppercase tracking-wider text-slate-400 truncate">
-                                {t("director.metricAltitude")}
-                            </span>
-                            <span className="text-sm font-mono font-bold text-white tabular-nums">
-                                {cpaAltM}m
-                            </span>
-                        </div>
-                    </div>
-
+                <div className="overflow-y-auto utm-scroll-dark flex flex-col text-xs min-h-0">
                     {adviseMutation.isPending ? (
                         <div
                             role="status"
                             aria-busy="true"
                             aria-label={t("director.computingAria")}
-                            className="flex flex-col gap-2 py-1"
+                            className="divide-y divide-slate-700/75"
                         >
                             {Array.from({ length: 3 }).map((_, idx) => (
-                                <div
-                                    key={idx}
-                                    className="rounded-md border border-slate-800 bg-slate-900/60 p-3 flex flex-col gap-2"
-                                >
-                                    <div className="h-3.5 w-40 rounded bg-slate-800 animate-pulse" />
-                                    <div className="h-3 w-full rounded bg-slate-800/70 animate-pulse" />
-                                    <div className="grid grid-cols-2 gap-2 pt-0.5">
-                                        <div className="h-8 rounded bg-slate-800/70 animate-pulse" />
-                                        <div className="h-8 rounded bg-slate-800/70 animate-pulse" />
-                                    </div>
+                                <div key={idx} className="px-3.5 py-3 flex flex-col gap-2">
+                                    <div className="h-3.5 w-40 rounded bg-slate-700/80 animate-pulse" />
+                                    <div className="h-3 w-full rounded bg-slate-700/50 animate-pulse" />
                                 </div>
                             ))}
                             <span className="sr-only">{t("director.computingAria")}</span>
                         </div>
                     ) : advice ? (
                         <>
-                            <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400">
+                            <div className="px-3.5 pt-2.5 pb-1.5 text-[10px] font-sans font-semibold uppercase tracking-wide text-slate-300">
                                 {t("director.rankedOptions")}
-                            </span>
+                            </div>
 
-                            <div className="flex flex-col gap-2">
+                            <div className="divide-y divide-slate-700/75">
                                 {orderedOptions.map(({ option: opt, originalIndex }) => {
                                     const isRecommended = advice.recommendedIndex === originalIndex;
                                     const isThisPreviewing = previewingIndex === originalIndex;
@@ -428,7 +421,7 @@ export function AirTrafficDirectorPanel({
                                     const isActivePreview =
                                         Boolean(simulatedPrediction) &&
                                         activePreviewIndex === originalIndex;
-                                    const isHighlighted = originalIndex === highlightedOriginalIdx;
+                                    const isPrimaryRow = originalIndex === highlightedOriginalIdx;
                                     const targetFlightLabel = resolveTargetLabel(opt.objectId);
                                     const summaryLine = buildOptionSummary(opt, targetFlightLabel);
 
@@ -436,16 +429,14 @@ export function AirTrafficDirectorPanel({
                                         <div
                                             key={originalIndex}
                                             className={cn(
-                                                "rounded-md border p-3 flex flex-col gap-2 transition-colors",
-                                                isActivePreview
-                                                    ? "border-[#2B508F] bg-slate-900/85"
-                                                    : isRecommended
-                                                      ? "border-[#2B508F] bg-slate-900/70"
-                                                      : "border-slate-800/90 bg-slate-900/45 hover:border-slate-700/80"
+                                                "px-3.5 py-2.5 flex flex-col gap-1.5 transition-colors",
+                                                isPrimaryRow
+                                                    ? "bg-[#334155]/45"
+                                                    : "hover:bg-[#334155]/25"
                                             )}
                                         >
                                             <div className="flex items-center justify-between gap-2 min-w-0">
-                                                <span className="font-mono text-xs font-bold text-slate-100 leading-snug truncate">
+                                                <span className="font-sans text-xs font-semibold text-white leading-snug truncate">
                                                     {opt.label ||
                                                         opt.kind ||
                                                         t("director.optionFallback", {
@@ -453,77 +444,95 @@ export function AirTrafficDirectorPanel({
                                                         })}
                                                 </span>
                                                 {isRecommended && (
-                                                    <span className="px-2 py-0.5 rounded-[4px] border border-[#2B508F] text-slate-100 text-[10px] font-mono font-bold tracking-wider shrink-0 leading-none">
+                                                    <span className="px-1.5 py-0.5 rounded-[3px] bg-[#334155] border border-slate-500/80 text-slate-100 text-[10px] font-mono font-semibold tracking-wide shrink-0 leading-none">
                                                         {t("director.recBadge")}
                                                     </span>
                                                 )}
                                             </div>
 
-                                            <p
-                                                title={summaryLine}
-                                                className="font-mono text-[10px] text-slate-400 truncate leading-normal"
+                                            <div
+                                                className={cn(
+                                                    "flex gap-2",
+                                                    isPrimaryRow
+                                                        ? "flex-col"
+                                                        : "items-center justify-between"
+                                                )}
                                             >
-                                                {summaryLine}
-                                            </p>
+                                                <p
+                                                    title={summaryLine}
+                                                    className="font-mono text-[10px] text-slate-300 truncate leading-normal min-w-0 flex-1"
+                                                >
+                                                    {summaryLine}
+                                                </p>
 
-                                            <div className="grid grid-cols-2 gap-2 pt-0.5">
-                                                <button
-                                                    type="button"
-                                                    disabled={isMutating}
-                                                    aria-pressed={isActivePreview}
-                                                    onClick={() => {
-                                                        if (isActivePreview) {
-                                                            onClearPreview();
-                                                        } else {
-                                                            simulateMutation.mutate({
+                                                <div
+                                                    className={cn(
+                                                        isPrimaryRow
+                                                            ? "grid grid-cols-2 gap-2 pt-0.5"
+                                                            : "flex items-center gap-1.5 shrink-0"
+                                                    )}
+                                                >
+                                                    <button
+                                                        type="button"
+                                                        disabled={isMutating}
+                                                        aria-pressed={isActivePreview}
+                                                        onClick={() => {
+                                                            if (isActivePreview) {
+                                                                onClearPreview();
+                                                            } else {
+                                                                simulateMutation.mutate({
+                                                                    option: opt,
+                                                                    idx: originalIndex,
+                                                                });
+                                                            }
+                                                        }}
+                                                        className={cn(
+                                                            "rounded-[4px] border text-[11px] font-sans font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-slate-300",
+                                                            isPrimaryRow
+                                                                ? "h-8 px-2.5"
+                                                                : "h-7 px-2",
+                                                            isActivePreview
+                                                                ? "border-slate-300 bg-[#334155] text-white"
+                                                                : "border-slate-500/80 bg-[#1E293B] hover:bg-[#334155] text-slate-200 hover:text-white"
+                                                        )}
+                                                    >
+                                                        {isThisPreviewing && (
+                                                            <Loader2
+                                                                className="w-3 h-3 animate-spin"
+                                                                aria-hidden="true"
+                                                            />
+                                                        )}
+                                                        <span>
+                                                            {isActivePreview
+                                                                ? t("director.previewActive")
+                                                                : t("director.preview4d")}
+                                                        </span>
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        disabled={isMutating}
+                                                        onClick={() =>
+                                                            applyMutation.mutate({
                                                                 option: opt,
                                                                 idx: originalIndex,
-                                                            });
+                                                            })
                                                         }
-                                                    }}
-                                                    className={cn(
-                                                        "h-8 rounded-[5px] border text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-slate-400",
-                                                        isActivePreview
-                                                            ? "border-[#2B508F] bg-[#2B508F]/20 text-white"
-                                                            : "border-slate-700/90 bg-transparent hover:bg-slate-800/80 text-slate-200"
-                                                    )}
-                                                >
-                                                    {isThisPreviewing && (
-                                                        <Loader2
-                                                            className="w-3 h-3 animate-spin"
-                                                            aria-hidden="true"
-                                                        />
-                                                    )}
-                                                    <span>
-                                                        {isActivePreview
-                                                            ? t("director.previewActive")
-                                                            : t("director.preview4d")}
-                                                    </span>
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    disabled={isMutating}
-                                                    onClick={() =>
-                                                        applyMutation.mutate({
-                                                            option: opt,
-                                                            idx: originalIndex,
-                                                        })
-                                                    }
-                                                    className={cn(
-                                                        "h-8 rounded-[5px] border text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-slate-400",
-                                                        isHighlighted
-                                                            ? "border-[#2B508F] bg-[#2B508F] hover:bg-[#3560ab] text-white"
-                                                            : "border-slate-700/90 bg-transparent hover:bg-slate-800/80 text-slate-200"
-                                                    )}
-                                                >
-                                                    {isThisApplying && (
-                                                        <Loader2
-                                                            className="w-3 h-3 animate-spin"
-                                                            aria-hidden="true"
-                                                        />
-                                                    )}
-                                                    <span>{t("director.confirm")}</span>
-                                                </button>
+                                                        className={cn(
+                                                            "rounded-[4px] border text-[11px] font-sans font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-slate-300",
+                                                            isPrimaryRow
+                                                                ? "h-8 px-2.5 border-slate-400/70 bg-[#475569] hover:bg-[#64748B] text-white"
+                                                                : "h-7 px-2 border-slate-500/80 bg-[#334155] hover:bg-[#475569] text-slate-100"
+                                                        )}
+                                                    >
+                                                        {isThisApplying && (
+                                                            <Loader2
+                                                                className="w-3 h-3 animate-spin"
+                                                                aria-hidden="true"
+                                                            />
+                                                        )}
+                                                        <span>{t("director.confirm")}</span>
+                                                    </button>
+                                                </div>
                                             </div>
                                         </div>
                                     );
@@ -531,12 +540,12 @@ export function AirTrafficDirectorPanel({
                             </div>
                         </>
                     ) : (
-                        <div className="py-3 flex flex-col items-start gap-2 text-slate-400">
+                        <div className="px-3.5 py-3 flex flex-col items-start gap-2 text-slate-300">
                             <span>{t("director.emptyError")}</span>
                             <button
                                 type="button"
                                 onClick={() => adviseMutation.mutate()}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200 font-mono text-[11px] font-semibold cursor-pointer"
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-slate-500/80 bg-[#334155] hover:bg-[#475569] text-slate-100 font-sans text-[11px] font-semibold cursor-pointer"
                             >
                                 <RefreshCw className="w-3 h-3" aria-hidden="true" />
                                 <span>{tCommon("retry")}</span>
@@ -545,15 +554,17 @@ export function AirTrafficDirectorPanel({
                     )}
 
                     {statusNote && (
-                        <div
-                            role="status"
-                            className="rounded-[4px] bg-slate-900/90 border border-rose-500/35 px-2.5 py-1.5 text-[11px] text-rose-200 flex items-center gap-1.5"
-                        >
-                            <AlertTriangle
-                                className="w-3.5 h-3.5 shrink-0 text-rose-300"
-                                aria-hidden="true"
-                            />
-                            <span>{statusNote}</span>
+                        <div className="p-3 border-t border-slate-700/80">
+                            <div
+                                role="status"
+                                className="rounded-[4px] bg-[#0F172A]/70 border border-rose-400/45 px-2.5 py-1.5 text-[11px] text-rose-200 flex items-center gap-1.5"
+                            >
+                                <AlertTriangle
+                                    className="w-3.5 h-3.5 shrink-0 text-rose-300"
+                                    aria-hidden="true"
+                                />
+                                <span>{statusNote}</span>
+                            </div>
                         </div>
                     )}
                 </div>

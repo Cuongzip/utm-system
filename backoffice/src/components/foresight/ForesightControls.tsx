@@ -74,13 +74,13 @@ export function ForesightControls({
         Boolean(scheduledManeuvers?.some((m) => m.status === SCHEDULED_MANEUVER_STATUS.ARMED));
     const statusDotClass =
         loading || isRunningDemo
-            ? "bg-sky-400 animate-pulse"
+            ? "bg-sky-300"
             : activeConflicts.length > 0
-              ? "bg-rose-500 animate-pulse"
+              ? "bg-rose-400"
               : simulatedPrediction
-                ? "bg-cyan-400"
+                ? "bg-emerald-400"
                 : hasArmedManeuver
-                  ? "bg-amber-400 animate-pulse"
+                  ? "bg-amber-400"
                   : liveConflicts.length === 0 &&
                       (isResolved ||
                           Boolean(lastAutoResolution) ||
@@ -98,13 +98,13 @@ export function ForesightControls({
         <div
             className={cn(
                 "absolute bottom-3 left-3 z-30 pointer-events-none max-w-[calc(100%-1.5rem)]",
-                hasOpenDirector ? "w-[480px] lg:max-w-[calc(100%-24.5rem)]" : "w-[500px]"
+                hasOpenDirector ? "w-[420px] lg:max-w-[calc(100%-22.5rem)]" : "w-[420px]"
             )}
         >
             <ChamferCard
                 size="sm"
-                className="pointer-events-auto w-full bg-slate-700/80 p-[1px] drop-shadow-[0_12px_26px_rgba(2,6,23,0.45)]"
-                innerClassName="bg-slate-950/92 backdrop-blur-md px-3.5 py-2.5 text-slate-100 flex flex-col gap-2.5"
+                className="pointer-events-auto w-full bg-slate-500/80 p-[1px] drop-shadow-[0_12px_24px_rgba(15,23,42,0.36)]"
+                innerClassName="bg-[#1E293B]/96 px-3.5 py-2.5 text-slate-100 flex flex-col gap-2"
             >
                 <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
@@ -112,13 +112,13 @@ export function ForesightControls({
                             aria-hidden="true"
                             className={cn("w-2 h-2 rounded-full shrink-0", statusDotClass)}
                         />
-                        <span className="text-xs font-mono font-bold uppercase tracking-wider text-slate-100 truncate">
+                        <span className="text-xs font-sans font-bold uppercase tracking-wide text-slate-100 truncate">
                             {t("title")}
                         </span>
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
-                        <div className="h-7 flex items-center rounded-[5px] bg-slate-900 p-0.5 border border-slate-800 text-[11px] font-mono">
+                        <div className="h-7 flex items-center gap-0.5 text-[11px] font-mono">
                             {[180, 300, 600].map((h) => (
                                 <button
                                     key={h}
@@ -126,10 +126,10 @@ export function ForesightControls({
                                     aria-pressed={horizonSec === h}
                                     onClick={() => onHorizonChange(h)}
                                     className={cn(
-                                        "h-full px-2 rounded-[3px] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-slate-400",
+                                        "h-full px-2 rounded-[4px] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-slate-300",
                                         horizonSec === h
-                                            ? "bg-slate-700/90 text-white font-bold"
-                                            : "text-slate-400 hover:text-slate-100"
+                                            ? "bg-[#334155] text-white font-semibold"
+                                            : "text-slate-300 hover:text-white hover:bg-[#334155]/50"
                                     )}
                                 >
                                     {t("horizonMin", { min: h / 60 })}
@@ -141,12 +141,12 @@ export function ForesightControls({
                             type="button"
                             onClick={onRunDemo}
                             disabled={demoBusy}
-                            className="h-7 px-2 inline-flex items-center gap-1 rounded-[4px] bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/40 text-[11px] font-mono font-semibold text-cyan-100 transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-300 shrink-0"
+                            className="h-7 px-2.5 inline-flex items-center gap-1 chamfer-xs bg-[#334155] hover:bg-[#475569] text-[11px] font-sans font-semibold text-white transition-colors cursor-pointer disabled:opacity-60 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-slate-200 shrink-0"
                         >
                             {isRunningDemo ? (
                                 <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
                             ) : (
-                                <Play className="w-3 h-3 text-cyan-300" aria-hidden="true" />
+                                <Play className="w-3 h-3 text-slate-200" aria-hidden="true" />
                             )}
                             <span>{t("runDemo")}</span>
                         </button>
@@ -157,7 +157,7 @@ export function ForesightControls({
                                 onClick={onResetDemo}
                                 disabled={demoBusy}
                                 aria-label={t("resetDemo")}
-                                className="w-7 h-7 rounded-[4px] text-slate-400 hover:text-white hover:bg-slate-800/80 inline-flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-slate-400"
+                                className="w-7 h-7 rounded-[4px] text-slate-300 hover:text-white hover:bg-[#334155] inline-flex items-center justify-center transition-colors cursor-pointer disabled:opacity-55 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-slate-300"
                             >
                                 {isResettingDemo ? (
                                     <Loader2
@@ -175,7 +175,7 @@ export function ForesightControls({
                             onClick={onClose}
                             title={t("closeForesight")}
                             aria-label={t("closeForesight")}
-                            className="w-7 h-7 rounded-[4px] text-slate-400 hover:text-white hover:bg-slate-800/80 inline-flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-slate-400"
+                            className="w-7 h-7 rounded-[4px] text-slate-300 hover:text-white hover:bg-[#334155] inline-flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-slate-300"
                         >
                             <X className="w-3.5 h-3.5" aria-hidden="true" />
                         </button>
@@ -195,7 +195,7 @@ export function ForesightControls({
                             }}
                             disabled={demoBusy || (hasTrackedUavs && maxIndex === 0)}
                             aria-label={playLabel}
-                            className="w-8 h-8 rounded-[5px] bg-slate-900 hover:bg-slate-800 border border-slate-700/90 flex items-center justify-center text-slate-100 shrink-0 cursor-pointer disabled:opacity-40 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-slate-400"
+                            className="w-8 h-8 rounded-[4px] bg-[#334155]/75 hover:bg-[#475569] border border-slate-500/75 flex items-center justify-center text-slate-100 shrink-0 cursor-pointer disabled:opacity-40 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-slate-300"
                         >
                             {isRunningDemo ? (
                                 <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -215,7 +215,7 @@ export function ForesightControls({
                             value={safeIndex}
                             onChange={(e) => onFrameIndexChange(Number(e.target.value))}
                             aria-label={t("timelineAria")}
-                            className="w-full accent-cyan-400 cursor-pointer relative z-10"
+                            className="w-full accent-slate-200 cursor-pointer relative z-10"
                         />
                         {displayedConflicts.map((c, idx) => {
                             const ratio =
@@ -249,9 +249,9 @@ export function ForesightControls({
                                         className={cn(
                                             "absolute top-1/2 -translate-x-1/2 -translate-y-1/2 z-20 w-3 h-3 rounded-full transition-transform hover:scale-125 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300",
                                             isClearedInPreview
-                                                ? "bg-cyan-400 ring-4 ring-cyan-400/25"
+                                                ? "bg-emerald-400 ring-2 ring-emerald-300/40"
                                                 : isSelected
-                                                  ? "bg-rose-500 ring-4 ring-rose-500/35"
+                                                  ? "bg-rose-400 ring-4 ring-rose-400/35"
                                                   : "bg-rose-500 ring-4 ring-rose-500/20"
                                         )}
                                     />
@@ -267,7 +267,7 @@ export function ForesightControls({
 
                 {!simulatedPrediction && scheduledManeuvers && scheduledManeuvers.length > 0 && (
                     <div
-                        className="flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-slate-800/80"
+                        className="flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-slate-700/80"
                         data-testid="foresight-scheduled-maneuvers"
                     >
                         {scheduledManeuvers.map((item, idx) => {
@@ -316,9 +316,7 @@ export function ForesightControls({
                                     <span
                                         className={cn(
                                             "w-1.5 h-1.5 rounded-full shrink-0",
-                                            isArmed
-                                                ? "bg-amber-400 animate-pulse"
-                                                : "bg-emerald-400 animate-pulse"
+                                            isArmed ? "bg-amber-400" : "bg-emerald-400"
                                         )}
                                         aria-hidden="true"
                                     />

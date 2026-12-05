@@ -221,11 +221,11 @@ export function IncidentReplayLayer({
             const altLabel =
                 currentFrame.altitudeMsl !== undefined
                     ? `${Math.round(currentFrame.altitudeMsl)}m`
-                    : "—";
+                    : "--";
             const batLabel =
                 currentFrame.batteryLevel !== undefined
                     ? `${Math.round(currentFrame.batteryLevel)}%`
-                    : "—";
+                    : "--";
             const labelText = `FRAME ${playbackIndex + 1} • ${altLabel} • ${batLabel}`;
             const nextPos = Cesium.Cartesian3.fromDegrees(
                 currentFrame.longitude,

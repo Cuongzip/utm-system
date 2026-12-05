@@ -36,15 +36,15 @@ export function CockpitPrimaryInstrumentsGrid({
 
     return (
         <div className="grid grid-cols-2 gap-px bg-slate-700/75">
-            <div className="bg-slate-900/95 p-2.5 flex flex-col justify-between min-h-[70px]">
-                <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400 whitespace-nowrap truncate">
+            <div className="bg-[#0B1220] p-2.5 flex flex-col justify-between min-h-[70px]">
+                <span className="text-[10px] font-sans font-bold uppercase tracking-wider text-slate-300 whitespace-nowrap truncate">
                     {t("altShortLabel")}
                 </span>
                 <div>
                     <div className="font-mono text-base font-bold text-white tabular-nums">
-                        {altMsl != null ? formatAltitude(Math.round(altMsl)) : "—"}
+                        {altMsl != null ? formatAltitude(Math.round(altMsl)) : "--"}
                     </div>
-                    <div className="text-[10px] font-mono text-slate-400 tabular-nums truncate">
+                    <div className="text-[10px] font-mono text-slate-300 tabular-nums truncate">
                         {altAgl != null
                             ? `AGL ${Math.round(altAgl)}m · ${t("planAlt", { alt: Math.round(cruisingAltitudeM ?? 120) })}`
                             : t("planAlt", {
@@ -54,22 +54,22 @@ export function CockpitPrimaryInstrumentsGrid({
                 </div>
             </div>
 
-            <div className="bg-slate-900/95 p-2.5 flex flex-col justify-between min-h-[70px]">
-                <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400 whitespace-nowrap truncate">
+            <div className="bg-[#0B1220] p-2.5 flex flex-col justify-between min-h-[70px]">
+                <span className="text-[10px] font-sans font-bold uppercase tracking-wider text-slate-300 whitespace-nowrap truncate">
                     {tCtrl("groundSpeed")}
                 </span>
                 <div>
                     <div className="font-mono text-base font-bold text-white tabular-nums">
-                        {speedKmh != null ? `${speedKmh} km/h` : "—"}
+                        {speedKmh != null ? `${speedKmh} km/h` : "--"}
                     </div>
-                    <div className="text-[10px] font-mono text-slate-400 tabular-nums">
-                        {speedMs != null ? `${speedMs.toFixed(1)} m/s` : "—"}
+                    <div className="text-[10px] font-mono text-slate-300 tabular-nums">
+                        {speedMs != null ? `${speedMs.toFixed(1)} m/s` : "--"}
                     </div>
                 </div>
             </div>
 
-            <div className="bg-slate-900/95 p-2.5 flex flex-col justify-between min-h-[70px]">
-                <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400 whitespace-nowrap truncate">
+            <div className="bg-[#0B1220] p-2.5 flex flex-col justify-between min-h-[70px]">
+                <span className="text-[10px] font-sans font-bold uppercase tracking-wider text-slate-300 whitespace-nowrap truncate">
                     {t("verticalSpeed")}
                 </span>
                 <div>
@@ -81,22 +81,22 @@ export function CockpitPrimaryInstrumentsGrid({
                     >
                         {vertSpeed != null
                             ? `${vertSpeed > 0 ? "+" : ""}${vertSpeed.toFixed(1)} m/s`
-                            : "—"}
+                            : "--"}
                     </div>
-                    <div className="text-[10px] font-mono text-slate-400 truncate">
-                        {flightMode ? flightMode.replace(/_/g, " ") : "—"}
+                    <div className="text-[10px] font-mono text-slate-300 truncate">
+                        {flightMode ? flightMode.replace(/_/g, " ") : "--"}
                     </div>
                 </div>
             </div>
 
-            <div className="bg-slate-900/95 p-2.5 flex flex-col justify-between min-h-[70px]">
+            <div className="bg-[#0B1220] p-2.5 flex flex-col justify-between min-h-[70px]">
                 <div className="flex items-center justify-between gap-1">
-                    <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400 whitespace-nowrap truncate">
+                    <span className="text-[10px] font-sans font-bold uppercase tracking-wider text-slate-300 whitespace-nowrap truncate">
                         {t("headingShortLabel")}
                     </span>
                     {heading != null && (
                         <Compass
-                            className="w-3.5 h-3.5 text-slate-400 transition-transform duration-300 shrink-0"
+                            className="w-3.5 h-3.5 text-slate-300 transition-transform duration-300 shrink-0"
                             style={{ transform: `rotate(${heading}deg)` }}
                             aria-hidden="true"
                         />
@@ -106,12 +106,12 @@ export function CockpitPrimaryInstrumentsGrid({
                     <div className="font-mono text-base font-bold text-white tabular-nums">
                         {heading != null
                             ? `${String(heading).padStart(3, "0")}° ${getCardinalDirectionLabel(heading)}`
-                            : "—"}
+                            : "--"}
                     </div>
-                    <div className="text-[10px] font-mono text-slate-400 tabular-nums truncate">
+                    <div className="text-[10px] font-mono text-slate-300 tabular-nums truncate">
                         {pitch != null || roll != null
                             ? `P ${pitch != null ? `${pitch.toFixed(1)}°` : "0°"} · R ${roll != null ? `${roll.toFixed(1)}°` : "0°"}`
-                            : "P — · R —"}
+                            : "P -- · R --"}
                     </div>
                 </div>
             </div>

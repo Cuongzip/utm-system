@@ -8,13 +8,14 @@ interface TacticalLabelOptions {
     accentColor?: string;
     variant?: TacticalLabelVariant;
     fontSize?: number;
+    horizontalOrigin?: CesiumType.HorizontalOrigin;
     verticalOrigin?: CesiumType.VerticalOrigin;
     pixelOffset?: CesiumType.Cartesian2;
     eyeOffset?: CesiumType.Cartesian3;
     maxDistance?: number;
 }
 
-const MONO_FONT_FAMILY = '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
+const MONO_FONT_FAMILY = '"IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
 
 export function createTacticalLabel(
     Cesium: typeof CesiumType,
@@ -31,7 +32,7 @@ export function createTacticalLabel(
     const font = `${fontWeight} ${fontSize}px ${MONO_FONT_FAMILY}`;
 
     const textColor = isSelected
-        ? Cesium.Color.fromCssColorString(options.accentColor || "#00e5ff")
+        ? Cesium.Color.fromCssColorString(options.accentColor || "#E2E8F0")
         : isAlert
           ? Cesium.Color.fromCssColorString(options.accentColor || "#fca5a5")
           : isZone
@@ -58,6 +59,7 @@ export function createTacticalLabel(
         showBackground: true,
         backgroundColor: bgColor,
         backgroundPadding: isZone ? new Cesium.Cartesian2(6, 3) : new Cesium.Cartesian2(7, 4),
+        horizontalOrigin: options.horizontalOrigin ?? Cesium.HorizontalOrigin.CENTER,
         verticalOrigin: options.verticalOrigin ?? Cesium.VerticalOrigin.BOTTOM,
         pixelOffset: options.pixelOffset ?? new Cesium.Cartesian2(0, -22),
         eyeOffset: options.eyeOffset ?? new Cesium.Cartesian3(0, 0, -25),

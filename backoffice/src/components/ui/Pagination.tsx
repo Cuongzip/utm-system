@@ -77,10 +77,11 @@ export function Pagination({
                     <ChamferButton
                         variant="outline"
                         size="xs"
-                        clip="sm"
+                        clip="xs"
                         onClick={() => onPageChange(currentPage - 1)}
                         disabled={currentPage <= 1}
                         aria-label={t("previousPage")}
+                        className="min-w-11 sm:min-w-0"
                         innerClassName="px-2.5 font-medium"
                     >
                         <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
@@ -96,7 +97,7 @@ export function Pagination({
                             page === "ellipsis" ? (
                                 <span
                                     key={`ellipsis-${idx}`}
-                                    className="w-6 text-center text-xs text-slate-400 font-mono"
+                                    className="w-6 text-center text-xs text-[var(--color-text-muted)] font-mono"
                                 >
                                     …
                                 </span>
@@ -105,11 +106,11 @@ export function Pagination({
                                     key={page}
                                     variant="dark"
                                     size="xs"
-                                    clip="sm"
+                                    clip="xs"
                                     onClick={() => onPageChange(page)}
                                     aria-label={t("pageNumber", { page })}
                                     aria-current="page"
-                                    className="w-7 px-0 font-mono tabular-nums"
+                                    className="min-w-11 lg:min-w-0 lg:w-7 px-0 font-mono tabular-nums"
                                 >
                                     {page}
                                 </ChamferButton>
@@ -118,10 +119,10 @@ export function Pagination({
                                     key={page}
                                     variant="outline"
                                     size="xs"
-                                    clip="sm"
+                                    clip="xs"
                                     onClick={() => onPageChange(page)}
                                     aria-label={t("pageNumber", { page })}
-                                    className="w-7"
+                                    className="min-w-11 lg:min-w-0 lg:w-7"
                                     innerClassName="px-0 font-mono font-medium tabular-nums"
                                 >
                                     {page}
@@ -133,10 +134,11 @@ export function Pagination({
                     <ChamferButton
                         variant="outline"
                         size="xs"
-                        clip="sm"
+                        clip="xs"
                         onClick={() => onPageChange(currentPage + 1)}
                         disabled={currentPage >= totalPages}
                         aria-label={t("nextPage")}
+                        className="min-w-11 sm:min-w-0"
                         innerClassName="px-2.5 font-medium"
                     >
                         <span className="hidden sm:inline">{t("next")}</span>

@@ -25,9 +25,9 @@ export function AviationReportsCard() {
     return (
         <ChamferCard size="md">
             <div className="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-mono font-bold uppercase tracking-wider text-slate-800">
+                <h2 className="text-xs font-mono font-bold uppercase tracking-wider text-slate-800">
                     {t("aviation.heading")}
-                </span>
+                </h2>
                 <div
                     role="tablist"
                     aria-label={t("aviation.categoriesAria")}
@@ -42,9 +42,9 @@ export function AviationReportsCard() {
                                 role="tab"
                                 aria-selected={selected}
                                 onClick={() => setTab(item.id)}
-                                className={`px-2.5 py-1 rounded text-[11px] font-mono font-bold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 ${
+                                className={`min-h-10 sm:min-h-0 px-2.5 py-1 rounded text-[11px] font-mono font-bold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] ${
                                     selected
-                                        ? "bg-slate-900 text-white"
+                                        ? "bg-[var(--color-accent)] text-white"
                                         : "text-slate-600 hover:text-slate-900"
                                 }`}
                             >
@@ -72,6 +72,7 @@ export function AviationReportsCard() {
                         </div>
                     ) : metars.length === 0 ? (
                         <EmptyState
+                            as="h3"
                             icon={Cloud}
                             title={t("aviation.noMetarTitle")}
                             description={t("aviation.noMetarDesc")}
@@ -86,7 +87,7 @@ export function AviationReportsCard() {
                                                 {m.icaoId}
                                             </span>
                                             {m.stationName && (
-                                                <span className="text-xs text-slate-500">
+                                                <span className="text-xs text-[var(--color-text-muted)]">
                                                     {m.stationName}
                                                 </span>
                                             )}
@@ -96,8 +97,8 @@ export function AviationReportsCard() {
                                                 <span>
                                                     {t("aviation.temp")}{" "}
                                                     <strong className="text-slate-900">
-                                                        {m.temperatureC ?? "—"}°/
-                                                        {m.dewpointC ?? "—"}°
+                                                        {m.temperatureC ?? "--"}°/
+                                                        {m.dewpointC ?? "--"}°
                                                     </strong>
                                                 </span>
                                                 <span>
@@ -105,7 +106,7 @@ export function AviationReportsCard() {
                                                     <strong className="text-slate-900">
                                                         {m.windSpeedKt != null
                                                             ? `${m.windDirectionDeg ?? "VRB"}° @ ${m.windSpeedKt}kt`
-                                                            : "—"}
+                                                            : "--"}
                                                     </strong>
                                                 </span>
                                                 <span>
@@ -113,7 +114,7 @@ export function AviationReportsCard() {
                                                     <strong className="text-slate-900">
                                                         {m.visibilityM != null
                                                             ? `${(m.visibilityM / 1000).toFixed(1)}km`
-                                                            : "—"}
+                                                            : "--"}
                                                     </strong>
                                                 </span>
                                                 <span>
@@ -121,7 +122,7 @@ export function AviationReportsCard() {
                                                     <strong className="text-slate-900">
                                                         {m.altimeterHpa != null
                                                             ? `${Math.round(m.altimeterHpa)} hPa`
-                                                            : "—"}
+                                                            : "--"}
                                                     </strong>
                                                 </span>
                                             </div>
@@ -157,6 +158,7 @@ export function AviationReportsCard() {
                         </div>
                     ) : tafs.length === 0 ? (
                         <EmptyState
+                            as="h3"
                             icon={Cloud}
                             title={t("aviation.noTafTitle")}
                             description={t("aviation.noTafDesc")}
@@ -171,12 +173,12 @@ export function AviationReportsCard() {
                                                 {tItem.icaoId}
                                             </span>
                                             {tItem.stationName && (
-                                                <span className="text-xs text-slate-500 ml-2">
+                                                <span className="text-xs text-[var(--color-text-muted)] ml-2">
                                                     {tItem.stationName}
                                                 </span>
                                             )}
                                         </div>
-                                        <span className="text-[11px] font-mono text-slate-500">
+                                        <span className="text-[11px] font-mono text-[var(--color-text-muted)]">
                                             {tItem.validTimeFrom
                                                 ? t("aviation.validFrom", {
                                                       time: formatDateTime(tItem.validTimeFrom),
@@ -188,7 +190,7 @@ export function AviationReportsCard() {
                                         </span>
                                     </div>
                                     <div className="rounded border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] font-mono text-slate-700 whitespace-pre-wrap break-words">
-                                        {tItem.rawTaf || "—"}
+                                        {tItem.rawTaf || "--"}
                                     </div>
                                 </div>
                             ))}
@@ -207,6 +209,7 @@ export function AviationReportsCard() {
                         </div>
                     ) : sigmets.length === 0 ? (
                         <EmptyState
+                            as="h3"
                             icon={AlertTriangle}
                             title={t("aviation.noSigmetTitle")}
                             description={t("aviation.noSigmetDesc")}
@@ -222,7 +225,7 @@ export function AviationReportsCard() {
                                             : "warning"
                                     }
                                     icon={AlertTriangle}
-                                    title={`${s.firId || "FIR"} — ${s.hazard || "SIGMET"}${
+                                    title={`${s.firId || "FIR"}: ${s.hazard || "SIGMET"}${
                                         s.qualifier ? ` (${s.qualifier})` : ""
                                     }`}
                                     rightSlot={<StatusBadge status={s.severity ?? "warning"} />}

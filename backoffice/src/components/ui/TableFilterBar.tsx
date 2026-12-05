@@ -68,7 +68,7 @@ export function TableFilterBar({
                         options={statusOptions}
                         placeholder={resolvedStatusPlaceholder}
                         ariaLabel={resolvedStatusPlaceholder}
-                        className="h-[34px] text-xs font-medium border-[var(--color-border-strong)] bg-[var(--color-surface-panel)] rounded-md"
+                        className="lg:h-[34px] text-xs font-medium border-[var(--color-border-control)] bg-[var(--color-surface-panel)] rounded-md"
                     />
                 </div>
                 {extraSlot}
@@ -76,7 +76,7 @@ export function TableFilterBar({
                     <button
                         type="button"
                         onClick={handleClear}
-                        className="inline-flex items-center gap-1 h-[34px] px-2.5 text-xs font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] bg-[var(--color-surface-panel)] border border-[var(--color-border-strong)] rounded-md hover:bg-[var(--color-surface-subtle)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+                        className="inline-flex items-center gap-1 min-h-11 lg:min-h-0 lg:h-[34px] px-3 lg:px-2.5 text-xs font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] chamfer-border-xs [--chamfer-bg:var(--color-surface-panel)] hover:[--chamfer-bg:var(--color-surface-card)] hover:[--chamfer-border:var(--color-border-dark)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]"
                     >
                         <X className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>{t("clear")}</span>

@@ -234,7 +234,7 @@ export function AirspaceDetailsTab({
                         onClearFieldError("description");
                     }}
                     placeholder={t("editor.descPlaceholder")}
-                    className="form-input resize-none"
+                    className="form-input utm-scroll resize-none"
                 />
             </div>
         </div>

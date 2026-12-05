@@ -37,10 +37,10 @@ export function CopilotMessageBubble({
     return (
         <div className={`flex flex-col gap-1.5 ${isUser ? "items-end" : "items-start"}`}>
             <div
-                className={`rounded-md text-xs leading-relaxed whitespace-pre-wrap break-words shadow-2xs ${
+                className={`rounded-md text-xs leading-relaxed whitespace-pre-wrap break-words ${
                     isUser
-                        ? "max-w-[88%] px-3 py-2 bg-slate-800 text-white"
-                        : "max-w-[92%] px-3.5 py-2.5 bg-white border border-slate-200/90 text-slate-800"
+                        ? "max-w-[88%] px-3 py-2 bg-[var(--color-accent)] text-white"
+                        : "max-w-[92%] px-3.5 py-2.5 bg-white border border-[var(--color-border-default)] text-[var(--color-text-primary)]"
                 }`}
             >
                 {entry.content}
@@ -61,21 +61,21 @@ export function CopilotMessageBubble({
                             })}
                         </span>
                         <ChevronDown
-                            className={`w-3 h-3 text-slate-400 transition-transform ${
+                            className={`w-3 h-3 text-[var(--color-text-muted)] transition-transform ${
                                 traceOpen ? "rotate-180" : ""
                             }`}
                             aria-hidden="true"
                         />
                     </button>
                     {traceOpen && (
-                        <div className="mt-1.5 rounded-md border border-slate-700 bg-slate-900 text-slate-200 p-2.5 text-[10px] font-mono flex flex-col gap-1.5 max-h-40 overflow-y-auto utm-scroll">
+                        <div className="mt-1.5 rounded-md border border-slate-700 bg-[var(--color-tactical-bg)] text-slate-200 p-2.5 text-[10px] font-mono flex flex-col gap-1.5 max-h-40 overflow-y-auto utm-scroll-dark">
                             {entry.toolTrace?.map((tr, idx) => (
                                 <div key={idx}>
                                     <div className="font-bold text-slate-100">
                                         {tr.tool || "tool"}
                                     </div>
                                     {tr.summary !== undefined && (
-                                        <div className="text-slate-400 break-words">
+                                        <div className="text-slate-300 break-words">
                                             {typeof tr.summary === "string"
                                                 ? tr.summary
                                                 : JSON.stringify(tr.summary)}

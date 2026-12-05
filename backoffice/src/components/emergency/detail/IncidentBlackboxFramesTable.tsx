@@ -39,10 +39,10 @@ export function IncidentBlackboxFramesTable({
     return (
         <ChamferCard size="lg" className="w-full">
             <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
-                <span className="text-xs font-mono font-bold uppercase tracking-wider text-slate-900">
+                <span className="text-xs font-sans font-bold uppercase tracking-wide text-slate-900">
                     {t("detail.blackboxHeading")}
                 </span>
-                <span className="text-xs font-mono text-slate-400">
+                <span className="text-xs font-mono text-[var(--color-text-muted)]">
                     {frameCount === 1
                         ? t("detail.frameSingle")
                         : t("detail.framePlural", { count: frameCount })}
@@ -56,7 +56,7 @@ export function IncidentBlackboxFramesTable({
                     description={t("detail.noBlackboxDesc")}
                 />
             ) : (
-                <div className="max-h-72 overflow-y-auto">
+                <div className="max-h-72 overflow-y-auto utm-scroll">
                     <Table fixed={false}>
                         <TableHeader className="sticky top-0 z-10">
                             <TableRow>
@@ -92,7 +92,7 @@ export function IncidentBlackboxFramesTable({
                                             ? localizeServerText(entry.emergencyType, locale, {
                                                   entityMap,
                                               })
-                                            : "—";
+                                            : "--";
                                     const isActiveFrame = idx === safeIndex;
                                     return (
                                         <TableRow
@@ -111,7 +111,7 @@ export function IncidentBlackboxFramesTable({
                                             <TableCell mono darkText>
                                                 {entry.altitudeMsl != null
                                                     ? entry.altitudeMsl.toFixed(1)
-                                                    : "—"}
+                                                    : "--"}
                                             </TableCell>
                                             <TableCell mono darkText>
                                                 {formatSpeed(entry.groundSpeed)}
@@ -119,7 +119,7 @@ export function IncidentBlackboxFramesTable({
                                             <TableCell mono darkText>
                                                 {entry.batteryLevel != null
                                                     ? `${Math.round(entry.batteryLevel)}%`
-                                                    : "—"}
+                                                    : "--"}
                                             </TableCell>
                                             <TableCell mono muted truncate tooltip={eventText}>
                                                 {eventText}

@@ -89,7 +89,7 @@ export function WaypointListItem<T extends WaypointItem>({
                         hasError
                             ? "bg-red-500 text-white"
                             : isHubStop
-                              ? "bg-slate-800 text-white"
+                              ? "bg-[var(--color-accent)] text-white"
                               : "bg-slate-600 text-white"
                     )}
                 >

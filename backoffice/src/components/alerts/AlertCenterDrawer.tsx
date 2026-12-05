@@ -4,7 +4,6 @@ import { useMemo, useState } from "react";
 import { flushSync } from "react-dom";
 import { useLocale, useTranslations } from "next-intl";
 import {
-    ArrowRight,
     BellRing,
     Check,
     Drone,
@@ -132,7 +131,7 @@ export function AlertCenterDrawer() {
             key: "advisory",
             label: t("filterAdvisory"),
             count: tierCounts.advisory,
-            dotClass: "bg-slate-400",
+            dotClass: "bg-slate-600",
             disabled: totalCount === 0,
             muted: tierCounts.advisory === 0 && activeFilter !== "advisory",
         },
@@ -195,29 +194,33 @@ export function AlertCenterDrawer() {
 
                     <div className="flex items-center gap-1.5 shrink-0">
                         {isOverlayMinimized && totalCount > 0 && (
-                            <button
-                                type="button"
+                            <ChamferButton
+                                variant="outline"
+                                size="xs"
+                                clip="xs"
                                 onClick={restoreOverlay}
-                                className="h-7 px-2.5 rounded border border-slate-200 bg-slate-50 hover:bg-slate-100 hover:border-slate-300 text-[11px] font-mono font-semibold text-slate-700 hover:text-slate-900 inline-flex items-center gap-1.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+                                innerClassName="font-sans"
                             >
                                 <Eye className="w-3.5 h-3.5" aria-hidden="true" />
                                 <span>{t("showFloatingBanner")}</span>
-                            </button>
+                            </ChamferButton>
                         )}
 
                         {totalCount > 0 && (
-                            <button
-                                type="button"
+                            <ChamferButton
+                                variant="outline"
+                                size="xs"
+                                clip="xs"
                                 onClick={() => {
                                     clearFilters();
                                     dismissAll();
                                 }}
                                 title={t("muteForSession")}
-                                className="h-7 px-2.5 rounded border border-slate-200 bg-slate-50 hover:bg-slate-100 hover:border-slate-300 text-[11px] font-mono font-semibold text-slate-600 hover:text-slate-900 inline-flex items-center gap-1.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+                                innerClassName="font-sans"
                             >
                                 <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
                                 <span>{t("muteAll")}</span>
-                            </button>
+                            </ChamferButton>
                         )}
                     </div>
                 </>
@@ -274,7 +277,7 @@ export function AlertCenterDrawer() {
                                     </div>
 
                                     <div className="flex items-center gap-1 shrink-0 ml-auto">
-                                        <span className="font-mono text-[11px] tabular-nums text-slate-400 whitespace-nowrap">
+                                        <span className="font-mono text-[11px] tabular-nums text-[var(--color-text-muted)] whitespace-nowrap">
                                             {formatRelativeTime(item.timestamp)}
                                         </span>
                                         <button
@@ -282,14 +285,14 @@ export function AlertCenterDrawer() {
                                             onClick={() => dismissAlert(item.id)}
                                             title={t("muteForSession")}
                                             aria-label={t("muteForSession")}
-                                            className="w-6 h-6 rounded text-slate-400 hover:text-slate-700 hover:bg-slate-100 inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+                                            className="min-h-11 min-w-11 lg:min-h-0 lg:min-w-0 lg:w-6 lg:h-6 rounded text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card)] inline-flex items-center justify-center transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]"
                                         >
                                             <X className="w-3.5 h-3.5" aria-hidden="true" />
                                         </button>
                                     </div>
                                 </div>
 
-                                <h3 className="mt-1.5 text-xs sm:text-[13px] font-mono font-bold uppercase tracking-wide text-slate-900 leading-snug break-words">
+                                <h3 className="mt-1.5 text-xs sm:text-[13px] font-sans font-bold uppercase tracking-wide text-slate-900 leading-snug break-words">
                                     {typeLabel}
                                 </h3>
 
@@ -303,18 +306,18 @@ export function AlertCenterDrawer() {
                                 <div className="mt-2.5 pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
                                     <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
                                         {flightCode && (
-                                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-50 border border-slate-200/80 font-mono text-[10px] font-semibold text-slate-600">
+                                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-50 border border-[var(--color-border-default)] font-mono text-[10px] font-semibold text-[var(--color-text-secondary)]">
                                                 <PlaneTakeoff
-                                                    className="w-2.5 h-2.5 text-slate-400 shrink-0"
+                                                    className="w-2.5 h-2.5 text-[var(--color-text-muted)] shrink-0"
                                                     aria-hidden="true"
                                                 />
                                                 <span>{flightCode}</span>
                                             </span>
                                         )}
                                         {droneCode && (
-                                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-50 border border-slate-200/80 font-mono text-[10px] font-semibold text-slate-600">
+                                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-50 border border-[var(--color-border-default)] font-mono text-[10px] font-semibold text-[var(--color-text-secondary)]">
                                                 <Drone
-                                                    className="w-2.5 h-2.5 text-slate-400 shrink-0"
+                                                    className="w-2.5 h-2.5 text-[var(--color-text-muted)] shrink-0"
                                                     aria-hidden="true"
                                                 />
                                                 <span>{droneCode}</span>
@@ -352,14 +355,13 @@ export function AlertCenterDrawer() {
                                             onClick={() => flushSync(closeDrawer)}
                                             className={cn(
                                                 isEmergency &&
-                                                    "h-6 px-2.5 font-mono text-[10px] uppercase tracking-wider"
+                                                    "lg:h-6 px-2.5 font-mono text-[10px] uppercase tracking-wider"
                                             )}
-                                            innerClassName="font-mono text-[10px] uppercase tracking-wider px-2.5 h-6"
+                                            innerClassName="font-mono text-[10px] uppercase tracking-wider px-2.5 lg:h-6"
                                         >
                                             <span className="font-mono text-[10px] uppercase tracking-wider">
                                                 {actionLabel}
                                             </span>
-                                            <ArrowRight className="w-3 h-3" aria-hidden="true" />
                                         </ChamferButton>
                                     </div>
                                 </div>

@@ -294,7 +294,7 @@ export function FlightCockpitWorkspace({ flight, hubs, drones }: FlightCockpitWo
                             onChangeActivePopover={setActivePopover}
                         />
 
-                        <div className="hidden xl:flex absolute bottom-3.5 left-3.5 z-20 items-center px-2.5 py-1 rounded-md bg-slate-950/88 text-slate-100 border border-slate-700/80 backdrop-blur-md text-[10px] font-mono shadow-md pointer-events-none">
+                        <div className="hidden xl:flex absolute bottom-3.5 left-3.5 z-20 items-center px-2.5 py-1 rounded-md bg-[#0B1220]/95 text-slate-100 border border-[#64748B]/75 text-[10px] font-mono shadow-md pointer-events-none">
                             <MapTrajectoryLegend
                                 items={
                                     gotoDraft || activeC2Target

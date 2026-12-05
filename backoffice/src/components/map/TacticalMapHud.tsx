@@ -140,7 +140,7 @@ export function TacticalCompassControls({ viewer, is3D }: TacticalCompassControl
                 onClick={handleResetNorth}
                 aria-label={t("resetNorthAria")}
                 title={t("resetNorthTitle")}
-                className="h-8 w-8 inline-flex items-center justify-center rounded-md bg-slate-950/88 border border-slate-700/80 text-slate-200 hover:text-white hover:bg-slate-800 backdrop-blur-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70 transition-colors shadow-sm cursor-pointer"
+                className="min-h-11 min-w-11 lg:min-h-0 lg:min-w-0 lg:h-8 lg:w-8 inline-flex items-center justify-center rounded-md bg-[#1E293B]/95 border border-slate-500/75 text-slate-200 hover:text-white hover:bg-[#334155] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300 transition-colors shadow-sm"
             >
                 <svg
                     ref={needleRef}
@@ -170,10 +170,10 @@ export function TacticalCompassControls({ viewer, is3D }: TacticalCompassControl
                     aria-pressed={isTilted}
                     aria-label={t("toggleTiltAria")}
                     title={isTilted ? t("topDownTitle") : t("tilt3dTitle")}
-                    className={`hidden sm:inline-flex h-8 px-2.5 items-center justify-center rounded-md border text-[11px] leading-none font-mono font-semibold backdrop-blur-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70 shadow-sm cursor-pointer ${
+                    className={`hidden sm:inline-flex min-h-11 min-w-11 lg:min-h-0 lg:min-w-0 lg:h-8 px-2.5 items-center justify-center rounded-md border text-[11px] leading-none font-mono font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300 shadow-sm ${
                         isTilted
-                            ? "bg-slate-800 border-cyan-500/50 text-cyan-200"
-                            : "bg-slate-950/88 border-slate-700/80 text-slate-300 hover:text-white hover:bg-slate-800"
+                            ? "bg-[var(--color-accent)] border-slate-400/80 text-white"
+                            : "bg-[#1E293B]/95 border-slate-500/75 text-slate-200 hover:text-white hover:bg-[#334155]"
                     }`}
                 >
                     {isTilted ? "48°" : "90°"}
@@ -187,12 +187,14 @@ interface TacticalMapStatusBarProps {
     viewer: Viewer | null;
     statusSlot?: React.ReactNode;
     hidden?: boolean;
+    inline?: boolean;
 }
 
 export function TacticalMapStatusBar({
     viewer,
     statusSlot,
     hidden = false,
+    inline = false,
 }: TacticalMapStatusBarProps) {
     const [cursorCoord, setCursorCoord] = useState<{ latitude: number; longitude: number } | null>(
         null
@@ -370,15 +372,21 @@ export function TacticalMapStatusBar({
     if (hidden) return null;
 
     return (
-        <div className="absolute bottom-3 right-3 z-20 flex flex-wrap items-center justify-end gap-2 px-2.5 py-1 rounded-md bg-slate-950/88 border border-slate-700/80 backdrop-blur-md text-[10px] font-mono text-slate-300 shadow-md pointer-events-none max-w-[calc(100%-1.5rem)]">
+        <div
+            className={
+                inline
+                    ? "ml-auto shrink-0 flex items-center justify-end gap-2 px-2 sm:px-2.5 py-1 rounded-md bg-[#1E293B]/95 border border-slate-500/75 text-[10px] font-mono text-slate-200 shadow-md pointer-events-none whitespace-nowrap"
+                    : "absolute bottom-3 right-3 z-20 flex flex-wrap items-center justify-end gap-2 px-2.5 py-1 rounded-md bg-[#1E293B]/95 border border-slate-500/75 text-[10px] font-mono text-slate-200 shadow-md pointer-events-none max-w-[calc(100%-1.5rem)]"
+            }
+        >
             {cursorCoord && (
-                <span className="hidden md:inline-flex items-center gap-1 tabular-nums text-slate-200">
+                <span className="hidden @[680px]:inline-flex items-center gap-1 tabular-nums text-slate-200">
                     <span>{formatCoordinates(cursorCoord, 4)}</span>
                 </span>
             )}
 
             {cameraHeightM !== null && (
-                <span className="hidden lg:inline-flex items-center gap-1 tabular-nums text-slate-400 border-l border-slate-700 pl-2 first:border-l-0 first:pl-0">
+                <span className="hidden @[540px]:inline-flex items-center gap-1 tabular-nums text-slate-300 @[680px]:border-l @[680px]:border-slate-700 @[680px]:pl-2 first:border-l-0 first:pl-0">
                     <span>CAM</span>
                     <strong className="text-slate-100 font-semibold">
                         {formatDistance(cameraHeightM)}
@@ -387,7 +395,7 @@ export function TacticalMapStatusBar({
             )}
 
             {scaleBar && (
-                <span className="inline-flex items-center gap-1.5 tabular-nums text-slate-200 border-l border-slate-700 first:border-l-0 first:pl-0 pl-2">
+                <span className="inline-flex items-center gap-1.5 tabular-nums text-slate-200 @[540px]:border-l @[540px]:border-slate-700 @[540px]:pl-2 first:border-l-0 first:pl-0">
                     <span>{scaleBar.label}</span>
                     <span
                         className="inline-block h-1.5 border-x border-b border-slate-300/90"

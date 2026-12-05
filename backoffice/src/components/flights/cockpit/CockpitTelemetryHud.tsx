@@ -72,7 +72,7 @@ export const CockpitTelemetryHud = memo(function CockpitTelemetryHud({
     return (
         <aside
             aria-label={t("hudInstrumentsTitle")}
-            className="absolute top-24 sm:top-3.5 left-3.5 z-30 w-[calc(100vw-1.75rem)] sm:w-72 max-h-[calc(100%-11rem)] sm:max-h-[calc(100%-6.5rem)] flex flex-col rounded-md border border-slate-700/85 bg-slate-900/92 text-slate-100 shadow-2xl backdrop-blur-md overflow-hidden pointer-events-auto"
+            className="absolute top-24 sm:top-3.5 left-3.5 z-30 w-[calc(100vw-1.75rem)] sm:w-72 max-h-[calc(100%-11rem)] sm:max-h-[calc(100%-6.5rem)] flex flex-col rounded-md border border-[#64748B]/80 bg-[#0B1220] text-slate-100 shadow-2xl overflow-hidden pointer-events-auto"
         >
             <div className="px-3 py-2 flex items-center justify-between gap-2 border-b border-slate-700/80 shrink-0">
                 <div className="min-w-0 flex items-center gap-2">
@@ -81,9 +81,9 @@ export const CockpitTelemetryHud = memo(function CockpitTelemetryHud({
                     </span>
                     {collapsed && (
                         <span className="font-mono text-[11px] text-emerald-400 tabular-nums truncate">
-                            {altMsl != null ? `${Math.round(altMsl)}m` : "—"} ·{" "}
-                            {speedKmh != null ? `${speedKmh}km/h` : "—"} ·{" "}
-                            {batteryPct != null ? `${Math.round(batteryPct)}%` : "—"}
+                            {altMsl != null ? `${Math.round(altMsl)}m` : "--"} ·{" "}
+                            {speedKmh != null ? `${speedKmh}km/h` : "--"} ·{" "}
+                            {batteryPct != null ? `${Math.round(batteryPct)}%` : "--"}
                         </span>
                     )}
                 </div>
@@ -98,7 +98,7 @@ export const CockpitTelemetryHud = memo(function CockpitTelemetryHud({
                         aria-expanded={!collapsed}
                         aria-label={collapsed ? t("expandHud") : t("collapseHud")}
                         onClick={() => setCollapsed((prev) => !prev)}
-                        className="w-6 h-6 rounded hover:bg-slate-800 inline-flex items-center justify-center text-slate-400 hover:text-white transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+                        className="w-6 h-6 rounded hover:bg-[var(--color-accent-hover)] inline-flex items-center justify-center text-slate-300 hover:text-white transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300"
                     >
                         {collapsed ? (
                             <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
@@ -110,7 +110,7 @@ export const CockpitTelemetryHud = memo(function CockpitTelemetryHud({
             </div>
 
             {!collapsed && (
-                <div className="divide-y divide-slate-700/80 text-xs overflow-y-auto utm-scroll min-h-0">
+                <div className="divide-y divide-slate-700/80 text-xs overflow-y-auto utm-scroll-dark min-h-0">
                     <div className="px-3 py-1.5 bg-slate-800/60 flex items-center justify-between gap-2 font-mono text-[10px]">
                         <span className="font-bold uppercase tracking-wider text-emerald-400 truncate">
                             {phaseLabel}
@@ -140,7 +140,7 @@ export const CockpitTelemetryHud = memo(function CockpitTelemetryHud({
                             <div className="flex items-center justify-between gap-2 text-slate-300">
                                 <span className="inline-flex items-center gap-1 truncate">
                                     <Navigation
-                                        className="w-3 h-3 text-slate-400 shrink-0"
+                                        className="w-3 h-3 text-slate-300 shrink-0"
                                         aria-hidden="true"
                                     />
                                     <span className="truncate">
@@ -148,7 +148,7 @@ export const CockpitTelemetryHud = memo(function CockpitTelemetryHud({
                                         {formatDistance(legProgress.distToNextM)})
                                     </span>
                                 </span>
-                                <span className="text-slate-400 tabular-nums shrink-0">
+                                <span className="text-slate-300 tabular-nums shrink-0">
                                     {legProgress.etaMinutes != null
                                         ? `ETA ~${legProgress.etaMinutes}m`
                                         : `${legProgress.progressPct}%`}

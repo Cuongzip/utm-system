@@ -25,13 +25,13 @@ const CLIP_CLASSES: Record<ChamferButtonClip, string> = {
 };
 
 const SIZE_CLASSES: Record<ChamferButtonSize, string> = {
-    xs: "h-7 px-2.5 text-xs gap-1",
-    sm: "h-8 px-4 text-xs gap-1.5",
-    md: "h-10 px-5 text-sm gap-2",
+    xs: "min-h-11 lg:min-h-0 lg:h-7 px-3 lg:px-2.5 text-xs gap-1",
+    sm: "min-h-11 lg:min-h-0 lg:h-8 px-4 text-xs gap-1.5",
+    md: "min-h-11 lg:h-10 px-5 text-sm gap-2",
 };
 
 const SOLID_VARIANTS: Record<Exclude<ChamferButtonVariant, "outline">, string> = {
-    dark: "bg-[var(--color-border-dark)] text-white hover:bg-[#1e293b]",
+    dark: "bg-[var(--color-accent)] text-white hover:bg-[var(--color-accent-hover)] active:bg-[var(--color-accent-active)]",
 };
 
 export function ChamferButton({
@@ -49,16 +49,15 @@ export function ChamferButton({
     children,
     ...props
 }: ChamferButtonProps) {
-    const resolvedClip: ChamferButtonClip =
-        clip ?? (variant === "outline" || size === "xs" ? "xs" : "sm");
+    const resolvedClip: ChamferButtonClip = clip ?? (size === "xs" ? "xs" : "sm");
     const clipClass = CLIP_CLASSES[resolvedClip];
     const sizeClass = SIZE_CLASSES[size];
     const linkClick = onClick as unknown as React.MouseEventHandler<HTMLAnchorElement> | undefined;
 
     if (variant === "outline") {
         const outlineWrapperClass = cn(
-            "group relative p-[1px] inline-flex items-center justify-center transition-colors cursor-pointer border-none font-bold no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-1",
-            "bg-[#cbd5e1] hover:bg-[#94a3b8]",
+            "group relative p-[1px] inline-flex items-center justify-center transition-colors border-none font-semibold no-underline focus-visible:outline-none",
+            "bg-[var(--color-border-control)] hover:bg-[var(--color-border-dark)]",
             clipClass,
             disabled && "opacity-45 cursor-not-allowed pointer-events-none",
             className
@@ -66,7 +65,7 @@ export function ChamferButton({
         const outlineInner = (
             <span
                 className={cn(
-                    "w-full h-full inline-flex items-center justify-center bg-white group-hover:bg-[#f8fafc] group-active:bg-slate-100 text-[#334155] transition-colors pointer-events-none",
+                    "w-full h-full inline-flex items-center justify-center bg-white group-hover:bg-[var(--color-surface-card)] group-active:bg-slate-200/80 group-focus-visible:ring-2 group-focus-visible:ring-inset group-focus-visible:ring-[var(--color-accent)] text-[var(--color-text-primary)] transition-colors pointer-events-none",
                     clipClass,
                     sizeClass,
                     innerClassName
@@ -132,7 +131,7 @@ export function ChamferButton({
     }
 
     const solidClass = cn(
-        "inline-flex items-center justify-center transition-colors cursor-pointer border-none font-bold no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500 focus-visible:ring-offset-1",
+        "inline-flex items-center justify-center transition-colors border-none font-semibold no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white focus-visible:bg-[var(--color-accent-hover)]",
         clipClass,
         sizeClass,
         SOLID_VARIANTS[variant],

@@ -57,8 +57,8 @@ export function AltitudeProfileHeader({
                         className={cn(
                             "px-1.5 py-0.5 rounded text-[10px] font-semibold border",
                             isDark
-                                ? "bg-sky-950/80 border-sky-500/40 text-sky-300"
-                                : "bg-cyan-500/10 border-cyan-500/30 text-cyan-700"
+                                ? "bg-slate-800 border-slate-600 text-slate-200"
+                                : "bg-slate-100 border-slate-300 text-slate-700"
                         )}
                     >
                         {t("airspaceSector", { count: crossingCount })}
@@ -86,7 +86,7 @@ export function AltitudeProfileHeader({
                         <span>UAV {formatAltitude(Math.round(liveProgress.altitudeM))}</span>
                     </span>
                 )}
-                <span className={isDark ? "text-slate-400" : undefined}>
+                <span className={isDark ? "text-slate-300" : undefined}>
                     {t("distance")}{" "}
                     <strong
                         className={isDark ? "text-slate-100" : "text-[var(--color-text-primary)]"}
@@ -94,7 +94,7 @@ export function AltitudeProfileHeader({
                         {formatDistance(totalDistance)}
                     </strong>
                 </span>
-                <span className={isDark ? "text-slate-400" : undefined}>
+                <span className={isDark ? "text-slate-300" : undefined}>
                     {t("ceiling")}{" "}
                     <strong
                         className={isDark ? "text-slate-100" : "text-[var(--color-text-primary)]"}

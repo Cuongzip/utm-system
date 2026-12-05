@@ -67,7 +67,7 @@ export function Modal({
 
     const bodyAndFooter = (
         <>
-            <div className="px-4 sm:px-6 py-4 flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain space-y-3.5">
+            <div className="px-4 sm:px-6 py-4 flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain utm-scroll space-y-3.5">
                 {children}
             </div>
             {resolvedFooter && (
@@ -81,7 +81,7 @@ export function Modal({
     return (
         <DialogPrimitive.Root open={isOpen} onOpenChange={(open) => !open && onClose()}>
             <DialogPrimitive.Portal>
-                <DialogPrimitive.Overlay className="fixed inset-0 bg-slate-900/45 backdrop-blur-sm z-50 flex items-center justify-center p-4" />
+                <DialogPrimitive.Overlay className="fixed inset-0 bg-[#0F172A]/50 z-50 flex items-center justify-center p-4" />
                 <div className="fixed inset-0 z-50 flex items-center justify-center p-4 pointer-events-none">
                     <DialogPrimitive.Content asChild aria-describedby={undefined}>
                         <div
@@ -102,7 +102,7 @@ export function Modal({
                                     <DialogPrimitive.Close asChild>
                                         <button
                                             type="button"
-                                            className="w-7 h-7 rounded border border-transparent hover:border-[var(--color-border-default)] flex items-center justify-center text-[var(--color-text-muted)] hover:bg-[var(--color-surface-card)] hover:text-[var(--color-text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 transition-colors -mt-0.5 -mr-1 cursor-pointer shrink-0"
+                                            className="min-h-11 min-w-11 lg:min-h-0 lg:min-w-0 lg:w-7 lg:h-7 rounded border border-transparent hover:border-[var(--color-border-control)] flex items-center justify-center text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-card)] hover:text-[var(--color-text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] transition-colors -mt-0.5 -mr-1 shrink-0"
                                             aria-label={t("closeModal")}
                                         >
                                             <X className="w-4 h-4" aria-hidden="true" />

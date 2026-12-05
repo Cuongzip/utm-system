@@ -93,8 +93,8 @@ export function ReferenceBenchmarkPanel() {
                                         onClick={() => setDensityFilter(opt)}
                                         className={`h-7 px-2.5 rounded border text-[11px] font-mono font-semibold cursor-pointer transition-colors ${FOCUS_RING_CLASS} ${
                                             active
-                                                ? "bg-slate-900 text-white border-slate-900"
-                                                : "bg-white text-slate-600 border-slate-200 hover:border-slate-400"
+                                                ? "bg-[var(--color-accent)] text-white border-[var(--color-accent)]"
+                                                : "bg-white text-[var(--color-text-secondary)] border-[var(--color-border-control)] hover:border-[var(--color-accent-hover)]"
                                         }`}
                                     >
                                         {label}
@@ -132,7 +132,7 @@ export function ReferenceBenchmarkPanel() {
                                     </TableCell>
                                     <TableCell align="right" mono bold darkText>
                                         {row.nmacMean.toFixed(2)}{" "}
-                                        <span className="text-slate-400 font-normal">
+                                        <span className="text-[var(--color-text-muted)] font-normal">
                                             [{row.nmacCiLow.toFixed(2)}, {row.nmacCiHigh.toFixed(2)}
                                             ]
                                         </span>
@@ -347,9 +347,9 @@ export function ReferenceBenchmarkPanel() {
             <ChamferCard size="lg" className="w-full">
                 <div className="p-5 flex flex-col gap-4">
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                        <span className="text-xs font-mono font-bold uppercase tracking-wider text-slate-900">
+                        <h2 className="text-xs font-mono font-bold uppercase tracking-wider text-slate-900">
                             {t("figuresHeading")}
-                        </span>
+                        </h2>
                         <div className="flex items-center gap-1.5">
                             {(["vi", "en"] as const).map((lang) => {
                                 const active = activeFigLang === lang;
@@ -361,8 +361,8 @@ export function ReferenceBenchmarkPanel() {
                                         onClick={() => setFigLangOverride(lang)}
                                         className={`h-7 px-2.5 rounded border text-xs font-mono font-semibold cursor-pointer transition-colors ${FOCUS_RING_CLASS} ${
                                             active
-                                                ? "bg-slate-900 text-white border-slate-900"
-                                                : "bg-white text-slate-600 border-slate-200 hover:border-slate-400"
+                                                ? "bg-[var(--color-accent)] text-white border-[var(--color-accent)]"
+                                                : "bg-white text-[var(--color-text-secondary)] border-[var(--color-border-control)] hover:border-[var(--color-accent-hover)]"
                                         }`}
                                     >
                                         {lang === "vi" ? t("figLangVi") : t("figLangEn")}
@@ -396,16 +396,16 @@ export function ReferenceBenchmarkPanel() {
                                             unoptimized
                                             className="w-full h-44 object-contain bg-white p-1.5"
                                         />
-                                        <span className="absolute top-2 right-2 w-7 h-7 rounded bg-slate-900/75 text-white inline-flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                                        <span className="absolute top-2 right-2 w-7 h-7 rounded bg-[var(--color-tactical-bg)]/85 text-white inline-flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
                                             <Maximize2 className="w-3.5 h-3.5" />
                                         </span>
                                     </button>
 
                                     <div className="p-3 flex flex-col gap-1.5 flex-1 justify-between">
                                         <div>
-                                            <h4 className="text-xs font-mono font-bold text-slate-900">
+                                            <h3 className="text-xs font-mono font-bold text-slate-900">
                                                 {title}
-                                            </h4>
+                                            </h3>
                                             <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
                                                 {caption}
                                             </p>

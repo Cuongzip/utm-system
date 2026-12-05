@@ -63,15 +63,15 @@ export function HubsMap({
             pickMode={pickMode}
             legendSlot={
                 <>
-                    <span className="inline-flex items-center gap-1.5">
+                    <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
                         <span className="w-2 h-2 rounded-full bg-[#06b6d4]" />
                         <span>{t("legendActive")}</span>
                     </span>
-                    <span className="inline-flex items-center gap-1.5">
+                    <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
                         <span className="w-2 h-2 rounded-full bg-amber-400" />
                         <span>{t("legendMaint")}</span>
                     </span>
-                    <span className="inline-flex items-center gap-1.5">
+                    <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
                         <span className="w-2 h-2 rounded-full bg-slate-400" />
                         <span>{t("legendInactive")}</span>
                     </span>
@@ -79,8 +79,11 @@ export function HubsMap({
             }
             overlay={
                 pickMode ? (
-                    <div className="absolute top-14 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-3 py-1.5 rounded-md bg-slate-950/90 text-slate-100 border border-slate-700/80 backdrop-blur-md text-[11px] font-mono shadow-lg pointer-events-none whitespace-nowrap">
-                        <MapPin className="w-3.5 h-3.5 text-cyan-400 shrink-0" aria-hidden="true" />
+                    <div className="absolute top-14 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-3 py-1.5 rounded-md bg-[#1E293B]/95 text-slate-100 border border-slate-500/80 text-[11px] font-mono shadow-lg pointer-events-none whitespace-nowrap">
+                        <MapPin
+                            className="w-3.5 h-3.5 text-slate-200 shrink-0"
+                            aria-hidden="true"
+                        />
                         <span>{t("pickBanner")}</span>
                     </div>
                 ) : null
@@ -128,7 +131,7 @@ export function HubsMap({
                                 <button
                                     type="button"
                                     onClick={() => onEditHub(selectedHub)}
-                                    className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded text-[11px] font-medium bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-600/80 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 cursor-pointer"
+                                    className="inline-flex items-center gap-1.5 h-7 px-2.5 chamfer-border-xs [--chamfer-border:#64748b] [--chamfer-bg:#334155] hover:[--chamfer-bg:#475569] text-[11px] font-medium text-slate-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-slate-200 cursor-pointer"
                                 >
                                     <Edit className="w-3 h-3" aria-hidden="true" />
                                     <span>{tCommon("edit")}</span>

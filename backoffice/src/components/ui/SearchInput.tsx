@@ -35,8 +35,8 @@ export function SearchInput({
                 value={value}
                 onChange={(e) => onChange(e.target.value)}
                 className={cn(
-                    "w-full pl-9 py-1.5 text-xs rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-panel)] text-[var(--color-text-primary)] outline-none transition-all focus-visible:border-[var(--color-border-dark)] focus-visible:ring-2 focus-visible:ring-slate-300 placeholder:text-[var(--color-text-muted)] [&::-webkit-search-cancel-button]:hidden",
-                    value ? "pr-8" : "pr-3",
+                    "w-full min-h-11 lg:min-h-0 pl-9 py-1.5 text-xs rounded-md border border-[var(--color-border-control)] bg-[var(--color-surface-panel)] text-[var(--color-text-primary)] transition-colors focus-visible:outline-none focus-visible:border-[var(--color-accent)] focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] placeholder:text-[var(--color-text-muted)] [&::-webkit-search-cancel-button]:hidden",
+                    value ? "pr-9" : "pr-3",
                     className
                 )}
                 {...props}
@@ -46,7 +46,7 @@ export function SearchInput({
                     type="button"
                     onClick={() => onChange("")}
                     aria-label={t("clearSearch")}
-                    className="absolute right-2 p-0.5 rounded text-slate-400 hover:text-slate-700 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 transition-colors cursor-pointer"
+                    className="absolute right-1.5 min-h-9 min-w-9 lg:min-h-0 lg:min-w-0 lg:p-0.5 rounded inline-flex items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] transition-colors"
                 >
                     <X className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>

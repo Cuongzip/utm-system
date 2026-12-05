@@ -207,7 +207,9 @@ export function MissionMapEditor({
                                         onBlur={() => setAltDraft(null)}
                                         className="w-14 h-6 px-1 border border-[var(--color-border-default)] rounded text-center font-mono text-xs bg-[var(--color-surface-panel)] text-[var(--color-text-primary)] focus-visible:outline-none focus-visible:border-[var(--color-border-dark)] focus-visible:ring-2 focus-visible:ring-slate-300"
                                     />
-                                    <span className="font-mono text-slate-400 text-[11px]">m</span>
+                                    <span className="font-mono text-[var(--color-text-muted)] text-[11px]">
+                                        m
+                                    </span>
                                 </div>
                             </>
                         )}
@@ -222,7 +224,7 @@ export function MissionMapEditor({
             }
             overlay={
                 !isReadOnly && (mode === "add" || mode === "draw") ? (
-                    <div className="absolute bottom-3 left-3 z-20 bg-[var(--color-tactical-panel)] text-white text-[11px] font-mono px-3 py-1.5 chamfer-sm backdrop-blur-xs shadow-md flex items-center gap-2 pointer-events-none border border-[var(--color-tactical-border)]">
+                    <div className="absolute bottom-3 left-3 z-20 chamfer-border-sm [--chamfer-border:rgba(100,116,139,0.75)] [--chamfer-bg:rgba(30,41,59,0.95)] text-white text-[11px] font-mono px-3 py-1.5 shadow-md flex items-center gap-2 pointer-events-none">
                         <Plus className="w-3.5 h-3.5 text-white" />
                         <span>{t("map.mapHint")}</span>
                     </div>

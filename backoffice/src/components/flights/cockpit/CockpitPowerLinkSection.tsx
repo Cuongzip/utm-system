@@ -57,7 +57,7 @@ export function CockpitPowerLinkSection({
                         {t("powerPropulsion")}
                     </span>
                     {remainingMinutes != null && (
-                        <span className="text-slate-400 tabular-nums">
+                        <span className="text-slate-300 tabular-nums">
                             ~{remainingMinutes} {t("minRemaining")}
                         </span>
                     )}
@@ -65,7 +65,7 @@ export function CockpitPowerLinkSection({
 
                 <div className="grid grid-cols-4 divide-x divide-slate-700/80 text-center bg-slate-800/70 rounded py-1.5 border border-slate-700/80 font-mono">
                     <div className="px-1">
-                        <div className="text-[9px] text-slate-400 uppercase">{t("soc")}</div>
+                        <div className="text-[9px] text-slate-300 uppercase">{t("soc")}</div>
                         <div
                             className={cn(
                                 "text-xs font-bold tabular-nums mt-0.5",
@@ -76,31 +76,31 @@ export function CockpitPowerLinkSection({
                                       : "text-white"
                             )}
                         >
-                            {batteryPct != null ? `${Math.round(batteryPct)}%` : "—"}
+                            {batteryPct != null ? `${Math.round(batteryPct)}%` : "--"}
                         </div>
                     </div>
                     <div className="px-1">
-                        <div className="text-[9px] text-slate-400 uppercase">{t("voltage")}</div>
+                        <div className="text-[9px] text-slate-300 uppercase">{t("voltage")}</div>
                         <div className="text-xs font-bold text-white tabular-nums mt-0.5">
-                            {batteryVoltage != null ? `${batteryVoltage.toFixed(1)}V` : "—"}
+                            {batteryVoltage != null ? `${batteryVoltage.toFixed(1)}V` : "--"}
                         </div>
                     </div>
                     <div className="px-1">
-                        <div className="text-[9px] text-slate-400 uppercase">{t("temp")}</div>
+                        <div className="text-[9px] text-slate-300 uppercase">{t("temp")}</div>
                         <div className="text-xs font-bold text-white tabular-nums mt-0.5">
-                            {batteryTemp != null ? `${batteryTemp.toFixed(0)}°C` : "—"}
+                            {batteryTemp != null ? `${batteryTemp.toFixed(0)}°C` : "--"}
                         </div>
                     </div>
                     <div className="px-1">
-                        <div className="text-[9px] text-slate-400 uppercase">{t("load")}</div>
+                        <div className="text-[9px] text-slate-300 uppercase">{t("load")}</div>
                         <div className="text-xs font-bold text-white tabular-nums mt-0.5">
-                            {powerDrawW != null ? `${Math.round(powerDrawW)}W` : "—"}
+                            {powerDrawW != null ? `${Math.round(powerDrawW)}W` : "--"}
                         </div>
                     </div>
                 </div>
 
                 <div className="space-y-1">
-                    <div className="flex items-center justify-between text-[10px] font-mono text-slate-400">
+                    <div className="flex items-center justify-between text-[10px] font-mono text-slate-300">
                         <span>{t("telemetryRate")}</span>
                         <span className="truncate max-w-[135px] tabular-nums">
                             {telemetry?.latitude != null && telemetry?.longitude != null
@@ -123,10 +123,10 @@ export function CockpitPowerLinkSection({
                                     onClick={() => onSelectRate(m)}
                                     title={!hasLinkedDevice ? t("noDeviceLinked") : m}
                                     className={cn(
-                                        "h-6 rounded text-[10px] font-mono font-bold transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400",
+                                        "h-6 rounded text-[10px] font-mono font-bold transition-colors disabled:opacity-80 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300",
                                         selected
-                                            ? "bg-slate-200 text-slate-900"
-                                            : "border border-slate-700 bg-slate-800/80 text-slate-300 hover:bg-slate-700 hover:text-white"
+                                            ? "bg-slate-200 text-slate-950"
+                                            : "border border-slate-500 bg-slate-800 text-slate-100 hover:bg-slate-700 hover:text-white"
                                     )}
                                 >
                                     {MODE_HZ_LABELS[m]}
@@ -141,7 +141,7 @@ export function CockpitPowerLinkSection({
                 <div className="px-2.5 py-2 flex items-center justify-between gap-2 font-mono text-[11px]">
                     <span className="inline-flex items-center gap-1.5 text-slate-300 truncate">
                         <CloudSun
-                            className="w-3.5 h-3.5 text-slate-400 shrink-0"
+                            className="w-3.5 h-3.5 text-slate-300 shrink-0"
                             aria-hidden="true"
                         />
                         <span className="truncate">
@@ -162,7 +162,7 @@ export function CockpitPowerLinkSection({
                             <StatusBadge status={arrivalGoNoGo.verdict.toLowerCase()} tone="dark" />
                         </span>
                     ) : (
-                        <span className="text-[10px] text-slate-500">METAR —</span>
+                        <span className="text-[10px] text-slate-300">METAR --</span>
                     )}
                 </div>
             )}

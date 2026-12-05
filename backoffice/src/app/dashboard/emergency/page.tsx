@@ -161,14 +161,14 @@ export default function EmergencyResponsePage() {
                 </ChamferButton>
 
                 <div
-                    className="rounded-md flex items-center gap-3 px-3.5 py-1.5 bg-[var(--color-surface-panel)] border border-[var(--color-border-default)] select-none"
+                    className="min-h-11 lg:min-h-0 lg:h-8 chamfer-border-xs [--chamfer-bg:var(--color-surface-panel)] flex items-center gap-3 px-3.5 select-none"
                     title={t("toggleSupervised")}
                 >
                     <div className="flex items-center gap-2">
                         <ShieldCheck
-                            className={`w-4 h-4 ${isSupervisedMode ? "text-slate-700" : "text-slate-400"}`}
+                            className={`w-4 h-4 ${isSupervisedMode ? "text-slate-700" : "text-[var(--color-text-muted)]"}`}
                         />
-                        <span className="text-xs font-mono font-bold text-slate-800">
+                        <span className="text-xs font-sans font-bold text-slate-800">
                             {t("supervisedMode")}
                         </span>
                     </div>

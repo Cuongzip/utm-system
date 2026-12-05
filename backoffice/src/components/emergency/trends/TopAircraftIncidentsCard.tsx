@@ -19,11 +19,11 @@ export function TopAircraftIncidentsCard({
 
     return (
         <ChamferCard size="lg" className="w-full">
-            <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
-                <span className="text-xs font-mono font-bold uppercase tracking-wider text-slate-900">
+            <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-2">
+                <h2 className="text-xs font-mono font-bold uppercase tracking-wider text-slate-900">
                     {t("trends.byAircraftHeading")}
-                </span>
-                <span className="text-[11px] font-mono text-slate-400">
+                </h2>
+                <span className="text-[11px] font-mono text-[var(--color-text-muted)] shrink-0">
                     {t("trends.topUnits", {
                         count: Math.min(sortedDrones.length, 8),
                     })}
@@ -32,6 +32,7 @@ export function TopAircraftIncidentsCard({
 
             {sortedDrones.length === 0 ? (
                 <EmptyState
+                    as="h3"
                     compact
                     icon={Activity}
                     title={t("trends.noAircraftTitle")}

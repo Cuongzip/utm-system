@@ -84,160 +84,264 @@ export function DronesTable({
     return (
         <div className="flex flex-col gap-4 w-full">
             <ChamferCard size="lg" className="w-full">
-                <Table fixed={false}>
-                    <TableHeader>
-                        <TableRow>
-                            <TableHead>{t("colRegistration")}</TableHead>
-                            <TableHead>{t("colManufacturer")}</TableHead>
-                            <TableHead>{t("colModel")}</TableHead>
-                            <TableHead>{t("colHomeHub")}</TableHead>
-                            <TableHead>{t("colStatus")}</TableHead>
-                            <TableHead>{t("colSpecs")}</TableHead>
-                            {hasActions && <TableHead align="right">{t("colActions")}</TableHead>}
-                        </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                        {loading ? (
-                            <TableLoading colSpan={colSpan} message={t("loading")} />
-                        ) : drones.length === 0 ? (
+                <div className="hidden lg:block">
+                    <Table fixed={false}>
+                        <TableHeader>
                             <TableRow>
-                                <TableCell colSpan={colSpan} className="py-10 text-center">
-                                    <EmptyState
-                                        icon={DroneIcon}
-                                        title={
-                                            hasFilters ? t("emptyFilteredTitle") : t("emptyTitle")
-                                        }
-                                        description={
-                                            hasFilters ? t("emptyFilteredDesc") : t("emptyDesc")
-                                        }
-                                        action={
-                                            hasFilters && onClearFilters ? (
-                                                <ChamferButton
-                                                    variant="outline"
-                                                    size="sm"
-                                                    onClick={onClearFilters}
-                                                >
-                                                    {t("clearFilters")}
-                                                </ChamferButton>
-                                            ) : undefined
-                                        }
-                                    />
-                                </TableCell>
+                                <TableHead>{t("colRegistration")}</TableHead>
+                                <TableHead>{t("colManufacturer")}</TableHead>
+                                <TableHead>{t("colModel")}</TableHead>
+                                <TableHead>{t("colHomeHub")}</TableHead>
+                                <TableHead>{t("colStatus")}</TableHead>
+                                <TableHead>{t("colSpecs")}</TableHead>
+                                {hasActions && (
+                                    <TableHead align="right">{t("colActions")}</TableHead>
+                                )}
                             </TableRow>
-                        ) : (
-                            paginatedItems.map((drone) => {
+                        </TableHeader>
+                        <TableBody>
+                            {loading ? (
+                                <TableLoading colSpan={colSpan} message={t("loading")} />
+                            ) : drones.length === 0 ? (
+                                <TableRow>
+                                    <TableCell colSpan={colSpan} className="py-10 text-center">
+                                        <EmptyState
+                                            icon={DroneIcon}
+                                            title={
+                                                hasFilters
+                                                    ? t("emptyFilteredTitle")
+                                                    : t("emptyTitle")
+                                            }
+                                            description={
+                                                hasFilters ? t("emptyFilteredDesc") : t("emptyDesc")
+                                            }
+                                            action={
+                                                hasFilters && onClearFilters ? (
+                                                    <ChamferButton
+                                                        variant="outline"
+                                                        size="sm"
+                                                        onClick={onClearFilters}
+                                                    >
+                                                        {t("clearFilters")}
+                                                    </ChamferButton>
+                                                ) : undefined
+                                            }
+                                        />
+                                    </TableCell>
+                                </TableRow>
+                            ) : (
+                                paginatedItems.map((drone) => {
+                                    const regText = drone.registrationNumber || drone.id;
+                                    const mfgText = drone.manufacturer || t("unknownManufacturer");
+                                    const modelText = drone.model || "--";
+                                    const hubText = formatHubName(
+                                        drone.homeHub,
+                                        drone.homeHubId,
+                                        hubMap,
+                                        t("unassignedHub")
+                                    );
+                                    const isAwayFromHome = Boolean(
+                                        drone.currentHubId && drone.currentHubId !== drone.homeHubId
+                                    );
+                                    const currentHubLabel = isAwayFromHome
+                                        ? hubMap.get(drone.currentHubId!) ||
+                                          drone.currentHubId!.slice(0, 8)
+                                        : null;
+                                    const hubTooltip = currentHubLabel
+                                        ? t("currentHubTooltip", {
+                                              home: hubText,
+                                              current: currentHubLabel,
+                                          })
+                                        : hubText;
+
+                                    const payloadPart = formatNullable(
+                                        drone.maxPayload,
+                                        (val) => `${val} kg`
+                                    );
+                                    const batteryWhPart =
+                                        drone.batteryCapacityWh != null
+                                            ? `${Math.round(drone.batteryCapacityWh)} Wh`
+                                            : null;
+                                    const primarySpecs = batteryWhPart
+                                        ? `${payloadPart} · ${batteryWhPart}`
+                                        : payloadPart;
+
+                                    const specsTooltipParts: string[] = [primarySpecs];
+                                    if (drone.currentBatteryPct != null) {
+                                        specsTooltipParts.push(
+                                            t("chargeTooltip", {
+                                                pct: Math.round(drone.currentBatteryPct),
+                                            })
+                                        );
+                                    }
+                                    if (drone.totalFlightHours != null) {
+                                        specsTooltipParts.push(
+                                            t("hoursTooltip", {
+                                                hours: drone.totalFlightHours.toFixed(1),
+                                            })
+                                        );
+                                    }
+                                    const specsTooltip = specsTooltipParts.join(" · ");
+
+                                    return (
+                                        <TableRow
+                                            key={drone.id}
+                                            onClick={canEdit ? () => onEditDrone(drone) : undefined}
+                                        >
+                                            <TableCell
+                                                mono
+                                                bold
+                                                truncate
+                                                className="min-w-[155px] max-w-[195px]"
+                                                tooltip={regText}
+                                            >
+                                                {canEdit ? (
+                                                    <button
+                                                        type="button"
+                                                        onClick={(e) => {
+                                                            e.stopPropagation();
+                                                            onEditDrone(drone);
+                                                        }}
+                                                        className="font-mono font-bold text-[var(--color-accent-hover)] hover:underline text-left truncate max-w-full block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] rounded"
+                                                    >
+                                                        {regText}
+                                                    </button>
+                                                ) : (
+                                                    regText
+                                                )}
+                                            </TableCell>
+                                            <TableCell
+                                                darkText
+                                                truncate
+                                                className="max-w-[115px]"
+                                                tooltip={mfgText}
+                                            >
+                                                {mfgText}
+                                            </TableCell>
+                                            <TableCell
+                                                muted
+                                                truncate
+                                                className="max-w-[215px]"
+                                                tooltip={modelText}
+                                            >
+                                                {modelText}
+                                            </TableCell>
+                                            <TableCell
+                                                muted
+                                                truncate
+                                                className="max-w-[160px]"
+                                                tooltip={hubTooltip}
+                                            >
+                                                {hubText}
+                                            </TableCell>
+                                            <TableCell>
+                                                <StatusBadge
+                                                    status={drone.status ?? DEFAULT_DRONE_STATUS}
+                                                />
+                                            </TableCell>
+                                            <TableCell
+                                                mono
+                                                darkText
+                                                truncate
+                                                tooltip={specsTooltip}
+                                            >
+                                                {primarySpecs}
+                                            </TableCell>
+                                            {hasActions && (
+                                                <TableCell
+                                                    align="right"
+                                                    onClick={(e) => e.stopPropagation()}
+                                                >
+                                                    <ActionMenu items={getActions(drone)} />
+                                                </TableCell>
+                                            )}
+                                        </TableRow>
+                                    );
+                                })
+                            )}
+                        </TableBody>
+                    </Table>
+                </div>
+
+                <div className="lg:hidden">
+                    {loading ? (
+                        <div className="p-4 text-xs text-[var(--color-text-muted)]">
+                            {t("loading")}
+                        </div>
+                    ) : drones.length === 0 ? (
+                        <div className="p-4">
+                            <EmptyState
+                                icon={DroneIcon}
+                                title={hasFilters ? t("emptyFilteredTitle") : t("emptyTitle")}
+                                description={hasFilters ? t("emptyFilteredDesc") : t("emptyDesc")}
+                                action={
+                                    hasFilters && onClearFilters ? (
+                                        <ChamferButton
+                                            variant="outline"
+                                            size="sm"
+                                            onClick={onClearFilters}
+                                        >
+                                            {t("clearFilters")}
+                                        </ChamferButton>
+                                    ) : undefined
+                                }
+                            />
+                        </div>
+                    ) : (
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-px bg-[var(--color-border-subtle)]">
+                            {paginatedItems.map((drone) => {
                                 const regText = drone.registrationNumber || drone.id;
                                 const mfgText = drone.manufacturer || t("unknownManufacturer");
-                                const modelText = drone.model || "—";
+                                const modelText = drone.model || "--";
                                 const hubText = formatHubName(
                                     drone.homeHub,
                                     drone.homeHubId,
                                     hubMap,
                                     t("unassignedHub")
                                 );
-                                const isAwayFromHome = Boolean(
-                                    drone.currentHubId && drone.currentHubId !== drone.homeHubId
-                                );
-                                const currentHubLabel = isAwayFromHome
-                                    ? hubMap.get(drone.currentHubId!) ||
-                                      drone.currentHubId!.slice(0, 8)
-                                    : null;
-                                const hubTooltip = currentHubLabel
-                                    ? t("currentHubTooltip", {
-                                          home: hubText,
-                                          current: currentHubLabel,
-                                      })
-                                    : hubText;
-
-                                const payloadPart = formatNullable(
-                                    drone.maxPayload,
-                                    (val) => `${val} kg`
-                                );
-                                const batteryWhPart =
-                                    drone.batteryCapacityWh != null
-                                        ? `${Math.round(drone.batteryCapacityWh)} Wh`
-                                        : null;
-                                const primarySpecs = batteryWhPart
-                                    ? `${payloadPart} · ${batteryWhPart}`
-                                    : payloadPart;
-
-                                const specsTooltipParts: string[] = [primarySpecs];
-                                if (drone.currentBatteryPct != null) {
-                                    specsTooltipParts.push(
-                                        t("chargeTooltip", {
-                                            pct: Math.round(drone.currentBatteryPct),
-                                        })
-                                    );
-                                }
-                                if (drone.totalFlightHours != null) {
-                                    specsTooltipParts.push(
-                                        t("hoursTooltip", {
-                                            hours: drone.totalFlightHours.toFixed(1),
-                                        })
-                                    );
-                                }
-                                const specsTooltip = specsTooltipParts.join(" · ");
-
                                 return (
-                                    <TableRow
+                                    <div
                                         key={drone.id}
-                                        onClick={canEdit ? () => onEditDrone(drone) : undefined}
+                                        className="px-4 py-3 flex items-start justify-between gap-3 bg-white hover:bg-[var(--color-surface-base)] transition-colors"
                                     >
-                                        <TableCell
-                                            mono
-                                            bold
-                                            truncate
-                                            className="max-w-[140px]"
-                                            tooltip={regText}
-                                        >
-                                            {regText}
-                                        </TableCell>
-                                        <TableCell
-                                            darkText
-                                            truncate
-                                            className="max-w-[110px]"
-                                            tooltip={mfgText}
-                                        >
-                                            {mfgText}
-                                        </TableCell>
-                                        <TableCell
-                                            muted
-                                            truncate
-                                            className="max-w-[215px]"
-                                            tooltip={modelText}
-                                        >
-                                            {modelText}
-                                        </TableCell>
-                                        <TableCell
-                                            muted
-                                            truncate
-                                            className="max-w-[160px]"
-                                            tooltip={hubTooltip}
-                                        >
-                                            {hubText}
-                                        </TableCell>
-                                        <TableCell>
-                                            <StatusBadge
-                                                status={drone.status ?? DEFAULT_DRONE_STATUS}
-                                            />
-                                        </TableCell>
-                                        <TableCell mono darkText truncate tooltip={specsTooltip}>
-                                            {primarySpecs}
-                                        </TableCell>
+                                        <div className="min-w-0 flex-1 space-y-1">
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                {canEdit ? (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => onEditDrone(drone)}
+                                                        className="min-h-11 inline-flex items-center font-mono text-sm font-bold text-[var(--color-accent-hover)] hover:underline text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] rounded"
+                                                    >
+                                                        {regText}
+                                                    </button>
+                                                ) : (
+                                                    <span className="font-mono text-sm font-bold text-[var(--color-text-primary)]">
+                                                        {regText}
+                                                    </span>
+                                                )}
+                                                <StatusBadge
+                                                    status={drone.status ?? DEFAULT_DRONE_STATUS}
+                                                />
+                                            </div>
+                                            <div className="text-xs text-[var(--color-text-secondary)] truncate">
+                                                {mfgText} · {modelText}
+                                            </div>
+                                            <div className="text-[11px] font-mono text-[var(--color-text-muted)] truncate">
+                                                {hubText}
+                                            </div>
+                                        </div>
                                         {hasActions && (
-                                            <TableCell
-                                                align="right"
-                                                onClick={(e) => e.stopPropagation()}
-                                            >
+                                            <div className="shrink-0">
                                                 <ActionMenu items={getActions(drone)} />
-                                            </TableCell>
+                                            </div>
                                         )}
-                                    </TableRow>
+                                    </div>
                                 );
-                            })
-                        )}
-                    </TableBody>
-                </Table>
+                            })}
+                        </div>
+                    )}
+                </div>
+
                 <Pagination
                     currentPage={currentPage}
                     totalPages={totalPages}

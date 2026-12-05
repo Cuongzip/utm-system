@@ -236,26 +236,26 @@ export function buildSimulationRules(): readonly PhraseRule[] {
             /Onboard C2 link-loss failsafe vertical landing(?:\s*-\s*touchdown completed at alt (\d+(?:\.\d+)?)m)?/gi,
             (_m, alt) =>
                 alt != null
-                    ? `Hạ cánh thẳng đứng an toàn do mất sóng C2 — đã tiếp đất tại độ cao ${alt}m`
+                    ? `Hạ cánh thẳng đứng an toàn do mất sóng C2; đã tiếp đất tại độ cao ${alt}m`
                     : "Hạ cánh thẳng đứng an toàn do mất sóng C2",
         ],
         [
             /Executed emergency stop motor cut \/ rapid failsafe descent(?:\s*-\s*touchdown completed at alt (\d+(?:\.\d+)?)m)?/gi,
             (_m, alt) =>
                 alt != null
-                    ? `Đã ngắt động cơ dừng khẩn cấp / hạ độ cao nhanh — tiếp đất tại độ cao ${alt}m`
+                    ? `Đã ngắt động cơ dừng khẩn cấp / hạ độ cao nhanh; tiếp đất tại độ cao ${alt}m`
                     : "Đã ngắt động cơ dừng khẩn cấp / hạ độ cao an toàn nhanh",
         ],
         [
             /Executed C2 controlled vertical landing(?:\s*-\s*touchdown completed at alt (\d+(?:\.\d+)?)m)?/gi,
             (_m, alt) =>
                 alt != null
-                    ? `Đã hạ cánh thẳng đứng có kiểm soát theo lệnh C2 — tiếp đất tại độ cao ${alt}m`
+                    ? `Đã hạ cánh thẳng đứng có kiểm soát theo lệnh C2; tiếp đất tại độ cao ${alt}m`
                     : "Đã thực hiện hạ cánh thẳng đứng có kiểm soát theo lệnh C2",
         ],
         [
             /Critical battery emergency protocol LAND\s*-\s*touchdown completed at alt (\d+(?:\.\d+)?)m\.?/gi,
-            "Quy trình khẩn cấp pin nguy cấp (HẠ CÁNH) — đã tiếp đất an toàn tại độ cao $1m.",
+            "Quy trình khẩn cấp pin nguy cấp (HẠ CÁNH); đã tiếp đất an toàn tại độ cao $1m.",
         ],
         [
             /Emergency vertical landing completed at ground level/gi,

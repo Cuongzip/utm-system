@@ -77,7 +77,7 @@ export function AirspaceFormSidebar({
                         className={cn(
                             "py-3 text-center border-b-2 transition-colors cursor-pointer text-xs font-bold tracking-wide flex items-center justify-center gap-1.5",
                             activeTab === "details"
-                                ? "border-[var(--color-border-dark)] text-[var(--color-text-primary)] bg-[var(--color-surface-card)]/50"
+                                ? "border-[var(--color-accent)] text-[var(--color-text-primary)] bg-[var(--color-surface-card)]/50"
                                 : "border-transparent text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)]",
                             hasDetailErrors && "text-red-600"
                         )}
@@ -94,7 +94,7 @@ export function AirspaceFormSidebar({
                         className={cn(
                             "py-3 text-center border-b-2 transition-colors cursor-pointer text-xs font-bold tracking-wide flex items-center justify-center gap-1.5",
                             activeTab === "geometry"
-                                ? "border-[var(--color-border-dark)] text-[var(--color-text-primary)] bg-[var(--color-surface-card)]/50"
+                                ? "border-[var(--color-accent)] text-[var(--color-text-primary)] bg-[var(--color-surface-card)]/50"
                                 : "border-transparent text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)]",
                             hasGeometryError && "text-red-600"
                         )}
@@ -110,7 +110,7 @@ export function AirspaceFormSidebar({
                         )}
                     </button>
                 </div>
-                <div className="flex-1 min-h-0 p-5 overflow-y-auto space-y-4">
+                <div className="flex-1 min-h-0 p-5 overflow-y-auto utm-scroll space-y-4">
                     {activeTab === "details" ? (
                         <AirspaceDetailsTab
                             formData={formData}

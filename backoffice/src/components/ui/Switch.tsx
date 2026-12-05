@@ -33,9 +33,9 @@ export const Switch = React.forwardRef<React.ElementRef<typeof SwitchPrimitives.
                 disabled={disabled}
                 aria-label={accessibleLabel}
                 className={cn(
-                    "group peer inline-flex h-[20px] w-[38px] shrink-0 cursor-pointer p-[1px] transition-colors",
-                    "bg-[#334155] hover:bg-slate-500",
-                    "focus-visible:outline-none focus-visible:bg-slate-300",
+                    "group peer inline-flex h-[22px] w-[40px] shrink-0 p-[1px] transition-colors",
+                    "bg-[var(--color-border-control)] hover:bg-[var(--color-border-dark)] data-[state=checked]:bg-[var(--color-accent)]",
+                    "focus-visible:outline-none focus-visible:bg-[var(--color-accent-hover)]",
                     "disabled:cursor-not-allowed disabled:opacity-50",
                     className
                 )}
@@ -44,17 +44,17 @@ export const Switch = React.forwardRef<React.ElementRef<typeof SwitchPrimitives.
             >
                 <span
                     className={cn(
-                        "flex h-full w-full items-center p-[2px] transition-colors",
-                        "bg-[#1e293b] group-data-[state=checked]:bg-slate-900 group-data-[state=unchecked]:bg-slate-800/90",
+                        "flex h-full w-full items-center p-[2px] transition-colors group-focus-visible:ring-2 group-focus-visible:ring-inset group-focus-visible:ring-white",
+                        "bg-slate-600 group-data-[state=checked]:bg-[var(--color-accent)] group-data-[state=unchecked]:bg-slate-600",
                         trackClassName
                     )}
                     style={{ clipPath: CHAMFER_TRACK_INNER_CLIP }}
                 >
                     <SwitchPrimitives.Thumb
                         className={cn(
-                            "pointer-events-none block h-[14px] w-[14px] shadow-xs transition-all duration-200 ease-in-out",
+                            "pointer-events-none block h-[14px] w-[14px] transition-all duration-150 ease-in-out",
                             "data-[state=checked]:translate-x-[18px] data-[state=checked]:bg-white",
-                            "data-[state=unchecked]:translate-x-0 data-[state=unchecked]:bg-slate-400"
+                            "data-[state=unchecked]:translate-x-0 data-[state=unchecked]:bg-slate-200"
                         )}
                         style={{ clipPath: CHAMFER_THUMB_CLIP }}
                     />
@@ -70,11 +70,11 @@ export const Switch = React.forwardRef<React.ElementRef<typeof SwitchPrimitives.
             <label
                 htmlFor={switchId}
                 className={cn(
-                    "inline-flex items-center gap-2 cursor-pointer select-none",
+                    "inline-flex items-center gap-2 min-h-11 lg:min-h-0 cursor-pointer select-none",
                     disabled && "cursor-not-allowed opacity-50"
                 )}
             >
-                <span className="font-mono text-[11px] font-bold tracking-wider text-[var(--color-text-primary)] uppercase select-none">
+                <span className="font-sans text-[11px] font-bold tracking-wide text-[var(--color-text-primary)] uppercase select-none">
                     {label}
                 </span>
                 {switchElement}

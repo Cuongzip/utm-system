@@ -58,7 +58,7 @@ export function IncidentRootCauseTab({
                     value={rootCauseNotes}
                     onChange={(e) => onRootCauseNotesChange(e.target.value)}
                     placeholder={t("detail.notesPlaceholder")}
-                    className="form-input resize-none"
+                    className="form-input utm-scroll resize-none"
                 />
             </div>
 
@@ -72,7 +72,7 @@ export function IncidentRootCauseTab({
                     value={lessonsLearned}
                     onChange={(e) => onLessonsLearnedChange(e.target.value)}
                     placeholder={t("detail.lessonsPlaceholder")}
-                    className="form-input resize-none"
+                    className="form-input utm-scroll resize-none"
                 />
             </div>
         </div>

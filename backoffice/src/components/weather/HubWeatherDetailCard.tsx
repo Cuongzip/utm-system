@@ -110,16 +110,16 @@ export function HubWeatherDetailCard({ hub }: HubWeatherDetailCardProps) {
                     ) : (
                         <dl className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-px bg-[var(--color-border-default)] border border-[var(--color-border-default)] rounded-md overflow-hidden">
                             <div className="bg-[var(--color-surface-panel)] px-3.5 py-3">
-                                <dt className="text-[10px] font-mono uppercase tracking-wider text-slate-500">
+                                <dt className="text-[10px] font-mono uppercase tracking-wider text-[var(--color-text-muted)]">
                                     {t("hubDetail.temperature")}
                                 </dt>
                                 <dd className="font-mono text-xl font-bold text-slate-900 tabular-nums mt-0.5">
                                     {current?.temperatureC != null
                                         ? `${current.temperatureC.toFixed(1)}°C`
-                                        : "—"}
+                                        : "--"}
                                 </dd>
                                 {current?.apparentTemperatureC != null && (
-                                    <div className="text-[10px] font-mono text-slate-500">
+                                    <div className="text-[10px] font-mono text-[var(--color-text-muted)]">
                                         {t("hubDetail.feelsLike", {
                                             temp: current.apparentTemperatureC.toFixed(1),
                                         })}
@@ -128,18 +128,18 @@ export function HubWeatherDetailCard({ hub }: HubWeatherDetailCardProps) {
                             </div>
 
                             <div className="bg-[var(--color-surface-panel)] px-3.5 py-3">
-                                <dt className="text-[10px] font-mono uppercase tracking-wider text-slate-500">
+                                <dt className="text-[10px] font-mono uppercase tracking-wider text-[var(--color-text-muted)]">
                                     {t("hubDetail.windGust")}
                                 </dt>
                                 <dd className="font-mono text-xl font-bold text-slate-900 tabular-nums mt-0.5">
                                     {current?.windSpeedMs != null
                                         ? `${current.windSpeedMs.toFixed(1)} m/s`
-                                        : "—"}
+                                        : "--"}
                                 </dd>
-                                <div className="text-[10px] font-mono text-slate-500">
+                                <div className="text-[10px] font-mono text-[var(--color-text-muted)]">
                                     {current?.windDirectionDeg != null
                                         ? `${Math.round(current.windDirectionDeg)}°`
-                                        : "—"}
+                                        : "--"}
                                     {current?.windGustMs != null
                                         ? ` · G ${current.windGustMs.toFixed(1)}`
                                         : ""}
@@ -147,32 +147,32 @@ export function HubWeatherDetailCard({ hub }: HubWeatherDetailCardProps) {
                             </div>
 
                             <div className="bg-[var(--color-surface-panel)] px-3.5 py-3">
-                                <dt className="text-[10px] font-mono uppercase tracking-wider text-slate-500">
+                                <dt className="text-[10px] font-mono uppercase tracking-wider text-[var(--color-text-muted)]">
                                     {t("hubDetail.visibility")}
                                 </dt>
                                 <dd className="font-mono text-xl font-bold text-slate-900 tabular-nums mt-0.5">
                                     {current?.visibilityM != null
                                         ? `${(current.visibilityM / 1000).toFixed(1)} km`
-                                        : "—"}
+                                        : "--"}
                                 </dd>
-                                <div className="text-[10px] font-mono text-slate-500">
+                                <div className="text-[10px] font-mono text-[var(--color-text-muted)]">
                                     {t("hubDetail.cloudPct", { pct: current?.cloudCoverPct ?? 0 })}
                                 </div>
                             </div>
 
                             <div className="bg-[var(--color-surface-panel)] px-3.5 py-3">
-                                <dt className="text-[10px] font-mono uppercase tracking-wider text-slate-500">
+                                <dt className="text-[10px] font-mono uppercase tracking-wider text-[var(--color-text-muted)]">
                                     {t("hubDetail.humidity")}
                                 </dt>
                                 <dd className="font-mono text-xl font-bold text-slate-900 tabular-nums mt-0.5">
                                     {current?.humidityPct != null
                                         ? `${Math.round(current.humidityPct)}%`
-                                        : "—"}
+                                        : "--"}
                                 </dd>
                             </div>
 
                             <div className="bg-[var(--color-surface-panel)] px-3.5 py-3">
-                                <dt className="text-[10px] font-mono uppercase tracking-wider text-slate-500">
+                                <dt className="text-[10px] font-mono uppercase tracking-wider text-[var(--color-text-muted)]">
                                     {t("hubDetail.precip")}
                                 </dt>
                                 <dd className="font-mono text-xl font-bold text-slate-900 tabular-nums mt-0.5">
@@ -183,13 +183,13 @@ export function HubWeatherDetailCard({ hub }: HubWeatherDetailCardProps) {
                             </div>
 
                             <div className="bg-[var(--color-surface-panel)] px-3.5 py-3">
-                                <dt className="text-[10px] font-mono uppercase tracking-wider text-slate-500">
+                                <dt className="text-[10px] font-mono uppercase tracking-wider text-[var(--color-text-muted)]">
                                     {t("hubDetail.pressure")}
                                 </dt>
                                 <dd className="font-mono text-xl font-bold text-slate-900 tabular-nums mt-0.5">
                                     {current?.pressureHpa != null
                                         ? `${Math.round(current.pressureHpa)} hPa`
-                                        : "—"}
+                                        : "--"}
                                 </dd>
                             </div>
                         </dl>
@@ -197,11 +197,11 @@ export function HubWeatherDetailCard({ hub }: HubWeatherDetailCardProps) {
 
                     {actionableAlerts.length > 0 && (
                         <div className="flex flex-col gap-2 pt-0.5">
-                            <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-500">
+                            <h3 className="text-[10px] font-mono font-bold uppercase tracking-wider text-[var(--color-text-muted)]">
                                 {t("hubDetail.thresholdAdvisories", {
                                     count: actionableAlerts.length,
                                 })}
-                            </span>
+                            </h3>
                             <div className="flex flex-col gap-2">
                                 {actionableAlerts.map((alert, idx) => {
                                     const isCrit =
@@ -248,97 +248,162 @@ export function HubWeatherDetailCard({ hub }: HubWeatherDetailCardProps) {
             </ChamferCard>
 
             <ChamferCard size="md">
-                <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
-                    <span className="text-xs font-mono font-bold uppercase tracking-wider text-slate-700">
+                <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2">
+                    <h2 className="min-w-0 text-xs font-mono font-bold uppercase tracking-wider text-slate-800">
                         {t("hubDetail.forecastHeading", { code: hub.code || hub.name || "HUB" })}
-                    </span>
-                    <span className="text-[11px] font-mono text-slate-400">
-                        {t("hubDetail.hourlySlots", { count: hourlyRows.length })}
-                    </span>
+                    </h2>
+                    {forecastLoading ? (
+                        <Skeleton className="h-3.5 w-24 shrink-0" />
+                    ) : (
+                        <span className="text-[11px] font-mono text-[var(--color-text-muted)] whitespace-nowrap shrink-0">
+                            {t("hubDetail.hourlySlots", { count: hourlyRows.length })}
+                        </span>
+                    )}
                 </div>
 
                 {!forecastLoading && hourlyRows.length === 0 ? (
                     <EmptyState
+                        as="h3"
                         icon={CloudSun}
                         title={t("hubDetail.noForecastTitle")}
                         description={t("hubDetail.noForecastDesc")}
                     />
                 ) : (
-                    <div className="max-h-[380px] overflow-y-auto utm-scroll">
-                        <Table fixed={false}>
-                            <TableHeader className="sticky top-0 z-10 bg-slate-50">
-                                <TableRow>
-                                    <TableHead>{t("hubDetail.colTime")}</TableHead>
-                                    <TableHead>{t("hubDetail.colCondition")}</TableHead>
-                                    <TableHead className="text-right">
-                                        {t("hubDetail.colTemp")}
-                                    </TableHead>
-                                    <TableHead className="text-right">
-                                        {t("hubDetail.colWindGust")}
-                                    </TableHead>
-                                    <TableHead className="text-right">
-                                        {t("hubDetail.colPrecip")}
-                                    </TableHead>
-                                    <TableHead className="text-right">
-                                        {t("hubDetail.colVisibility")}
-                                    </TableHead>
-                                    <TableHead>{t("hubDetail.colFlightOps")}</TableHead>
-                                </TableRow>
-                            </TableHeader>
-                            <TableBody>
-                                {forecastLoading ? (
-                                    <TableLoading
-                                        colSpan={7}
-                                        rows={4}
-                                        message={t("hubDetail.loadingForecast")}
-                                    />
-                                ) : (
-                                    hourlyRows.map((slot, idx) => (
-                                        <TableRow key={slot.time ?? idx}>
-                                            <TableCell mono darkText>
+                    <>
+                        <div className="lg:hidden divide-y divide-slate-200 max-h-[380px] overflow-y-auto utm-scroll">
+                            {forecastLoading ? (
+                                <div className="p-4 flex flex-col gap-2.5">
+                                    {Array.from({ length: 4 }).map((_, idx) => (
+                                        <Skeleton key={idx} className="h-12 w-full" />
+                                    ))}
+                                </div>
+                            ) : (
+                                hourlyRows.map((slot, idx) => (
+                                    <div
+                                        key={slot.time ?? idx}
+                                        className="px-4 py-3 flex flex-col gap-1.5 text-xs"
+                                    >
+                                        <div className="flex items-center justify-between gap-2">
+                                            <span className="font-mono font-bold text-slate-900 tabular-nums">
                                                 {slot.time
                                                     ? slot.time.replace("T", " ").slice(5, 16)
-                                                    : "—"}
-                                            </TableCell>
-                                            <TableCell>{slot.conditionSummary || "—"}</TableCell>
-                                            <TableCell mono className="text-right tabular-nums">
+                                                    : "--"}
+                                            </span>
+                                            <StatusBadge
+                                                status={slot.flightConditions ?? "unknown"}
+                                            />
+                                        </div>
+                                        <div className="text-slate-700">
+                                            {slot.conditionSummary || "--"}
+                                        </div>
+                                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono text-[var(--color-text-muted)] tabular-nums">
+                                            <span>
                                                 {slot.temperatureC != null
                                                     ? `${slot.temperatureC.toFixed(1)}°C`
-                                                    : "—"}
-                                            </TableCell>
-                                            <TableCell mono className="text-right tabular-nums">
+                                                    : "--"}
+                                            </span>
+                                            <span>
                                                 {slot.windSpeedMs != null
                                                     ? `${slot.windSpeedMs.toFixed(1)} m/s`
-                                                    : "—"}
+                                                    : "--"}
                                                 {slot.windGustMs != null
                                                     ? ` (G ${slot.windGustMs.toFixed(1)})`
                                                     : ""}
-                                            </TableCell>
-                                            <TableCell mono className="text-right tabular-nums">
+                                            </span>
+                                            <span>
                                                 {slot.precipitationProbabilityPct != null
                                                     ? `${Math.round(slot.precipitationProbabilityPct)}%`
-                                                    : "—"}
-                                                {slot.precipitationMm != null &&
-                                                slot.precipitationMm > 0
-                                                    ? ` · ${slot.precipitationMm.toFixed(1)}mm`
-                                                    : ""}
-                                            </TableCell>
-                                            <TableCell mono className="text-right tabular-nums">
+                                                    : "--"}
+                                            </span>
+                                            <span>
                                                 {slot.visibilityM != null
                                                     ? `${(slot.visibilityM / 1000).toFixed(1)} km`
-                                                    : "—"}
-                                            </TableCell>
-                                            <TableCell>
-                                                <StatusBadge
-                                                    status={slot.flightConditions ?? "unknown"}
-                                                />
-                                            </TableCell>
-                                        </TableRow>
-                                    ))
-                                )}
-                            </TableBody>
-                        </Table>
-                    </div>
+                                                    : "--"}
+                                            </span>
+                                        </div>
+                                    </div>
+                                ))
+                            )}
+                        </div>
+
+                        <div className="hidden lg:block max-h-[380px] overflow-y-auto utm-scroll">
+                            <Table fixed={false}>
+                                <TableHeader className="sticky top-0 z-10 bg-slate-50">
+                                    <TableRow>
+                                        <TableHead>{t("hubDetail.colTime")}</TableHead>
+                                        <TableHead>{t("hubDetail.colCondition")}</TableHead>
+                                        <TableHead className="text-right">
+                                            {t("hubDetail.colTemp")}
+                                        </TableHead>
+                                        <TableHead className="text-right">
+                                            {t("hubDetail.colWindGust")}
+                                        </TableHead>
+                                        <TableHead className="text-right">
+                                            {t("hubDetail.colPrecip")}
+                                        </TableHead>
+                                        <TableHead className="text-right">
+                                            {t("hubDetail.colVisibility")}
+                                        </TableHead>
+                                        <TableHead>{t("hubDetail.colFlightOps")}</TableHead>
+                                    </TableRow>
+                                </TableHeader>
+                                <TableBody>
+                                    {forecastLoading ? (
+                                        <TableLoading
+                                            colSpan={7}
+                                            rows={4}
+                                            message={t("hubDetail.loadingForecast")}
+                                        />
+                                    ) : (
+                                        hourlyRows.map((slot, idx) => (
+                                            <TableRow key={slot.time ?? idx}>
+                                                <TableCell mono darkText>
+                                                    {slot.time
+                                                        ? slot.time.replace("T", " ").slice(5, 16)
+                                                        : "--"}
+                                                </TableCell>
+                                                <TableCell>
+                                                    {slot.conditionSummary || "--"}
+                                                </TableCell>
+                                                <TableCell mono className="text-right tabular-nums">
+                                                    {slot.temperatureC != null
+                                                        ? `${slot.temperatureC.toFixed(1)}°C`
+                                                        : "--"}
+                                                </TableCell>
+                                                <TableCell mono className="text-right tabular-nums">
+                                                    {slot.windSpeedMs != null
+                                                        ? `${slot.windSpeedMs.toFixed(1)} m/s`
+                                                        : "--"}
+                                                    {slot.windGustMs != null
+                                                        ? ` (G ${slot.windGustMs.toFixed(1)})`
+                                                        : ""}
+                                                </TableCell>
+                                                <TableCell mono className="text-right tabular-nums">
+                                                    {slot.precipitationProbabilityPct != null
+                                                        ? `${Math.round(slot.precipitationProbabilityPct)}%`
+                                                        : "--"}
+                                                    {slot.precipitationMm != null &&
+                                                    slot.precipitationMm > 0
+                                                        ? ` · ${slot.precipitationMm.toFixed(1)}mm`
+                                                        : ""}
+                                                </TableCell>
+                                                <TableCell mono className="text-right tabular-nums">
+                                                    {slot.visibilityM != null
+                                                        ? `${(slot.visibilityM / 1000).toFixed(1)} km`
+                                                        : "--"}
+                                                </TableCell>
+                                                <TableCell>
+                                                    <StatusBadge
+                                                        status={slot.flightConditions ?? "unknown"}
+                                                    />
+                                                </TableCell>
+                                            </TableRow>
+                                        ))
+                                    )}
+                                </TableBody>
+                            </Table>
+                        </div>
+                    </>
                 )}
             </ChamferCard>
         </div>

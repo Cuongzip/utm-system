@@ -1,5 +1,5 @@
 import { toast } from "sonner";
-import { getCurrentLocale, MESSAGES } from "@/i18n";
+import { getStoredLocale, MESSAGES } from "@/i18n";
 
 export class ApiError extends Error {
     constructor(
@@ -53,7 +53,7 @@ function triggerSessionRedirect(redirectUrl: string, sessionExpiredMsg: string):
 }
 
 export async function apiClient<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
-    const locale = getCurrentLocale();
+    const locale = getStoredLocale();
     const headers = new Headers(options.headers);
     if (!headers.has("Content-Type") && !(options.body instanceof FormData)) {
         headers.set("Content-Type", "application/json");

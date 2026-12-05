@@ -206,10 +206,10 @@ export function TacticalMapContainer({
     }, [isLayersOpen, isFullscreen]);
 
     const mapContentBody = (
-        <div className="relative w-full h-full flex-1 flex flex-col overflow-hidden bg-slate-900 select-none min-h-0">
+        <div className="relative w-full h-full flex-1 flex flex-col overflow-hidden bg-[var(--color-tactical-bg)] select-none min-h-0">
             {header && <div className="shrink-0 z-10">{header}</div>}
 
-            <div className="relative flex-1 w-full min-h-0 overflow-hidden">
+            <div className="@container relative flex-1 w-full min-h-0 overflow-hidden">
                 <div
                     className={cn(
                         "absolute top-3.5 right-3.5 flex flex-wrap items-center justify-end gap-1.5 pointer-events-none max-w-[calc(100%-2rem)]",
@@ -219,17 +219,17 @@ export function TacticalMapContainer({
                     <div
                         role="group"
                         aria-label={t("viewModeAria")}
-                        className="h-8 flex items-center rounded-md bg-slate-950/88 p-0.5 border border-slate-700/80 backdrop-blur-md shadow-sm pointer-events-auto"
+                        className="lg:h-8 flex items-center rounded-md bg-[#1E293B]/95 p-0.5 border border-slate-500/75 shadow-sm pointer-events-auto"
                     >
                         <button
                             type="button"
                             aria-pressed={mapMode === "globe"}
                             onClick={() => handleModeChange("globe")}
                             title={t("globe3dTitle")}
-                            className={`h-full flex items-center gap-1 rounded-[4px] px-2 sm:px-2.5 text-[11px] font-semibold font-mono transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70 cursor-pointer ${
+                            className={`min-h-11 min-w-11 lg:min-h-0 lg:min-w-0 lg:h-full inline-flex items-center justify-center gap-1 rounded-[4px] px-2.5 text-[11px] font-semibold font-mono transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300 ${
                                 mapMode === "globe"
-                                    ? "bg-slate-800 text-cyan-200 shadow-2xs ring-1 ring-cyan-500/40"
-                                    : "text-slate-400 hover:text-white"
+                                    ? "bg-[var(--color-accent)] text-white"
+                                    : "text-slate-300 hover:text-white"
                             }`}
                         >
                             <Globe className="h-3.5 w-3.5" aria-hidden="true" />
@@ -240,10 +240,10 @@ export function TacticalMapContainer({
                             aria-pressed={mapMode === "2d"}
                             onClick={() => handleModeChange("2d")}
                             title={t("flat2dTitle")}
-                            className={`h-full flex items-center gap-1 rounded-[4px] px-2 sm:px-2.5 text-[11px] font-semibold font-mono transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70 cursor-pointer ${
+                            className={`min-h-11 min-w-11 lg:min-h-0 lg:min-w-0 lg:h-full inline-flex items-center justify-center gap-1 rounded-[4px] px-2.5 text-[11px] font-semibold font-mono transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300 ${
                                 mapMode === "2d"
-                                    ? "bg-slate-800 text-cyan-200 shadow-2xs ring-1 ring-cyan-500/40"
-                                    : "text-slate-400 hover:text-white"
+                                    ? "bg-[var(--color-accent)] text-white"
+                                    : "text-slate-300 hover:text-white"
                             }`}
                         >
                             <MapIcon className="h-3.5 w-3.5" aria-hidden="true" />
@@ -272,7 +272,7 @@ export function TacticalMapContainer({
                         onClick={handleToggleFullscreen}
                         aria-label={isFullscreen ? t("exitFullscreen") : t("fullscreen")}
                         aria-pressed={isFullscreen}
-                        className="h-8 w-8 inline-flex items-center justify-center rounded-md bg-slate-950/88 border border-slate-700/80 text-slate-300 hover:text-white hover:bg-slate-800 backdrop-blur-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70 transition-colors shadow-sm pointer-events-auto cursor-pointer"
+                        className="min-h-11 min-w-11 lg:min-h-0 lg:min-w-0 lg:h-8 lg:w-8 inline-flex items-center justify-center rounded-md bg-[#1E293B]/95 border border-slate-500/75 text-slate-200 hover:text-white hover:bg-[#334155] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300 transition-colors shadow-sm pointer-events-auto"
                         title={isFullscreen ? t("exitFullscreen") : t("fullscreen")}
                     >
                         {isFullscreen ? (
@@ -295,16 +295,23 @@ export function TacticalMapContainer({
                 >
                     {children}
                 </BaseCesiumMap>
-                {!hideBottomHud && !inspector && legendSlot && (
-                    <div className="absolute bottom-3 left-3 z-20 flex flex-wrap items-center gap-2.5 px-2.5 py-1 rounded-md bg-slate-950/88 text-slate-100 border border-slate-700/80 backdrop-blur-md text-[10px] font-mono shadow-md pointer-events-none max-w-[calc(100%-10rem)]">
-                        {legendSlot}
+                {!hideBottomHud && !inspector && (
+                    <div className="absolute inset-x-2.5 sm:inset-x-3 bottom-2.5 sm:bottom-3 z-20 flex flex-wrap items-end justify-between gap-1.5 sm:gap-2 pointer-events-none">
+                        {legendSlot ? (
+                            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 px-2.5 py-1 rounded-md bg-[#1E293B]/95 text-slate-100 border border-slate-500/75 text-[11px] font-sans font-medium shadow-md max-w-full pointer-events-auto">
+                                {legendSlot}
+                            </div>
+                        ) : (
+                            <span aria-hidden="true" />
+                        )}
+                        <TacticalMapStatusBar
+                            viewer={activeViewer}
+                            statusSlot={statusSlot}
+                            hidden={false}
+                            inline
+                        />
                     </div>
                 )}
-                <TacticalMapStatusBar
-                    viewer={activeViewer}
-                    statusSlot={statusSlot}
-                    hidden={Boolean(hideBottomHud || inspector)}
-                />
                 {inspector}
                 {overlay}
             </div>
@@ -320,7 +327,7 @@ export function TacticalMapContainer({
                 className={cn(
                     "w-full flex-1 flex flex-col min-h-0 overflow-hidden",
                     isFullscreen
-                        ? "fixed inset-0 z-50 h-screen w-screen bg-slate-900"
+                        ? "fixed inset-0 z-50 h-screen w-screen bg-[var(--color-tactical-bg)]"
                         : cn("h-full", className)
                 )}
             >

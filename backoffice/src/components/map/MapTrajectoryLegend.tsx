@@ -59,7 +59,7 @@ const LEGEND_SPECS: Record<TrajectoryLegendItem, LegendVisualSpec> = {
         strokeWidth: 2,
         strokeDasharray: "2 3",
         strokeOpacity: 0.65,
-        textClassName: "text-slate-400",
+        textClassName: "text-slate-300",
     },
     forecast: {
         namespace: "foresight",
@@ -103,7 +103,12 @@ export function MapTrajectoryLegend({ items, className }: MapTrajectoryLegendPro
     const tForesight = useTranslations("foresight");
 
     return (
-        <div className={cn("inline-flex flex-wrap items-center gap-x-3 gap-y-1", className)}>
+        <div
+            className={cn(
+                "inline-flex items-center gap-x-2.5 sm:gap-x-3 whitespace-nowrap",
+                className
+            )}
+        >
             {items.map((item) => {
                 const spec = LEGEND_SPECS[item];
                 const label =

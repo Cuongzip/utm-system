@@ -2,16 +2,18 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Check, ChevronLeft, ChevronRight, ChevronUp, Loader2 } from "lucide-react";
-import { ChamferCard, StatusBadge } from "@/components/ui";
+import { ChamferCard } from "@/components/ui";
 import { useLiveAlerts } from "@/hooks";
+import { translateStatusLabel, type AppLocale } from "@/i18n";
 import { cn } from "@/lib";
 import { formatRelativeTime } from "@/utils";
 import { getAlertSeverityStatus, getAlertSeverityTier, IS_COCKPIT_PATH_RE } from "./alertUtils";
 
 export function TopAlertBanner() {
     const t = useTranslations("alerts");
+    const locale = useLocale() as AppLocale;
     const pathname = usePathname();
     const {
         activeAlert,
@@ -35,6 +37,19 @@ export function TopAlertBanner() {
     const severityStatus = getAlertSeverityStatus(activeAlert.severity, activeAlert.status);
     const severityTier = getAlertSeverityTier(activeAlert);
     const isAcknowledging = acknowledgingId === activeAlert.id;
+    const severityLabel =
+        translateStatusLabel(severityStatus, locale) ??
+        severityStatus.replace(/_/g, " ").toUpperCase();
+
+    const severityColors =
+        severityTier === "critical"
+            ? { dot: "bg-[#F87171]", text: "text-[#FCA5A5]" }
+            : severityTier === "warning"
+              ? { dot: "bg-[#FBBF24]", text: "text-[#FDE68A]" }
+              : { dot: "bg-[#CBD5E1]", text: "text-[#E2E8F0]" };
+
+    const controlBg = isCockpit ? "[--chamfer-bg:#0B1220]" : "[--chamfer-bg:#334155]";
+    const controlHoverBg = "hover:[--chamfer-bg:#1E293B]";
 
     const actionLabelMap: Record<string, string> = {
         "View Flight": t("viewFlight"),
@@ -48,8 +63,9 @@ export function TopAlertBanner() {
     return (
         <div
             className={cn(
-                "pointer-events-none absolute inset-x-0 z-40 flex justify-center px-3 sm:px-6",
-                isCockpit ? "top-14" : "top-3"
+                isCockpit
+                    ? "pointer-events-none absolute inset-x-0 top-14 z-40 flex justify-center px-3 sm:px-6"
+                    : "relative z-30 shrink-0 px-4 sm:px-6 lg:px-8 pt-3 bg-[var(--color-surface-base)]"
             )}
         >
             <div
@@ -64,41 +80,63 @@ export function TopAlertBanner() {
                         setOverlayInteracting(false);
                     }
                 }}
-                className="pointer-events-auto w-fit max-w-full sm:max-w-[min(56rem,100%)] select-none drop-shadow-[0_10px_24px_rgba(15,23,42,0.28)]"
+                className={cn(
+                    "select-none",
+                    isCockpit
+                        ? "pointer-events-auto w-fit max-w-full sm:max-w-[min(56rem,100%)] drop-shadow-[0_10px_24px_rgba(15,23,42,0.28)]"
+                        : "w-full"
+                )}
             >
                 <ChamferCard
                     size="sm"
-                    className="bg-slate-600/80"
-                    innerClassName="bg-slate-800/95 backdrop-blur-md text-slate-100 flex-row flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 sm:gap-3 px-3.5 sm:px-4 py-2"
+                    className={isCockpit ? "bg-slate-600/90" : "bg-[#475569]"}
+                    innerClassName={cn(
+                        "text-white flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 px-3.5 sm:px-4 py-2.5 sm:py-2",
+                        isCockpit ? "bg-[#0B1220]" : "bg-[var(--color-accent)]"
+                    )}
                 >
-                    <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
-                        <StatusBadge
-                            status={severityStatus}
-                            tone="dark"
-                            dotShape="circle"
-                            className="shrink-0 text-white tracking-wider"
-                        />
+                    <div className="flex items-start sm:items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+                        <span
+                            className={cn(
+                                "inline-flex items-center gap-1.5 text-[11px] font-sans font-bold uppercase leading-tight whitespace-nowrap tracking-wide shrink-0 mt-0.5 sm:mt-0",
+                                severityColors.text
+                            )}
+                        >
+                            <span
+                                aria-hidden="true"
+                                className={cn(
+                                    "w-2 h-2 rounded-full shrink-0 inline-block",
+                                    severityColors.dot
+                                )}
+                            />
+                            <span>{severityLabel}</span>
+                        </span>
 
                         <span
-                            className="text-xs sm:text-[13px] font-semibold text-white truncate max-w-[16rem] sm:max-w-[24rem] lg:max-w-[30rem]"
+                            className="text-xs sm:text-[13px] font-sans font-semibold text-white line-clamp-2 sm:line-clamp-none sm:truncate flex-1 min-w-0"
                             title={activeAlert.message}
                         >
                             {activeAlert.message}
                         </span>
 
-                        <span className="text-xs text-slate-400 shrink-0 hidden md:inline whitespace-nowrap">
+                        <span className="text-xs font-mono text-[#CBD5E1] shrink-0 hidden md:inline whitespace-nowrap tabular-nums">
                             · {formatRelativeTime(activeAlert.timestamp)}
                         </span>
                     </div>
 
-                    <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 ml-auto">
+                    <div className="flex items-center justify-end gap-1.5 sm:gap-2 shrink-0 sm:ml-auto">
                         {totalCount > 1 && (
-                            <div className="inline-flex items-center h-7 rounded-[4px] border border-slate-600/80 bg-slate-900/40 text-[11px] font-mono text-slate-200">
+                            <div
+                                className={cn(
+                                    "inline-flex items-center h-11 sm:h-7 chamfer-border-xs [--chamfer-border:#64748B] text-[11px] font-mono text-[#E2E8F0]",
+                                    controlBg
+                                )}
+                            >
                                 <button
                                     type="button"
                                     onClick={prevAlert}
                                     aria-label={t("previousAlert")}
-                                    className="w-6 h-full inline-flex items-center justify-center hover:text-white hover:bg-slate-700/80 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+                                    className="min-w-11 sm:min-w-0 sm:w-6 h-full inline-flex items-center justify-center hover:text-white hover:bg-[#1E293B] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white"
                                 >
                                     <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
                                 </button>
@@ -109,7 +147,7 @@ export function TopAlertBanner() {
                                     aria-label={t("openAlertCenterWithCount", {
                                         count: totalCount,
                                     })}
-                                    className="px-2 h-full tabular-nums border-x border-slate-600/80 hover:bg-slate-700/80 hover:text-white transition-colors cursor-pointer leading-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+                                    className="min-w-11 sm:min-w-0 px-2 h-full tabular-nums border-x border-[#64748B]/70 hover:bg-[#1E293B] hover:text-white transition-colors cursor-pointer leading-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white"
                                 >
                                     {currentIndex + 1}/{totalCount}
                                 </button>
@@ -117,7 +155,7 @@ export function TopAlertBanner() {
                                     type="button"
                                     onClick={nextAlert}
                                     aria-label={t("nextAlert")}
-                                    className="w-6 h-full inline-flex items-center justify-center hover:text-white hover:bg-slate-700/80 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+                                    className="min-w-11 sm:min-w-0 sm:w-6 h-full inline-flex items-center justify-center hover:text-white hover:bg-[#1E293B] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white"
                                 >
                                     <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
                                 </button>
@@ -126,7 +164,11 @@ export function TopAlertBanner() {
 
                         <Link
                             href={activeAlert.actionUrl}
-                            className="h-7 px-3 rounded-[4px] border border-slate-500/80 bg-slate-900/25 hover:bg-slate-700/80 hover:border-slate-400 active:bg-slate-700 text-white font-mono font-bold uppercase tracking-wider text-[11px] inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 no-underline whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300"
+                            className={cn(
+                                "h-11 sm:h-7 px-3 chamfer-border-xs [--chamfer-border:#94A3B8] hover:[--chamfer-border:#CBD5E1] active:[--chamfer-bg:#0F172A] text-white font-sans font-semibold text-xs inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 no-underline whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white",
+                                controlBg,
+                                controlHoverBg
+                            )}
                         >
                             {localizedActionLabel}
                         </Link>
@@ -138,7 +180,11 @@ export function TopAlertBanner() {
                                 onClick={() => acknowledgeAlert(activeAlert.id)}
                                 title={t("acknowledgeAlert")}
                                 aria-label={t("acknowledgeAlert")}
-                                className="w-7 h-7 rounded-[4px] border border-slate-600/80 bg-slate-900/25 text-slate-300 hover:bg-emerald-600/25 hover:border-emerald-500/60 hover:text-emerald-200 inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+                                className={cn(
+                                    "min-w-11 h-11 sm:min-w-0 sm:w-7 sm:h-7 chamfer-border-xs [--chamfer-border:#64748B] hover:[--chamfer-border:#94A3B8] text-[#E2E8F0] hover:text-white inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white",
+                                    controlBg,
+                                    controlHoverBg
+                                )}
                             >
                                 {isAcknowledging ? (
                                     <Loader2
@@ -156,7 +202,11 @@ export function TopAlertBanner() {
                             onClick={minimizeOverlay}
                             title={t("minimizeAlert")}
                             aria-label={t("minimizeAlert")}
-                            className="w-7 h-7 rounded-[4px] border border-slate-600/80 bg-slate-900/25 text-slate-300 hover:bg-slate-700/80 hover:text-white hover:border-slate-500 inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+                            className={cn(
+                                "min-w-11 h-11 sm:min-w-0 sm:w-7 sm:h-7 chamfer-border-xs [--chamfer-border:#64748B] hover:[--chamfer-border:#94A3B8] text-[#E2E8F0] hover:text-white inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white",
+                                controlBg,
+                                controlHoverBg
+                            )}
                         >
                             <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
                         </button>

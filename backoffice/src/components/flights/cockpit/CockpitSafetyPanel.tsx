@@ -60,13 +60,13 @@ export function CockpitSafetyPanel({
     });
 
     return (
-        <div className="p-3 space-y-3 overflow-y-auto utm-scroll max-h-96 text-xs">
+        <div className="p-3 space-y-3 overflow-y-auto utm-scroll-dark max-h-96 text-xs">
             {safetyCount === 0 ? (
                 <div className="py-6 text-center space-y-1">
                     <div className="font-mono font-bold text-emerald-400">
                         {t("safetyNominalTitle")}
                     </div>
-                    <p className="text-[11px] text-slate-400">{t("safetyNominalDesc")}</p>
+                    <p className="text-[11px] text-slate-300">{t("safetyNominalDesc")}</p>
                 </div>
             ) : (
                 <>
@@ -113,7 +113,7 @@ export function CockpitSafetyPanel({
                                             </p>
                                         )}
                                         <div className="flex items-center justify-between gap-2">
-                                            <div className="flex items-center gap-2 font-mono text-[10px] text-slate-400">
+                                            <div className="flex items-center gap-2 font-mono text-[10px] text-slate-300">
                                                 {inc.responseAction &&
                                                     inc.responseAction !== RESPONSE_ACTION.NONE && (
                                                         <span className="px-1.5 py-0.5 rounded bg-slate-900 text-slate-200 border border-slate-700 font-bold">

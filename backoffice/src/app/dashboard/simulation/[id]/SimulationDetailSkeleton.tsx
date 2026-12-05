@@ -21,10 +21,10 @@ export function SimulationDetailSkeleton() {
             <KpiStrip
                 loading
                 items={[
-                    { id: "bat", label: tCards("battery"), value: "—" },
-                    { id: "spd", label: tCards("groundSpeed"), value: "—" },
-                    { id: "alt", label: tCards("altitudeHeading"), value: "—" },
-                    { id: "traj", label: tCards("trajectory"), value: "—" },
+                    { id: "bat", label: tCards("battery"), value: "--" },
+                    { id: "spd", label: tCards("groundSpeed"), value: "--" },
+                    { id: "alt", label: tCards("altitudeHeading"), value: "--" },
+                    { id: "traj", label: tCards("trajectory"), value: "--" },
                 ]}
             />
             <ChamferCard size="lg">

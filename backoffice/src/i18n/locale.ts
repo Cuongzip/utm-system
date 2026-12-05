@@ -12,6 +12,7 @@ export const DEFAULT_LOCALE: AppLocale = "en";
 const LOCALE_STORAGE_KEY = "utm_locale";
 const LOCALE_COOKIE_NAME = "NEXT_LOCALE";
 export const LOCALE_CHANGE_EVENT = "utm:locale-change";
+let isLocaleHydrated = false;
 
 export const MESSAGES = {
     en: {
@@ -43,7 +44,7 @@ function readCookieLocale(): AppLocale | null {
     return isValidLocale(val) ? val : null;
 }
 
-export function getCurrentLocale(): AppLocale {
+export function getStoredLocale(): AppLocale {
     if (typeof window === "undefined") return DEFAULT_LOCALE;
     try {
         const stored = window.localStorage.getItem(LOCALE_STORAGE_KEY);
@@ -54,8 +55,30 @@ export function getCurrentLocale(): AppLocale {
     return readCookieLocale() ?? DEFAULT_LOCALE;
 }
 
+export function getCurrentLocale(): AppLocale {
+    if (typeof window === "undefined" || !isLocaleHydrated) return DEFAULT_LOCALE;
+    return getStoredLocale();
+}
+
+export function markLocaleHydrated(): AppLocale {
+    if (typeof window === "undefined") return DEFAULT_LOCALE;
+    const wasHydrated = isLocaleHydrated;
+    isLocaleHydrated = true;
+    const stored = getStoredLocale();
+    if (!wasHydrated) {
+        try {
+            document.documentElement.lang = stored;
+        } catch {
+            // ignore DOM write issues
+        }
+        window.dispatchEvent(new Event(LOCALE_CHANGE_EVENT));
+    }
+    return stored;
+}
+
 export function setCurrentLocale(next: AppLocale): void {
     if (!isValidLocale(next) || typeof window === "undefined") return;
+    isLocaleHydrated = true;
     try {
         window.localStorage.setItem(LOCALE_STORAGE_KEY, next);
     } catch {
@@ -91,7 +114,7 @@ export function translateRoleLabel(
     rawRole?: string | null,
     locale: AppLocale = getCurrentLocale()
 ): string {
-    if (!rawRole) return locale === "vi" ? "VẬN HÀNH" : "OPERATOR";
+    if (!rawRole) return locale === "vi" ? "Vận hành" : "Operator";
     const key = rawRole.trim().toUpperCase();
     const map = MESSAGES[locale].enums.roles as Record<string, string>;
     return map[key] ?? rawRole;

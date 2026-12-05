@@ -153,109 +153,118 @@ export function ApiTesterTab() {
     };
 
     return (
-        <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start">
-            <ChamferCard size="md">
-                <div className="px-4 py-3 border-b border-slate-200">
-                    <span className="text-xs font-mono font-bold uppercase tracking-wider text-slate-800">
-                        {t("requestBuilder")}
-                    </span>
-                </div>
-                <form onSubmit={handleSend} className="p-4 flex flex-col gap-3.5">
-                    <div className="form-group">
-                        <label className="form-label" htmlFor="tester-endpoint">
-                            {t("endpointLabel")}
-                        </label>
-                        <CustomSelect
-                            id="tester-endpoint"
-                            value={endpointKey}
-                            onValueChange={handleEndpointChange}
-                            options={Object.entries(endpointPresets).map(([k, v]) => ({
-                                value: k,
-                                label: v.label,
-                            }))}
-                        />
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-stretch">
+            <ChamferCard size="md" className="h-full">
+                <div className="flex flex-col h-full">
+                    <div className="px-4 py-3 border-b border-slate-200 shrink-0">
+                        <h2 className="text-xs font-sans font-bold uppercase tracking-wide text-slate-800">
+                            {t("requestBuilder")}
+                        </h2>
                     </div>
-
-                    <FormInput
-                        id="tester-api-key"
-                        label={t("apiKeyHeaderLabel")}
-                        required
-                        type="password"
-                        autoComplete="off"
-                        value={apiKey}
-                        onChange={(e) => setApiKey(e.target.value)}
-                        placeholder={t("apiKeyPlaceholder")}
-                        className="font-mono"
-                    />
-
-                    {preset.method === "POST" && (
+                    <form onSubmit={handleSend} className="p-4 flex-1 flex flex-col gap-3.5">
                         <div className="form-group">
-                            <label className="form-label" htmlFor="tester-body">
-                                {t("jsonPayloadLabel")}
+                            <label className="form-label" htmlFor="tester-endpoint">
+                                {t("endpointLabel")}
                             </label>
-                            <textarea
-                                id="tester-body"
-                                rows={10}
-                                value={bodyText}
-                                onChange={(e) => setBodyText(e.target.value)}
-                                className="form-input font-mono text-xs leading-relaxed"
+                            <CustomSelect
+                                id="tester-endpoint"
+                                value={endpointKey}
+                                onValueChange={handleEndpointChange}
+                                options={Object.entries(endpointPresets).map(([k, v]) => ({
+                                    value: k,
+                                    label: v.label,
+                                }))}
                             />
                         </div>
-                    )}
 
-                    <div className="flex justify-end pt-1">
-                        <ChamferButton variant="dark" size="sm" type="submit" disabled={sending}>
-                            {sending ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                            ) : (
-                                <Play className="w-3.5 h-3.5" />
-                            )}
-                            <span>{sending ? t("sending") : t("sendRequest")}</span>
-                        </ChamferButton>
-                    </div>
-                </form>
+                        <FormInput
+                            id="tester-api-key"
+                            label={t("apiKeyHeaderLabel")}
+                            required
+                            type="password"
+                            autoComplete="off"
+                            value={apiKey}
+                            onChange={(e) => setApiKey(e.target.value)}
+                            placeholder={t("apiKeyPlaceholder")}
+                            className="font-mono"
+                        />
+
+                        {preset.method === "POST" && (
+                            <div className="form-group">
+                                <label className="form-label" htmlFor="tester-body">
+                                    {t("jsonPayloadLabel")}
+                                </label>
+                                <textarea
+                                    id="tester-body"
+                                    rows={10}
+                                    value={bodyText}
+                                    onChange={(e) => setBodyText(e.target.value)}
+                                    className="form-input utm-scroll font-mono text-xs leading-relaxed"
+                                />
+                            </div>
+                        )}
+
+                        <div className="mt-auto flex justify-end pt-2">
+                            <ChamferButton
+                                variant="dark"
+                                size="sm"
+                                type="submit"
+                                disabled={sending}
+                            >
+                                {sending ? (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                    <Play className="w-3.5 h-3.5" />
+                                )}
+                                <span>{sending ? t("sending") : t("sendRequest")}</span>
+                            </ChamferButton>
+                        </div>
+                    </form>
+                </div>
             </ChamferCard>
 
-            <ChamferCard size="md">
-                <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
-                    <span className="text-xs font-mono font-bold uppercase tracking-wider text-slate-800">
-                        {t("liveResponse")}
-                    </span>
-                    {response && (
-                        <div className="flex items-center gap-3">
-                            <StatusBadge
-                                status={
-                                    response.status >= 200 && response.status < 300
-                                        ? "ok"
-                                        : response.status >= 400 || response.status === 0
-                                          ? "error"
-                                          : "warning"
-                                }
-                                label={
-                                    response.status === 0
-                                        ? t("netErrorBadge")
-                                        : `HTTP ${response.status}`
-                                }
+            <ChamferCard size="md" className="h-full">
+                <div className="flex flex-col h-full">
+                    <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between shrink-0">
+                        <h2 className="text-xs font-sans font-bold uppercase tracking-wide text-slate-800">
+                            {t("liveResponse")}
+                        </h2>
+                        {response && (
+                            <div className="flex items-center gap-3">
+                                <StatusBadge
+                                    status={
+                                        response.status >= 200 && response.status < 300
+                                            ? "ok"
+                                            : response.status >= 400 || response.status === 0
+                                              ? "error"
+                                              : "warning"
+                                    }
+                                    label={
+                                        response.status === 0
+                                            ? t("netErrorBadge")
+                                            : `HTTP ${response.status}`
+                                    }
+                                />
+                                <span className="text-[11px] font-mono text-slate-500 tabular-nums">
+                                    {response.latencyMs} ms
+                                </span>
+                            </div>
+                        )}
+                    </div>
+                    <div className="p-4 flex-1 flex flex-col justify-center">
+                        {response ? (
+                            <pre className="rounded-md bg-[var(--color-tactical-bg)] text-slate-100 p-4 text-xs font-mono overflow-auto utm-scroll-dark max-h-[380px] whitespace-pre-wrap break-words">
+                                {response.body}
+                            </pre>
+                        ) : (
+                            <EmptyState
+                                compact
+                                icon={Terminal}
+                                title={t("readyTitle")}
+                                description={t("readyDesc")}
                             />
-                            <span className="text-[11px] font-mono text-slate-500 tabular-nums">
-                                {response.latencyMs} ms
-                            </span>
-                        </div>
-                    )}
-                </div>
-                <div className="p-4">
-                    {response ? (
-                        <pre className="rounded-md bg-slate-900 text-slate-100 p-4 text-xs font-mono overflow-auto max-h-[380px] whitespace-pre-wrap break-words">
-                            {response.body}
-                        </pre>
-                    ) : (
-                        <EmptyState
-                            compact
-                            icon={Terminal}
-                            title={t("readyTitle")}
-                            description={t("readyDesc")}
-                        />
-                    )}
+                        )}
+                    </div>
                 </div>
             </ChamferCard>
         </div>

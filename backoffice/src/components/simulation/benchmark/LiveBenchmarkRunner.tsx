@@ -50,6 +50,7 @@ export function LiveBenchmarkRunner() {
     const runsQuery = useQuery({
         queryKey: QUERY_KEYS.foresightBenchmarkRuns,
         queryFn: () => intelligenceService.listForesightBenchmarks(),
+        retry: false,
         refetchInterval: (query) =>
             query.state.data?.some((r) => r.status === BENCHMARK_JOB_STATUSES.RUNNING)
                 ? 2000
@@ -200,7 +201,7 @@ export function LiveBenchmarkRunner() {
             {recentRuns.length > 0 && (
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-500">
+                        <span className="text-[11px] font-sans font-bold uppercase tracking-wider text-[var(--color-text-muted)]">
                             {t("recentRunsLabel")}:
                         </span>
                         {recentRuns.slice(0, 5).map((job) => {
@@ -211,16 +212,16 @@ export function LiveBenchmarkRunner() {
                                     type="button"
                                     aria-pressed={selected}
                                     onClick={() => job.jobId && setSelectedJobId(job.jobId)}
-                                    className={`inline-flex items-center gap-2 px-2.5 py-1 rounded border text-xs font-mono cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-1 ${
+                                    className={`inline-flex items-center gap-2 px-2.5 py-1 text-xs font-mono cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)] ${
                                         selected
-                                            ? "bg-slate-900 text-white border-slate-900"
-                                            : "bg-white text-slate-700 border-slate-200 hover:border-slate-400"
+                                            ? "chamfer-xs bg-[var(--color-accent)] text-white"
+                                            : "chamfer-border-xs [--chamfer-border:#cbd5e1] hover:[--chamfer-border:#64748b] [--chamfer-bg:#ffffff] text-slate-700"
                                     }`}
                                 >
                                     <span>
                                         {t("runPillLabel", {
-                                            uav: job.config?.uavCount ?? "—",
-                                            seeds: job.config?.seeds ?? "—",
+                                            uav: job.config?.uavCount ?? "--",
+                                            seeds: job.config?.seeds ?? "--",
                                         })}
                                     </span>
                                     <StatusBadge
@@ -256,7 +257,7 @@ export function LiveBenchmarkRunner() {
                     <div className="p-4 flex flex-col gap-2.5">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="flex items-center gap-3">
-                                <span className="text-xs font-mono font-bold uppercase tracking-wider text-slate-900">
+                                <span className="text-xs font-sans font-bold uppercase tracking-wider text-slate-900">
                                     {t("progressTitle")}
                                 </span>
                                 <StatusBadge
@@ -321,6 +322,7 @@ export function LiveBenchmarkRunner() {
             ) : !activeJob ? (
                 <ChamferCard size="md" className="w-full">
                     <EmptyState
+                        as="h2"
                         icon={Activity}
                         title={t("emptyTitle")}
                         description={t("emptyDesc")}
@@ -335,7 +337,7 @@ export function LiveBenchmarkRunner() {
 
                         <ChamferCard size="lg" className="w-full">
                             <div className="p-5 flex flex-col gap-3">
-                                <span className="text-xs font-mono font-bold uppercase tracking-wider text-slate-900">
+                                <span className="text-xs font-sans font-bold uppercase tracking-wider text-slate-900">
                                     {t("tableHeading")}
                                 </span>
                                 <Table fixed={false}>

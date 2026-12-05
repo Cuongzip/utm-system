@@ -79,7 +79,7 @@ export function RootCauseInvestigationCard({ incident }: RootCauseInvestigationC
                         value={notes}
                         onChange={(e) => setNotes(e.target.value)}
                         placeholder={t("detail.notesPlaceholder")}
-                        className="form-input resize-none"
+                        className="form-input utm-scroll resize-none"
                     />
                 </div>
 
@@ -93,7 +93,7 @@ export function RootCauseInvestigationCard({ incident }: RootCauseInvestigationC
                         value={lessonsLearned}
                         onChange={(e) => setLessonsLearned(e.target.value)}
                         placeholder={t("detail.lessonsPlaceholder")}
-                        className="form-input resize-none"
+                        className="form-input utm-scroll resize-none"
                     />
                 </div>
 

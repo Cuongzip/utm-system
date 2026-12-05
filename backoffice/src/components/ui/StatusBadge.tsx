@@ -87,57 +87,57 @@ const DOT_COLOR_MAP: Record<string, string> = {
     geofence_breach: "bg-red-600",
     revoked: "bg-red-600",
 
-    warning: "bg-amber-500",
-    amber: "bg-amber-500",
-    yellow: "bg-amber-500",
-    caution: "bg-amber-500",
-    go_with_conditions: "bg-amber-500",
-    approve_with_conditions: "bg-amber-500",
-    mvfr: "bg-amber-500",
-    moderate: "bg-amber-500",
-    suspended: "bg-amber-500",
-    contingent: "bg-amber-500",
-    restricted: "bg-amber-500",
-    high: "bg-amber-500",
-    medium: "bg-amber-500",
-    paused: "bg-amber-500",
-    elevated: "bg-amber-500",
-    marginal: "bg-amber-500",
-    notified: "bg-amber-500",
-    resolving: "bg-amber-500",
-    pending_confirmation: "bg-amber-500 animate-pulse",
+    warning: "bg-amber-600",
+    amber: "bg-amber-600",
+    yellow: "bg-amber-600",
+    caution: "bg-amber-600",
+    go_with_conditions: "bg-amber-600",
+    approve_with_conditions: "bg-amber-600",
+    mvfr: "bg-amber-600",
+    moderate: "bg-amber-600",
+    suspended: "bg-amber-600",
+    contingent: "bg-amber-600",
+    restricted: "bg-amber-600",
+    high: "bg-amber-600",
+    medium: "bg-amber-600",
+    paused: "bg-amber-600",
+    elevated: "bg-amber-600",
+    marginal: "bg-amber-600",
+    notified: "bg-amber-600",
+    resolving: "bg-amber-600",
+    pending_confirmation: "bg-amber-600",
 
-    connecting: "bg-amber-500",
-    charging: "bg-indigo-500",
-    maintenance: "bg-amber-500",
-    syncing: "bg-amber-500",
+    connecting: "bg-amber-600",
+    charging: "bg-indigo-600",
+    maintenance: "bg-amber-600",
+    syncing: "bg-amber-600",
 
-    in_flight: "bg-sky-600 animate-pulse",
-    "in flight": "bg-sky-600 animate-pulse",
-    airborne: "bg-sky-600 animate-pulse",
-    executing: "bg-emerald-600 animate-pulse",
-    in_progress: "bg-emerald-600 animate-pulse",
+    in_flight: "bg-[#334155]",
+    "in flight": "bg-[#334155]",
+    airborne: "bg-[#334155]",
+    executing: "bg-emerald-700",
+    in_progress: "bg-emerald-700",
 
-    scheduled: "bg-slate-500",
-    planned: "bg-slate-500",
-    pending: "bg-slate-400",
-    standby: "bg-slate-500",
-    authorized: "bg-sky-600",
-    ready: "bg-sky-600",
-    corridor_transit: "bg-slate-500",
-    acknowledged: "bg-slate-500",
+    scheduled: "bg-slate-600",
+    planned: "bg-slate-600",
+    pending: "bg-slate-500",
+    standby: "bg-slate-600",
+    authorized: "bg-[#334155]",
+    ready: "bg-[#334155]",
+    corridor_transit: "bg-slate-600",
+    acknowledged: "bg-slate-600",
     hub_corridor: "bg-slate-600",
 
-    offline: "bg-slate-400",
-    inactive: "bg-slate-400",
-    idle: "bg-slate-400",
-    draft: "bg-slate-400",
-    stopped: "bg-slate-400",
-    dismissed: "bg-slate-400",
-    rejected: "bg-slate-400",
-    retired: "bg-slate-400",
-    low: "bg-slate-400",
-    info: "bg-slate-400",
+    offline: "bg-slate-500",
+    inactive: "bg-slate-500",
+    idle: "bg-slate-500",
+    draft: "bg-slate-500",
+    stopped: "bg-slate-500",
+    dismissed: "bg-slate-500",
+    rejected: "bg-slate-500",
+    retired: "bg-slate-500",
+    low: "bg-slate-500",
+    info: "bg-slate-500",
 };
 
 export function StatusBadge({
@@ -158,18 +158,19 @@ export function StatusBadge({
 
     const dotShapeClass =
         dotShape === "diamond" ? "rounded-[1px] rotate-45" : "rounded-full rotate-0";
-    const dotColorClass = DOT_COLOR_MAP[normalized] || "bg-slate-400";
+    const dotColorClass = DOT_COLOR_MAP[normalized] || "bg-slate-500";
 
     return (
         <span
             className={cn(
-                "relative inline-flex items-center gap-1.5 p-0 text-[11px] font-bold font-mono uppercase leading-tight whitespace-nowrap tracking-wider bg-transparent border-none",
+                "relative inline-flex items-center gap-1.5 p-0 text-[11px] font-bold font-sans uppercase leading-tight whitespace-nowrap tracking-wide bg-transparent border-none",
                 tone === "dark" ? "text-slate-100" : "text-[var(--color-text-primary)]",
                 className
             )}
         >
             {showDot && (
                 <span
+                    aria-hidden="true"
                     className={cn(
                         "w-1.5 h-1.5 shrink-0 inline-block",
                         dotShapeClass,

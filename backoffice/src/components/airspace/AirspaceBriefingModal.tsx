@@ -50,7 +50,7 @@ export function AirspaceBriefingModal({ isOpen, onClose }: AirspaceBriefingModal
         () =>
             activeHubs.map((h) => ({
                 value: h.id,
-                label: `${h.code ? `${h.code} — ` : ""}${h.name}`,
+                label: `${h.code ? `${h.code} - ` : ""}${h.name}`,
             })),
         [activeHubs]
     );

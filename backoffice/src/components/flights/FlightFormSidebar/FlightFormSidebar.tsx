@@ -132,7 +132,7 @@ export function FlightFormSidebar({
                         className={cn(
                             "py-3 text-center border-b-2 transition-colors cursor-pointer text-xs font-bold tracking-wide flex items-center justify-center gap-1.5",
                             activeTab === "details"
-                                ? "border-[var(--color-border-dark)] text-[var(--color-text-primary)] bg-[var(--color-surface-card)]/50"
+                                ? "border-[var(--color-accent)] text-[var(--color-text-primary)] bg-[var(--color-surface-card)]/50"
                                 : "border-transparent text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)]",
                             hasDetailsErrors && "text-red-600"
                         )}
@@ -149,7 +149,7 @@ export function FlightFormSidebar({
                         className={cn(
                             "py-3 text-center border-b-2 transition-colors cursor-pointer text-xs font-bold tracking-wide flex items-center justify-center gap-1.5",
                             activeTab === "waypoints"
-                                ? "border-[var(--color-border-dark)] text-[var(--color-text-primary)] bg-[var(--color-surface-card)]/50"
+                                ? "border-[var(--color-accent)] text-[var(--color-text-primary)] bg-[var(--color-surface-card)]/50"
                                 : "border-transparent text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)]",
                             hasRouteErrors && "text-red-600"
                         )}
@@ -166,7 +166,7 @@ export function FlightFormSidebar({
                         className={cn(
                             "py-3 text-center border-b-2 transition-colors cursor-pointer text-xs font-bold tracking-wide flex items-center justify-center gap-1.5",
                             activeTab === "schedule"
-                                ? "border-[var(--color-border-dark)] text-[var(--color-text-primary)] bg-[var(--color-surface-card)]/50"
+                                ? "border-[var(--color-accent)] text-[var(--color-text-primary)] bg-[var(--color-surface-card)]/50"
                                 : "border-transparent text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)]",
                             hasScheduleErrors && "text-red-600"
                         )}
@@ -178,7 +178,7 @@ export function FlightFormSidebar({
                     </button>
                 </div>
 
-                <div className="flex-1 min-h-0 overflow-y-auto p-4 select-text">
+                <div className="flex-1 min-h-0 overflow-y-auto utm-scroll p-4 select-text">
                     {activeTab === "details" && (
                         <FlightDetailsTab
                             flightId={flightId}

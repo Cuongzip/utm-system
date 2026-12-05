@@ -78,7 +78,7 @@ export function IncidentBriefingTimelineCol({
                                 {t("detail.resolvedAt")}
                             </dt>
                             <dd className="font-semibold text-[var(--color-text-primary)] mt-0.5">
-                                {incident.resolvedAt ? formatDateTime(incident.resolvedAt) : "—"}
+                                {incident.resolvedAt ? formatDateTime(incident.resolvedAt) : "--"}
                             </dd>
                         </div>
                     </dl>
@@ -102,7 +102,7 @@ export function IncidentBriefingTimelineCol({
                     </div>
 
                     {!incident.timeline || incident.timeline.length === 0 ? (
-                        <p className="text-xs font-mono text-slate-400 py-2">
+                        <p className="text-xs font-mono text-[var(--color-text-muted)] py-2">
                             {t("detail.noTimeline")}
                         </p>
                     ) : (
@@ -114,7 +114,7 @@ export function IncidentBriefingTimelineCol({
                                 return (
                                     <div key={idx} className="flex gap-3">
                                         <div className="flex flex-col items-center pt-1">
-                                            <div className="w-2 h-2 rounded-full bg-slate-800 shrink-0" />
+                                            <div className="w-2 h-2 rounded-full bg-[var(--color-accent)] shrink-0" />
                                             {idx < (incident.timeline?.length ?? 0) - 1 && (
                                                 <div className="w-px flex-1 bg-slate-200 mt-1" />
                                             )}
@@ -128,7 +128,7 @@ export function IncidentBriefingTimelineCol({
                                                           })
                                                         : t("detail.eventFallback")}
                                                 </span>
-                                                <span className="text-[11px] font-mono text-slate-400 shrink-0 tabular-nums">
+                                                <span className="text-[11px] font-mono text-[var(--color-text-muted)] shrink-0 tabular-nums">
                                                     {formatTime(evt.timestamp)}
                                                 </span>
                                             </div>

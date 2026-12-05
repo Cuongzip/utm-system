@@ -1,7 +1,6 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { ArrowRight } from "lucide-react";
 import { CustomSelect } from "@/components/ui";
 import { useAppLocale } from "@/i18n";
 import { formatDistance } from "@/utils";
@@ -35,7 +34,7 @@ export function ExecutionLegsList({
             <label className="form-label">
                 {t("executeModal.flightLegs", { count: legs.length })}
             </label>
-            <div className="rounded-md border border-[var(--color-border-default)] bg-[var(--color-surface-subtle)] divide-y divide-[var(--color-border-default)] max-h-48 overflow-y-auto">
+            <div className="rounded-md border border-[var(--color-border-default)] bg-[var(--color-surface-subtle)] divide-y divide-[var(--color-border-default)] max-h-48 overflow-y-auto utm-scroll">
                 {legs.map((leg) => {
                     const depCode = leg.departureHubId ? hubCodeMap.get(leg.departureHubId) : null;
                     const arrCode = leg.arrivalHubId ? hubCodeMap.get(leg.arrivalHubId) : null;
@@ -61,13 +60,18 @@ export function ExecutionLegsList({
                                     className="flex items-center gap-2 min-w-0"
                                     title={fullRouteTitle}
                                 >
-                                    <span className="text-[11px] font-semibold text-slate-400 shrink-0 tabular-nums">
+                                    <span className="text-[11px] font-semibold text-[var(--color-text-muted)] shrink-0 tabular-nums">
                                         L{leg.legIndex + 1}
                                     </span>
                                     <span className="font-semibold text-slate-900 truncate">
                                         {depCode || originLabel}
                                     </span>
-                                    <ArrowRight className="w-3 h-3 text-slate-400 shrink-0" />
+                                    <span
+                                        aria-hidden="true"
+                                        className="text-[var(--color-text-muted)] shrink-0"
+                                    >
+                                        →
+                                    </span>
                                     <span className="font-semibold text-slate-900 truncate">
                                         {arrCode || destLabel}
                                     </span>

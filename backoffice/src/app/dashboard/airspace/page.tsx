@@ -3,6 +3,7 @@
 import { useState, useCallback, useMemo, useDeferredValue } from "react";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
+import type { AppLocale } from "@/i18n";
 import { Plus, RotateCw, ShieldCheck } from "lucide-react";
 import {
     ChamferButton,
@@ -27,8 +28,8 @@ export default function AirspacePage() {
     const [isBriefingOpen, setIsBriefingOpen] = useState(false);
 
     const statusOptions: SelectOption[] = useMemo(
-        () => createStatusOptions(AIRSPACE_ZONE_STATUSES),
-        // eslint-disable-next-line react-hooks/exhaustive-deps
+        () =>
+            createStatusOptions(AIRSPACE_ZONE_STATUSES, undefined, undefined, locale as AppLocale),
         [locale]
     );
 

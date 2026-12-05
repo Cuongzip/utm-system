@@ -137,26 +137,33 @@ export default function FleetPage() {
     return (
         <div className="flex-1 p-4 sm:p-6 lg:p-8 flex flex-col gap-5">
             <PageHeader title={t("title")}>
-                {configOptions.length > 0 && (
-                    <div className="w-full sm:w-52">
-                        <CustomSelect
-                            ariaLabel={t("activeModeAria")}
-                            value={activeConfig?.id ?? ""}
-                            onValueChange={(id) => {
-                                if (id && id !== activeConfig?.id) {
-                                    activateConfigMutation.mutate(id);
-                                }
-                            }}
-                            options={configOptions}
-                            placeholder={t("activeModePlaceholder")}
-                            disabled={activateConfigMutation.isPending}
-                        />
-                    </div>
-                )}
-                <ChamferButton variant="outline" size="sm" onClick={handleRefresh}>
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    <span>{tCommon("refresh")}</span>
-                </ChamferButton>
+                <div className="flex items-center gap-2 w-full sm:w-auto">
+                    {configOptions.length > 0 && (
+                        <div className="flex-1 sm:flex-none sm:w-52 min-w-0">
+                            <CustomSelect
+                                ariaLabel={t("activeModeAria")}
+                                value={activeConfig?.id ?? ""}
+                                onValueChange={(id) => {
+                                    if (id && id !== activeConfig?.id) {
+                                        activateConfigMutation.mutate(id);
+                                    }
+                                }}
+                                options={configOptions}
+                                placeholder={t("activeModePlaceholder")}
+                                disabled={activateConfigMutation.isPending}
+                            />
+                        </div>
+                    )}
+                    <ChamferButton
+                        variant="outline"
+                        size="sm"
+                        onClick={handleRefresh}
+                        className="shrink-0"
+                    >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span>{tCommon("refresh")}</span>
+                    </ChamferButton>
+                </div>
             </PageHeader>
 
             {overviewError && !overview ? (

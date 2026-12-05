@@ -54,7 +54,7 @@ export function AddDeviceModal({ isOpen, onClose, onSubmit }: AddDeviceModalProp
         return drones.map((drone) => ({
             value: drone.id,
             label: drone.registrationNumber
-                ? `${drone.registrationNumber}${drone.model ? ` — ${drone.model}` : ""}`
+                ? `${drone.registrationNumber}${drone.model ? ` (${drone.model})` : ""}`
                 : `${drone.model || t("droneFallback")} (${drone.id.substring(0, 8)})`,
             description: drone.status
                 ? (translateStatusLabel(drone.status, locale) ?? drone.status.toUpperCase())

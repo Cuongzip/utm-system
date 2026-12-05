@@ -31,10 +31,10 @@ export function BenchmarkTab() {
                     aria-selected={subView === "live"}
                     aria-controls={PANEL_ID_LIVE}
                     onClick={() => setSubView("live")}
-                    className={`inline-flex items-center gap-1.5 h-8 px-3 rounded text-xs font-mono font-bold uppercase tracking-wider cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-1 ${
+                    className={`inline-flex items-center gap-1.5 h-8 px-3 chamfer-xs text-xs font-sans font-semibold tracking-wide cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)] ${
                         subView === "live"
-                            ? "bg-slate-900 text-white"
-                            : "text-slate-600 hover:text-slate-900 hover:bg-slate-50"
+                            ? "bg-[var(--color-accent)] text-white"
+                            : "text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card)]"
                     }`}
                 >
                     <Play className="w-3.5 h-3.5" />
@@ -47,10 +47,10 @@ export function BenchmarkTab() {
                     aria-selected={subView === "reference"}
                     aria-controls={PANEL_ID_REFERENCE}
                     onClick={() => setSubView("reference")}
-                    className={`inline-flex items-center gap-1.5 h-8 px-3 rounded text-xs font-mono font-bold uppercase tracking-wider cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-1 ${
+                    className={`inline-flex items-center gap-1.5 h-8 px-3 chamfer-xs text-xs font-sans font-semibold tracking-wide cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)] ${
                         subView === "reference"
-                            ? "bg-slate-900 text-white"
-                            : "text-slate-600 hover:text-slate-900 hover:bg-slate-50"
+                            ? "bg-[var(--color-accent)] text-white"
+                            : "text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card)]"
                     }`}
                 >
                     <BarChart3 className="w-3.5 h-3.5" />

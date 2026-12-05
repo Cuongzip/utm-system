@@ -69,15 +69,15 @@ export function ActiveAlerts({ fixedHeight = true }: ActiveAlertsProps) {
             className={cn("w-full", fixedHeight && "h-[272px]")}
         >
             <div className="px-4 py-3 border-b border-[var(--color-border-subtle)] flex items-center justify-between gap-3 shrink-0">
-                <span className="text-xs font-bold text-[var(--color-text-primary)] font-mono tracking-wider uppercase truncate">
+                <h2 className="text-xs font-sans font-bold text-[var(--color-text-primary)] tracking-wide uppercase truncate">
                     {t("activeAlerts")}
-                </span>
+                </h2>
                 <StatusBadge status={headerBadge.status} label={headerBadge.label} />
             </div>
 
             <div
                 className={cn(
-                    "overflow-y-auto overscroll-contain divide-y divide-[var(--color-border-subtle)] flex-1 mr-0.5 my-0.5",
+                    "overflow-y-auto utm-scroll overscroll-contain divide-y divide-[var(--color-border-subtle)] flex-1 mr-0.5 my-0.5",
                     fixedHeight ? "max-h-[224px]" : "max-h-[300px]"
                 )}
             >
@@ -107,6 +107,7 @@ export function ActiveAlerts({ fixedHeight = true }: ActiveAlertsProps) {
                         compact
                         icon={ShieldCheck}
                         title={t("noActiveAlerts")}
+                        description={ta("noActiveAlertsDesc")}
                         className="py-8"
                     />
                 ) : (
@@ -125,14 +126,14 @@ export function ActiveAlerts({ fixedHeight = true }: ActiveAlertsProps) {
                                 key={alert.id}
                                 className={cn(
                                     "px-4 py-2.5 flex items-center justify-between gap-3",
-                                    isAcknowledged && "opacity-65"
+                                    isAcknowledged && "bg-slate-50/70"
                                 )}
                             >
                                 <div className="min-w-0 flex-1">
                                     <div className="flex items-center gap-2 min-w-0">
-                                        <h4 className="text-xs font-bold font-mono text-[var(--color-text-primary)] truncate">
+                                        <h3 className="text-xs font-bold font-sans text-[var(--color-text-primary)] truncate">
                                             {displayType}
-                                        </h4>
+                                        </h3>
                                         <StatusBadge
                                             status={alert.severity || ALERT_SEVERITY.MEDIUM}
                                         />
@@ -153,7 +154,7 @@ export function ActiveAlerts({ fixedHeight = true }: ActiveAlertsProps) {
 
                                 <div className="shrink-0">
                                     {isAcknowledged ? (
-                                        <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--color-text-muted)]">
+                                        <span className="text-[10px] font-sans font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">
                                             {t("acked")}
                                         </span>
                                     ) : (

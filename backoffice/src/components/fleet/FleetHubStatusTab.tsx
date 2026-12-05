@@ -48,6 +48,9 @@ export function FleetHubStatusTab({ hubStatuses, loading }: FleetHubStatusTabPro
                 : hubStatuses;
 
         return [...filtered].sort((a, b) => {
+            const aLowStock = (a.availableDrones ?? 0) === 0 && (a.totalDrones ?? 0) > 0 ? 0 : 1;
+            const bLowStock = (b.availableDrones ?? 0) === 0 && (b.totalDrones ?? 0) > 0 ? 0 : 1;
+            if (aLowStock !== bLowStock) return aLowStock - bLowStock;
             const diff = (b.totalDrones ?? 0) - (a.totalDrones ?? 0);
             if (diff !== 0) return diff;
             return (a.hubName || "").localeCompare(b.hubName || "");

@@ -87,12 +87,12 @@ export function AirspaceTable({
     const getZoneTypeTagClass = (zoneType?: AirspaceZoneType | null) => {
         const effective = zoneType ?? DEFAULT_AIRSPACE_ZONE_TYPE;
         if (DANGER_ZONE_TYPES.has(effective)) {
-            return "bg-red-50 border-red-200/90 text-red-700";
+            return "bg-[var(--color-status-alert-bg)] border-[var(--color-status-alert-border)] text-[var(--color-status-alert-text)]";
         }
         if (CAUTION_ZONE_TYPES.has(effective)) {
-            return "bg-amber-50 border-amber-200/90 text-amber-800";
+            return "bg-[var(--color-status-connecting-bg)] border-[var(--color-status-connecting-border)] text-[var(--color-status-connecting-text)]";
         }
-        return "bg-slate-100 border-slate-200 text-slate-700";
+        return "bg-[var(--color-surface-card)] border-[var(--color-border-default)] text-[var(--color-text-secondary)]";
     };
 
     const getActions = (zone: AirspaceZone): ActionMenuItem[] => {
@@ -117,113 +117,196 @@ export function AirspaceTable({
     return (
         <div className="flex flex-col gap-4 w-full">
             <ChamferCard size="lg" className="w-full">
-                <Table fixed={false}>
-                    <TableHeader>
-                        <TableRow>
-                            <TableHead>{t("table.code")}</TableHead>
-                            <TableHead>{t("table.zoneName")}</TableHead>
-                            <TableHead>{t("table.type")}</TableHead>
-                            <TableHead>{t("table.associatedHub")}</TableHead>
-                            <TableHead>{t("table.status")}</TableHead>
-                            <TableHead align="right">{t("table.actions")}</TableHead>
-                        </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                        {loading ? (
-                            <TableLoading colSpan={6} message={t("table.loading")} />
-                        ) : zones.length === 0 ? (
+                <div className="hidden lg:block">
+                    <Table fixed={false}>
+                        <TableHeader>
                             <TableRow>
-                                <TableCell colSpan={6} className="py-10 text-center">
-                                    <EmptyState
-                                        icon={Shield}
-                                        title={
-                                            hasFilters
-                                                ? t("table.emptyFilteredTitle")
-                                                : t("table.emptyTitle")
-                                        }
-                                        description={
-                                            hasFilters
-                                                ? t("table.emptyFilteredDesc")
-                                                : t("table.emptyDesc")
-                                        }
-                                        action={
-                                            hasFilters && onClearFilters ? (
-                                                <ChamferButton
-                                                    variant="outline"
-                                                    size="sm"
-                                                    onClick={onClearFilters}
-                                                >
-                                                    {t("table.clearFilters")}
-                                                </ChamferButton>
-                                            ) : undefined
-                                        }
-                                    />
-                                </TableCell>
+                                <TableHead>{t("table.code")}</TableHead>
+                                <TableHead>{t("table.zoneName")}</TableHead>
+                                <TableHead>{t("table.type")}</TableHead>
+                                <TableHead>{t("table.associatedHub")}</TableHead>
+                                <TableHead>{t("table.status")}</TableHead>
+                                <TableHead align="right">{t("table.actions")}</TableHead>
                             </TableRow>
-                        ) : (
-                            paginatedItems.map((zone) => {
-                                const isSelected = selectedZoneId === zone.id;
+                        </TableHeader>
+                        <TableBody>
+                            {loading ? (
+                                <TableLoading colSpan={6} message={t("table.loading")} />
+                            ) : zones.length === 0 ? (
+                                <TableRow>
+                                    <TableCell colSpan={6} className="py-10 text-center">
+                                        <EmptyState
+                                            icon={Shield}
+                                            title={
+                                                hasFilters
+                                                    ? t("table.emptyFilteredTitle")
+                                                    : t("table.emptyTitle")
+                                            }
+                                            description={
+                                                hasFilters
+                                                    ? t("table.emptyFilteredDesc")
+                                                    : t("table.emptyDesc")
+                                            }
+                                            action={
+                                                hasFilters && onClearFilters ? (
+                                                    <ChamferButton
+                                                        variant="outline"
+                                                        size="sm"
+                                                        onClick={onClearFilters}
+                                                    >
+                                                        {t("table.clearFilters")}
+                                                    </ChamferButton>
+                                                ) : undefined
+                                            }
+                                        />
+                                    </TableCell>
+                                </TableRow>
+                            ) : (
+                                paginatedItems.map((zone) => {
+                                    const isSelected = selectedZoneId === zone.id;
+                                    const hubName = formatHubName(null, zone.hubId, hubMap);
+                                    const zoneName = zone.name || t("table.unnamedSector");
+
+                                    return (
+                                        <TableRow
+                                            key={zone.id}
+                                            selected={isSelected}
+                                            onClick={() => onSelectZone(zone)}
+                                        >
+                                            <TableCell
+                                                mono
+                                                bold
+                                                darkText
+                                                truncate
+                                                className="min-w-[140px] max-w-[205px]"
+                                            >
+                                                <button
+                                                    type="button"
+                                                    onClick={(e) => {
+                                                        e.stopPropagation();
+                                                        onSelectZone(zone);
+                                                    }}
+                                                    className="font-mono font-bold text-[var(--color-accent-hover)] hover:underline text-left truncate max-w-full block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] rounded"
+                                                >
+                                                    {formatNullable(zone.code)}
+                                                </button>
+                                            </TableCell>
+                                            <TableCell
+                                                truncate
+                                                bold
+                                                className="max-w-[340px]"
+                                                tooltip={zoneName}
+                                            >
+                                                <span className="font-semibold text-[var(--color-text-primary)]">
+                                                    {zoneName}
+                                                </span>
+                                            </TableCell>
+                                            <TableCell>
+                                                <span
+                                                    className={`inline-flex items-center px-2 py-0.5 rounded border font-mono text-[10px] font-bold uppercase tracking-wider whitespace-nowrap ${getZoneTypeTagClass(zone.zoneType)}`}
+                                                >
+                                                    {resolveZoneTypeLabel(zone.zoneType)}
+                                                </span>
+                                            </TableCell>
+                                            <TableCell
+                                                truncate
+                                                muted
+                                                className="max-w-[240px]"
+                                                tooltip={hubName}
+                                            >
+                                                {hubName}
+                                            </TableCell>
+                                            <TableCell>
+                                                <StatusBadge
+                                                    status={
+                                                        zone.status ?? DEFAULT_AIRSPACE_ZONE_STATUS
+                                                    }
+                                                    showDot={true}
+                                                />
+                                            </TableCell>
+                                            <TableCell
+                                                align="right"
+                                                onClick={(e) => e.stopPropagation()}
+                                            >
+                                                <ActionMenu items={getActions(zone)} />
+                                            </TableCell>
+                                        </TableRow>
+                                    );
+                                })
+                            )}
+                        </TableBody>
+                    </Table>
+                </div>
+
+                <div className="lg:hidden">
+                    {loading ? (
+                        <div className="p-4 text-xs text-[var(--color-text-muted)]">
+                            {t("table.loading")}
+                        </div>
+                    ) : zones.length === 0 ? (
+                        <div className="p-4">
+                            <EmptyState
+                                icon={Shield}
+                                title={
+                                    hasFilters
+                                        ? t("table.emptyFilteredTitle")
+                                        : t("table.emptyTitle")
+                                }
+                                description={
+                                    hasFilters ? t("table.emptyFilteredDesc") : t("table.emptyDesc")
+                                }
+                            />
+                        </div>
+                    ) : (
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-px bg-[var(--color-border-subtle)]">
+                            {paginatedItems.map((zone) => {
                                 const hubName = formatHubName(null, zone.hubId, hubMap);
                                 const zoneName = zone.name || t("table.unnamedSector");
-
                                 return (
-                                    <TableRow
+                                    <div
                                         key={zone.id}
-                                        selected={isSelected}
-                                        onClick={() => onSelectZone(zone)}
+                                        className="px-4 py-3 flex items-start justify-between gap-3 bg-white hover:bg-[var(--color-surface-base)] transition-colors"
                                     >
-                                        <TableCell
-                                            mono
-                                            bold
-                                            darkText
-                                            truncate
-                                            className="max-w-[130px]"
+                                        <button
+                                            type="button"
+                                            onClick={() => onSelectZone(zone)}
+                                            className="min-w-0 flex-1 min-h-11 py-1 text-left space-y-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] rounded group"
                                         >
-                                            {formatNullable(zone.code)}
-                                        </TableCell>
-                                        <TableCell
-                                            truncate
-                                            bold
-                                            className="max-w-[260px]"
-                                            tooltip={zoneName}
-                                        >
-                                            <span className="font-semibold text-slate-900">
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                <span className="font-mono text-sm font-bold text-[var(--color-accent-hover)] group-hover:underline">
+                                                    {formatNullable(zone.code)}
+                                                </span>
+                                                <StatusBadge
+                                                    status={
+                                                        zone.status ?? DEFAULT_AIRSPACE_ZONE_STATUS
+                                                    }
+                                                    showDot={true}
+                                                />
+                                            </div>
+                                            <div className="text-xs font-semibold text-[var(--color-text-primary)] truncate">
                                                 {zoneName}
-                                            </span>
-                                        </TableCell>
-                                        <TableCell>
-                                            <span
-                                                className={`inline-flex items-center px-2 py-0.5 rounded border font-mono text-[10px] font-bold uppercase tracking-wider whitespace-nowrap ${getZoneTypeTagClass(zone.zoneType)}`}
-                                            >
-                                                {resolveZoneTypeLabel(zone.zoneType)}
-                                            </span>
-                                        </TableCell>
-                                        <TableCell
-                                            truncate
-                                            muted
-                                            className="max-w-[180px]"
-                                            tooltip={hubName}
-                                        >
-                                            {hubName}
-                                        </TableCell>
-                                        <TableCell>
-                                            <StatusBadge
-                                                status={zone.status ?? DEFAULT_AIRSPACE_ZONE_STATUS}
-                                                showDot={true}
-                                            />
-                                        </TableCell>
-                                        <TableCell
-                                            align="right"
-                                            onClick={(e) => e.stopPropagation()}
-                                        >
+                                            </div>
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                <span
+                                                    className={`inline-flex items-center px-2 py-0.5 rounded border font-mono text-[10px] font-bold uppercase tracking-wider ${getZoneTypeTagClass(zone.zoneType)}`}
+                                                >
+                                                    {resolveZoneTypeLabel(zone.zoneType)}
+                                                </span>
+                                                <span className="text-[11px] font-mono text-[var(--color-text-muted)] truncate">
+                                                    {hubName}
+                                                </span>
+                                            </div>
+                                        </button>
+                                        <div className="shrink-0">
                                             <ActionMenu items={getActions(zone)} />
-                                        </TableCell>
-                                    </TableRow>
+                                        </div>
+                                    </div>
                                 );
-                            })
-                        )}
-                    </TableBody>
-                </Table>
+                            })}
+                        </div>
+                    )}
+                </div>
+
                 <Pagination
                     currentPage={currentPage}
                     totalPages={totalPages}

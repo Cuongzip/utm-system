@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { useTranslations } from "next-intl";
-import { ArrowRight, Check, Play, XCircle, CheckCircle2 } from "lucide-react";
+import { Check, Play, XCircle, CheckCircle2 } from "lucide-react";
 import { ChamferCard, ChamferButton, StatusBadge, Skeleton } from "@/components/ui";
 import { REBALANCING_STATUS, type RebalancingTask } from "@/types";
 import { formatDateTime, compareCreatedDesc } from "@/utils";
@@ -52,7 +52,7 @@ export function RebalancingQueueCard({
     return (
         <ChamferCard size="md">
             <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2">
-                <span className="text-xs font-mono font-bold uppercase tracking-wider text-slate-700">
+                <span className="text-xs font-sans font-bold uppercase tracking-wide text-slate-700">
                     {t("activeQueueTitle")}
                 </span>
                 <span className="text-[11px] font-mono text-slate-500">
@@ -97,7 +97,12 @@ export function RebalancingQueueCard({
                                         <span className="truncate">
                                             {resolveHubLabel(task.sourceHubId)}
                                         </span>
-                                        <ArrowRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                        <span
+                                            aria-hidden="true"
+                                            className="text-[var(--color-text-muted)] shrink-0"
+                                        >
+                                            →
+                                        </span>
                                         <span className="truncate">
                                             {resolveHubLabel(task.targetHubId)}
                                         </span>

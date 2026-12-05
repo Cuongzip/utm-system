@@ -141,7 +141,7 @@ export function AltitudeProfile<T extends BaseAltitudeWaypoint = BaseAltitudeWay
                 className={cn(
                     "px-4 py-3 flex items-center justify-between text-xs select-none font-mono shrink-0 w-full",
                     isDark
-                        ? "bg-slate-900/95 text-slate-400"
+                        ? "bg-[#0B1220]/95 text-slate-300"
                         : "bg-[var(--color-surface-panel)] border-t border-[var(--color-border-subtle)] text-[var(--color-text-muted)]"
                 )}
             >
@@ -166,7 +166,7 @@ export function AltitudeProfile<T extends BaseAltitudeWaypoint = BaseAltitudeWay
             className={cn(
                 "px-3.5 py-2 select-none relative shrink-0 w-full",
                 isDark
-                    ? "bg-slate-900/95 text-slate-200"
+                    ? "bg-[#0B1220]/95 text-slate-200"
                     : "bg-[var(--color-surface-panel)] border-t border-[var(--color-border-subtle)] text-[var(--color-text-secondary)]"
             )}
         >

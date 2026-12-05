@@ -40,15 +40,15 @@ export function MapInspector({
                 : "grid-cols-1";
 
     return (
-        <div className="absolute bottom-3 left-3 right-3 z-30 chamfer-sm p-[1px] bg-slate-700/80 shadow-xl">
-            <div className="chamfer-sm bg-slate-900/92 backdrop-blur-md text-slate-100 flex flex-col">
+        <div className="absolute bottom-3 left-3 right-3 z-30 chamfer-sm p-[1px] bg-slate-500/80 shadow-xl">
+            <div className="chamfer-sm bg-[#1E293B]/96 text-slate-100 flex flex-col">
                 {(code || title || badge || actions) && (
                     <div className="px-3.5 py-2.5 flex items-start justify-between gap-3">
                         <div className="flex flex-col gap-1 min-w-0 flex-1">
                             {(code || badge) && (
                                 <div className="flex items-center gap-2 flex-wrap">
                                     {code && (
-                                        <span className="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 font-mono text-[11px] font-semibold text-white tracking-wide leading-none">
+                                        <span className="px-1.5 py-0.5 rounded bg-[#334155] border border-slate-500/80 font-mono text-[11px] font-semibold text-white tracking-wide leading-none">
                                             {code}
                                         </span>
                                     )}
@@ -68,7 +68,7 @@ export function MapInspector({
                                 <button
                                     type="button"
                                     onClick={onClose}
-                                    className="w-7 h-7 rounded flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 transition-colors cursor-pointer shrink-0"
+                                    className="min-h-11 min-w-11 lg:min-h-0 lg:min-w-0 lg:w-7 lg:h-7 rounded flex items-center justify-center text-slate-300 hover:text-white hover:bg-[#334155] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300 transition-colors shrink-0"
                                     aria-label={t("closeInspector")}
                                 >
                                     <X className="w-4 h-4" aria-hidden="true" />
@@ -79,21 +79,21 @@ export function MapInspector({
                 )}
 
                 {metaItems.length > 0 && (
-                    <div className="border-t border-slate-800 px-3.5 py-2.5">
-                        <div className={cn("grid divide-x divide-slate-800/90", gridClass)}>
+                    <div className="border-t border-slate-700/80 px-3.5 py-2.5">
+                        <div className={cn("grid divide-x divide-slate-700/80", gridClass)}>
                             {metaItems.map((item, idx) => (
                                 <div
                                     key={idx}
                                     className="px-3 first:pl-0 last:pr-0 flex flex-col gap-0.5 min-w-0"
                                 >
-                                    <span className="text-[10px] font-mono uppercase tracking-wider text-slate-400 leading-tight truncate">
+                                    <span className="text-[10px] font-sans uppercase tracking-wider text-slate-300 leading-tight truncate">
                                         {item.label}
                                     </span>
                                     <span className="text-xs font-mono font-semibold text-white tabular-nums truncate">
                                         {item.value}
                                     </span>
                                     {item.subValue && (
-                                        <span className="text-[11px] font-mono text-slate-400 tabular-nums truncate">
+                                        <span className="text-[11px] font-mono text-slate-300 tabular-nums truncate">
                                             {item.subValue}
                                         </span>
                                     )}

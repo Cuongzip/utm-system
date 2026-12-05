@@ -531,27 +531,27 @@ export function DashboardTacticalMap({
             onEntityClick={handleEntityClick}
             header={
                 <div className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--color-border-subtle)] bg-[var(--color-surface-panel)] z-10">
-                    <span className="text-xs font-bold font-mono tracking-wider text-[var(--color-text-primary)] uppercase">
+                    <h2 className="text-xs font-sans font-bold tracking-wide text-[var(--color-text-primary)] uppercase">
                         {t("tacticalMapTitle")}
-                    </span>
+                    </h2>
 
-                    <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="flex items-center gap-1.5 overflow-x-auto max-w-full flex-nowrap utm-scroll pb-0.5">
                         <button
                             type="button"
                             aria-pressed={filterTraffic}
                             onClick={() => setFilterTraffic((prev) => !prev)}
                             className={cn(
-                                "inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-mono font-semibold transition-all cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400",
+                                "inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-sans font-semibold transition-colors shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]",
                                 filterTraffic
-                                    ? "bg-slate-800 text-white shadow-2xs"
-                                    : "border border-[var(--color-border-default)] bg-[var(--color-surface-card)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-base)]"
+                                    ? "chamfer-xs bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] text-white"
+                                    : "chamfer-border-xs [--chamfer-bg:#ffffff] hover:[--chamfer-bg:var(--color-surface-card)] hover:[--chamfer-border:var(--color-border-dark)] text-[var(--color-text-secondary)]"
                             )}
                         >
                             <span
                                 aria-hidden="true"
                                 className={cn(
-                                    "w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0",
-                                    !filterTraffic && "opacity-45"
+                                    "w-2 h-2 rounded-full shrink-0",
+                                    filterTraffic ? "bg-emerald-300" : "bg-[#047857]"
                                 )}
                             />
                             <span>{t("liveTrafficCount", { count: activeFlights.length })}</span>
@@ -561,17 +561,17 @@ export function DashboardTacticalMap({
                             aria-pressed={filterAirspace}
                             onClick={() => setFilterAirspace((prev) => !prev)}
                             className={cn(
-                                "inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-mono font-semibold transition-all cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400",
+                                "inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-sans font-semibold transition-colors shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]",
                                 filterAirspace
-                                    ? "bg-slate-800 text-white shadow-2xs"
-                                    : "border border-[var(--color-border-default)] bg-[var(--color-surface-card)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-base)]"
+                                    ? "chamfer-xs bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] text-white"
+                                    : "chamfer-border-xs [--chamfer-bg:#ffffff] hover:[--chamfer-bg:var(--color-surface-card)] hover:[--chamfer-border:var(--color-border-dark)] text-[var(--color-text-secondary)]"
                             )}
                         >
                             <span
                                 aria-hidden="true"
                                 className={cn(
-                                    "w-1.5 h-1.5 rounded-full bg-rose-400 shrink-0",
-                                    !filterAirspace && "opacity-45"
+                                    "w-2 h-2 rounded-full shrink-0",
+                                    filterAirspace ? "bg-rose-300" : "bg-[#B91C1C]"
                                 )}
                             />
                             <span>{tc("layerAirspace")}</span>
@@ -581,17 +581,17 @@ export function DashboardTacticalMap({
                             aria-pressed={filterHubs}
                             onClick={() => setFilterHubs((prev) => !prev)}
                             className={cn(
-                                "inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-mono font-semibold transition-all cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400",
+                                "inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-sans font-semibold transition-colors shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]",
                                 filterHubs
-                                    ? "bg-slate-800 text-white shadow-2xs"
-                                    : "border border-[var(--color-border-default)] bg-[var(--color-surface-card)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-base)]"
+                                    ? "chamfer-xs bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] text-white"
+                                    : "chamfer-border-xs [--chamfer-bg:#ffffff] hover:[--chamfer-bg:var(--color-surface-card)] hover:[--chamfer-border:var(--color-border-dark)] text-[var(--color-text-secondary)]"
                             )}
                         >
                             <span
                                 aria-hidden="true"
                                 className={cn(
-                                    "w-1.5 h-1.5 rounded-full bg-cyan-400 shrink-0",
-                                    !filterHubs && "opacity-45"
+                                    "w-2 h-2 rounded-full shrink-0",
+                                    filterHubs ? "bg-sky-300" : "bg-[var(--color-accent)]"
                                 )}
                             />
                             <span>{tc("layerHubs")}</span>
@@ -601,17 +601,17 @@ export function DashboardTacticalMap({
                             aria-pressed={filterAdsb}
                             onClick={() => setFilterAdsb((prev) => !prev)}
                             className={cn(
-                                "inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-mono font-semibold transition-all cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400",
+                                "inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-sans font-semibold transition-colors shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]",
                                 filterAdsb
-                                    ? "bg-slate-800 text-white shadow-2xs"
-                                    : "border border-[var(--color-border-default)] bg-[var(--color-surface-card)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-base)]"
+                                    ? "chamfer-xs bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] text-white"
+                                    : "chamfer-border-xs [--chamfer-bg:#ffffff] hover:[--chamfer-bg:var(--color-surface-card)] hover:[--chamfer-border:var(--color-border-dark)] text-[var(--color-text-secondary)]"
                             )}
                         >
                             <span
                                 aria-hidden="true"
                                 className={cn(
-                                    "w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0",
-                                    !filterAdsb && "opacity-45"
+                                    "w-2 h-2 rounded-full shrink-0",
+                                    filterAdsb ? "bg-amber-300" : "bg-[#B45309]"
                                 )}
                             />
                             <span>
@@ -626,17 +626,17 @@ export function DashboardTacticalMap({
                             aria-pressed={foresightOpen}
                             onClick={handleToggleForesight}
                             className={cn(
-                                "inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-mono font-semibold transition-all cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400",
+                                "inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-sans font-semibold transition-colors shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]",
                                 foresightOpen
-                                    ? "bg-slate-800 text-white shadow-2xs"
-                                    : "border border-[var(--color-border-default)] bg-[var(--color-surface-card)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-base)]"
+                                    ? "chamfer-xs bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] text-white"
+                                    : "chamfer-border-xs [--chamfer-bg:#ffffff] hover:[--chamfer-bg:var(--color-surface-card)] hover:[--chamfer-border:var(--color-border-dark)] text-[var(--color-text-secondary)]"
                             )}
                         >
                             <span
                                 aria-hidden="true"
                                 className={cn(
-                                    "w-1.5 h-1.5 rounded-full bg-sky-400 shrink-0",
-                                    !foresightOpen && "opacity-45"
+                                    "w-2 h-2 rounded-full shrink-0",
+                                    foresightOpen ? "bg-sky-200" : "bg-[var(--color-accent)]"
                                 )}
                             />
                             <span>{t("foresightBtn")}</span>
@@ -650,10 +650,12 @@ export function DashboardTacticalMap({
                         <button
                             type="button"
                             onClick={handleReset}
-                            className="h-8 px-2.5 inline-flex items-center gap-1.5 rounded-md bg-slate-950/88 border border-slate-700/80 backdrop-blur-md shadow-sm text-[11px] font-mono font-semibold text-slate-200 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70"
+                            aria-label={t("resetMap")}
+                            title={t("resetMap")}
+                            className="min-h-11 min-w-11 sm:min-w-0 lg:min-h-0 lg:h-8 px-2.5 inline-flex items-center justify-center gap-1.5 rounded-md bg-[#1E293B]/95 border border-slate-500/75 shadow-sm text-[11px] font-mono font-semibold text-slate-200 hover:text-white hover:bg-[#334155] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300"
                         >
                             <RotateCcw className="w-3.5 h-3.5 text-slate-300" aria-hidden="true" />
-                            <span>{t("resetMap")}</span>
+                            <span className="sr-only sm:not-sr-only">{t("resetMap")}</span>
                         </button>
                     </div>
 

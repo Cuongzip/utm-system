@@ -163,7 +163,7 @@ export function useCockpitCommands({
                         : "";
                 return {
                     value: h.id,
-                    label: `${h.code || h.name} — ${h.name}${distSuffix}`,
+                    label: `${h.code || h.name}: ${h.name}${distSuffix}`,
                 };
             }),
         ];

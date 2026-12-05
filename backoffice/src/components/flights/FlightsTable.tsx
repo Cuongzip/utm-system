@@ -186,136 +186,242 @@ export function FlightsTable({
     return (
         <div className="flex flex-col gap-4 w-full">
             <ChamferCard size="lg" className="w-full">
-                <Table fixed={false}>
-                    <TableHeader>
-                        <TableRow>
-                            <TableHead>{t("table.flightNumber")}</TableHead>
-                            <TableHead>{t("table.drone")}</TableHead>
-                            <TableHead>{t("table.departureHub")}</TableHead>
-                            <TableHead>{t("table.arrivalHub")}</TableHead>
-                            <TableHead>{t("table.status")}</TableHead>
-                            <TableHead>{t("table.departure")}</TableHead>
-                            <TableHead align="right">{t("table.actions")}</TableHead>
-                        </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                        {loading ? (
-                            <TableLoading colSpan={7} message={t("table.loading")} />
-                        ) : flights.length === 0 ? (
+                <div className="hidden lg:block">
+                    <Table fixed={false}>
+                        <TableHeader>
                             <TableRow>
-                                <TableCell colSpan={7} className="py-10 text-center">
-                                    <EmptyState
-                                        icon={PlaneTakeoff}
-                                        title={
-                                            hasFilters ? t("empty.filteredTitle") : t("empty.title")
-                                        }
-                                        description={
-                                            hasFilters ? t("empty.filteredDesc") : t("empty.desc")
-                                        }
-                                        action={
-                                            hasFilters && onClearFilters ? (
-                                                <ChamferButton
-                                                    variant="outline"
-                                                    size="sm"
-                                                    onClick={onClearFilters}
-                                                >
-                                                    {t("empty.clearFilters")}
-                                                </ChamferButton>
-                                            ) : (
-                                                {
-                                                    label: t("empty.newFlight"),
-                                                    onClick: onNewFlight,
-                                                }
-                                            )
-                                        }
-                                    />
-                                </TableCell>
+                                <TableHead>{t("table.flightNumber")}</TableHead>
+                                <TableHead>{t("table.drone")}</TableHead>
+                                <TableHead>{t("table.departureHub")}</TableHead>
+                                <TableHead>{t("table.arrivalHub")}</TableHead>
+                                <TableHead>{t("table.status")}</TableHead>
+                                <TableHead>{t("table.departure")}</TableHead>
+                                <TableHead align="right">{t("table.actions")}</TableHead>
                             </TableRow>
-                        ) : (
-                            paginatedItems.map((flight) => {
-                                const isSelected = selectedFlightId === flight.id;
-                                const flightNum = flight.flightNumber || t("unnumbered");
+                        </TableHeader>
+                        <TableBody>
+                            {loading ? (
+                                <TableLoading colSpan={7} message={t("table.loading")} />
+                            ) : flights.length === 0 ? (
+                                <TableRow>
+                                    <TableCell colSpan={7} className="py-10 text-center">
+                                        <EmptyState
+                                            as="h2"
+                                            icon={PlaneTakeoff}
+                                            title={
+                                                hasFilters
+                                                    ? t("empty.filteredTitle")
+                                                    : t("empty.title")
+                                            }
+                                            description={
+                                                hasFilters
+                                                    ? t("empty.filteredDesc")
+                                                    : t("empty.desc")
+                                            }
+                                            action={
+                                                hasFilters && onClearFilters ? (
+                                                    <ChamferButton
+                                                        variant="outline"
+                                                        size="sm"
+                                                        onClick={onClearFilters}
+                                                    >
+                                                        {t("empty.clearFilters")}
+                                                    </ChamferButton>
+                                                ) : (
+                                                    {
+                                                        label: t("empty.newFlight"),
+                                                        onClick: onNewFlight,
+                                                    }
+                                                )
+                                            }
+                                        />
+                                    </TableCell>
+                                </TableRow>
+                            ) : (
+                                paginatedItems.map((flight) => {
+                                    const isSelected = selectedFlightId === flight.id;
+                                    const flightNum = flight.flightNumber || t("unnumbered");
 
+                                    const droneName = flight.droneId
+                                        ? droneMap.get(flight.droneId) || flight.droneId.slice(0, 8)
+                                        : "--";
+
+                                    const depName = formatHubName(
+                                        undefined,
+                                        flight.departureHubId,
+                                        hubMap
+                                    );
+
+                                    const arrName = formatHubName(
+                                        undefined,
+                                        flight.arrivalHubId,
+                                        hubMap
+                                    );
+
+                                    const departureTime = flight.scheduledDeparture
+                                        ? formatDateTime(flight.scheduledDeparture, "MMM dd, HH:mm")
+                                        : "--";
+
+                                    return (
+                                        <TableRow
+                                            key={flight.id}
+                                            selected={isSelected}
+                                            onClick={() => onSelectFlight(flight)}
+                                        >
+                                            <TableCell
+                                                mono
+                                                bold
+                                                truncate
+                                                className="min-w-[190px] max-w-[240px]"
+                                                tooltip={flightNum}
+                                            >
+                                                <button
+                                                    type="button"
+                                                    onClick={(e) => {
+                                                        e.stopPropagation();
+                                                        onSelectFlight(flight);
+                                                    }}
+                                                    className="font-mono font-bold text-[var(--color-accent-hover)] hover:underline text-left truncate max-w-full block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] rounded"
+                                                >
+                                                    {flightNum}
+                                                </button>
+                                            </TableCell>
+                                            <TableCell
+                                                mono
+                                                darkText
+                                                truncate
+                                                className="min-w-[150px] max-w-[195px]"
+                                                tooltip={droneName}
+                                            >
+                                                {droneName}
+                                            </TableCell>
+                                            <TableCell
+                                                muted
+                                                truncate
+                                                className="max-w-[210px]"
+                                                tooltip={depName}
+                                            >
+                                                {depName}
+                                            </TableCell>
+                                            <TableCell
+                                                muted
+                                                truncate
+                                                className="max-w-[210px]"
+                                                tooltip={arrName}
+                                            >
+                                                {arrName}
+                                            </TableCell>
+                                            <TableCell>
+                                                <StatusBadge
+                                                    status={flight.status ?? DEFAULT_FLIGHT_STATUS}
+                                                    showDot={true}
+                                                />
+                                            </TableCell>
+                                            <TableCell mono darkText className="whitespace-nowrap">
+                                                {departureTime}
+                                            </TableCell>
+                                            <TableCell
+                                                align="right"
+                                                onClick={(e) => e.stopPropagation()}
+                                            >
+                                                <ActionMenu items={getActions(flight)} />
+                                            </TableCell>
+                                        </TableRow>
+                                    );
+                                })
+                            )}
+                        </TableBody>
+                    </Table>
+                </div>
+
+                <div className="lg:hidden">
+                    {loading ? (
+                        <div className="p-4 text-xs text-[var(--color-text-muted)]">
+                            {t("table.loading")}
+                        </div>
+                    ) : flights.length === 0 ? (
+                        <div className="p-4">
+                            <EmptyState
+                                as="h2"
+                                icon={PlaneTakeoff}
+                                title={hasFilters ? t("empty.filteredTitle") : t("empty.title")}
+                                description={hasFilters ? t("empty.filteredDesc") : t("empty.desc")}
+                                action={
+                                    hasFilters && onClearFilters ? (
+                                        <ChamferButton
+                                            variant="outline"
+                                            size="sm"
+                                            onClick={onClearFilters}
+                                        >
+                                            {t("empty.clearFilters")}
+                                        </ChamferButton>
+                                    ) : (
+                                        {
+                                            label: t("empty.newFlight"),
+                                            onClick: onNewFlight,
+                                        }
+                                    )
+                                }
+                            />
+                        </div>
+                    ) : (
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-px bg-[var(--color-border-subtle)]">
+                            {paginatedItems.map((flight) => {
+                                const flightNum = flight.flightNumber || t("unnumbered");
                                 const droneName = flight.droneId
                                     ? droneMap.get(flight.droneId) || flight.droneId.slice(0, 8)
-                                    : "—";
-
+                                    : "--";
                                 const depName = formatHubName(
                                     undefined,
                                     flight.departureHubId,
                                     hubMap
                                 );
-
                                 const arrName = formatHubName(
                                     undefined,
                                     flight.arrivalHubId,
                                     hubMap
                                 );
-
                                 const departureTime = flight.scheduledDeparture
                                     ? formatDateTime(flight.scheduledDeparture, "MMM dd, HH:mm")
-                                    : "—";
+                                    : "--";
 
                                 return (
-                                    <TableRow
+                                    <div
                                         key={flight.id}
-                                        selected={isSelected}
-                                        onClick={() => onSelectFlight(flight)}
+                                        className="px-4 py-2.5 flex items-start justify-between gap-3 bg-white hover:bg-[var(--color-surface-base)] transition-colors"
                                     >
-                                        <TableCell
-                                            mono
-                                            bold
-                                            truncate
-                                            className="max-w-[140px]"
-                                            tooltip={flightNum}
+                                        <button
+                                            type="button"
+                                            onClick={() => onSelectFlight(flight)}
+                                            className="min-w-0 flex-1 min-h-11 py-1 text-left space-y-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] rounded group"
                                         >
-                                            {flightNum}
-                                        </TableCell>
-                                        <TableCell
-                                            darkText
-                                            truncate
-                                            className="max-w-[130px]"
-                                            tooltip={droneName}
-                                        >
-                                            {droneName}
-                                        </TableCell>
-                                        <TableCell
-                                            muted
-                                            truncate
-                                            className="max-w-[205px]"
-                                            tooltip={depName}
-                                        >
-                                            {depName}
-                                        </TableCell>
-                                        <TableCell
-                                            muted
-                                            truncate
-                                            className="max-w-[205px]"
-                                            tooltip={arrName}
-                                        >
-                                            {arrName}
-                                        </TableCell>
-                                        <TableCell>
-                                            <StatusBadge
-                                                status={flight.status ?? DEFAULT_FLIGHT_STATUS}
-                                                showDot={true}
-                                            />
-                                        </TableCell>
-                                        <TableCell mono darkText className="whitespace-nowrap">
-                                            {departureTime}
-                                        </TableCell>
-                                        <TableCell
-                                            align="right"
-                                            onClick={(e) => e.stopPropagation()}
-                                        >
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                <span className="font-mono text-sm font-bold text-[var(--color-accent-hover)] group-hover:underline break-all">
+                                                    {flightNum}
+                                                </span>
+                                                <StatusBadge
+                                                    status={flight.status ?? DEFAULT_FLIGHT_STATUS}
+                                                    showDot={true}
+                                                />
+                                            </div>
+                                            <div className="text-xs text-[var(--color-text-secondary)] truncate">
+                                                {depName} → {arrName}
+                                            </div>
+                                            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] font-mono text-[var(--color-text-muted)]">
+                                                <span>{droneName}</span>
+                                                <span>{departureTime}</span>
+                                            </div>
+                                        </button>
+                                        <div className="shrink-0">
                                             <ActionMenu items={getActions(flight)} />
-                                        </TableCell>
-                                    </TableRow>
+                                        </div>
+                                    </div>
                                 );
-                            })
-                        )}
-                    </TableBody>
-                </Table>
+                            })}
+                        </div>
+                    )}
+                </div>
+
                 <Pagination
                     currentPage={currentPage}
                     totalPages={totalPages}

@@ -18,6 +18,7 @@ interface EmptyStateProps {
     action?: EmptyStateAction | React.ReactNode;
     className?: string;
     compact?: boolean;
+    as?: "h2" | "h3";
     children?: React.ReactNode;
 }
 
@@ -38,8 +39,10 @@ export function EmptyState({
     action,
     className,
     compact = false,
+    as = "h3",
     children,
 }: EmptyStateProps) {
+    const HeadingTag = as;
     return (
         <div
             className={cn(
@@ -50,29 +53,28 @@ export function EmptyState({
         >
             {Icon && (
                 <div
+                    aria-hidden="true"
                     className={cn(
-                        "rounded-full bg-slate-50 border border-slate-200/80 flex items-center justify-center text-slate-400 shadow-2xs",
+                        "chamfer-border-xs [--chamfer-border:var(--color-border-default)] [--chamfer-bg:var(--color-surface-card)] flex items-center justify-center text-[var(--color-text-secondary)]",
                         compact ? "w-8 h-8 mb-2" : "w-11 h-11 mb-3"
                     )}
                 >
-                    <Icon
-                        className={compact ? "w-4 h-4 text-slate-500" : "w-5 h-5 text-slate-500"}
-                    />
+                    <Icon className={compact ? "w-4 h-4" : "w-5 h-5"} />
                 </div>
             )}
-            <h3
+            <HeadingTag
                 className={cn(
-                    "font-semibold font-mono text-slate-700",
+                    "font-semibold font-sans text-[var(--color-text-primary)]",
                     compact ? "text-xs" : "text-sm"
                 )}
             >
                 {title}
-            </h3>
+            </HeadingTag>
             {description && (
                 <p
                     className={cn(
-                        "text-slate-400 font-mono mt-1 max-w-sm",
-                        compact ? "text-[10px] leading-relaxed" : "text-xs"
+                        "text-[var(--color-text-muted)] font-sans mt-1 max-w-sm leading-relaxed",
+                        compact ? "text-xs" : "text-xs"
                     )}
                 >
                     {description}
@@ -85,9 +87,14 @@ export function EmptyState({
                             size="sm"
                             variant="dark"
                             onClick={action.onClick}
-                            className="mt-3.5 inline-flex items-center gap-1.5 font-mono text-xs cursor-pointer"
+                            className="mt-3.5 inline-flex items-center gap-1.5 text-xs"
                         >
-                            {action.icon && <action.icon className="w-3.5 h-3.5 text-white" />}
+                            {action.icon && (
+                                <action.icon
+                                    className="w-3.5 h-3.5 text-white"
+                                    aria-hidden="true"
+                                />
+                            )}
                             <span>{action.label}</span>
                         </ChamferButton>
                     ) : (
@@ -96,9 +103,14 @@ export function EmptyState({
                             variant="outline"
                             clip="xs"
                             onClick={action.onClick}
-                            className="mt-3.5 inline-flex items-center gap-1.5 font-mono text-xs cursor-pointer"
+                            className="mt-3.5 inline-flex items-center gap-1.5 text-xs"
                         >
-                            {action.icon && <action.icon className="w-3.5 h-3.5 text-slate-600" />}
+                            {action.icon && (
+                                <action.icon
+                                    className="w-3.5 h-3.5 text-[var(--color-text-secondary)]"
+                                    aria-hidden="true"
+                                />
+                            )}
                             <span>{action.label}</span>
                         </ChamferButton>
                     )

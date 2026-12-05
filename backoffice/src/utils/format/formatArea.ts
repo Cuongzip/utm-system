@@ -1,6 +1,6 @@
 export function formatArea(areaSqMeters: number | null | undefined): string {
     if (areaSqMeters == null || !Number.isFinite(areaSqMeters) || areaSqMeters <= 0) {
-        return "—";
+        return "--";
     }
     if (areaSqMeters < 10_000) {
         return `${Math.round(areaSqMeters).toLocaleString("en-US")} m²`;

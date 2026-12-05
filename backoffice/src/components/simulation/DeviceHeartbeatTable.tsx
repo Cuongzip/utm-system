@@ -93,7 +93,7 @@ export function DeviceHeartbeatTable({
                                 device.droneRegistrationNumber ||
                                 (device.droneId
                                     ? `DRN-${device.droneId.slice(0, 8).toUpperCase()}`
-                                    : "—");
+                                    : "--");
                             const lastSeenRelative = device.lastSeenAt
                                 ? formatRelativeTime(device.lastSeenAt)
                                 : tCommon("never");
@@ -142,7 +142,7 @@ export function DeviceHeartbeatTable({
                                     <TableCell align="right">
                                         <ChamferButton
                                             size="xs"
-                                            variant={isOnline ? "outline" : "dark"}
+                                            variant="outline"
                                             clip="xs"
                                             disabled={isPending}
                                             onClick={() => handleTogglePower(deviceId, isOnline)}

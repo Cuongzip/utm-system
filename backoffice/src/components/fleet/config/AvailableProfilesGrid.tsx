@@ -28,9 +28,9 @@ export function AvailableProfilesGrid({
 
     return (
         <div className="flex flex-col gap-2.5">
-            <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-500">
+            <h2 className="text-[11px] font-mono font-bold uppercase tracking-wider text-[var(--color-text-muted)]">
                 {t("availableProfiles", { count: otherConfigs.length })}
-            </span>
+            </h2>
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
                 {loading
                     ? Array.from({ length: 2 }).map((_, idx) => (

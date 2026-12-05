@@ -94,6 +94,15 @@ export const HubsLayer = memo(function HubsLayer({
                 }
             }
 
+            const visibleHubCoords: Array<{ id: string; lat: number; lng: number }> = [];
+            for (const h of hubs) {
+                if (editingHubId && h.id === editingHubId && draftPreview) continue;
+                const hLat = h.location?.latitude;
+                const hLng = h.location?.longitude;
+                if (hLat === undefined || hLng === undefined) continue;
+                visibleHubCoords.push({ id: h.id, lat: hLat, lng: hLng });
+            }
+
             const coordCounter: Record<string, number> = {};
             const newEntityIds: string[] = [];
 
@@ -121,6 +130,33 @@ export const HubsLayer = memo(function HubsLayer({
                 const hubLabelText =
                     groupCount > 1 ? `${baseHubCode} (+${groupCount - 1})` : baseHubCode;
 
+                const nearbyNeighbors = visibleHubCoords.filter(
+                    (other) =>
+                        other.id !== hub.id && Math.hypot(other.lat - lat, other.lng - lng) < 0.085
+                );
+                let horizontalOrigin = Cesium.HorizontalOrigin.CENTER;
+                let verticalOrigin = Cesium.VerticalOrigin.TOP;
+                let pixelOffset = new Cesium.Cartesian2(0, isSelected ? 26 : 22);
+                if (nearbyNeighbors.length > 0) {
+                    const avgLat =
+                        nearbyNeighbors.reduce((sum, n) => sum + n.lat, 0) / nearbyNeighbors.length;
+                    const avgLng =
+                        nearbyNeighbors.reduce((sum, n) => sum + n.lng, 0) / nearbyNeighbors.length;
+                    const dx = lng - avgLng;
+                    const dy = lat - avgLat;
+                    if (Math.abs(dx) >= Math.abs(dy)) {
+                        horizontalOrigin =
+                            dx >= 0 ? Cesium.HorizontalOrigin.LEFT : Cesium.HorizontalOrigin.RIGHT;
+                        verticalOrigin = Cesium.VerticalOrigin.CENTER;
+                        pixelOffset = new Cesium.Cartesian2(dx >= 0 ? 22 : -22, dy >= 0 ? -8 : 8);
+                    } else {
+                        horizontalOrigin = Cesium.HorizontalOrigin.CENTER;
+                        verticalOrigin =
+                            dy >= 0 ? Cesium.VerticalOrigin.BOTTOM : Cesium.VerticalOrigin.TOP;
+                        pixelOffset = new Cesium.Cartesian2(0, dy >= 0 ? -24 : 24);
+                    }
+                }
+
                 const ringDegrees = generateGeodesicCircleRing(lat, lng, radius, 64);
                 const ringPositions = buildClosedRingCartesian(
                     Cesium,
@@ -147,8 +183,15 @@ export const HubsLayer = memo(function HubsLayer({
                               text: hubLabelText,
                               isSelected,
                               variant: "hub",
-                              verticalOrigin: Cesium.VerticalOrigin.TOP,
-                              pixelOffset: new Cesium.Cartesian2(0, isSelected ? 26 : 22),
+                              fontSize: isSelected ? 11 : nearbyNeighbors.length > 0 ? 10 : 11,
+                              horizontalOrigin,
+                              verticalOrigin,
+                              pixelOffset,
+                              maxDistance: isSelected
+                                  ? 250000
+                                  : nearbyNeighbors.length > 0
+                                    ? 110000
+                                    : 220000,
                           })
                         : undefined,
                     ellipse: {

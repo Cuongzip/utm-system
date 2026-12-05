@@ -407,13 +407,13 @@ export const REFERENCE_WILCOXON_ROWS: readonly ReferenceWilcoxonRow[] = [
         comparison: "HYBRID_AI vs BASELINE",
         nmacP: "2.46e-12",
         losP: "2.43e-10",
-        acasRaP: "—",
+        acasRaP: "--",
     },
     {
         uavCount: 10,
         comparison: "HYBRID_AI vs ACAS_ONLY",
         nmacP: "1.26e-08",
-        losP: "—",
+        losP: "--",
         acasRaP: "7.75e-10",
     },
     {
@@ -421,13 +421,13 @@ export const REFERENCE_WILCOXON_ROWS: readonly ReferenceWilcoxonRow[] = [
         comparison: "HYBRID_AI vs BASELINE",
         nmacP: "1.23e-10",
         losP: "6.34e-10",
-        acasRaP: "—",
+        acasRaP: "--",
     },
     {
         uavCount: 25,
         comparison: "HYBRID_AI vs ACAS_ONLY",
         nmacP: "6.35e-10",
-        losP: "—",
+        losP: "--",
         acasRaP: "7.38e-10",
     },
     {
@@ -435,13 +435,13 @@ export const REFERENCE_WILCOXON_ROWS: readonly ReferenceWilcoxonRow[] = [
         comparison: "HYBRID_AI vs BASELINE",
         nmacP: "4.08e-10",
         losP: "7.08e-10",
-        acasRaP: "—",
+        acasRaP: "--",
     },
     {
         uavCount: 50,
         comparison: "HYBRID_AI vs ACAS_ONLY",
         nmacP: "5.03e-10",
-        losP: "—",
+        losP: "--",
         acasRaP: "7.47e-10",
     },
     {
@@ -449,13 +449,13 @@ export const REFERENCE_WILCOXON_ROWS: readonly ReferenceWilcoxonRow[] = [
         comparison: "HYBRID_AI vs BASELINE",
         nmacP: "6.49e-10",
         losP: "7.31e-10",
-        acasRaP: "—",
+        acasRaP: "--",
     },
     {
         uavCount: 100,
         comparison: "HYBRID_AI vs ACAS_ONLY",
         nmacP: "1.29e-09",
-        losP: "—",
+        losP: "--",
         acasRaP: "7.50e-10",
     },
 ];

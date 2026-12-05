@@ -86,7 +86,7 @@ export function ActiveIncidentsList({
     return (
         <ChamferCard size="lg" className="w-full">
             <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2">
-                <h2 className="text-xs font-bold font-mono tracking-wider text-slate-900 uppercase">
+                <h2 className="text-xs font-bold font-sans tracking-wide text-slate-900 uppercase">
                     {t("activeList.heading", { count: incidents.length })}
                 </h2>
                 <StatusBadge
@@ -101,6 +101,7 @@ export function ActiveIncidentsList({
 
             {incidents.length === 0 ? (
                 <EmptyState
+                    as="h3"
                     icon={ShieldCheck}
                     title={t("activeList.emptyTitle")}
                     description={t("activeList.emptyDesc")}
@@ -155,26 +156,20 @@ export function ActiveIncidentsList({
                                 <button
                                     type="button"
                                     onClick={() => onSelectIncident(incident)}
-                                    className="flex flex-col min-w-0 flex-1 text-left cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+                                    className="flex flex-col min-w-0 flex-1 text-left cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]"
                                 >
-                                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
-                                        <span className="font-mono text-xs font-bold uppercase tracking-wide text-slate-900">
+                                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 min-w-0">
+                                        <span className="font-sans text-xs font-bold uppercase tracking-wide text-slate-900">
                                             {typeTitle}
                                         </span>
                                         <StatusBadge status={incident.severity} />
-                                        <span className="text-slate-300 select-none">·</span>
-                                        <span className="font-mono text-xs font-semibold text-slate-700">
+                                        <span className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 font-mono text-[11px] font-semibold text-slate-700 leading-tight">
                                             {droneRegText}
                                         </span>
                                         {flightNumText && (
-                                            <>
-                                                <span className="text-slate-300 select-none">
-                                                    ·
-                                                </span>
-                                                <span className="font-mono text-xs text-slate-500">
-                                                    {flightNumText}
-                                                </span>
-                                            </>
+                                            <span className="px-1.5 py-0.5 rounded bg-slate-50 border border-slate-200 font-mono text-[11px] text-[var(--color-text-secondary)] leading-tight">
+                                                {flightNumText}
+                                            </span>
                                         )}
                                     </div>
 
@@ -229,7 +224,7 @@ export function ActiveIncidentsList({
                                             </ChamferButton>
                                         </div>
                                     ) : (
-                                        <span className="text-[11px] font-mono text-slate-400 tabular-nums whitespace-nowrap">
+                                        <span className="text-[11px] font-mono text-[var(--color-text-muted)] tabular-nums whitespace-nowrap">
                                             {formatRelativeTime(incident.detectedAt)}
                                         </span>
                                     )}
@@ -238,7 +233,7 @@ export function ActiveIncidentsList({
                                         type="button"
                                         onClick={() => onSelectIncident(incident)}
                                         aria-label={typeTitle}
-                                        className="p-1 rounded text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+                                        className="min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 p-1.5 rounded inline-flex items-center justify-center text-[var(--color-text-muted)] hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]"
                                     >
                                         <ChevronRight className="w-4 h-4" aria-hidden="true" />
                                     </button>

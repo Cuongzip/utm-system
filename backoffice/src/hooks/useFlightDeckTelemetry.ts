@@ -113,7 +113,7 @@ export function useFlightDeckTelemetry(flight: Flight | null, enabled = true) {
     }, [historyQuery.data]);
 
     // Incrementally insert live STOMP/poll samples in O(1) when chronological (99.9% of packets)
-    // and O(log N) binary insert otherwise — avoids per-packet Date.parse() sorting.
+    // and O(log N) binary insert otherwise, avoiding per-packet Date.parse() sorting.
     const appendRecords = useCallback((records: TelemetryRecord[]) => {
         if (records.length === 0) return;
         const seen = liveKeySetRef.current;

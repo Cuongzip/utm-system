@@ -107,45 +107,45 @@ export function buildEmergencyRules(): readonly PhraseRule[] {
         ],
         [
             /^System Default\s*-\s*Aircraft Collision Avoidance$/i,
-            "Mặc định hệ thống — Tránh va chạm tàu bay",
+            "Mặc định hệ thống: Tránh va chạm tàu bay",
         ],
         [
             /^System Default\s*-\s*Obstacle Collision Avoidance$/i,
-            "Mặc định hệ thống — Tránh va chạm chướng ngại",
+            "Mặc định hệ thống: Tránh va chạm chướng ngại",
         ],
         [
             /^System Default\s*-\s*Motor Failure Failsafe$/i,
-            "Mặc định hệ thống — Ứng phó hỏng động cơ",
+            "Mặc định hệ thống: Ứng phó hỏng động cơ",
         ],
         [
             /^System Default\s*-\s*Motor Anomaly Advisory$/i,
-            "Mặc định hệ thống — Cảnh báo bất thường động cơ",
+            "Mặc định hệ thống: Cảnh báo bất thường động cơ",
         ],
         [
             /^System Default\s*-\s*GNSS Signal Lost$/i,
-            "Mặc định hệ thống — Mất tín hiệu định vị GNSS",
+            "Mặc định hệ thống: Mất tín hiệu định vị GNSS",
         ],
-        [/^System Default\s*-\s*GNSS Degraded$/i, "Mặc định hệ thống — Suy giảm độ chính xác GNSS"],
+        [/^System Default\s*-\s*GNSS Degraded$/i, "Mặc định hệ thống: Suy giảm độ chính xác GNSS"],
         [
             /^System Default\s*-\s*Geofence Breach$/i,
-            "Mặc định hệ thống — Vi phạm hành lang Geofence",
+            "Mặc định hệ thống: Vi phạm hành lang Geofence",
         ],
         [
             /^System Default\s*-\s*Geofence Boundary Warning$/i,
-            "Mặc định hệ thống — Cảnh báo tiệm cận Geofence",
+            "Mặc định hệ thống: Cảnh báo tiệm cận Geofence",
         ],
         [
             /^System Default\s*-\s*Critical Battery Depletion$/i,
-            "Mặc định hệ thống — Cạn pin nguy cấp",
+            "Mặc định hệ thống: Cạn pin nguy cấp",
         ],
-        [/^System Default\s*-\s*Low Battery Warning$/i, "Mặc định hệ thống — Cảnh báo pin yếu"],
-        [/^System Default\s*-\s*Rapid Battery Discharge$/i, "Mặc định hệ thống — Tụt áp pin nhanh"],
-        [/^System Default\s*-\s*C2 Signal Lost$/i, "Mặc định hệ thống — Mất kết nối điều khiển C2"],
-        [/^System Default\s*-\s*Weak C2 Signal$/i, "Mặc định hệ thống — Tín hiệu C2 suy yếu"],
-        [/^System Default\s*-\s*High Wind Advisory$/i, "Mặc định hệ thống — Khuyến cáo gió lớn"],
+        [/^System Default\s*-\s*Low Battery Warning$/i, "Mặc định hệ thống: Cảnh báo pin yếu"],
+        [/^System Default\s*-\s*Rapid Battery Discharge$/i, "Mặc định hệ thống: Tụt áp pin nhanh"],
+        [/^System Default\s*-\s*C2 Signal Lost$/i, "Mặc định hệ thống: Mất kết nối điều khiển C2"],
+        [/^System Default\s*-\s*Weak C2 Signal$/i, "Mặc định hệ thống: Tín hiệu C2 suy yếu"],
+        [/^System Default\s*-\s*High Wind Advisory$/i, "Mặc định hệ thống: Khuyến cáo gió lớn"],
         [
             /^System Default\s*-\s*Low Visibility Advisory$/i,
-            "Mặc định hệ thống — Khuyến cáo tầm nhìn thấp",
+            "Mặc định hệ thống: Khuyến cáo tầm nhìn thấp",
         ],
     ];
 }

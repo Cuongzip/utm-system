@@ -110,10 +110,10 @@ export function SessionControlsPanel({ session, onRefresh }: SessionControlsPane
                                 type="button"
                                 disabled={!isRunning || updateTimeScaleMutation.isPending}
                                 onClick={() => updateTimeScaleMutation.mutate(scale)}
-                                className={`px-2.5 py-1 text-xs font-mono font-bold rounded transition-colors flex items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 ${
+                                className={`px-2.5 py-1 text-xs font-mono font-bold rounded transition-colors flex items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] ${
                                     isSelected
-                                        ? "bg-slate-900 text-white"
-                                        : "text-slate-600 hover:text-slate-900 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed"
+                                        ? "bg-[var(--color-accent)] text-white"
+                                        : "text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card)] disabled:opacity-65 disabled:cursor-not-allowed"
                                 }`}
                             >
                                 {isPending && <Loader2 className="w-3 h-3 animate-spin" />}

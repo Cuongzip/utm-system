@@ -98,7 +98,7 @@ export function ReplayScrubberFooter({
                             type="button"
                             onClick={onTogglePlay}
                             aria-label={isPlaying ? td("pauseReplay") : td("playReplay")}
-                            className="w-8 h-7 rounded border border-slate-800 bg-slate-900 hover:bg-slate-800 inline-flex items-center justify-center text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+                            className="w-8 h-7 chamfer-xs bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] inline-flex items-center justify-center text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white"
                         >
                             {isPlaying ? (
                                 <Pause className="w-3.5 h-3.5" />
@@ -139,7 +139,7 @@ export function ReplayScrubberFooter({
                             value={cursorIndex}
                             onChange={(e) => onSeekTo(Number.parseInt(e.target.value, 10))}
                             aria-label={td("timelineScrubberAria")}
-                            className="w-full accent-slate-900 cursor-pointer"
+                            className="w-full accent-[var(--color-accent)] cursor-pointer"
                         />
                     </div>
 
@@ -148,22 +148,22 @@ export function ReplayScrubberFooter({
                             ? `+${formatClockOffset(debriefMetrics.elapsedSec)} / ${formatClockOffset(debriefMetrics.durationSec)} · `
                             : ""}
                         {activeRecord?.timestamp ? formatTime(activeRecord.timestamp) : "--:--:--"}{" "}
-                        <span className="text-slate-400">
+                        <span className="text-[var(--color-text-muted)]">
                             ({cursorIndex + 1}/{totalFrames})
                         </span>
                     </span>
 
-                    <div className="inline-flex items-center rounded border border-slate-200 bg-white p-0.5 shrink-0">
+                    <div className="inline-flex items-center rounded border border-[var(--color-border-control)] bg-white p-0.5 shrink-0">
                         {PLAYBACK_SPEEDS.map((spd) => (
                             <button
                                 key={spd}
                                 type="button"
                                 onClick={() => onSetPlaybackRate(spd)}
                                 className={cn(
-                                    "px-1.5 py-0.5 rounded text-[10px] font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400",
+                                    "px-1.5 py-0.5 rounded text-[10px] font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]",
                                     playbackRate === spd
-                                        ? "bg-slate-800 text-white"
-                                        : "text-slate-500 hover:text-slate-900"
+                                        ? "bg-[var(--color-accent)] text-white"
+                                        : "text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]"
                                 )}
                             >
                                 {spd}x

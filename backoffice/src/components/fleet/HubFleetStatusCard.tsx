@@ -1,7 +1,6 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { ArrowRight } from "lucide-react";
 import { ChamferCard, StatusBadge } from "@/components/ui";
 import type { HubFleetStatus } from "@/types";
 
@@ -23,6 +22,8 @@ export function HubFleetStatusCard({ hub, onSelectHub }: HubFleetStatusCardProps
     const readinessStatus =
         available === 0 && total > 0 ? "warning" : available > 0 ? "active" : "inactive";
 
+    const isLowStock = readinessStatus === "warning";
+
     return (
         <ChamferCard size="md">
             <div className="p-4 flex flex-col gap-3">
@@ -31,7 +32,13 @@ export function HubFleetStatusCard({ hub, onSelectHub }: HubFleetStatusCardProps
                         <h2 className="text-sm font-bold text-slate-900 truncate">
                             {hub.hubName || t("vertiportHubFallback")}
                         </h2>
-                        <p className="text-[11px] font-mono text-slate-500">
+                        <p
+                            className={`text-[11px] font-mono ${
+                                isLowStock
+                                    ? "font-semibold text-[var(--color-status-connecting-text)]"
+                                    : "text-[var(--color-text-muted)]"
+                            }`}
+                        >
                             {t("dronesAvailableCount", { available, total })}
                         </p>
                     </div>
@@ -48,7 +55,7 @@ export function HubFleetStatusCard({ hub, onSelectHub }: HubFleetStatusCardProps
                 </div>
 
                 <div className="flex flex-col gap-1">
-                    <div className="flex items-center justify-between text-[11px] font-mono text-slate-500">
+                    <div className="flex items-center justify-between text-[11px] font-mono text-[var(--color-text-muted)]">
                         <span>{t("padUtilization")}</span>
                         <span className="font-bold text-slate-800 tabular-nums">
                             {utilizationPct}%
@@ -57,7 +64,9 @@ export function HubFleetStatusCard({ hub, onSelectHub }: HubFleetStatusCardProps
                     <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
                         <div
                             className={`h-full transition-[width] duration-300 ${
-                                utilizationPct >= 85 ? "bg-amber-500" : "bg-slate-700"
+                                utilizationPct >= 85 || isLowStock
+                                    ? "bg-[var(--color-status-connecting-text)]"
+                                    : "bg-[var(--color-accent)]"
                             }`}
                             style={{ width: `${utilizationPct}%` }}
                         />
@@ -66,10 +75,16 @@ export function HubFleetStatusCard({ hub, onSelectHub }: HubFleetStatusCardProps
 
                 <div className="grid grid-cols-4 divide-x divide-slate-200 border-t border-slate-100 pt-2.5 text-center">
                     <div>
-                        <div className="font-mono text-sm font-bold tabular-nums text-slate-900">
+                        <div
+                            className={`font-mono text-sm font-bold tabular-nums ${
+                                isLowStock
+                                    ? "text-[var(--color-status-connecting-text)]"
+                                    : "text-slate-900"
+                            }`}
+                        >
                             {available}
                         </div>
-                        <div className="text-[10px] font-mono uppercase text-slate-500">
+                        <div className="text-[10px] font-sans font-semibold uppercase text-[var(--color-text-muted)]">
                             {t("availShort")}
                         </div>
                     </div>
@@ -77,7 +92,7 @@ export function HubFleetStatusCard({ hub, onSelectHub }: HubFleetStatusCardProps
                         <div className="font-mono text-sm font-bold tabular-nums text-slate-900">
                             {busy}
                         </div>
-                        <div className="text-[10px] font-mono uppercase text-slate-500">
+                        <div className="text-[10px] font-sans font-semibold uppercase text-[var(--color-text-muted)]">
                             {t("flightShort")}
                         </div>
                     </div>
@@ -85,7 +100,7 @@ export function HubFleetStatusCard({ hub, onSelectHub }: HubFleetStatusCardProps
                         <div className="font-mono text-sm font-bold tabular-nums text-slate-900">
                             {charging}
                         </div>
-                        <div className="text-[10px] font-mono uppercase text-slate-500">
+                        <div className="text-[10px] font-sans font-semibold uppercase text-[var(--color-text-muted)]">
                             {t("chargeShort")}
                         </div>
                     </div>
@@ -93,7 +108,7 @@ export function HubFleetStatusCard({ hub, onSelectHub }: HubFleetStatusCardProps
                         <div className="font-mono text-sm font-bold tabular-nums text-slate-900">
                             {maintenance}
                         </div>
-                        <div className="text-[10px] font-mono uppercase text-slate-500">
+                        <div className="text-[10px] font-sans font-semibold uppercase text-[var(--color-text-muted)]">
                             {t("maintShort")}
                         </div>
                     </div>
@@ -103,16 +118,12 @@ export function HubFleetStatusCard({ hub, onSelectHub }: HubFleetStatusCardProps
                     <button
                         type="button"
                         onClick={() => onSelectHub(hub)}
-                        className="pt-2.5 border-t border-slate-200 inline-flex items-center justify-between w-full text-xs font-mono font-semibold text-slate-600 hover:text-slate-900 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 rounded group"
+                        className="pt-2.5 border-t border-slate-200 min-h-11 lg:min-h-0 inline-flex items-center justify-between w-full text-xs font-mono font-semibold text-[var(--color-accent)] hover:text-[var(--color-accent-hover)] hover:underline transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] rounded"
                     >
                         <span>{t("viewStationedAircraft", { total })}</span>
-                        <ArrowRight
-                            className="w-3.5 h-3.5 text-slate-400 group-hover:text-slate-800 group-hover:translate-x-0.5 transition-[color,transform]"
-                            aria-hidden="true"
-                        />
                     </button>
                 ) : (
-                    <div className="pt-2.5 border-t border-slate-100 text-xs font-mono text-slate-400">
+                    <div className="pt-2.5 border-t border-slate-100 text-xs font-mono text-[var(--color-text-muted)]">
                         {t("noStationedAircraft")}
                     </div>
                 )}

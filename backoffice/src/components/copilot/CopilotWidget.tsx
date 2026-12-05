@@ -4,7 +4,7 @@ import { useState, useRef, useEffect } from "react";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useMutation } from "@tanstack/react-query";
-import { Bot, X, Send, Trash2 } from "lucide-react";
+import { Headset, X, Send, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { ChamferButton, ChamferCard } from "@/components/ui";
 import {
@@ -16,7 +16,6 @@ import {
 } from "@/hooks";
 import { intelligenceService } from "@/services";
 import type { CopilotProposedAction } from "@/types";
-import { CopilotFabLauncher } from "./CopilotFabLauncher";
 import { CopilotEmptyPrompts } from "./CopilotEmptyPrompts";
 import { CopilotMessageBubble, type CopilotChatEntry } from "./CopilotMessageBubble";
 
@@ -139,17 +138,7 @@ export function CopilotWidget() {
     }
 
     if (!open) {
-        return (
-            <CopilotFabLauncher
-                activeOffset={activeOffset}
-                isDragging={isDragging}
-                startDrag={startDrag}
-                moveDrag={moveDrag}
-                endDrag={endDrag}
-                cancelDrag={cancelDrag}
-                onOpen={() => setOpen(true)}
-            />
-        );
+        return null;
     }
 
     const panelW =
@@ -188,10 +177,10 @@ export function CopilotWidget() {
                     }`}
                 >
                     <div className="flex items-center gap-2.5 pointer-events-none min-w-0">
-                        <span className="w-6 h-6 chamfer-xs bg-slate-800 text-white flex items-center justify-center shrink-0">
-                            <Bot className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span className="w-6 h-6 chamfer-xs bg-[var(--color-accent)] text-white flex items-center justify-center shrink-0">
+                            <Headset className="w-3.5 h-3.5" aria-hidden="true" />
                         </span>
-                        <span className="text-xs font-mono font-bold uppercase tracking-wider text-slate-900 truncate">
+                        <span className="text-xs font-sans font-bold tracking-wide text-[var(--color-text-primary)] truncate">
                             {t("title")}
                         </span>
                     </div>
@@ -202,7 +191,7 @@ export function CopilotWidget() {
                                 onClick={() => setEntries([])}
                                 title={t("clearChat")}
                                 aria-label={t("clearChat")}
-                                className="w-7 h-7 rounded border border-transparent hover:border-slate-200 flex items-center justify-center text-slate-500 hover:text-slate-900 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 transition-colors cursor-pointer"
+                                className="min-h-11 min-w-11 lg:min-h-0 lg:min-w-0 lg:w-7 lg:h-7 rounded border border-transparent hover:border-[var(--color-border-default)] flex items-center justify-center text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] transition-colors"
                             >
                                 <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                             </button>
@@ -212,7 +201,7 @@ export function CopilotWidget() {
                             onClick={() => setOpen(false)}
                             title={t("minimize")}
                             aria-label={t("minimize")}
-                            className="w-7 h-7 rounded border border-transparent hover:border-slate-200 flex items-center justify-center text-slate-500 hover:text-slate-900 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 transition-colors cursor-pointer"
+                            className="min-h-11 min-w-11 lg:min-h-0 lg:min-w-0 lg:w-7 lg:h-7 rounded border border-transparent hover:border-[var(--color-border-default)] flex items-center justify-center text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] transition-colors"
                         >
                             <X className="w-4 h-4" aria-hidden="true" />
                         </button>
@@ -281,7 +270,7 @@ export function CopilotWidget() {
                         placeholder={t("inputPlaceholder")}
                         aria-label={t("inputPlaceholder")}
                         disabled={chatMutation.isPending}
-                        className="flex-1 h-9 px-3 rounded-md border border-slate-300 bg-slate-50 focus:bg-white text-xs text-slate-900 placeholder:text-slate-400 focus-visible:outline-none focus-visible:border-slate-500 focus-visible:ring-1 focus-visible:ring-slate-400 transition-colors"
+                        className="flex-1 min-h-11 lg:min-h-0 lg:h-9 px-3 rounded-md border border-[var(--color-border-control)] bg-white text-xs text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)] focus-visible:outline-none focus-visible:border-[var(--color-accent)] focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] transition-colors"
                     />
                     <ChamferButton
                         variant="dark"
@@ -290,7 +279,7 @@ export function CopilotWidget() {
                         type="submit"
                         disabled={chatMutation.isPending || !input.trim()}
                         aria-label={t("sendMessage")}
-                        className="h-9 w-9 px-0 shrink-0"
+                        className="min-h-11 min-w-11 lg:min-h-0 lg:min-w-0 lg:h-9 lg:w-9 px-0 shrink-0 disabled:opacity-70"
                     >
                         <Send className="w-3.5 h-3.5" aria-hidden="true" />
                     </ChamferButton>

@@ -42,7 +42,7 @@ export function MapBootOverlays({ isLoaded, mapError, onRetry }: MapBootOverlays
                     <button
                         type="button"
                         onClick={onRetry}
-                        className="h-8 px-3 rounded-md border border-slate-700 bg-slate-800 hover:bg-slate-700 text-xs font-mono font-semibold text-slate-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70"
+                        className="h-8 px-3 rounded-md border border-slate-700 bg-slate-800 hover:bg-slate-700 text-xs font-mono font-semibold text-slate-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300"
                     >
                         {t("retryMap")}
                     </button>

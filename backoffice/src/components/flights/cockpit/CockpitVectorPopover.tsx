@@ -62,7 +62,7 @@ export function CockpitVectorPopover({
     const tc = useTranslations("common");
 
     return (
-        <div className="w-[calc(100vw-1.5rem)] sm:w-96 rounded-md border border-slate-700/90 bg-slate-900/95 p-3 text-slate-100 shadow-2xl backdrop-blur-md text-xs space-y-2.5">
+        <div className="w-[calc(100vw-1.5rem)] sm:w-96 rounded-md border border-[#64748B]/80 bg-[#0B1220]/96 p-3 text-slate-100 shadow-2xl text-xs space-y-2.5">
             <div className="flex items-center justify-between border-b border-slate-700/80 pb-2">
                 <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-slate-200">
                     {activePopover === "alt"
@@ -77,7 +77,7 @@ export function CockpitVectorPopover({
                     type="button"
                     onClick={onClose}
                     aria-label={tc("close")}
-                    className="w-6 h-6 rounded hover:bg-slate-800 inline-flex items-center justify-center text-slate-400 hover:text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+                    className="w-6 h-6 rounded hover:bg-[var(--color-accent-hover)] inline-flex items-center justify-center text-slate-300 hover:text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300"
                 >
                     <X className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
@@ -104,7 +104,7 @@ export function CockpitVectorPopover({
                             aria-label={t("targetAltitudeM")}
                             value={altitudeInput}
                             onChange={(e) => onChangeAltitudeInput(e.target.value)}
-                            className="flex-1 h-8 px-2.5 rounded border border-slate-700 bg-slate-800 text-white font-mono text-xs focus:outline-none focus:border-slate-500"
+                            className="flex-1 h-8 px-2.5 rounded border border-[#64748B] bg-slate-800 text-white font-mono text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 focus-visible:border-sky-400"
                         />
                         <button
                             type="button"
@@ -140,10 +140,10 @@ export function CockpitVectorPopover({
                                 aria-label={t("targetSpeedMs")}
                                 value={speedInput}
                                 onChange={(e) => onChangeSpeedInput(e.target.value)}
-                                className="w-full h-8 pl-2.5 pr-16 rounded border border-slate-700 bg-slate-800 text-white font-mono text-xs focus:outline-none focus:border-slate-500"
+                                className="w-full h-8 pl-2.5 pr-16 rounded border border-[#64748B] bg-slate-800 text-white font-mono text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 focus-visible:border-sky-400"
                             />
                             {speedPreviewKmh != null && (
-                                <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-mono text-slate-400 pointer-events-none">
+                                <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-mono text-slate-300 pointer-events-none">
                                     {speedPreviewKmh} km/h
                                 </span>
                             )}
@@ -191,9 +191,9 @@ export function CockpitVectorPopover({
                                 value={gotoAltInput}
                                 onChange={(e) => onChangeGotoAltInput(e.target.value)}
                                 aria-label={t("targetAltitudeM")}
-                                className="w-24 h-8 px-2 rounded border border-slate-700 bg-slate-800 text-white font-mono text-xs focus:outline-none focus:border-slate-500"
+                                className="w-24 h-8 px-2 rounded border border-[#64748B] bg-slate-800 text-white font-mono text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 focus-visible:border-sky-400"
                             />
-                            <span className="text-[11px] font-mono text-slate-400">m AGL</span>
+                            <span className="text-[11px] font-mono text-slate-300">m AGL</span>
                             <button
                                 type="button"
                                 disabled={isSubmitting}
@@ -223,7 +223,7 @@ export function CockpitVectorPopover({
                                 value={divertReason}
                                 onChange={(e) => onChangeDivertReason(e.target.value)}
                                 placeholder={t("divertReasonPlaceholder")}
-                                className="flex-1 h-8 px-2.5 rounded border border-slate-700 bg-slate-800 text-white text-xs focus:outline-none focus:border-slate-500"
+                                className="flex-1 h-8 px-2.5 rounded border border-[#64748B] bg-slate-800 text-white text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 focus-visible:border-sky-400"
                             />
                             <button
                                 type="button"

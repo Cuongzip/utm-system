@@ -76,133 +76,233 @@ export function OrganizationsTable({
     return (
         <div className="flex flex-col gap-4 w-full">
             <ChamferCard size="lg" className="w-full">
-                <Table fixed={false}>
-                    <TableHeader>
-                        <TableRow>
-                            <TableHead>{t("colRegistration")}</TableHead>
-                            <TableHead>{t("colOrganization")}</TableHead>
-                            <TableHead>{t("colType")}</TableHead>
-                            <TableHead>{t("colStatus")}</TableHead>
-                            <TableHead>{t("colContact")}</TableHead>
-                            <TableHead>{t("colCreated")}</TableHead>
-                            {canManage && <TableHead align="right">{t("colActions")}</TableHead>}
-                        </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                        {loading ? (
-                            <TableLoading colSpan={colSpan} message={t("loading")} />
-                        ) : organizations.length === 0 ? (
+                <div className="hidden lg:block">
+                    <Table fixed={true}>
+                        <TableHeader>
                             <TableRow>
-                                <TableCell colSpan={colSpan} className="py-10 text-center">
-                                    <EmptyState
-                                        icon={Landmark}
-                                        title={
-                                            hasFilters ? t("emptyFilteredTitle") : t("emptyTitle")
-                                        }
-                                        description={
-                                            hasFilters ? t("emptyFilteredDesc") : t("emptyDesc")
-                                        }
-                                        action={
-                                            hasFilters && onClearFilters ? (
-                                                <ChamferButton
-                                                    variant="outline"
-                                                    size="sm"
-                                                    onClick={onClearFilters}
-                                                >
-                                                    {t("clearFilters")}
-                                                </ChamferButton>
-                                            ) : undefined
-                                        }
-                                    />
-                                </TableCell>
+                                <TableHead className="w-[13%] px-3">
+                                    {t("colRegistration")}
+                                </TableHead>
+                                <TableHead className="w-[22%] px-3">
+                                    {t("colOrganization")}
+                                </TableHead>
+                                <TableHead className="w-[12%] px-3">{t("colType")}</TableHead>
+                                <TableHead className="w-[14%] px-3">{t("colStatus")}</TableHead>
+                                <TableHead className="w-[22%] px-3">{t("colContact")}</TableHead>
+                                <TableHead className="w-[9%] px-3">{t("colCreated")}</TableHead>
+                                {canManage && (
+                                    <TableHead align="right" className="w-[8%] pl-3 pr-5">
+                                        {t("colActions")}
+                                    </TableHead>
+                                )}
                             </TableRow>
-                        ) : (
-                            paginatedItems.map((org) => {
-                                const regText = formatNullable(org.registrationNumber);
-                                const typeLabel = org.type ? tOrg(`types.${org.type}`) : "—";
-                                const contactText = formatNullable(org.contactInfo);
-                                const contactParts = org.contactInfo
-                                    ? org.contactInfo
-                                          .split("|")
-                                          .map((part) => part.trim())
-                                          .filter(Boolean)
-                                    : [];
-                                const currentStatus = org.status ?? DEFAULT_ORGANIZATION_STATUS;
+                        </TableHeader>
+                        <TableBody>
+                            {loading ? (
+                                <TableLoading colSpan={colSpan} message={t("loading")} />
+                            ) : organizations.length === 0 ? (
+                                <TableRow>
+                                    <TableCell colSpan={colSpan} className="py-10 text-center">
+                                        <EmptyState
+                                            icon={Landmark}
+                                            title={
+                                                hasFilters
+                                                    ? t("emptyFilteredTitle")
+                                                    : t("emptyTitle")
+                                            }
+                                            description={
+                                                hasFilters ? t("emptyFilteredDesc") : t("emptyDesc")
+                                            }
+                                            action={
+                                                hasFilters && onClearFilters ? (
+                                                    <ChamferButton
+                                                        variant="outline"
+                                                        size="sm"
+                                                        onClick={onClearFilters}
+                                                    >
+                                                        {t("clearFilters")}
+                                                    </ChamferButton>
+                                                ) : undefined
+                                            }
+                                        />
+                                    </TableCell>
+                                </TableRow>
+                            ) : (
+                                paginatedItems.map((org) => {
+                                    const regText = formatNullable(org.registrationNumber);
+                                    const typeLabel = org.type ? tOrg(`types.${org.type}`) : "--";
+                                    const contactText = formatNullable(org.contactInfo);
+                                    const contactParts = org.contactInfo
+                                        ? org.contactInfo
+                                              .split("|")
+                                              .map((part) => part.trim())
+                                              .filter(Boolean)
+                                        : [];
+                                    const currentStatus = org.status ?? DEFAULT_ORGANIZATION_STATUS;
 
-                                return (
-                                    <TableRow
-                                        key={org.id}
-                                        onClick={
-                                            canManage ? () => onEditOrganization(org) : undefined
-                                        }
-                                    >
-                                        <TableCell
-                                            mono
-                                            bold
-                                            className="min-w-[140px] whitespace-nowrap"
+                                    return (
+                                        <TableRow
+                                            key={org.id}
+                                            onClick={
+                                                canManage
+                                                    ? () => onEditOrganization(org)
+                                                    : undefined
+                                            }
                                         >
-                                            {regText}
-                                        </TableCell>
-                                        <TableCell
-                                            darkText
-                                            bold
-                                            truncate
-                                            className="max-w-[215px]"
-                                            tooltip={org.name}
-                                        >
-                                            {org.name}
-                                        </TableCell>
-                                        <TableCell muted truncate tooltip={typeLabel}>
-                                            {typeLabel}
-                                        </TableCell>
-                                        <TableCell>
-                                            <StatusBadge
-                                                status={currentStatus}
-                                                label={
-                                                    currentStatus ===
-                                                    ORGANIZATION_STATUS.PENDING_VERIFICATION
-                                                        ? tOrg("statusPendingVerification")
-                                                        : undefined
-                                                }
-                                            />
-                                        </TableCell>
-                                        <TableCell
-                                            truncate
-                                            tooltip={contactText}
-                                            className="max-w-[195px]"
-                                        >
-                                            {contactParts.length > 1 ? (
-                                                <div className="flex flex-col min-w-0">
-                                                    <span className="text-xs font-medium text-slate-700 truncate">
-                                                        {contactParts[0]}
-                                                    </span>
-                                                    <span className="text-[11px] font-mono text-slate-400 truncate">
-                                                        {contactParts.slice(1).join(" · ")}
-                                                    </span>
-                                                </div>
-                                            ) : (
-                                                <span className="text-[var(--color-text-secondary)] font-medium truncate block">
-                                                    {contactText}
-                                                </span>
-                                            )}
-                                        </TableCell>
-                                        <TableCell mono muted className="whitespace-nowrap">
-                                            {formatDate(org.createdOn)}
-                                        </TableCell>
-                                        {canManage && (
                                             <TableCell
-                                                align="right"
-                                                onClick={(e) => e.stopPropagation()}
+                                                mono
+                                                bold
+                                                truncate
+                                                className="px-3 whitespace-nowrap"
+                                                tooltip={regText}
                                             >
-                                                <ActionMenu items={getActions(org)} />
+                                                {canManage ? (
+                                                    <button
+                                                        type="button"
+                                                        onClick={(e) => {
+                                                            e.stopPropagation();
+                                                            onEditOrganization(org);
+                                                        }}
+                                                        className="font-mono font-bold text-[var(--color-accent-hover)] hover:underline text-left truncate max-w-full block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] rounded"
+                                                    >
+                                                        {regText}
+                                                    </button>
+                                                ) : (
+                                                    regText
+                                                )}
                                             </TableCell>
+                                            <TableCell
+                                                darkText
+                                                bold
+                                                truncate
+                                                className="px-3"
+                                                tooltip={org.name}
+                                            >
+                                                {org.name}
+                                            </TableCell>
+                                            <TableCell
+                                                muted
+                                                truncate
+                                                className="px-3"
+                                                tooltip={typeLabel}
+                                            >
+                                                {typeLabel}
+                                            </TableCell>
+                                            <TableCell className="px-3">
+                                                <StatusBadge
+                                                    status={currentStatus}
+                                                    label={
+                                                        currentStatus ===
+                                                        ORGANIZATION_STATUS.PENDING_VERIFICATION
+                                                            ? tOrg("statusPendingVerification")
+                                                            : undefined
+                                                    }
+                                                />
+                                            </TableCell>
+                                            <TableCell
+                                                truncate
+                                                tooltip={contactText}
+                                                className="px-3"
+                                            >
+                                                {contactParts.length > 1 ? (
+                                                    <div className="flex flex-col min-w-0">
+                                                        <span className="text-xs font-medium text-[var(--color-text-secondary)] truncate">
+                                                            {contactParts[0]}
+                                                        </span>
+                                                        <span className="text-[11px] font-mono text-[var(--color-text-muted)] truncate">
+                                                            {contactParts.slice(1).join(" · ")}
+                                                        </span>
+                                                    </div>
+                                                ) : (
+                                                    <span className="text-[var(--color-text-secondary)] font-medium truncate block">
+                                                        {contactText}
+                                                    </span>
+                                                )}
+                                            </TableCell>
+                                            <TableCell
+                                                mono
+                                                muted
+                                                className="px-3 whitespace-nowrap"
+                                            >
+                                                {formatDate(org.createdOn)}
+                                            </TableCell>
+                                            {canManage && (
+                                                <TableCell
+                                                    align="right"
+                                                    className="pl-3 pr-5"
+                                                    onClick={(e) => e.stopPropagation()}
+                                                >
+                                                    <ActionMenu items={getActions(org)} />
+                                                </TableCell>
+                                            )}
+                                        </TableRow>
+                                    );
+                                })
+                            )}
+                        </TableBody>
+                    </Table>
+                </div>
+
+                <div className="lg:hidden">
+                    {loading ? (
+                        <div className="p-4 text-xs text-[var(--color-text-muted)]">
+                            {t("loading")}
+                        </div>
+                    ) : organizations.length === 0 ? (
+                        <div className="p-4">
+                            <EmptyState
+                                icon={Landmark}
+                                title={hasFilters ? t("emptyFilteredTitle") : t("emptyTitle")}
+                                description={hasFilters ? t("emptyFilteredDesc") : t("emptyDesc")}
+                            />
+                        </div>
+                    ) : (
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-px bg-[var(--color-border-subtle)]">
+                            {paginatedItems.map((org) => {
+                                const regText = formatNullable(org.registrationNumber);
+                                const typeLabel = org.type ? tOrg(`types.${org.type}`) : "--";
+                                const currentStatus = org.status ?? DEFAULT_ORGANIZATION_STATUS;
+                                return (
+                                    <div
+                                        key={org.id}
+                                        className="px-4 py-3 flex items-start justify-between gap-3 bg-white hover:bg-[var(--color-surface-base)] transition-colors"
+                                    >
+                                        <div className="min-w-0 flex-1 space-y-1">
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                {canManage ? (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => onEditOrganization(org)}
+                                                        className="min-h-11 inline-flex items-center font-mono text-sm font-bold text-[var(--color-accent-hover)] hover:underline text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] rounded"
+                                                    >
+                                                        {regText}
+                                                    </button>
+                                                ) : (
+                                                    <span className="font-mono text-sm font-bold text-[var(--color-text-primary)]">
+                                                        {regText}
+                                                    </span>
+                                                )}
+                                                <StatusBadge status={currentStatus} />
+                                            </div>
+                                            <div className="text-xs font-semibold text-[var(--color-text-primary)] truncate">
+                                                {org.name}
+                                            </div>
+                                            <div className="text-[11px] font-mono text-[var(--color-text-muted)] truncate">
+                                                {typeLabel} · {formatDate(org.createdOn)}
+                                            </div>
+                                        </div>
+                                        {canManage && (
+                                            <div className="shrink-0">
+                                                <ActionMenu items={getActions(org)} />
+                                            </div>
                                         )}
-                                    </TableRow>
+                                    </div>
                                 );
-                            })
-                        )}
-                    </TableBody>
-                </Table>
+                            })}
+                        </div>
+                    )}
+                </div>
+
                 <Pagination
                     currentPage={currentPage}
                     totalPages={totalPages}

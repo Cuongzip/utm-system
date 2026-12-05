@@ -63,11 +63,13 @@ export function SessionTelemetryCards({ session }: SessionTelemetryCardsProps) {
                 },
             ]}
             footerBar={
-                <div className="h-1.5 w-full bg-slate-200 overflow-hidden">
-                    <div
-                        className="h-full bg-slate-800 transition-[width] duration-300"
-                        style={{ width: `${progress}%` }}
-                    />
+                <div className="px-4 py-2">
+                    <div className="h-1.5 w-full rounded-full bg-[var(--color-surface-card)] overflow-hidden">
+                        <div
+                            className="h-full rounded-full bg-[var(--color-accent)] transition-[width] duration-300"
+                            style={{ width: `${progress}%` }}
+                        />
+                    </div>
                 </div>
             }
         />

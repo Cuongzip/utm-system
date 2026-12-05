@@ -76,11 +76,11 @@ export function NotamBoard() {
         <ChamferCard size="md">
             <div className="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
-                    <span className="text-xs font-mono font-bold uppercase tracking-wider text-slate-800">
+                    <h2 className="text-xs font-mono font-bold uppercase tracking-wider text-slate-800">
                         {t("notam.heading", { count: filtered.length })}
-                    </span>
+                    </h2>
                     {data?.source && (
-                        <span className="text-[11px] font-mono text-slate-400">
+                        <span className="text-[11px] font-mono text-[var(--color-text-muted)]">
                             · {data.source}
                         </span>
                     )}
@@ -147,12 +147,14 @@ export function NotamBoard() {
                 </div>
             ) : data?.enabled === false ? (
                 <EmptyState
+                    as="h3"
                     icon={FileWarning}
                     title={t("notam.disabledTitle")}
                     description={t("notam.disabledDesc")}
                 />
             ) : filtered.length === 0 ? (
                 <EmptyState
+                    as="h3"
                     icon={FileWarning}
                     title={hasFilters ? t("notam.emptyFilteredTitle") : t("notam.emptyTitle")}
                     description={hasFilters ? t("notam.emptyFilteredDesc") : t("notam.emptyDesc")}

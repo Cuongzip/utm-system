@@ -58,7 +58,7 @@ export function SessionSpecsTab({ session }: SessionSpecsTabProps) {
     return (
         <div className="p-4 flex flex-col divide-y divide-slate-100 font-mono text-xs">
             <div className="py-2.5 first:pt-0 flex items-center justify-between gap-3">
-                <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                <span className="text-[11px] font-sans font-bold text-[var(--color-text-muted)] uppercase tracking-wide">
                     {t("flightPlan")}
                 </span>
                 <div className="flex items-center gap-2">
@@ -73,7 +73,7 @@ export function SessionSpecsTab({ session }: SessionSpecsTabProps) {
                                     {resolvedFlight?.flightNumber ||
                                         `FLT-${session.flightId.slice(0, 8).toUpperCase()}`}
                                 </span>
-                                <ExternalLink className="w-3 h-3 text-slate-400" />
+                                <ExternalLink className="w-3 h-3 text-[var(--color-text-muted)]" />
                             </Link>
                             <button
                                 type="button"
@@ -84,7 +84,7 @@ export function SessionSpecsTab({ session }: SessionSpecsTabProps) {
                                         t("flightPlanIdField")
                                     )
                                 }
-                                className="p-1 text-slate-400 hover:text-slate-600 transition-colors cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+                                className="p-1 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] transition-colors cursor-pointer chamfer-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]"
                                 title={t("copyFlightPlanUuid")}
                                 aria-label={t("copyFlightPlanUuid")}
                             >
@@ -96,13 +96,13 @@ export function SessionSpecsTab({ session }: SessionSpecsTabProps) {
                             </button>
                         </>
                     ) : (
-                        <span className="text-slate-400">—</span>
+                        <span className="text-[var(--color-text-muted)]">--</span>
                     )}
                 </div>
             </div>
 
             <div className="py-2.5 flex items-center justify-between gap-3">
-                <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                <span className="text-[11px] font-sans font-bold text-[var(--color-text-muted)] uppercase tracking-wide">
                     {t("targetAircraft")}
                 </span>
                 <div className="flex items-center gap-2">
@@ -114,14 +114,14 @@ export function SessionSpecsTab({ session }: SessionSpecsTabProps) {
                                 title={effectiveDroneId}
                             >
                                 <span>{resolvedDroneLabel}</span>
-                                <ExternalLink className="w-3 h-3 text-slate-400" />
+                                <ExternalLink className="w-3 h-3 text-[var(--color-text-muted)]" />
                             </Link>
                             <button
                                 type="button"
                                 onClick={() =>
                                     handleCopy(effectiveDroneId, "droneId", t("droneIdField"))
                                 }
-                                className="p-1 text-slate-400 hover:text-slate-600 transition-colors cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+                                className="p-1 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] transition-colors cursor-pointer chamfer-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]"
                                 title={t("copyDroneUuid")}
                                 aria-label={t("copyDroneUuid")}
                             >
@@ -133,13 +133,13 @@ export function SessionSpecsTab({ session }: SessionSpecsTabProps) {
                             </button>
                         </>
                     ) : (
-                        <span className="text-slate-400">{t("autoAssigned")}</span>
+                        <span className="text-[var(--color-text-muted)]">{t("autoAssigned")}</span>
                     )}
                 </div>
             </div>
 
             <div className="py-2.5 flex items-center justify-between gap-3">
-                <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                <span className="text-[11px] font-sans font-bold text-[var(--color-text-muted)] uppercase tracking-wide">
                     {t("gnssPosition")}
                 </span>
                 <div className="flex items-center gap-2">
@@ -148,7 +148,7 @@ export function SessionSpecsTab({ session }: SessionSpecsTabProps) {
                         <button
                             type="button"
                             onClick={() => handleCopy(latLonText, "coords", t("coordsField"))}
-                            className="p-1 text-slate-400 hover:text-slate-600 transition-colors cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+                            className="p-1 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] transition-colors cursor-pointer chamfer-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]"
                             title={t("copyCoords")}
                             aria-label={t("copyCoords")}
                         >
@@ -163,7 +163,7 @@ export function SessionSpecsTab({ session }: SessionSpecsTabProps) {
             </div>
 
             <div className="py-2.5 flex items-center justify-between gap-3">
-                <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                <span className="text-[11px] font-sans font-bold text-[var(--color-text-muted)] uppercase tracking-wide">
                     {t("corridorSegment")}
                 </span>
                 <span className="font-bold text-slate-800">
@@ -176,7 +176,7 @@ export function SessionSpecsTab({ session }: SessionSpecsTabProps) {
             </div>
 
             <div className="py-2.5 last:pb-0 flex items-center justify-between gap-3">
-                <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                <span className="text-[11px] font-sans font-bold text-[var(--color-text-muted)] uppercase tracking-wide">
                     {t("timeScale")}
                 </span>
                 <span className="font-bold text-slate-800">

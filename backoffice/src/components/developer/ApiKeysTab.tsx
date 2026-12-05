@@ -168,7 +168,7 @@ export function ApiKeysTab() {
                     }
                 >
                     <div className="flex items-center gap-2 pt-1">
-                        <code className="flex-1 rounded bg-slate-900 text-slate-100 px-3 py-2 text-xs font-mono break-all">
+                        <code className="flex-1 rounded bg-[var(--color-tactical-bg)] text-slate-100 px-3 py-2 text-xs font-mono break-all">
                             {createdKey.apiKey}
                         </code>
                         <ChamferButton variant="dark" size="sm" onClick={handleCopyKey}>
@@ -214,12 +214,12 @@ export function ApiKeysTab() {
                                             <TableCell
                                                 bold
                                                 darkText
-                                                className="max-w-[220px]"
+                                                className="max-w-[300px]"
                                                 tooltip={k.name ?? undefined}
                                             >
-                                                <div className="truncate">{k.name || "—"}</div>
+                                                <div className="truncate">{k.name || "--"}</div>
                                                 {k.lastUsedAt && (
-                                                    <div className="text-[10px] font-mono text-slate-400 font-normal truncate">
+                                                    <div className="text-[10px] font-mono text-[var(--color-text-muted)] font-normal truncate">
                                                         {t("lastUsed", {
                                                             time: formatDateTime(k.lastUsedAt),
                                                         })}
@@ -227,10 +227,10 @@ export function ApiKeysTab() {
                                                 )}
                                             </TableCell>
                                             <TableCell className="whitespace-nowrap">
-                                                {k.manufacturerName || "—"}
+                                                {k.manufacturerName || "--"}
                                             </TableCell>
                                             <TableCell mono className="whitespace-nowrap">
-                                                {k.keyPrefix || "—"}…
+                                                {k.keyPrefix || "--"}…
                                             </TableCell>
                                             <TableCell className="min-w-[175px]">
                                                 <div className="flex flex-wrap gap-1">
@@ -276,8 +276,8 @@ export function ApiKeysTab() {
                                                         <span>{t("revoke")}</span>
                                                     </ChamferButton>
                                                 ) : (
-                                                    <span className="text-xs font-mono text-slate-400">
-                                                        —
+                                                    <span className="text-xs font-mono text-[var(--color-text-muted)]">
+                                                        --
                                                     </span>
                                                 )}
                                             </TableCell>

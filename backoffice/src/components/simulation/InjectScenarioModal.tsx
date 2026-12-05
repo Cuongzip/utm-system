@@ -110,7 +110,7 @@ function InjectScenarioModalBody({
                 onChange={(e) => setDurationSeconds(e.target.value)}
             />
             {scenario === SIMULATION_SCENARIO.C2_LOST && (
-                <p className="mt-1.5 text-xs text-slate-400">{t("c2Hint")}</p>
+                <p className="mt-1.5 text-xs text-[var(--color-text-muted)]">{t("c2Hint")}</p>
             )}
         </Modal>
     );

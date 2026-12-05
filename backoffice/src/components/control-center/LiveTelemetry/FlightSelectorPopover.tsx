@@ -37,7 +37,7 @@ export function FlightSelectorPopover({
     onSelectFlight,
     telemetryMap = {},
     hasAlert = false,
-    droneRegistration = "—",
+    droneRegistration = "--",
     uavId = "STANDBY",
 }: FlightSelectorPopoverProps) {
     const t = useTranslations("controlCenter");
@@ -134,7 +134,7 @@ export function FlightSelectorPopover({
                     aria-expanded={isOpen}
                     aria-controls={listboxId}
                     aria-label={t("selectActiveFlight")}
-                    className="w-full min-w-0 max-w-full overflow-hidden rounded-[6px] border border-slate-300 bg-white hover:border-slate-400 px-3 py-2 flex items-center justify-between gap-2 text-left shadow-2xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:border-slate-700 focus-visible:ring-2 focus-visible:ring-slate-300"
+                    className="w-full min-h-11 min-w-0 max-w-full overflow-hidden rounded-[6px] border border-[var(--color-border-control)] bg-white hover:border-[var(--color-border-dark)] px-3 py-2 flex items-center justify-between gap-2 text-left transition-colors focus-visible:outline-none focus-visible:border-[var(--color-accent)] focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]"
                 >
                     <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2 min-w-0">
@@ -172,9 +172,9 @@ export function FlightSelectorPopover({
                 className="z-[9999] min-w-[var(--radix-popover-trigger-width)] w-max max-w-[max(var(--radix-popover-trigger-width),min(380px,calc(100vw-1.5rem)))] p-0 overflow-hidden rounded-[6px] border border-slate-200 bg-white text-slate-800 shadow-xl flex flex-col focus:outline-none"
             >
                 {flights.length > 3 && (
-                    <div className="px-2.5 py-2 border-b border-slate-100 flex items-center gap-2 shrink-0 bg-slate-50/60">
+                    <div className="px-2.5 py-2 border-b border-[var(--color-border-subtle)] flex items-center gap-2 shrink-0 bg-[var(--color-surface-base)]/80">
                         <Search
-                            className="w-3.5 h-3.5 text-slate-400 shrink-0"
+                            className="w-3.5 h-3.5 text-[var(--color-text-muted)] shrink-0"
                             aria-hidden="true"
                         />
                         <input
@@ -187,7 +187,7 @@ export function FlightSelectorPopover({
                             }}
                             placeholder={t("filterFlightsPlaceholder")}
                             aria-label={t("filterFlightsPlaceholder")}
-                            className="w-full bg-transparent text-xs font-mono text-slate-900 placeholder:text-slate-400 focus:outline-none"
+                            className="w-full rounded px-1 py-0.5 bg-transparent text-xs font-mono text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]"
                         />
                         {query && (
                             <button
@@ -198,9 +198,9 @@ export function FlightSelectorPopover({
                                     inputRef.current?.focus();
                                 }}
                                 aria-label={tc("clearSearch")}
-                                className="text-slate-400 hover:text-slate-700 cursor-pointer shrink-0"
+                                className="text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] rounded p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] shrink-0"
                             >
-                                <X className="w-3.5 h-3.5" />
+                                <X className="w-3.5 h-3.5" aria-hidden="true" />
                             </button>
                         )}
                     </div>
@@ -210,10 +210,10 @@ export function FlightSelectorPopover({
                     id={listboxId}
                     ref={listRef}
                     role="listbox"
-                    className="max-h-64 overflow-y-auto overscroll-contain p-1 divide-y divide-slate-100"
+                    className="max-h-64 overflow-y-auto overscroll-contain utm-scroll p-1 divide-y divide-slate-100"
                 >
                     {filteredFlights.length === 0 ? (
-                        <div className="px-3 py-5 text-center text-xs font-mono text-slate-400">
+                        <div className="px-3 py-5 text-center text-xs font-sans text-[var(--color-text-muted)]">
                             {flights.length === 0 ? t("noActiveFlights") : t("noMatchingFlights")}
                         </div>
                     ) : (
@@ -231,7 +231,7 @@ export function FlightSelectorPopover({
                                     onMouseEnter={() => setHighlightedIndex(idx)}
                                     onClick={() => handleSelect(item.id)}
                                     className={cn(
-                                        "relative w-full flex items-center justify-between gap-3 py-2 pl-7 pr-2.5 rounded-[4px] text-left transition-colors cursor-pointer outline-none",
+                                        "relative w-full flex items-center justify-between gap-3 py-2 pl-7 pr-2.5 rounded-[4px] text-left transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]",
                                         isHighlighted
                                             ? "bg-slate-100 text-slate-900"
                                             : "text-slate-700 hover:bg-slate-100"

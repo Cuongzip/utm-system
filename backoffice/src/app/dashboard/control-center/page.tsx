@@ -1,6 +1,11 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import { PageEditorSkeleton } from "@/components/ui";
 import { ControlCenterClient } from "./ControlCenterClient";
+
+export const metadata: Metadata = {
+    title: "Control Center",
+};
 
 export default function ControlCenterPage() {
     return (

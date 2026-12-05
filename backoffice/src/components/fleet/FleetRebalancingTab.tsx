@@ -139,8 +139,9 @@ export function FleetRebalancingTab({
         },
     });
 
-    const resolveHubLabel = (id?: string) => (id ? (hubNameMap.get(id) ?? id.slice(0, 8)) : "—");
-    const resolveDroneLabel = (id?: string) => (id ? (droneRegMap.get(id) ?? id.slice(0, 8)) : "—");
+    const resolveHubLabel = (id?: string) => (id ? (hubNameMap.get(id) ?? id.slice(0, 8)) : "--");
+    const resolveDroneLabel = (id?: string) =>
+        id ? (droneRegMap.get(id) ?? id.slice(0, 8)) : "--";
 
     const isBusyAction =
         approveMutation.isPending ||

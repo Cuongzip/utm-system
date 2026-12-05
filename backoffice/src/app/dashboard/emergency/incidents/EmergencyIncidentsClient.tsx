@@ -217,7 +217,7 @@ export function EmergencyIncidentsClient() {
                     <button
                         type="button"
                         onClick={handleResetFilters}
-                        className="inline-flex items-center gap-1 h-[34px] px-2.5 text-xs font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] bg-[var(--color-surface-panel)] border border-[var(--color-border-strong)] rounded-md hover:bg-[var(--color-surface-subtle)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+                        className="inline-flex items-center gap-1 h-[34px] px-2.5 text-xs font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] chamfer-border-xs [--chamfer-bg:var(--color-surface-panel)] hover:[--chamfer-bg:var(--color-surface-card)] hover:[--chamfer-border:var(--color-border-dark)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]"
                     >
                         <X className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>{tCommon("clear")}</span>
@@ -291,7 +291,7 @@ export function EmergencyIncidentsClient() {
                                     <TableHead className="px-3">
                                         {t("incidentsPage.colDetected")}
                                     </TableHead>
-                                    <TableHead className="px-3" align="right">
+                                    <TableHead className="pl-3 pr-5" align="right">
                                         {tCommon("actions")}
                                     </TableHead>
                                 </TableRow>
@@ -314,7 +314,7 @@ export function EmergencyIncidentsClient() {
                                               (effectiveDroneId.length > 12
                                                   ? `DRN-${effectiveDroneId.slice(0, 8).toUpperCase()}`
                                                   : effectiveDroneId)
-                                            : "—";
+                                            : "--";
                                         const incidentCode =
                                             incident.incidentNumber ||
                                             `INC-${incident.id.slice(0, 8).toUpperCase()}`;
@@ -344,7 +344,7 @@ export function EmergencyIncidentsClient() {
                                                 >
                                                     {incidentCode}
                                                 </TableCell>
-                                                <TableCell className="px-3 max-w-[165px] xl:max-w-[240px]">
+                                                <TableCell className="px-3 min-w-[180px] max-w-[320px]">
                                                     <div className="flex flex-col min-w-0">
                                                         <span
                                                             className="text-xs font-semibold text-slate-900 truncate"
@@ -379,7 +379,9 @@ export function EmergencyIncidentsClient() {
                                                             )}
                                                         </span>
                                                     ) : (
-                                                        <span className="text-slate-400">—</span>
+                                                        <span className="text-[var(--color-text-muted)]">
+                                                            --
+                                                        </span>
                                                     )}
                                                 </TableCell>
                                                 <TableCell className="px-3 whitespace-nowrap">
@@ -392,7 +394,7 @@ export function EmergencyIncidentsClient() {
                                                 >
                                                     {formatDateTime(incident.detectedAt)}
                                                 </TableCell>
-                                                <TableCell className="px-3 text-right whitespace-nowrap">
+                                                <TableCell className="pl-3 pr-5 text-right whitespace-nowrap">
                                                     <Link
                                                         href={`/dashboard/emergency/incidents/${incident.id}`}
                                                         onClick={(e) => e.stopPropagation()}

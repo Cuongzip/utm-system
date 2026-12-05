@@ -171,8 +171,8 @@ export function BenchmarkConfigCard({
                                         onClick={() => setUavCount(count)}
                                         className={`h-9 px-2 rounded border text-xs font-mono font-bold tabular-nums transition-colors cursor-pointer ${FOCUS_RING_CLASS} ${
                                             active
-                                                ? "bg-slate-900 text-white border-slate-900"
-                                                : "bg-white text-slate-700 border-slate-200 hover:border-slate-400"
+                                                ? "bg-[var(--color-accent)] text-white border-[var(--color-accent)]"
+                                                : "bg-white text-[var(--color-text-secondary)] border-[var(--color-border-control)] hover:border-[var(--color-accent-hover)]"
                                         }`}
                                     >
                                         {count}
@@ -205,10 +205,10 @@ export function BenchmarkConfigCard({
                                         type="button"
                                         aria-pressed={active}
                                         onClick={() => toggleMode(mode)}
-                                        className={`h-9 px-2.5 rounded border text-xs font-mono font-semibold transition-colors cursor-pointer ${FOCUS_RING_CLASS} ${
+                                        className={`h-9 px-2.5 rounded border text-xs font-sans font-semibold transition-colors cursor-pointer ${FOCUS_RING_CLASS} ${
                                             active
-                                                ? "bg-slate-900 text-white border-slate-900"
-                                                : "bg-white text-slate-600 border-slate-200 hover:border-slate-400"
+                                                ? "bg-[var(--color-accent)] text-white border-[var(--color-accent)]"
+                                                : "bg-white text-[var(--color-text-secondary)] border-[var(--color-border-control)] hover:border-[var(--color-accent-hover)]"
                                         }`}
                                     >
                                         {getBenchmarkModeLabel(t, mode)}

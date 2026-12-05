@@ -54,7 +54,7 @@ export function FlightFeasibilityCard({
             ? "bg-red-500"
             : verdict === FEASIBILITY_VERDICT.MARGINAL
               ? "bg-amber-500"
-              : "bg-slate-700";
+              : "bg-[var(--color-accent)]";
 
     return (
         <div className="p-3 border border-[var(--color-border-default)] rounded-md bg-[var(--color-surface-subtle)] text-xs space-y-2.5">

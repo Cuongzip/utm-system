@@ -44,7 +44,7 @@ export function IncidentOverviewTab({
 
     const detailRows = [
         { label: t("modals.confirm.aircraft"), value: droneLabel },
-        { label: t("modals.confirm.flight"), value: flightLabel || "—" },
+        { label: t("modals.confirm.flight"), value: flightLabel || "--" },
         {
             label: t("modals.details.severity"),
             value: translateStatusLabel(incident.severity ?? "critical", locale) ?? "CRITICAL",
@@ -113,7 +113,7 @@ export function IncidentOverviewTab({
                     <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">
                         {t("modals.details.incidentTimeline")}
                     </span>
-                    <div className="border border-[var(--color-border-default)] rounded-md divide-y divide-[var(--color-border-default)] max-h-36 overflow-y-auto bg-[var(--color-surface-panel)]">
+                    <div className="border border-[var(--color-border-default)] rounded-md divide-y divide-[var(--color-border-default)] max-h-36 overflow-y-auto utm-scroll bg-[var(--color-surface-panel)]">
                         {incident.timeline.map((evt, idx) => {
                             const metaText = formatTimelineEntryData(evt.data, locale, {
                                 entityMap,

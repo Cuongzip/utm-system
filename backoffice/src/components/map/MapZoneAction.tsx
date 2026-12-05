@@ -17,10 +17,10 @@ export function MapZoneAction({ active, onToggle, count }: MapZoneActionProps) {
             type="button"
             onClick={onToggle}
             className={cn(
-                "inline-flex items-center gap-1.5 px-2.5 h-[34px] text-xs font-semibold rounded border transition-colors cursor-pointer",
+                "inline-flex items-center gap-1.5 px-2.5 h-[34px] text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]",
                 active
-                    ? "bg-[var(--color-surface-card)] border-[var(--color-border-default)] text-[var(--color-text-primary)] font-bold"
-                    : "border-transparent text-[var(--color-text-muted)] hover:bg-[var(--color-surface-card)]"
+                    ? "chamfer-border-xs [--chamfer-border:var(--color-border-control)] [--chamfer-bg:var(--color-surface-card)] text-[var(--color-text-primary)] font-bold"
+                    : "chamfer-xs text-[var(--color-text-muted)] hover:bg-[var(--color-surface-card)]"
             )}
             title={t("toggleZonesTitle")}
         >

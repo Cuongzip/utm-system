@@ -14,6 +14,7 @@ interface ErrorStateProps {
     retrying?: boolean;
     compact?: boolean;
     wrapped?: boolean;
+    as?: "h2" | "h3";
     className?: string;
 }
 
@@ -24,11 +25,13 @@ export function ErrorState({
     retrying = false,
     compact = false,
     wrapped = true,
+    as = "h3",
     className,
 }: ErrorStateProps) {
     const t = useTranslations("common");
     const resolvedTitle = title ?? t("failedToLoad");
     const resolvedDesc = description ?? t("failedToLoadDesc");
+    const HeadingTag = as;
 
     const content = (
         <div
@@ -40,26 +43,27 @@ export function ErrorState({
             )}
         >
             <div
+                aria-hidden="true"
                 className={cn(
-                    "rounded-full bg-red-50 border border-red-200 flex items-center justify-center text-red-600",
+                    "chamfer-border-xs [--chamfer-border:var(--color-status-alert-border)] [--chamfer-bg:var(--color-status-alert-bg)] flex items-center justify-center text-[var(--color-status-alert-text)]",
                     compact ? "w-8 h-8 mb-2" : "w-11 h-11 mb-3"
                 )}
             >
-                <AlertCircle className={compact ? "w-4 h-4" : "w-5 h-5"} aria-hidden="true" />
+                <AlertCircle className={compact ? "w-4 h-4" : "w-5 h-5"} />
             </div>
-            <h3
+            <HeadingTag
                 className={cn(
-                    "font-semibold font-mono text-slate-900",
+                    "font-semibold font-sans text-[var(--color-text-primary)]",
                     compact ? "text-xs" : "text-sm"
                 )}
             >
                 {resolvedTitle}
-            </h3>
+            </HeadingTag>
             {resolvedDesc && (
                 <p
                     className={cn(
-                        "text-slate-500 mt-1 max-w-md",
-                        compact ? "text-[11px] leading-relaxed" : "text-xs"
+                        "text-[var(--color-text-muted)] mt-1 max-w-md leading-relaxed",
+                        compact ? "text-xs" : "text-xs"
                     )}
                 >
                     {resolvedDesc}

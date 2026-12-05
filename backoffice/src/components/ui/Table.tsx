@@ -83,8 +83,8 @@ export const TableRow = forwardRef<HTMLTableRowElement, TableRowProps>(
                 className={cn(
                     "transition-colors duration-150 hover:bg-[var(--color-surface-base)]",
                     isInteractive &&
-                        "cursor-pointer focus-visible:outline-none focus-visible:bg-slate-100",
-                    selected && "!bg-slate-100/90",
+                        "cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)] focus-visible:bg-[var(--color-accent-tint)]/60",
+                    selected && "!bg-[var(--color-accent-tint)]/75",
                     className
                 )}
                 {...props}
@@ -111,7 +111,7 @@ export const TableHead = forwardRef<HTMLTableCellElement, TableHeadProps>(
                 ref={ref}
                 style={{ width, ...style }}
                 className={cn(
-                    "text-[11px] font-bold text-[var(--color-status-offline-text)] uppercase tracking-wider px-[18px] py-3.5 border-b border-[var(--color-border-default)] bg-[var(--color-surface-panel)] whitespace-nowrap overflow-hidden text-ellipsis",
+                    "text-[11px] font-sans font-semibold text-[var(--color-text-secondary)] uppercase tracking-wide px-[18px] py-3.5 border-b border-[var(--color-border-default)] bg-[var(--color-surface-panel)] whitespace-nowrap overflow-hidden text-ellipsis",
                     alignClass,
                     className
                 )}

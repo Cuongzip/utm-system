@@ -78,14 +78,14 @@ export function WeatherGoNoGoStrip({
     return (
         <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-500">
+                <h2 className="min-w-0 text-xs font-sans font-bold uppercase tracking-wide text-[var(--color-text-secondary)]">
                     {t("matrix.heading", { count: visibleHubs.length })}
-                </span>
+                </h2>
                 {inactiveCount > 0 && activeHubs.length > 0 && (
                     <button
                         type="button"
                         onClick={() => setShowInactive((prev) => !prev)}
-                        className="text-[11px] font-mono text-slate-500 hover:text-slate-900 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 rounded px-1.5 py-0.5"
+                        className="min-h-11 lg:min-h-0 lg:h-8 whitespace-nowrap shrink-0 inline-flex items-center text-xs font-sans font-semibold text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] chamfer-border-xs [--chamfer-bg:var(--color-surface-panel)] hover:[--chamfer-bg:var(--color-surface-card)] hover:[--chamfer-border:var(--color-border-dark)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)] px-3"
                     >
                         {showInactive
                             ? t("matrix.hideInactive", { count: inactiveCount })
@@ -94,7 +94,7 @@ export function WeatherGoNoGoStrip({
                 )}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            <div className="flex overflow-x-auto snap-x snap-mandatory gap-2.5 pb-1 utm-scroll sm:grid sm:grid-cols-2 lg:grid-cols-3 sm:overflow-visible sm:pb-0">
                 {visibleHubs.map((hub, idx) => {
                     const query = results[idx];
                     const data: HubGoNoGo | undefined = query?.data;
@@ -124,19 +124,23 @@ export function WeatherGoNoGoStrip({
                         <ChamferCard
                             key={hub.id}
                             size="sm"
-                            className={`transition-colors ${
-                                isSelected ? "!bg-slate-900" : "hover:!bg-slate-400"
+                            className={`min-w-[240px] shrink-0 snap-start sm:min-w-0 transition-colors ${
+                                isSelected
+                                    ? "!bg-[var(--color-accent)]"
+                                    : "hover:!bg-[var(--color-border-control)]"
                             }`}
-                            innerClassName={isSelected ? "bg-slate-100/90" : undefined}
+                            innerClassName={
+                                isSelected ? "bg-[var(--color-accent-tint)]" : undefined
+                            }
                         >
                             <button
                                 type="button"
                                 aria-pressed={isSelected}
                                 onClick={() => onSelectHub(hub.id)}
-                                className="w-full text-left px-3.5 py-2.5 flex flex-col gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-slate-400"
+                                className="w-full text-left px-3.5 py-2.5 flex flex-col gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]"
                             >
                                 <div className="flex items-center justify-between gap-2 w-full">
-                                    <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-500 truncate">
+                                    <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[var(--color-text-muted)] truncate">
                                         {hub.code}
                                     </span>
                                     {query?.isLoading ? (
@@ -156,22 +160,22 @@ export function WeatherGoNoGoStrip({
                                 </div>
 
                                 <div className="pt-1.5 border-t border-slate-200/80 flex items-center justify-between gap-1.5 text-[11px] font-mono text-slate-600 tabular-nums w-full">
-                                    <span>{windMs != null ? `${windMs.toFixed(1)}m/s` : "—"}</span>
+                                    <span>{windMs != null ? `${windMs.toFixed(1)}m/s` : "--"}</span>
                                     <span className="text-slate-300" aria-hidden="true">
                                         ·
                                     </span>
-                                    <span>{visKm != null ? `${visKm}km` : "—"}</span>
+                                    <span>{visKm != null ? `${visKm}km` : "--"}</span>
                                     <span className="text-slate-300" aria-hidden="true">
                                         ·
                                     </span>
                                     <span className="font-bold text-slate-800">
-                                        {data?.flightCategory || "—"}
+                                        {data?.flightCategory || "--"}
                                     </span>
                                 </div>
 
                                 {alertReason && (
                                     <div
-                                        className="text-[10px] text-slate-500 font-medium truncate w-full"
+                                        className="text-[10px] text-[var(--color-text-muted)] font-medium truncate w-full"
                                         title={alertReason}
                                     >
                                         {alertReason}

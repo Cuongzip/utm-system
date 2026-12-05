@@ -3,7 +3,7 @@ import { formatCoordinate } from "./formatCoordinate";
 export function formatCoordinates(
     location?: { latitude?: number | null; longitude?: number | null } | null,
     precision = 4,
-    fallback = "—"
+    fallback = "--"
 ): string {
     if (
         location?.latitude === undefined ||

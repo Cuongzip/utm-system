@@ -41,8 +41,9 @@ export function ResolvedConflictsTable({
     const [severityFilter, setSeverityFilter] = useState("all");
 
     const severityOptions = useMemo(
-        () => createStatusOptions(CONFLICT_SEVERITIES, undefined, t("history.allSeverities")),
-        [t]
+        () =>
+            createStatusOptions(CONFLICT_SEVERITIES, undefined, t("history.allSeverities"), locale),
+        [t, locale]
     );
 
     const filtered = useMemo(() => {
@@ -96,7 +97,7 @@ export function ResolvedConflictsTable({
                             <TableRow>
                                 <TableCell
                                     colSpan={5}
-                                    className="py-8 text-center text-slate-400 text-xs"
+                                    className="py-8 text-center text-[var(--color-text-muted)] text-xs"
                                 >
                                     {t("history.empty")}
                                 </TableCell>
@@ -114,7 +115,7 @@ export function ResolvedConflictsTable({
                                     ? t.has(`strategies.${item.resolutionStrategy}`)
                                         ? t(`strategies.${item.resolutionStrategy}`)
                                         : item.resolutionStrategy.replace(/_/g, " ").toUpperCase()
-                                    : "—";
+                                    : "--";
 
                                 const localizedDesc = item.description
                                     ? localizeServerText(item.description, locale, {
@@ -146,7 +147,7 @@ export function ResolvedConflictsTable({
                                             tooltip={localizedDesc || undefined}
                                             className="max-w-[340px] text-xs text-slate-700 font-normal"
                                         >
-                                            {localizedDesc || "—"}
+                                            {localizedDesc || "--"}
                                         </TableCell>
                                         <TableCell>
                                             <span className="inline-block font-mono text-[11px] font-semibold text-slate-700">
@@ -161,7 +162,7 @@ export function ResolvedConflictsTable({
                                         >
                                             {item.resolvedAt
                                                 ? formatDateTime(item.resolvedAt)
-                                                : "—"}
+                                                : "--"}
                                         </TableCell>
                                     </TableRow>
                                 );

@@ -39,7 +39,7 @@ export function IncidentBlackboxTab({
                     description={t("detail.noBlackboxDesc")}
                 />
             ) : (
-                <div className="border border-[var(--color-border-default)] rounded-md overflow-hidden max-h-72 overflow-y-auto">
+                <div className="border border-[var(--color-border-default)] rounded-md overflow-hidden max-h-72 overflow-y-auto utm-scroll">
                     <Table fixed={false}>
                         <TableHeader className="sticky top-0 z-10">
                             <TableRow>
@@ -78,7 +78,7 @@ export function IncidentBlackboxTab({
                                             ? localizeServerText(entry.emergencyType, locale, {
                                                   entityMap,
                                               })
-                                            : "—";
+                                            : "--";
                                     return (
                                         <TableRow key={entry.id}>
                                             <TableCell mono muted className="px-3 py-2 text-xs">
@@ -87,17 +87,17 @@ export function IncidentBlackboxTab({
                                             <TableCell mono darkText className="px-3 py-2 text-xs">
                                                 {entry.altitudeMsl != null
                                                     ? entry.altitudeMsl.toFixed(1)
-                                                    : "—"}
+                                                    : "--"}
                                             </TableCell>
                                             <TableCell mono darkText className="px-3 py-2 text-xs">
                                                 {entry.groundSpeed != null
                                                     ? entry.groundSpeed.toFixed(1)
-                                                    : "—"}
+                                                    : "--"}
                                             </TableCell>
                                             <TableCell mono darkText className="px-3 py-2 text-xs">
                                                 {entry.batteryLevel != null
                                                     ? `${Math.round(entry.batteryLevel)}%`
-                                                    : "—"}
+                                                    : "--"}
                                             </TableCell>
                                             <TableCell
                                                 mono

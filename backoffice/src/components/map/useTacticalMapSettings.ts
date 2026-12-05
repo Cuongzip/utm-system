@@ -28,7 +28,7 @@ export const BASEMAP_OPTIONS: ReadonlyArray<{
     {
         id: "tactical-dark",
         swatchClass:
-            "bg-gradient-to-br from-slate-950 via-slate-900 to-cyan-950 ring-1 ring-cyan-500/35",
+            "bg-gradient-to-br from-slate-950 via-slate-900 to-slate-800 ring-1 ring-slate-500/45",
     },
     {
         id: "carto",

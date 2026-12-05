@@ -147,10 +147,10 @@ export const CockpitSideDrawer = memo(function CockpitSideDrawer({
                     aria-pressed={openTab === "commands"}
                     onClick={() => toggleTab("commands")}
                     className={cn(
-                        "h-8 px-2.5 rounded-md border text-[11px] font-mono font-semibold inline-flex items-center gap-1.5 backdrop-blur-md shadow-sm transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400",
+                        "h-8 px-2.5 rounded-md border text-[11px] font-mono font-semibold inline-flex items-center gap-1.5 shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400",
                         openTab === "commands"
                             ? "bg-slate-200 border-slate-200 text-slate-950 font-bold"
-                            : "bg-slate-900/90 border-slate-700/80 text-slate-200 hover:bg-slate-800 hover:text-white"
+                            : "bg-[#0B1220]/95 border-[#64748B]/75 text-slate-200 hover:bg-slate-800 hover:text-white"
                     )}
                 >
                     <Terminal className="w-3.5 h-3.5" aria-hidden="true" />
@@ -164,12 +164,12 @@ export const CockpitSideDrawer = memo(function CockpitSideDrawer({
                     aria-pressed={openTab === "safety"}
                     onClick={() => toggleTab("safety")}
                     className={cn(
-                        "h-8 px-2.5 rounded-md border text-[11px] font-mono font-semibold inline-flex items-center gap-1.5 backdrop-blur-md shadow-sm transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400",
+                        "h-8 px-2.5 rounded-md border text-[11px] font-mono font-semibold inline-flex items-center gap-1.5 shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400",
                         openTab === "safety"
                             ? "bg-slate-200 border-slate-200 text-slate-950 font-bold"
                             : safetyCount > 0
-                              ? "bg-red-950/90 border-red-600/80 text-red-100 hover:bg-red-900/90"
-                              : "bg-slate-900/90 border-slate-700/80 text-slate-200 hover:bg-slate-800 hover:text-white"
+                              ? "bg-red-950/95 border-red-500/80 text-red-100 hover:bg-red-900/95"
+                              : "bg-[#0B1220]/95 border-[#64748B]/75 text-slate-200 hover:bg-slate-800 hover:text-white"
                     )}
                 >
                     <ShieldAlert className="w-3.5 h-3.5" aria-hidden="true" />
@@ -186,10 +186,10 @@ export const CockpitSideDrawer = memo(function CockpitSideDrawer({
                     aria-pressed={openTab === "profile"}
                     onClick={() => toggleTab("profile")}
                     className={cn(
-                        "h-8 px-2.5 rounded-md border text-[11px] font-mono font-semibold inline-flex items-center gap-1.5 backdrop-blur-md shadow-sm transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400",
+                        "h-8 px-2.5 rounded-md border text-[11px] font-mono font-semibold inline-flex items-center gap-1.5 shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400",
                         openTab === "profile"
                             ? "bg-slate-200 border-slate-200 text-slate-950 font-bold"
-                            : "bg-slate-900/90 border-slate-700/80 text-slate-200 hover:bg-slate-800 hover:text-white"
+                            : "bg-[#0B1220]/95 border-[#64748B]/75 text-slate-200 hover:bg-slate-800 hover:text-white"
                     )}
                 >
                     <Activity className="w-3.5 h-3.5" aria-hidden="true" />
@@ -198,7 +198,7 @@ export const CockpitSideDrawer = memo(function CockpitSideDrawer({
             </div>
 
             {openTab !== null && (
-                <div className="w-[calc(100vw-1.75rem)] sm:w-[360px] max-h-[calc(100vh-14rem)] rounded-md border border-slate-700/85 bg-slate-900/95 text-slate-100 shadow-2xl backdrop-blur-md overflow-hidden flex flex-col pointer-events-auto">
+                <div className="w-[calc(100vw-1.75rem)] sm:w-[360px] max-h-[calc(100vh-14rem)] rounded-md border border-[#64748B]/75 bg-[#0B1220]/96 text-slate-100 shadow-2xl overflow-hidden flex flex-col pointer-events-auto">
                     <div className="px-3 py-2 border-b border-slate-700/80 flex items-center justify-between">
                         <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-slate-200">
                             {openTab === "commands"
@@ -211,7 +211,7 @@ export const CockpitSideDrawer = memo(function CockpitSideDrawer({
                             type="button"
                             onClick={() => setOpenTab(null)}
                             aria-label={tc("close")}
-                            className="w-6 h-6 rounded hover:bg-slate-800 inline-flex items-center justify-center text-slate-400 hover:text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+                            className="w-6 h-6 rounded hover:bg-[var(--color-accent-hover)] inline-flex items-center justify-center text-slate-300 hover:text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300"
                         >
                             <X className="w-3.5 h-3.5" aria-hidden="true" />
                         </button>

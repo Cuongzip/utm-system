@@ -132,54 +132,194 @@ export function MissionsTable({
     return (
         <>
             <ChamferCard size="lg" className="w-full">
-                <Table fixed={false}>
-                    <TableHeader>
-                        <TableRow>
-                            <TableHead>{t("table.code")}</TableHead>
-                            <TableHead>{t("table.mission")}</TableHead>
-                            <TableHead>{t("table.status")}</TableHead>
-                            <TableHead>{t("table.route")}</TableHead>
-                            <TableHead>{t("table.schedule")}</TableHead>
-                            <TableHead>{t("table.wps")}</TableHead>
-                            <TableHead>{t("table.created")}</TableHead>
-                            <TableHead align="right">{t("table.actions")}</TableHead>
-                        </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                        {loading ? (
-                            <TableLoading colSpan={8} message={t("table.loading")} />
-                        ) : missions.length === 0 ? (
+                <div className="hidden lg:block">
+                    <Table fixed={false}>
+                        <TableHeader>
                             <TableRow>
-                                <TableCell colSpan={8} className="py-10 text-center">
-                                    <EmptyState
-                                        icon={Compass}
-                                        title={
-                                            hasFilters ? t("empty.filteredTitle") : t("empty.title")
-                                        }
-                                        description={
-                                            hasFilters ? t("empty.filteredDesc") : t("empty.desc")
-                                        }
-                                        action={
-                                            hasFilters && onClearFilters ? (
-                                                <ChamferButton
-                                                    variant="outline"
-                                                    size="sm"
-                                                    onClick={onClearFilters}
-                                                >
-                                                    {t("empty.clearFilters")}
-                                                </ChamferButton>
-                                            ) : (
-                                                {
-                                                    label: t("empty.createFirst"),
-                                                    onClick: onNewMission,
-                                                }
-                                            )
-                                        }
-                                    />
-                                </TableCell>
+                                <TableHead>{t("table.code")}</TableHead>
+                                <TableHead>{t("table.mission")}</TableHead>
+                                <TableHead>{t("table.status")}</TableHead>
+                                <TableHead>{t("table.route")}</TableHead>
+                                <TableHead>{t("table.schedule")}</TableHead>
+                                <TableHead>{t("table.wps")}</TableHead>
+                                <TableHead>{t("table.created")}</TableHead>
+                                <TableHead align="right">{t("table.actions")}</TableHead>
                             </TableRow>
-                        ) : (
-                            paginatedItems.map((mission) => {
+                        </TableHeader>
+                        <TableBody>
+                            {loading ? (
+                                <TableLoading colSpan={8} message={t("table.loading")} />
+                            ) : missions.length === 0 ? (
+                                <TableRow>
+                                    <TableCell colSpan={8} className="py-10 text-center">
+                                        <EmptyState
+                                            icon={Compass}
+                                            title={
+                                                hasFilters
+                                                    ? t("empty.filteredTitle")
+                                                    : t("empty.title")
+                                            }
+                                            description={
+                                                hasFilters
+                                                    ? t("empty.filteredDesc")
+                                                    : t("empty.desc")
+                                            }
+                                            action={
+                                                hasFilters && onClearFilters ? (
+                                                    <ChamferButton
+                                                        variant="outline"
+                                                        size="sm"
+                                                        onClick={onClearFilters}
+                                                    >
+                                                        {t("empty.clearFilters")}
+                                                    </ChamferButton>
+                                                ) : (
+                                                    {
+                                                        label: t("empty.createFirst"),
+                                                        onClick: onNewMission,
+                                                    }
+                                                )
+                                            }
+                                        />
+                                    </TableCell>
+                                </TableRow>
+                            ) : (
+                                paginatedItems.map((mission) => {
+                                    const depName = formatHubName(
+                                        mission.departureHub,
+                                        mission.departureHubId,
+                                        hubMap
+                                    );
+                                    const arrName = formatHubName(
+                                        mission.arrivalHub,
+                                        mission.arrivalHubId,
+                                        hubMap
+                                    );
+                                    const waypointCount =
+                                        mission.waypointCount ?? mission.waypoints?.length ?? 0;
+                                    const scheduleLabel = formatMissionSchedule(
+                                        mission.scheduleType
+                                    );
+
+                                    return (
+                                        <TableRow
+                                            key={mission.id}
+                                            onClick={() => onSelectMission(mission)}
+                                        >
+                                            <TableCell
+                                                mono
+                                                bold
+                                                darkText
+                                                className="min-w-[160px] whitespace-nowrap"
+                                            >
+                                                <button
+                                                    type="button"
+                                                    onClick={(e) => {
+                                                        e.stopPropagation();
+                                                        onSelectMission(mission);
+                                                    }}
+                                                    className="font-mono font-bold text-[var(--color-accent-hover)] hover:underline text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] rounded"
+                                                >
+                                                    {formatNullable(mission.code)}
+                                                </button>
+                                            </TableCell>
+
+                                            <TableCell
+                                                truncate
+                                                bold
+                                                className="max-w-[210px]"
+                                                tooltip={mission.name || mission.id}
+                                            >
+                                                <span className="font-semibold text-[var(--color-text-primary)]">
+                                                    {mission.name || t("untitledMission")}
+                                                </span>
+                                            </TableCell>
+
+                                            <TableCell>
+                                                <StatusBadge
+                                                    status={
+                                                        mission.status ?? DEFAULT_MISSION_STATUS
+                                                    }
+                                                />
+                                            </TableCell>
+
+                                            <TableCell
+                                                truncate
+                                                className="max-w-[195px]"
+                                                tooltip={`${depName} → ${arrName}`}
+                                            >
+                                                <div className="flex flex-col text-xs min-w-0">
+                                                    <span className="font-medium text-[var(--color-text-primary)] truncate">
+                                                        {depName}
+                                                    </span>
+                                                    <span className="text-[var(--color-text-muted)] font-mono text-[11px] truncate">
+                                                        → {arrName}
+                                                    </span>
+                                                </div>
+                                            </TableCell>
+
+                                            <TableCell className="whitespace-nowrap">
+                                                <span className="text-xs text-[var(--color-text-secondary)] font-medium">
+                                                    {scheduleLabel}
+                                                </span>
+                                            </TableCell>
+
+                                            <TableCell mono darkText>
+                                                {waypointCount}
+                                            </TableCell>
+
+                                            <TableCell mono darkText className="whitespace-nowrap">
+                                                <span className="text-xs text-[var(--color-text-muted)]">
+                                                    {formatDate(mission.createdOn)}
+                                                </span>
+                                            </TableCell>
+
+                                            <TableCell
+                                                align="right"
+                                                onClick={(e) => e.stopPropagation()}
+                                            >
+                                                <ActionMenu items={getActions(mission)} />
+                                            </TableCell>
+                                        </TableRow>
+                                    );
+                                })
+                            )}
+                        </TableBody>
+                    </Table>
+                </div>
+
+                <div className="lg:hidden">
+                    {loading ? (
+                        <div className="p-4 text-xs text-[var(--color-text-muted)]">
+                            {t("table.loading")}
+                        </div>
+                    ) : missions.length === 0 ? (
+                        <div className="p-4">
+                            <EmptyState
+                                icon={Compass}
+                                title={hasFilters ? t("empty.filteredTitle") : t("empty.title")}
+                                description={hasFilters ? t("empty.filteredDesc") : t("empty.desc")}
+                                action={
+                                    hasFilters && onClearFilters ? (
+                                        <ChamferButton
+                                            variant="outline"
+                                            size="sm"
+                                            onClick={onClearFilters}
+                                        >
+                                            {t("empty.clearFilters")}
+                                        </ChamferButton>
+                                    ) : (
+                                        {
+                                            label: t("empty.createFirst"),
+                                            onClick: onNewMission,
+                                        }
+                                    )
+                                }
+                            />
+                        </div>
+                    ) : (
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-px bg-[var(--color-border-subtle)]">
+                            {paginatedItems.map((mission) => {
                                 const depName = formatHubName(
                                     mission.departureHub,
                                     mission.departureHubId,
@@ -195,79 +335,47 @@ export function MissionsTable({
                                 const scheduleLabel = formatMissionSchedule(mission.scheduleType);
 
                                 return (
-                                    <TableRow
+                                    <div
                                         key={mission.id}
-                                        onClick={() => onSelectMission(mission)}
+                                        className="px-4 py-2.5 flex items-start justify-between gap-3 bg-white hover:bg-[var(--color-surface-base)] transition-colors"
                                     >
-                                        <TableCell
-                                            mono
-                                            bold
-                                            darkText
-                                            className="min-w-[160px] whitespace-nowrap"
+                                        <button
+                                            type="button"
+                                            onClick={() => onSelectMission(mission)}
+                                            className="min-w-0 flex-1 min-h-11 py-1 text-left space-y-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] rounded group"
                                         >
-                                            {formatNullable(mission.code)}
-                                        </TableCell>
-
-                                        <TableCell
-                                            truncate
-                                            bold
-                                            className="max-w-[210px]"
-                                            tooltip={mission.name || mission.id}
-                                        >
-                                            <span className="font-semibold text-slate-900">
-                                                {mission.name || t("untitledMission")}
-                                            </span>
-                                        </TableCell>
-
-                                        <TableCell>
-                                            <StatusBadge
-                                                status={mission.status ?? DEFAULT_MISSION_STATUS}
-                                            />
-                                        </TableCell>
-
-                                        <TableCell
-                                            truncate
-                                            className="max-w-[195px]"
-                                            tooltip={`${depName} → ${arrName}`}
-                                        >
-                                            <div className="flex flex-col text-xs min-w-0">
-                                                <span className="font-medium text-slate-800 truncate">
-                                                    {depName}
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                <span className="font-mono text-sm font-bold text-[var(--color-accent-hover)] group-hover:underline">
+                                                    {formatNullable(mission.code)}
                                                 </span>
-                                                <span className="text-slate-400 font-mono text-[11px] truncate">
-                                                    → {arrName}
-                                                </span>
+                                                <StatusBadge
+                                                    status={
+                                                        mission.status ?? DEFAULT_MISSION_STATUS
+                                                    }
+                                                />
                                             </div>
-                                        </TableCell>
-
-                                        <TableCell className="whitespace-nowrap">
-                                            <span className="text-xs text-slate-600 font-medium">
-                                                {scheduleLabel}
-                                            </span>
-                                        </TableCell>
-
-                                        <TableCell mono darkText>
-                                            {waypointCount}
-                                        </TableCell>
-
-                                        <TableCell mono darkText className="whitespace-nowrap">
-                                            <span className="text-xs text-slate-500">
-                                                {formatDate(mission.createdOn)}
-                                            </span>
-                                        </TableCell>
-
-                                        <TableCell
-                                            align="right"
-                                            onClick={(e) => e.stopPropagation()}
-                                        >
+                                            <div className="text-xs font-semibold text-[var(--color-text-primary)] truncate">
+                                                {mission.name || t("untitledMission")}
+                                            </div>
+                                            <div className="text-xs text-[var(--color-text-secondary)] truncate">
+                                                {depName} → {arrName}
+                                            </div>
+                                            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] font-mono text-[var(--color-text-muted)]">
+                                                <span>{scheduleLabel}</span>
+                                                <span>{waypointCount} WPs</span>
+                                                <span>{formatDate(mission.createdOn)}</span>
+                                            </div>
+                                        </button>
+                                        <div className="shrink-0">
                                             <ActionMenu items={getActions(mission)} />
-                                        </TableCell>
-                                    </TableRow>
+                                        </div>
+                                    </div>
                                 );
-                            })
-                        )}
-                    </TableBody>
-                </Table>
+                            })}
+                        </div>
+                    )}
+                </div>
+
                 <Pagination
                     currentPage={currentPage}
                     totalPages={totalPages}

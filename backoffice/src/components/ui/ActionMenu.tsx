@@ -28,7 +28,7 @@ export function ActionMenu({ items, ariaLabel }: ActionMenuProps) {
                 <button
                     type="button"
                     onClick={(e) => e.stopPropagation()}
-                    className="w-7 h-7 rounded border border-slate-200 bg-white hover:bg-slate-50 text-slate-500 hover:text-slate-800 inline-flex items-center justify-center cursor-pointer transition-colors shadow-2xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-1"
+                    className="min-h-11 min-w-11 lg:min-h-0 lg:min-w-0 lg:w-7 lg:h-7 rounded border border-[var(--color-border-control)] bg-white hover:bg-[var(--color-surface-card)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] inline-flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] focus-visible:ring-offset-1"
                     aria-label={resolvedAriaLabel}
                 >
                     <MoreHorizontal className="w-4 h-4" aria-hidden="true" />
@@ -55,10 +55,10 @@ export function ActionMenu({ items, ariaLabel }: ActionMenuProps) {
                                 if (!item.disabled) item.onClick();
                             }}
                             className={cn(
-                                "relative flex cursor-pointer select-none items-center gap-2 rounded-sm px-2.5 py-1.5 text-xs font-medium outline-none transition-colors data-[disabled]:pointer-events-none data-[disabled]:opacity-45",
+                                "relative flex cursor-pointer select-none items-center gap-2 rounded-sm px-2.5 min-h-11 lg:min-h-0 py-2.5 lg:py-1.5 text-xs font-medium outline-none transition-colors data-[disabled]:pointer-events-none data-[disabled]:opacity-45",
                                 item.danger
-                                    ? "text-red-600 focus:bg-red-50 focus:text-red-700 hover:bg-red-50 hover:text-red-700"
-                                    : "text-slate-700 focus:bg-slate-100 focus:text-slate-900 hover:bg-slate-100 hover:text-slate-900"
+                                    ? "text-[var(--color-status-alert-text)] focus:bg-[var(--color-status-alert-bg)] focus:text-[#991b1b] hover:bg-[var(--color-status-alert-bg)] hover:text-[#991b1b]"
+                                    : "text-[var(--color-text-primary)] focus:bg-[var(--color-surface-card)] hover:bg-[var(--color-surface-card)]"
                             )}
                         >
                             {item.icon && (

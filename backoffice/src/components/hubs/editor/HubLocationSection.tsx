@@ -38,8 +38,11 @@ export function HubLocationSection({
                             <span>{t("resetLocation")}</span>
                         </button>
                     )}
-                    <span className="inline-flex items-center gap-1 text-[11px] text-slate-500">
-                        <MapPin className="w-3 h-3 text-slate-400" aria-hidden="true" />
+                    <span className="inline-flex items-center gap-1 text-[11px] text-slate-600">
+                        <MapPin
+                            className="w-3 h-3 text-[var(--color-text-muted)]"
+                            aria-hidden="true"
+                        />
                         <span>{t("clickMapHint")}</span>
                     </span>
                 </div>

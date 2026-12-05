@@ -38,7 +38,7 @@ function computeDateWindow(range: TimeRangeKey) {
 }
 
 export function formatPeriodLabel(period: string | undefined, interval: IntervalKey): string {
-    if (!period) return "—";
+    if (!period) return "--";
     if (interval === "day") {
         const d = new Date(period);
         if (!Number.isNaN(d.getTime())) {
@@ -243,6 +243,7 @@ export function useEmergencyTrendsAnalytics() {
             value: totals.critical,
             subValue: t("trends.kpiHighPriority"),
             icon: ShieldAlert,
+            tone: totals.critical > 0 ? "warning" : "neutral",
         },
         {
             id: "emergencies",
@@ -250,6 +251,7 @@ export function useEmergencyTrendsAnalytics() {
             value: totals.emergencies,
             subValue: t("trends.kpiFailsafe"),
             icon: AlertOctagon,
+            tone: totals.emergencies > 0 ? "critical" : "neutral",
         },
         {
             id: "avg-response",
@@ -257,14 +259,14 @@ export function useEmergencyTrendsAnalytics() {
             value:
                 stats?.avgResponseTimeSeconds != null && stats.avgResponseTimeSeconds > 0
                     ? `${Math.round(stats.avgResponseTimeSeconds)}s`
-                    : "—",
+                    : "--",
             subValue: t("trends.kpiLatency"),
             icon: Clock,
         },
         {
             id: "success-rate",
             label: t("trends.kpiSuccessRate"),
-            value: resolutionSummary.rate !== null ? `${resolutionSummary.rate.toFixed(1)}%` : "—",
+            value: resolutionSummary.rate !== null ? `${resolutionSummary.rate.toFixed(1)}%` : "--",
             subValue:
                 resolutionSummary.total > 0
                     ? t("trends.kpiOkRatio", {

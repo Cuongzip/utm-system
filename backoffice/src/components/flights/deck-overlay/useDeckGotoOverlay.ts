@@ -68,7 +68,7 @@ export function useDeckGotoOverlay({
     const targetAltInput = hasValidTargetPin ? (targetPin!.altitude ?? 60) : Number.NaN;
 
     // Mount GOTO pin, vertical tether, and live-tracking vector ONLY when the GOTO target
-    // itself changes — never rebuilt per telemetry packet.
+    // itself changes; never rebuilt per telemetry packet.
     useEffect(() => {
         if (!viewer || !isLoaded || viewer.isDestroyed()) return;
 

@@ -202,7 +202,7 @@ export function OrganizationModal({
                     id="orgContactInfo"
                     rows={3}
                     placeholder={t("contactPlaceholder")}
-                    className="form-input resize-none"
+                    className="form-input utm-scroll resize-none"
                     {...register("contactInfo")}
                 />
                 {errors.contactInfo && (

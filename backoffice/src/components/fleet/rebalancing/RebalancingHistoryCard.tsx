@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { useTranslations } from "next-intl";
-import { RefreshCw, ArrowRight } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import {
     ChamferCard,
     StatusBadge,
@@ -45,10 +45,10 @@ export function RebalancingHistoryCard({
     return (
         <ChamferCard size="md">
             <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
-                <span className="text-xs font-mono font-bold uppercase tracking-wider text-slate-700">
+                <span className="text-xs font-sans font-bold uppercase tracking-wide text-slate-700">
                     {t("historyTitle")}
                 </span>
-                <span className="text-xs font-mono text-slate-400">
+                <span className="text-xs font-mono text-[var(--color-text-muted)]">
                     {t("recordsCount", { count: historyTasks.length })}
                 </span>
             </div>
@@ -79,16 +79,21 @@ export function RebalancingHistoryCard({
                                     <TableCell>
                                         <span className="inline-flex items-center gap-1.5 text-xs text-slate-700">
                                             <span>{resolveHubLabel(task.sourceHubId)}</span>
-                                            <ArrowRight className="w-3 h-3 text-slate-400" />
+                                            <span
+                                                aria-hidden="true"
+                                                className="text-[var(--color-text-muted)]"
+                                            >
+                                                →
+                                            </span>
                                             <span>{resolveHubLabel(task.targetHubId)}</span>
                                         </span>
                                     </TableCell>
-                                    <TableCell mono>{task.trigger || "—"}</TableCell>
+                                    <TableCell mono>{task.trigger || "--"}</TableCell>
                                     <TableCell>
                                         <StatusBadge status={task.status ?? "unknown"} />
                                     </TableCell>
                                     <TableCell mono>
-                                        {task.createdOn ? formatDateTime(task.createdOn) : "—"}
+                                        {task.createdOn ? formatDateTime(task.createdOn) : "--"}
                                     </TableCell>
                                 </TableRow>
                             ))}

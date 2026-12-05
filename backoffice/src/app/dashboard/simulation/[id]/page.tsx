@@ -1,6 +1,11 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import { SimulationDetailClient } from "./SimulationDetailClient";
 import { SimulationDetailSkeleton } from "./SimulationDetailSkeleton";
+
+export const metadata: Metadata = {
+    title: "Simulation Details",
+};
 
 interface SimulationDetailPageProps {
     params: Promise<{ id: string }>;

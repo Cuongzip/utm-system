@@ -70,8 +70,11 @@ export function HubsTable({
     const t = useTranslations("hubs.table");
     const tHubs = useTranslations("hubs");
     const [hubToDeactivate, setHubToDeactivate] = useState<Hub | null>(null);
-    const { currentPage, totalPages, totalItems, paginatedItems, setCurrentPage } =
-        usePagination(hubs);
+    const pageSize = compact ? 6 : 10;
+    const { currentPage, totalPages, totalItems, paginatedItems, setCurrentPage } = usePagination(
+        hubs,
+        { defaultPageSize: pageSize }
+    );
 
     const getActions = (hub: Hub): ActionMenuItem[] => {
         const status = hub.status ?? ACTIVE_HUB_STATUS;
@@ -122,8 +125,12 @@ export function HubsTable({
 
     return (
         <div className="flex flex-col gap-3 w-full h-full min-h-0">
-            <ChamferCard size="lg" className="w-full flex flex-col flex-1 min-h-0">
-                <div className="flex-1 min-h-0 overflow-auto utm-scroll">
+            <ChamferCard
+                size="lg"
+                className="w-full flex flex-col flex-1 min-h-0"
+                innerClassName="overflow-hidden"
+            >
+                <div className="hidden lg:block flex-1 min-h-0 overflow-auto utm-scroll pb-2">
                     <Table fixed={false}>
                         <TableHeader className="sticky top-0 z-10">
                             <TableRow>
@@ -252,10 +259,10 @@ export function HubsTable({
                                             : 0;
                                     const barColor =
                                         loadRatio >= 90
-                                            ? "bg-red-500"
+                                            ? "bg-[var(--color-status-alert-text)]"
                                             : loadRatio >= 70
-                                              ? "bg-amber-500"
-                                              : "bg-slate-700";
+                                              ? "bg-[var(--color-status-connecting-text)]"
+                                              : "bg-[var(--color-accent)]";
 
                                     return (
                                         <TableRow
@@ -273,19 +280,26 @@ export function HubsTable({
                                                     <div className="flex items-center gap-1.5">
                                                         {isSelected && (
                                                             <span
-                                                                className="w-1.5 h-1.5 rounded-full bg-slate-800 shrink-0"
+                                                                className="w-1.5 h-1.5 rounded-full bg-[var(--color-accent)] shrink-0"
                                                                 aria-hidden="true"
                                                             />
                                                         )}
-                                                        <span className="font-mono text-[13px] font-semibold text-slate-900 tracking-tight">
-                                                            {hub.code || "—"}
-                                                        </span>
+                                                        <button
+                                                            type="button"
+                                                            onClick={(e) => {
+                                                                e.stopPropagation();
+                                                                onSelectHub(hub);
+                                                            }}
+                                                            className="font-mono text-[13px] font-semibold text-[var(--color-accent-hover)] hover:underline tracking-tight text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] rounded"
+                                                        >
+                                                            {hub.code || "--"}
+                                                        </button>
                                                     </div>
-                                                    <span className="text-xs text-slate-600 leading-snug">
+                                                    <span className="text-xs text-[var(--color-text-secondary)] leading-snug">
                                                         {hub.name}
                                                     </span>
                                                     {compact && (
-                                                        <span className="text-[11px] font-mono tabular-nums text-slate-400 whitespace-nowrap">
+                                                        <span className="text-[11px] font-mono tabular-nums text-[var(--color-text-muted)] whitespace-nowrap">
                                                             {coords} · {altitude}
                                                         </span>
                                                     )}
@@ -375,10 +389,97 @@ export function HubsTable({
                     </Table>
                 </div>
 
+                <div className="lg:hidden flex-1 min-h-0 overflow-y-auto utm-scroll pb-2">
+                    {loading ? (
+                        <div className="p-4 text-xs text-[var(--color-text-muted)]">
+                            {t("colHub")}...
+                        </div>
+                    ) : hubs.length === 0 ? (
+                        <div className="p-4">
+                            {hasActiveFilters && totalHubsCount > 0 ? (
+                                <EmptyState
+                                    icon={FilterX}
+                                    title={t("emptyFilteredTitle")}
+                                    description={t("emptyFilteredDesc")}
+                                    action={{
+                                        label: t("clearFilters"),
+                                        onClick: onClearFilters,
+                                        variant: "outline",
+                                    }}
+                                />
+                            ) : (
+                                <EmptyState
+                                    icon={Building2}
+                                    title={t("emptyTitle")}
+                                    description={t("emptyDesc")}
+                                />
+                            )}
+                        </div>
+                    ) : (
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-px bg-[var(--color-border-subtle)]">
+                            {paginatedItems.map((hub) => {
+                                const isSelected = selectedHubId === hub.id;
+                                const radius = formatDistance(hub.airspaceRadius);
+                                const capacity =
+                                    hub.maxSimultaneousDrones ??
+                                    HUB_AIRSPACE_DEFAULTS.maxSimultaneousDrones;
+                                const metrics = hubMetricsMap[hub.id] ?? {
+                                    activeFlights: 0,
+                                    stationedDrones: 0,
+                                };
+                                return (
+                                    <div
+                                        key={hub.id}
+                                        className={cn(
+                                            "px-4 py-3 flex items-start justify-between gap-3 transition-colors",
+                                            isSelected
+                                                ? "bg-[var(--color-accent-tint)]/60"
+                                                : "bg-white"
+                                        )}
+                                    >
+                                        <button
+                                            type="button"
+                                            onClick={() => onSelectHub(hub)}
+                                            className="min-w-0 flex-1 min-h-11 py-1 text-left space-y-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] rounded group"
+                                        >
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                <span className="font-mono text-sm font-bold text-[var(--color-accent-hover)] group-hover:underline">
+                                                    {hub.code || "--"}
+                                                </span>
+                                                <StatusBadge
+                                                    status={hub.status ?? ACTIVE_HUB_STATUS}
+                                                />
+                                            </div>
+                                            <div className="text-xs font-medium text-[var(--color-text-primary)] truncate">
+                                                {hub.name}
+                                            </div>
+                                            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] font-mono text-[var(--color-text-muted)]">
+                                                <span>
+                                                    {metrics.activeFlights}/{capacity}
+                                                </span>
+                                                <span>{radius}</span>
+                                            </div>
+                                        </button>
+                                        <div className="shrink-0">
+                                            <ActionMenu
+                                                items={getActions(hub)}
+                                                ariaLabel={t("actionsForAria", {
+                                                    hub: hub.code || hub.name || hub.id,
+                                                })}
+                                            />
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    )}
+                </div>
+
                 <Pagination
                     currentPage={currentPage}
                     totalPages={totalPages}
                     totalItems={totalItems}
+                    pageSize={pageSize}
                     itemLabel={tHubs("itemLabel")}
                     onPageChange={setCurrentPage}
                 />

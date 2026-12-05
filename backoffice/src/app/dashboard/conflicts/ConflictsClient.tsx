@@ -145,7 +145,7 @@ export function ConflictsClient() {
                     }}
                     header={
                         <div className="px-4 py-2 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--color-border-subtle)] bg-[var(--color-surface-panel)]">
-                            <span className="text-xs font-bold font-mono tracking-wider text-[var(--color-text-primary)] uppercase">
+                            <span className="text-xs font-bold font-sans tracking-wide text-[var(--color-text-primary)] uppercase">
                                 {t("radarHeader")}
                             </span>
 
@@ -154,16 +154,18 @@ export function ConflictsClient() {
                                     type="button"
                                     aria-pressed={showLiveTraffic}
                                     onClick={() => setShowLiveTraffic((prev) => !prev)}
-                                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-mono font-semibold transition-colors cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 ${
+                                    className={`inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-sans font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)] ${
                                         showLiveTraffic
-                                            ? "bg-slate-800 text-white shadow-2xs"
-                                            : "border border-[var(--color-border-default)] bg-[var(--color-surface-card)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-base)]"
+                                            ? "chamfer-xs bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] text-white"
+                                            : "chamfer-border-xs [--chamfer-bg:#ffffff] hover:[--chamfer-bg:var(--color-surface-card)] hover:[--chamfer-border:var(--color-border-dark)] text-[var(--color-text-secondary)]"
                                     }`}
                                 >
                                     <span
                                         aria-hidden="true"
-                                        className={`w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0 ${
-                                            !showLiveTraffic ? "opacity-45" : ""
+                                        className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                            showLiveTraffic
+                                                ? "bg-emerald-300"
+                                                : "bg-[var(--color-status-online-text)]"
                                         }`}
                                     />
                                     <span>{t("liveTraffic")}</span>
@@ -173,16 +175,18 @@ export function ConflictsClient() {
                                     type="button"
                                     aria-pressed={showAirspace}
                                     onClick={() => setShowAirspace((prev) => !prev)}
-                                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-mono font-semibold transition-colors cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 ${
+                                    className={`inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-sans font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)] ${
                                         showAirspace
-                                            ? "bg-slate-800 text-white shadow-2xs"
-                                            : "border border-[var(--color-border-default)] bg-[var(--color-surface-card)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-base)]"
+                                            ? "chamfer-xs bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] text-white"
+                                            : "chamfer-border-xs [--chamfer-bg:#ffffff] hover:[--chamfer-bg:var(--color-surface-card)] hover:[--chamfer-border:var(--color-border-dark)] text-[var(--color-text-secondary)]"
                                     }`}
                                 >
                                     <span
                                         aria-hidden="true"
-                                        className={`w-1.5 h-1.5 rounded-full bg-rose-400 shrink-0 ${
-                                            !showAirspace ? "opacity-45" : ""
+                                        className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                            showAirspace
+                                                ? "bg-rose-300"
+                                                : "bg-[var(--color-status-alert-text)]"
                                         }`}
                                     />
                                     <span>{t("airspaceLayer")}</span>

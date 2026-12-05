@@ -140,7 +140,7 @@ export function IncidentBlackboxReplayCard({
                                     className="flex-1 accent-slate-800 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                                 />
                                 <span className="text-xs font-mono text-slate-600 tabular-nums shrink-0">
-                                    {currentFrame ? formatTime(currentFrame.timestamp) : "—"}
+                                    {currentFrame ? formatTime(currentFrame.timestamp) : "--"}
                                 </span>
                             </div>
 
@@ -232,7 +232,7 @@ export function IncidentBlackboxReplayCard({
                             value:
                                 currentFrame.batteryLevel != null
                                     ? `${Math.round(currentFrame.batteryLevel)}%`
-                                    : "—",
+                                    : "--",
                             icon: Battery,
                         },
                         {
@@ -241,7 +241,7 @@ export function IncidentBlackboxReplayCard({
                             value:
                                 currentFrame.signalStrength != null
                                     ? `${Math.round(currentFrame.signalStrength)}%`
-                                    : "—",
+                                    : "--",
                             icon: Wifi,
                         },
                         {
@@ -250,7 +250,7 @@ export function IncidentBlackboxReplayCard({
                             value:
                                 currentFrame.altitudeMsl != null
                                     ? `${Math.round(currentFrame.altitudeMsl)}m`
-                                    : "—",
+                                    : "--",
                             icon: Navigation,
                         },
                         {

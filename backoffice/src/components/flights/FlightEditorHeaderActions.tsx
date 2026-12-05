@@ -4,7 +4,6 @@ import { useTranslations } from "next-intl";
 import {
     AlertTriangle,
     ArrowLeft,
-    ArrowUpRight,
     CheckCircle2,
     FileSearch,
     Loader2,
@@ -84,7 +83,6 @@ export function FlightEditorHeaderActions({
                 >
                     <Radio className="w-3.5 h-3.5 text-white" />
                     <span>{td("enterCockpit")}</span>
-                    <ArrowUpRight className="w-3.5 h-3.5 text-white" />
                 </ChamferButton>
             )}
 

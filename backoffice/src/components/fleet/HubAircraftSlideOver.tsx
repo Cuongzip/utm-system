@@ -203,7 +203,7 @@ export function HubAircraftSlideOver({ hub, hubCode, onClose }: HubAircraftSlide
                                 </div>
                                 <div className="text-[11px] text-slate-500 truncate mt-0.5">
                                     {[drone.manufacturer, drone.model].filter(Boolean).join(" ") ||
-                                        "—"}
+                                        "--"}
                                 </div>
                             </div>
                             <div className="flex items-center gap-2.5 shrink-0">

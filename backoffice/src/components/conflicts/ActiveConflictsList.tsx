@@ -147,7 +147,7 @@ export function ActiveConflictsList({
                                                 )}
                                                 {primaryFlightLabel && secondaryFlightLabel && (
                                                     <ArrowLeftRight
-                                                        className="w-3.5 h-3.5 text-slate-400"
+                                                        className="w-3.5 h-3.5 text-[var(--color-text-muted)]"
                                                         aria-label={t("inConflictWith")}
                                                     />
                                                 )}
@@ -158,7 +158,7 @@ export function ActiveConflictsList({
                                                 )}
                                             </div>
                                         )}
-                                        <h3 className="text-xs font-bold font-mono tracking-wider text-slate-900 uppercase">
+                                        <h3 className="text-xs font-bold font-sans tracking-wide text-slate-900 uppercase">
                                             {formattedType}
                                         </h3>
                                     </div>
@@ -191,12 +191,14 @@ export function ActiveConflictsList({
                                     )}
                                     {conflict.separationDistance != null && (
                                         <div>
-                                            <span className="text-slate-400">CPA: </span>
+                                            <span className="text-[var(--color-text-muted)]">
+                                                CPA:{" "}
+                                            </span>
                                             <span className="font-semibold text-slate-900 tabular-nums">
                                                 {formatDistance(conflict.separationDistance)}
                                             </span>
                                             {conflict.minSeparationDistance != null && (
-                                                <span className="text-slate-400">
+                                                <span className="text-[var(--color-text-muted)]">
                                                     {" "}
                                                     /{" "}
                                                     {formatDistance(conflict.minSeparationDistance)}
@@ -206,7 +208,9 @@ export function ActiveConflictsList({
                                     )}
                                     {conflict.verticalSeparation != null && (
                                         <div>
-                                            <span className="text-slate-400">ΔAlt: </span>
+                                            <span className="text-[var(--color-text-muted)]">
+                                                ΔAlt:{" "}
+                                            </span>
                                             <span className="font-semibold text-slate-800 tabular-nums">
                                                 {formatAltitude(conflict.verticalSeparation)}
                                             </span>
@@ -216,7 +220,9 @@ export function ActiveConflictsList({
                                         conflict.timeToConflictSec != null &&
                                         conflict.timeToConflictSec > 0 && (
                                             <div>
-                                                <span className="text-slate-400">TCPA: </span>
+                                                <span className="text-[var(--color-text-muted)]">
+                                                    TCPA:{" "}
+                                                </span>
                                                 <span className="font-semibold text-slate-800 tabular-nums">
                                                     {conflict.timeToConflictSec}s
                                                 </span>
@@ -224,7 +230,7 @@ export function ActiveConflictsList({
                                         )}
                                     {conflict.detectedAt && (
                                         <div>
-                                            <span className="text-slate-400">
+                                            <span className="text-[var(--color-text-muted)]">
                                                 {t("detectedLabel")}
                                             </span>
                                             <span className="text-slate-700 tabular-nums">

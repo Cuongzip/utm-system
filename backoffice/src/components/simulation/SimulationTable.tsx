@@ -2,6 +2,7 @@
 
 import { useState, useMemo } from "react";
 import { useTranslations } from "next-intl";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { PlayCircle, Pause, Play, Square, Trash2, Eye, AlertTriangle, Search } from "lucide-react";
 import {
@@ -184,157 +185,253 @@ export function SimulationTable({
             />
 
             <ChamferCard size="lg" className="w-full">
-                <Table fixed={false}>
-                    <TableHeader>
-                        <TableRow>
-                            <TableHead>{t("colFlightSession")}</TableHead>
-                            <TableHead>{t("colDrone")}</TableHead>
-                            <TableHead>{t("colStatus")}</TableHead>
-                            <TableHead>{t("colSpeedScale")}</TableHead>
-                            <TableHead>{t("colBattery")}</TableHead>
-                            <TableHead>{t("colProgress")}</TableHead>
-                            <TableHead align="right">{t("colActions")}</TableHead>
-                        </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                        {loading ? (
-                            <TableLoading colSpan={7} message={t("loading")} />
-                        ) : filteredSessions.length === 0 ? (
+                <div className="hidden lg:block">
+                    <Table fixed={false}>
+                        <TableHeader>
                             <TableRow>
-                                <TableCell colSpan={7} className="py-10 text-center">
-                                    {hasActiveFilters ? (
-                                        <EmptyState
-                                            icon={Search}
-                                            title={t("emptyFilteredTitle")}
-                                            description={t("emptyFilteredDesc")}
-                                            action={{
-                                                label: t("clearFilters"),
-                                                onClick: clearFilters,
-                                                variant: "outline",
-                                            }}
-                                        />
-                                    ) : (
-                                        <EmptyState
-                                            icon={PlayCircle}
-                                            title={t("emptyTitle")}
-                                            description={t("emptyDesc")}
-                                        />
-                                    )}
-                                </TableCell>
+                                <TableHead>{t("colFlightSession")}</TableHead>
+                                <TableHead>{t("colDrone")}</TableHead>
+                                <TableHead>{t("colStatus")}</TableHead>
+                                <TableHead>{t("colSpeedScale")}</TableHead>
+                                <TableHead>{t("colBattery")}</TableHead>
+                                <TableHead>{t("colProgress")}</TableHead>
+                                <TableHead align="right">{t("colActions")}</TableHead>
                             </TableRow>
-                        ) : (
-                            paginatedItems.map((session) => {
-                                const flight = session.flightId
-                                    ? flightMap.get(session.flightId)
-                                    : undefined;
-                                const flightNumText =
-                                    flight?.flightNumber ||
-                                    (session.flightId
-                                        ? `FLT-${session.flightId.slice(0, 8).toUpperCase()}`
-                                        : "—");
-                                const shortSessionTag = session.id
-                                    ? `SIM-${session.id.slice(0, 6).toUpperCase()}`
-                                    : "—";
+                        </TableHeader>
+                        <TableBody>
+                            {loading ? (
+                                <TableLoading colSpan={7} message={t("loading")} />
+                            ) : filteredSessions.length === 0 ? (
+                                <TableRow>
+                                    <TableCell colSpan={7} className="py-10 text-center">
+                                        {hasActiveFilters ? (
+                                            <EmptyState
+                                                icon={Search}
+                                                title={t("emptyFilteredTitle")}
+                                                description={t("emptyFilteredDesc")}
+                                                action={{
+                                                    label: t("clearFilters"),
+                                                    onClick: clearFilters,
+                                                    variant: "outline",
+                                                }}
+                                            />
+                                        ) : (
+                                            <EmptyState
+                                                icon={PlayCircle}
+                                                title={t("emptyTitle")}
+                                                description={t("emptyDesc")}
+                                            />
+                                        )}
+                                    </TableCell>
+                                </TableRow>
+                            ) : (
+                                paginatedItems.map((session) => {
+                                    const flight = session.flightId
+                                        ? flightMap.get(session.flightId)
+                                        : undefined;
+                                    const flightNumText =
+                                        flight?.flightNumber ||
+                                        (session.flightId
+                                            ? `FLT-${session.flightId.slice(0, 8).toUpperCase()}`
+                                            : "--");
+                                    const shortSessionTag = session.id
+                                        ? `SIM-${session.id.slice(0, 6).toUpperCase()}`
+                                        : "--";
 
-                                const effectiveDroneId = session.droneId || flight?.droneId;
-                                const droneRegText = effectiveDroneId
-                                    ? droneMap.get(effectiveDroneId) ||
-                                      `DRN-${effectiveDroneId.slice(0, 8).toUpperCase()}`
-                                    : "—";
+                                    const effectiveDroneId = session.droneId || flight?.droneId;
+                                    const droneRegText = effectiveDroneId
+                                        ? droneMap.get(effectiveDroneId) ||
+                                          `DRN-${effectiveDroneId.slice(0, 8).toUpperCase()}`
+                                        : "--";
 
-                                const speedScaleText = `${(session.speed ?? 15).toFixed(1)} m/s (${(session.timeScale ?? 1).toFixed(1)}x)`;
+                                    const speedScaleText = `${(session.speed ?? 15).toFixed(1)} m/s (${(session.timeScale ?? 1).toFixed(1)}x)`;
 
-                                const battery = session.currentBattery ?? 100;
-                                const batteryColor =
-                                    battery > 50
-                                        ? "text-emerald-600 font-semibold"
-                                        : battery > 20
-                                          ? "text-amber-600 font-semibold"
-                                          : "text-red-600 font-semibold";
+                                    const battery = session.currentBattery ?? 100;
+                                    const batteryColor =
+                                        battery > 50
+                                            ? "text-[var(--color-status-online-text)] font-semibold"
+                                            : battery > 20
+                                              ? "text-[var(--color-status-connecting-text)] font-semibold"
+                                              : "text-[var(--color-status-alert-text)] font-semibold";
 
-                                const progress = Math.min(100, Math.max(0, session.progress ?? 0));
-                                const distText =
-                                    session.traveledDistance != null
-                                        ? `${formatDistance(session.traveledDistance)} / ${formatDistance(session.totalDistance ?? 0)}`
-                                        : "";
+                                    const progress = Math.min(
+                                        100,
+                                        Math.max(0, session.progress ?? 0)
+                                    );
+                                    const distText =
+                                        session.traveledDistance != null
+                                            ? `${formatDistance(session.traveledDistance)} / ${formatDistance(session.totalDistance ?? 0)}`
+                                            : "";
 
-                                return (
-                                    <TableRow
-                                        key={session.id}
-                                        className="cursor-pointer hover:bg-slate-50/80 transition-colors"
-                                        onClick={() =>
-                                            router.push(`/dashboard/simulation/${session.id}`)
-                                        }
+                                    return (
+                                        <TableRow
+                                            key={session.id}
+                                            className="cursor-pointer transition-colors"
+                                            onClick={() =>
+                                                router.push(`/dashboard/simulation/${session.id}`)
+                                            }
+                                        >
+                                            <TableCell
+                                                truncate
+                                                className="min-w-[190px] max-w-[235px]"
+                                                tooltip={t("rowTooltip", {
+                                                    flight: flightNumText,
+                                                    id: session.id,
+                                                })}
+                                            >
+                                                <div className="flex flex-col min-w-0">
+                                                    <Link
+                                                        href={`/dashboard/simulation/${session.id}`}
+                                                        onClick={(e) => e.stopPropagation()}
+                                                        className="font-mono font-bold text-[var(--color-accent-hover)] hover:underline truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] rounded"
+                                                    >
+                                                        {flightNumText}
+                                                    </Link>
+                                                    <span className="text-[11px] font-mono text-[var(--color-text-muted)]">
+                                                        {shortSessionTag}
+                                                    </span>
+                                                </div>
+                                            </TableCell>
+                                            <TableCell
+                                                mono
+                                                darkText
+                                                truncate
+                                                className="min-w-[140px] max-w-[180px]"
+                                                tooltip={droneRegText}
+                                            >
+                                                {droneRegText}
+                                            </TableCell>
+                                            <TableCell>
+                                                <StatusBadge
+                                                    status={
+                                                        session.status ?? DEFAULT_SIMULATION_STATUS
+                                                    }
+                                                />
+                                            </TableCell>
+                                            <TableCell mono darkText>
+                                                {speedScaleText}
+                                            </TableCell>
+                                            <TableCell mono>
+                                                <span className={batteryColor}>
+                                                    {battery.toFixed(0)}%
+                                                </span>
+                                            </TableCell>
+                                            <TableCell>
+                                                <div className="flex flex-col gap-1 w-full min-w-[120px] max-w-[160px]">
+                                                    <div className="flex justify-between text-[11px] font-mono tabular-nums">
+                                                        <span className="text-[var(--color-text-secondary)] font-medium">
+                                                            {progress.toFixed(1)}%
+                                                        </span>
+                                                        <span className="text-[var(--color-text-muted)] text-[10px]">
+                                                            {distText}
+                                                        </span>
+                                                    </div>
+                                                    <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                                                        <div
+                                                            className="h-full bg-[var(--color-accent)] rounded-full transition-all duration-300"
+                                                            style={{ width: `${progress}%` }}
+                                                        />
+                                                    </div>
+                                                </div>
+                                            </TableCell>
+                                            <TableCell
+                                                align="right"
+                                                onClick={(e) => e.stopPropagation()}
+                                            >
+                                                <ActionMenu items={getActions(session)} />
+                                            </TableCell>
+                                        </TableRow>
+                                    );
+                                })
+                            )}
+                        </TableBody>
+                    </Table>
+                </div>
+
+                <div className="lg:hidden divide-y divide-[var(--color-border-subtle)]">
+                    {loading ? (
+                        <div className="p-4 text-xs text-[var(--color-text-muted)]">
+                            {t("loading")}
+                        </div>
+                    ) : filteredSessions.length === 0 ? (
+                        <div className="p-4">
+                            {hasActiveFilters ? (
+                                <EmptyState
+                                    icon={Search}
+                                    title={t("emptyFilteredTitle")}
+                                    description={t("emptyFilteredDesc")}
+                                    action={{
+                                        label: t("clearFilters"),
+                                        onClick: clearFilters,
+                                        variant: "outline",
+                                    }}
+                                />
+                            ) : (
+                                <EmptyState
+                                    icon={PlayCircle}
+                                    title={t("emptyTitle")}
+                                    description={t("emptyDesc")}
+                                />
+                            )}
+                        </div>
+                    ) : (
+                        paginatedItems.map((session) => {
+                            const flight = session.flightId
+                                ? flightMap.get(session.flightId)
+                                : undefined;
+                            const flightNumText =
+                                flight?.flightNumber ||
+                                (session.flightId
+                                    ? `FLT-${session.flightId.slice(0, 8).toUpperCase()}`
+                                    : "--");
+                            const effectiveDroneId = session.droneId || flight?.droneId;
+                            const droneRegText = effectiveDroneId
+                                ? droneMap.get(effectiveDroneId) ||
+                                  `DRN-${effectiveDroneId.slice(0, 8).toUpperCase()}`
+                                : "--";
+                            const battery = session.currentBattery ?? 100;
+                            const batteryColor =
+                                battery > 50
+                                    ? "text-[var(--color-status-online-text)] font-semibold"
+                                    : battery > 20
+                                      ? "text-[var(--color-status-connecting-text)] font-semibold"
+                                      : "text-[var(--color-status-alert-text)] font-semibold";
+                            const progress = Math.min(100, Math.max(0, session.progress ?? 0));
+
+                            return (
+                                <div
+                                    key={session.id}
+                                    className="px-4 py-2.5 flex items-start justify-between gap-3 bg-white hover:bg-[var(--color-surface-base)] transition-colors"
+                                >
+                                    <Link
+                                        href={`/dashboard/simulation/${session.id}`}
+                                        className="min-w-0 flex-1 min-h-11 py-1 space-y-1.5 block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] rounded group"
                                     >
-                                        <TableCell
-                                            truncate
-                                            className="max-w-[180px]"
-                                            tooltip={t("rowTooltip", {
-                                                flight: flightNumText,
-                                                id: session.id,
-                                            })}
-                                        >
-                                            <div className="flex flex-col min-w-0">
-                                                <span className="font-mono font-bold text-slate-900 truncate">
-                                                    {flightNumText}
-                                                </span>
-                                                <span className="text-[11px] font-mono text-slate-400">
-                                                    {shortSessionTag}
-                                                </span>
-                                            </div>
-                                        </TableCell>
-                                        <TableCell
-                                            mono
-                                            darkText
-                                            truncate
-                                            className="max-w-[150px]"
-                                            tooltip={droneRegText}
-                                        >
-                                            {droneRegText}
-                                        </TableCell>
-                                        <TableCell>
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <span className="font-mono text-sm font-bold text-[var(--color-accent-hover)] group-hover:underline break-all">
+                                                {flightNumText}
+                                            </span>
                                             <StatusBadge
                                                 status={session.status ?? DEFAULT_SIMULATION_STATUS}
                                             />
-                                        </TableCell>
-                                        <TableCell mono darkText>
-                                            {speedScaleText}
-                                        </TableCell>
-                                        <TableCell mono>
+                                        </div>
+                                        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] font-mono text-[var(--color-text-secondary)]">
+                                            <span>{droneRegText}</span>
                                             <span className={batteryColor}>
                                                 {battery.toFixed(0)}%
                                             </span>
-                                        </TableCell>
-                                        <TableCell>
-                                            <div className="flex flex-col gap-1 w-full min-w-[120px] max-w-[160px]">
-                                                <div className="flex justify-between text-[11px] font-mono tabular-nums">
-                                                    <span className="text-slate-700 font-medium">
-                                                        {progress.toFixed(1)}%
-                                                    </span>
-                                                    <span className="text-slate-400 text-[10px]">
-                                                        {distText}
-                                                    </span>
-                                                </div>
-                                                <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
-                                                    <div
-                                                        className="h-full bg-slate-700 rounded-full transition-all duration-300"
-                                                        style={{ width: `${progress}%` }}
-                                                    />
-                                                </div>
-                                            </div>
-                                        </TableCell>
-                                        <TableCell
-                                            align="right"
-                                            onClick={(e) => e.stopPropagation()}
-                                        >
-                                            <ActionMenu items={getActions(session)} />
-                                        </TableCell>
-                                    </TableRow>
-                                );
-                            })
-                        )}
-                    </TableBody>
-                </Table>
+                                            <span>{progress.toFixed(1)}%</span>
+                                        </div>
+                                    </Link>
+                                    <div className="shrink-0">
+                                        <ActionMenu items={getActions(session)} />
+                                    </div>
+                                </div>
+                            );
+                        })
+                    )}
+                </div>
+
                 <Pagination
                     currentPage={currentPage}
                     totalPages={totalPages}

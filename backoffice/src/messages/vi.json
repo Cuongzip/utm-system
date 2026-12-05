@@ -222,11 +222,11 @@
             "accepted": "ĐÃ NHẬN"
         },
         "roles": {
-            "ADMIN": "QUẢN TRỊ",
-            "ATC": "KHÔNG LƯU (ATC)",
-            "HUB OPERATOR": "ĐIỀU HÀNH BÃI",
-            "PILOT": "PHI CÔNG",
-            "OPERATOR": "VẬN HÀNH"
+            "ADMIN": "Quản trị",
+            "ATC": "Không lưu (ATC)",
+            "HUB OPERATOR": "Điều hành bãi",
+            "PILOT": "Phi công",
+            "OPERATOR": "Vận hành"
         }
     }
 }

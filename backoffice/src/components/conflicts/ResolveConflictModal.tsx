@@ -200,7 +200,7 @@ function ResolveConflictModalBody({
                                 <span
                                     className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-bold tracking-wider ${
                                         advice.source === "ai"
-                                            ? "bg-cyan-50 text-cyan-700 border border-cyan-200"
+                                            ? "bg-[var(--color-accent-tint)] text-[var(--color-accent)] border border-[var(--color-border-strong)]"
                                             : "bg-slate-100 text-slate-600 border border-slate-200"
                                     }`}
                                 >
@@ -264,7 +264,7 @@ function ResolveConflictModalBody({
                                                 )}
                                                 <span>{formatStrategyLabel(opt.strategy)}</span>
                                                 {isRecommended && (
-                                                    <span className="px-1.5 py-0.5 rounded bg-slate-800 text-white text-[10px]">
+                                                    <span className="px-1.5 py-0.5 rounded bg-[var(--color-accent)] text-white text-[10px]">
                                                         {t("modal.recommended")}
                                                     </span>
                                                 )}
@@ -342,7 +342,7 @@ function ResolveConflictModalBody({
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
                     placeholder={t("modal.notesPlaceholder")}
-                    className="form-input resize-none"
+                    className="form-input utm-scroll resize-none"
                 />
             </div>
         </Modal>

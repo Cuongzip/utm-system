@@ -31,7 +31,7 @@ export function ConfirmDialog({
     return (
         <AlertDialogPrimitive.Root open={isOpen} onOpenChange={(open) => !open && onClose()}>
             <AlertDialogPrimitive.Portal>
-                <AlertDialogPrimitive.Overlay className="fixed inset-0 bg-slate-900/45 backdrop-blur-xs z-50 transition-opacity" />
+                <AlertDialogPrimitive.Overlay className="fixed inset-0 bg-[#0F172A]/50 z-50 transition-opacity" />
                 <div className="fixed inset-0 z-50 flex items-center justify-center p-4 pointer-events-none">
                     <AlertDialogPrimitive.Content asChild>
                         <div

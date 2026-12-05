@@ -1,7 +1,6 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { ArrowRight } from "lucide-react";
 import { ChamferCard, ChamferButton } from "@/components/ui";
 import type { CreateRebalancingPayload, RebalancingRecommendation } from "@/types";
 
@@ -23,13 +22,13 @@ export function RecommendationsCard({
     return (
         <ChamferCard size="md">
             <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
-                <span className="text-xs font-mono font-bold uppercase tracking-wider text-slate-700">
+                <span className="text-xs font-sans font-bold uppercase tracking-wide text-slate-700">
                     {t("recommendationsTitle", { count: recommendations.length })}
                 </span>
                 <button
                     type="button"
                     onClick={onDismiss}
-                    className="text-xs font-mono text-slate-400 hover:text-slate-700 cursor-pointer"
+                    className="text-xs font-sans font-medium text-[var(--color-text-muted)] hover:text-slate-800 cursor-pointer"
                 >
                     {t("dismiss")}
                 </button>
@@ -51,7 +50,12 @@ export function RecommendationsCard({
                                     <span className="truncate">
                                         {rec.sourceHub?.hubName ?? t("sourceFallback")}
                                     </span>
-                                    <ArrowRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                    <span
+                                        aria-hidden="true"
+                                        className="text-[var(--color-text-muted)] shrink-0"
+                                    >
+                                        →
+                                    </span>
                                     <span className="truncate">
                                         {rec.targetHub?.hubName ?? t("targetFallback")}
                                     </span>

@@ -24,10 +24,10 @@ export default function FlightsPage() {
     const t = useTranslations("flights");
     const tCommon = useTranslations("common");
     const locale = useAppLocale();
-    const statusOptions: SelectOption[] = useMemo(() => {
-        void locale;
-        return createStatusOptions(FLIGHT_STATUSES);
-    }, [locale]);
+    const statusOptions: SelectOption[] = useMemo(
+        () => createStatusOptions(FLIGHT_STATUSES, undefined, undefined, locale),
+        [locale]
+    );
     const { canAuthorizeFlight } = usePermissions();
     const { data: hubs = [] } = useHubsAll();
     const { data: drones = [] } = useDronesAll();

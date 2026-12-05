@@ -114,7 +114,7 @@ export const CockpitTopBar = memo(function CockpitTopBar({
     const arrCode = arrivalHub?.code || arrivalHub?.name;
 
     return (
-        <header className="h-12 px-3 bg-slate-900 border-b border-slate-700/85 text-slate-100 flex items-center justify-between gap-2 shrink-0 z-20 select-none overflow-x-auto utm-scroll">
+        <header className="h-12 px-3 bg-[#0B1220] border-b border-[#64748B]/70 text-slate-100 flex items-center justify-between gap-2 shrink-0 z-20 select-none overflow-x-auto utm-scroll-dark">
             <div className="flex items-center gap-2 min-w-0 shrink-0">
                 <Link
                     href={`/dashboard/flights/${flight.id}`}
@@ -142,7 +142,7 @@ export const CockpitTopBar = memo(function CockpitTopBar({
                             {depCode} → {arrCode}
                         </span>
                         {isAirborne && legProgress && (
-                            <span className="text-slate-400 tabular-nums">
+                            <span className="text-slate-300 tabular-nums">
                                 · {legProgress.progressPct}%
                                 {legProgress.etaMinutes != null
                                     ? ` · ETA ~${legProgress.etaMinutes}m`
@@ -158,9 +158,9 @@ export const CockpitTopBar = memo(function CockpitTopBar({
                     className="h-7 px-2 rounded border border-slate-700/90 bg-slate-800/75 inline-flex items-center gap-1.5 whitespace-nowrap"
                     title={`XTE ${xteM.toFixed(1)}/${Math.round(corridorM)}m · ΔAlt ${vertErrM.toFixed(1)}/${Math.round(vertBufM)}m`}
                 >
-                    <span className="text-[10px] font-bold uppercase text-slate-400">4D</span>
+                    <span className="text-[10px] font-bold uppercase text-slate-300">4D</span>
                     <StatusBadge status={conformanceStatus} tone="dark" />
-                    <span className="hidden 2xl:inline text-slate-300 tabular-nums">
+                    <span className="hidden 2xl:inline text-slate-200 tabular-nums">
                         {xteM.toFixed(1)}/{Math.round(corridorM)}m · Δ{vertErrM.toFixed(1)}/
                         {Math.round(vertBufM)}m
                     </span>
@@ -170,7 +170,7 @@ export const CockpitTopBar = memo(function CockpitTopBar({
                         disabled={isEvaluatingConformance}
                         title={td("evaluateNow")}
                         aria-label={td("evaluateNow")}
-                        className="w-5 h-5 rounded hover:bg-slate-700 inline-flex items-center justify-center text-slate-400 hover:text-white transition-colors cursor-pointer disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+                        className="w-5 h-5 rounded hover:bg-[var(--color-accent)] inline-flex items-center justify-center text-slate-300 hover:text-white transition-colors cursor-pointer disabled:opacity-55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300"
                     >
                         <RefreshCw
                             className={cn("w-3 h-3", isEvaluatingConformance && "animate-spin")}
@@ -181,16 +181,16 @@ export const CockpitTopBar = memo(function CockpitTopBar({
 
                 <div className="h-7 px-2 rounded border border-slate-700/90 bg-slate-800/75 inline-flex items-center gap-1.5 tabular-nums whitespace-nowrap">
                     <StatusBadge status={linkStatus} tone="dark" />
-                    <span className="hidden xl:inline text-slate-300">
+                    <span className="hidden xl:inline text-slate-200">
                         {telemetry?.signalStrength != null
                             ? `${Math.round(telemetry.signalStrength)}%`
-                            : "—"}
+                            : "--"}
                     </span>
-                    <span className="hidden 2xl:inline text-slate-400">
+                    <span className="hidden 2xl:inline text-slate-300">
                         ·{" "}
                         {telemetry?.gpsSatellites != null
                             ? `${telemetry.gpsSatellites} SAT`
-                            : "— SAT"}
+                            : "-- SAT"}
                     </span>
                 </div>
             </div>
@@ -222,23 +222,23 @@ export const CockpitTopBar = memo(function CockpitTopBar({
                     <span className="hidden xl:inline">{td("fitRoute")}</span>
                 </button>
 
-                <div className="hidden md:inline-flex items-center rounded border border-slate-700 bg-slate-800/60 p-0.5">
+                <div className="hidden md:inline-flex items-center gap-0.5 rounded border border-slate-600 bg-[#0F172A] p-0.5">
                     <button
                         type="button"
                         aria-pressed={filterAirspace}
                         onClick={onToggleAirspace}
                         className={cn(
-                            "h-6 px-2 rounded-[3px] text-[10px] font-mono font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400",
+                            "h-6 px-2 rounded-[3px] text-[10px] font-sans font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300",
                             filterAirspace
-                                ? "bg-slate-700 text-white"
-                                : "text-slate-400 hover:text-slate-200"
+                                ? "bg-[var(--color-accent)] text-white"
+                                : "text-slate-300 hover:text-white hover:bg-slate-800"
                         )}
                     >
                         <span
                             aria-hidden="true"
                             className={cn(
-                                "w-1.5 h-1.5 rounded-full bg-rose-400 shrink-0",
-                                !filterAirspace && "opacity-40"
+                                "w-1.5 h-1.5 rounded-full shrink-0",
+                                filterAirspace ? "bg-rose-300" : "bg-rose-400/80"
                             )}
                         />
                         <span>{tCtrl("layerAirspace")}</span>
@@ -248,17 +248,17 @@ export const CockpitTopBar = memo(function CockpitTopBar({
                         aria-pressed={filterHubs}
                         onClick={onToggleHubs}
                         className={cn(
-                            "h-6 px-2 rounded-[3px] text-[10px] font-mono font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400",
+                            "h-6 px-2 rounded-[3px] text-[10px] font-sans font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300",
                             filterHubs
-                                ? "bg-slate-700 text-white"
-                                : "text-slate-400 hover:text-slate-200"
+                                ? "bg-[var(--color-accent)] text-white"
+                                : "text-slate-300 hover:text-white hover:bg-slate-800"
                         )}
                     >
                         <span
                             aria-hidden="true"
                             className={cn(
-                                "w-1.5 h-1.5 rounded-full bg-cyan-400 shrink-0",
-                                !filterHubs && "opacity-40"
+                                "w-1.5 h-1.5 rounded-full shrink-0",
+                                filterHubs ? "bg-sky-300" : "bg-sky-400/80"
                             )}
                         />
                         <span>{tCtrl("layerHubs")}</span>
@@ -268,17 +268,17 @@ export const CockpitTopBar = memo(function CockpitTopBar({
                         aria-pressed={filterAdsb}
                         onClick={onToggleAdsb}
                         className={cn(
-                            "h-6 px-2 rounded-[3px] text-[10px] font-mono font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400",
+                            "h-6 px-2 rounded-[3px] text-[10px] font-sans font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300",
                             filterAdsb
-                                ? "bg-slate-700 text-white"
-                                : "text-slate-400 hover:text-slate-200"
+                                ? "bg-[var(--color-accent)] text-white"
+                                : "text-slate-300 hover:text-white hover:bg-slate-800"
                         )}
                     >
                         <span
                             aria-hidden="true"
                             className={cn(
-                                "w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0",
-                                !filterAdsb && "opacity-40"
+                                "w-1.5 h-1.5 rounded-full shrink-0",
+                                filterAdsb ? "bg-amber-300" : "bg-amber-400/80"
                             )}
                         />
                         <span>

@@ -2,7 +2,7 @@
 
 import { useLocale, useTranslations } from "next-intl";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Sparkles } from "lucide-react";
+import { ShieldAlert } from "lucide-react";
 import { toast } from "sonner";
 import { StatusBadge } from "@/components/ui";
 import { conflictService } from "@/services";
@@ -81,7 +81,7 @@ export function CockpitConflictItem({ conflict, flight, entityMap }: CockpitConf
                 </p>
             )}
 
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono text-slate-400">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono text-slate-300">
                 {conflict.separationDistance != null && (
                     <span>H-Sep: {Math.round(conflict.separationDistance)}m</span>
                 )}
@@ -97,7 +97,7 @@ export function CockpitConflictItem({ conflict, flight, entityMap }: CockpitConf
                 <div className="rounded bg-slate-900/90 border border-slate-700 p-2 space-y-1.5">
                     <div className="flex items-center justify-between text-[10px] font-mono font-bold uppercase text-amber-300">
                         <span className="inline-flex items-center gap-1">
-                            <Sparkles className="w-3 h-3" aria-hidden="true" />
+                            <ShieldAlert className="w-3 h-3" aria-hidden="true" />
                             <span>{t("recommendedAction")}</span>
                         </span>
                         <span>

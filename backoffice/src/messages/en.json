@@ -222,11 +222,11 @@
             "accepted": "ACCEPTED"
         },
         "roles": {
-            "ADMIN": "ADMIN",
+            "ADMIN": "Admin",
             "ATC": "ATC",
-            "HUB OPERATOR": "HUB OPERATOR",
-            "PILOT": "PILOT",
-            "OPERATOR": "OPERATOR"
+            "HUB OPERATOR": "Hub Operator",
+            "PILOT": "Pilot",
+            "OPERATOR": "Operator"
         }
     }
 }

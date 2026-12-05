@@ -58,7 +58,7 @@ export function CockpitManeuverToolbar({
         <div
             role="toolbar"
             aria-label={t("quickManeuvers")}
-            className="max-w-[calc(100vw-1.5rem)] overflow-x-auto utm-scroll rounded-lg border border-slate-700/85 bg-slate-900/95 p-1.5 shadow-2xl backdrop-blur-md flex items-center gap-1 whitespace-nowrap"
+            className="max-w-[calc(100vw-1.5rem)] overflow-x-auto utm-scroll-dark rounded-md border border-[#64748B]/75 bg-[#0B1220] p-1.5 shadow-2xl flex items-center gap-1 whitespace-nowrap"
         >
             {showPreTakeoffBar ? (
                 <>
@@ -95,7 +95,7 @@ export function CockpitManeuverToolbar({
                                 commandType: COMMAND_TYPE.EMERGENCY_STOP,
                             })
                         }
-                        className="chamfer-xs h-9 px-3 bg-red-600 hover:bg-red-500 text-white inline-flex items-center gap-1.5 font-mono text-[11px] font-bold tracking-wider transition-colors cursor-pointer shrink-0 disabled:opacity-35 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300"
+                        className="chamfer-xs h-9 px-3 bg-red-600 hover:bg-red-500 text-white inline-flex items-center gap-1.5 font-mono text-[11px] font-bold tracking-wider transition-colors cursor-pointer shrink-0 disabled:opacity-55 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300"
                     >
                         <OctagonAlert className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>{t("dockEstop")}</span>
@@ -124,7 +124,7 @@ export function CockpitManeuverToolbar({
                                     }
                                 }}
                                 className={cn(
-                                    "h-9 px-2.5 rounded inline-flex items-center gap-1.5 font-mono text-[11px] font-bold tracking-wide transition-colors cursor-pointer shrink-0 disabled:opacity-35 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400",
+                                    "h-9 px-2.5 rounded inline-flex items-center gap-1.5 font-mono text-[11px] font-bold tracking-wide transition-colors cursor-pointer shrink-0 disabled:opacity-55 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400",
                                     isActive
                                         ? "bg-emerald-600 text-white"
                                         : "bg-slate-800/90 hover:bg-slate-700 text-slate-100 border border-slate-700/80"
@@ -154,7 +154,7 @@ export function CockpitManeuverToolbar({
                         aria-pressed={activePopover === "alt"}
                         onClick={() => onToggleVectorPopover("alt")}
                         className={cn(
-                            "h-9 px-2 rounded inline-flex items-center gap-1 font-mono text-[11px] font-semibold transition-colors cursor-pointer shrink-0 disabled:opacity-35 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400",
+                            "h-9 px-2 rounded inline-flex items-center gap-1 font-mono text-[11px] font-semibold transition-colors cursor-pointer shrink-0 disabled:opacity-55 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400",
                             activePopover === "alt"
                                 ? "bg-slate-200 text-slate-950 font-bold"
                                 : "bg-slate-800/75 hover:bg-slate-700 text-slate-200 border border-slate-700/80"
@@ -170,7 +170,7 @@ export function CockpitManeuverToolbar({
                         aria-pressed={activePopover === "speed"}
                         onClick={() => onToggleVectorPopover("speed")}
                         className={cn(
-                            "h-9 px-2 rounded inline-flex items-center gap-1 font-mono text-[11px] font-semibold transition-colors cursor-pointer shrink-0 disabled:opacity-35 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400",
+                            "h-9 px-2 rounded inline-flex items-center gap-1 font-mono text-[11px] font-semibold transition-colors cursor-pointer shrink-0 disabled:opacity-55 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400",
                             activePopover === "speed"
                                 ? "bg-slate-200 text-slate-950 font-bold"
                                 : "bg-slate-800/75 hover:bg-slate-700 text-slate-200 border border-slate-700/80"
@@ -186,7 +186,7 @@ export function CockpitManeuverToolbar({
                         aria-pressed={activePopover === "goto" || gotoPickMode}
                         onClick={() => onToggleVectorPopover("goto")}
                         className={cn(
-                            "h-9 px-2 rounded inline-flex items-center gap-1 font-mono text-[11px] font-semibold transition-colors cursor-pointer shrink-0 disabled:opacity-35 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400",
+                            "h-9 px-2 rounded inline-flex items-center gap-1 font-mono text-[11px] font-semibold transition-colors cursor-pointer shrink-0 disabled:opacity-55 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400",
                             activePopover === "goto" || gotoPickMode
                                 ? "bg-amber-500 text-slate-950 font-bold"
                                 : "bg-slate-800/75 hover:bg-slate-700 text-slate-200 border border-slate-700/80"
@@ -202,7 +202,7 @@ export function CockpitManeuverToolbar({
                         aria-pressed={activePopover === "divert"}
                         onClick={() => onToggleVectorPopover("divert")}
                         className={cn(
-                            "h-9 px-2 rounded inline-flex items-center gap-1 font-mono text-[11px] font-semibold transition-colors cursor-pointer shrink-0 disabled:opacity-35 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400",
+                            "h-9 px-2 rounded inline-flex items-center gap-1 font-mono text-[11px] font-semibold transition-colors cursor-pointer shrink-0 disabled:opacity-55 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400",
                             activePopover === "divert"
                                 ? "bg-slate-200 text-slate-950 font-bold"
                                 : "bg-slate-800/75 hover:bg-slate-700 text-slate-200 border border-slate-700/80"
@@ -225,7 +225,7 @@ export function CockpitManeuverToolbar({
                                 commandType: COMMAND_TYPE.EMERGENCY_STOP,
                             })
                         }
-                        className="chamfer-xs h-9 px-2.5 bg-red-600 hover:bg-red-500 text-white inline-flex items-center gap-1.5 font-mono text-[11px] font-bold tracking-wider transition-colors cursor-pointer shrink-0 disabled:opacity-35 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300"
+                        className="chamfer-xs h-9 px-2.5 bg-red-600 hover:bg-red-500 text-white inline-flex items-center gap-1.5 font-mono text-[11px] font-bold tracking-wider transition-colors cursor-pointer shrink-0 disabled:opacity-55 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300"
                     >
                         <OctagonAlert className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>{t("dockEstop")}</span>
