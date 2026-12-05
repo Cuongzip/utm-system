@@ -34,13 +34,6 @@ public class DroneCommandConsumer extends BaseCdcConsumer<String, DroneCommandEv
     private final ObjectMapper objectMapper;
     private final FlightConformanceService conformanceService;
 
-    public DroneCommandConsumer(
-            FlightRepository flightRepository,
-            FlightService flightService,
-            ObjectMapper objectMapper) {
-        this(flightRepository, flightService, objectMapper, null);
-    }
-
     @Autowired
     public DroneCommandConsumer(
             FlightRepository flightRepository,

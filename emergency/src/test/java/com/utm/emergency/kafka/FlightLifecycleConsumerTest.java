@@ -72,7 +72,7 @@ class FlightLifecycleConsumerTest {
 
         when(incidentRepository.findByFlightIdAndStatusIn("flight-1", EmergencyIncidentServiceImpl.OPEN_STATUSES))
                 .thenReturn(List.of(incident));
-        when(incidentRepository.save(incident)).thenReturn(incident);
+        when(incidentRepository.saveAll(List.of(incident))).thenReturn(List.of(incident));
         when(incidentMapper.toVm(incident)).thenReturn(vm);
 
         FlightLifecycleEvent event = new FlightLifecycleEvent(
@@ -109,7 +109,7 @@ class FlightLifecycleConsumerTest {
         consumer.onFlightEventReceived("flight-1", emergencyLandingEvent);
 
         verify(incidentRepository, never()).findByFlightIdAndStatusIn(anyString(), org.mockito.ArgumentMatchers.anyList());
-        verify(incidentRepository, never()).save(org.mockito.ArgumentMatchers.any());
+        verify(incidentRepository, never()).saveAll(org.mockito.ArgumentMatchers.any());
     }
 
     @Test
@@ -134,7 +134,7 @@ class FlightLifecycleConsumerTest {
 
         when(incidentRepository.findByFlightIdAndStatusIn("flight-1", EmergencyIncidentServiceImpl.OPEN_STATUSES))
                 .thenReturn(List.of(incident));
-        when(incidentRepository.save(incident)).thenReturn(incident);
+        when(incidentRepository.saveAll(List.of(incident))).thenReturn(List.of(incident));
         when(incidentMapper.toVm(incident)).thenReturn(vm);
 
         FlightLifecycleEvent completedEvent = new FlightLifecycleEvent(

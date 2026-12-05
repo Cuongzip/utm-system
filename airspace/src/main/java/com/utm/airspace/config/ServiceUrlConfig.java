@@ -11,10 +11,6 @@ public record ServiceUrlConfig(String hub, String weatherAis) {
     public ServiceUrlConfig {
     }
 
-    public ServiceUrlConfig(String hub) {
-        this(hub, "http://weather-ais:8097");
-    }
-
     public String getHubUrl() {
         return ClientUrlUtils.normalizeBaseUrl(hub, "http://hub:8084", "hub");
     }

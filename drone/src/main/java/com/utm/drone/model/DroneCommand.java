@@ -90,6 +90,5 @@ public class DroneCommand extends AbstractAuditEntity {
 
     @Version
     @Column(name = "version", nullable = false)
-    @Builder.Default
-    private Long version = 0L;
+    private Long version;
 }

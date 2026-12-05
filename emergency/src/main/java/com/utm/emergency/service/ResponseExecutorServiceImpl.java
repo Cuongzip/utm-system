@@ -369,10 +369,10 @@ public class ResponseExecutorServiceImpl implements ResponseExecutorService {
                 incident.getId() != null ? "/emergency/incidents/" + incident.getId() : "/emergency",
                 incident.getMessage(),
                 ZonedDateTime.now());
-        if (emergencyEventPublisher != null) {
-            emergencyEventPublisher.publishStateEvent(EmergencyStateEvent.INCIDENT_CREATED, incident);
-        }
         runAfterCommit(() -> {
+            if (emergencyEventPublisher != null) {
+                emergencyEventPublisher.publishStateEvent(EmergencyStateEvent.INCIDENT_CREATED, incident);
+            }
             messagingTemplate.convertAndSend("/topic/emergency/incidents", vm);
             messagingTemplate.convertAndSend("/topic/emergency/notifications", notificationVm);
             if (droneId != null && !droneId.isBlank()) {

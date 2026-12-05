@@ -500,7 +500,7 @@ class FlightServiceImplTest {
         @DisplayName("Should throw NotFoundException when updated departure hub does not exist")
         void updateFlight_depHubNotFound_throwsNotFoundException() {
             when(flightRepository.findById("flight-123")).thenReturn(Optional.of(testFlight));
-            when(hubClientService.checkHubExists("unknown-dep-hub")).thenReturn(false);
+            when(hubClientService.getHubById("unknown-dep-hub")).thenReturn(Optional.empty());
 
             FlightPutVm putVm = new FlightPutVm(null, "unknown-dep-hub", null, null, null, null, null, null, null, null,
                     null, null);
@@ -512,7 +512,7 @@ class FlightServiceImplTest {
         @DisplayName("Should throw NotFoundException when updated arrival hub does not exist")
         void updateFlight_arrHubNotFound_throwsNotFoundException() {
             when(flightRepository.findById("flight-123")).thenReturn(Optional.of(testFlight));
-            when(hubClientService.checkHubExists("unknown-arr-hub")).thenReturn(false);
+            when(hubClientService.getHubById("unknown-arr-hub")).thenReturn(Optional.empty());
 
             FlightPutVm putVm = new FlightPutVm(null, null, "unknown-arr-hub", null, null, null, null, null, null, null,
                     null, null);
@@ -611,7 +611,10 @@ class FlightServiceImplTest {
             when(droneClientService.checkDroneExists("drone-123")).thenReturn(true);
             when(hubClientService.getHubById("hub-dep")).thenReturn(Optional.of(depHub));
             when(hubClientService.getHubById("hub-arr")).thenReturn(Optional.of(arrHub));
-            when(flightMapper.toEntity(postVm)).thenReturn(testFlight);
+            when(flightMapper.toEntity(postVm)).thenAnswer(inv -> {
+                testFlight.setExecutionId("exec-uuid-999");
+                return testFlight;
+            });
             when(flightRepository.saveAndFlush(any(Flight.class))).thenReturn(testFlight);
 
             FlightVm vm = createTestFlightVm(testFlight);
@@ -640,7 +643,10 @@ class FlightServiceImplTest {
             when(droneClientService.checkDroneExists("drone-123")).thenReturn(true);
             when(hubClientService.getHubById("hub-dep")).thenReturn(Optional.of(depHub));
             when(hubClientService.getHubById("hub-arr")).thenReturn(Optional.of(arrHub));
-            when(flightMapper.toEntity(postVm)).thenReturn(testFlight);
+            when(flightMapper.toEntity(postVm)).thenAnswer(inv -> {
+                testFlight.setExecutionId("exec-uuid-999");
+                return testFlight;
+            });
             when(flightRepository.saveAndFlush(testFlight)).thenReturn(testFlight);
             FlightVm vm = createTestFlightVm(testFlight);
             when(flightMapper.toVm(testFlight)).thenReturn(vm);
@@ -668,7 +674,10 @@ class FlightServiceImplTest {
             when(droneClientService.checkDroneExists("drone-123")).thenReturn(true);
             when(hubClientService.getHubById("hub-dep")).thenReturn(Optional.of(depHub));
             when(hubClientService.getHubById("hub-arr")).thenReturn(Optional.of(arrHub));
-            when(flightMapper.toEntity(postVm)).thenReturn(testFlight);
+            when(flightMapper.toEntity(postVm)).thenAnswer(inv -> {
+                testFlight.setExecutionId("exec-uuid-999");
+                return testFlight;
+            });
             when(flightRepository.saveAndFlush(any(Flight.class))).thenAnswer(inv -> inv.getArgument(0));
             when(flightMapper.toVm(testFlight)).thenReturn(createTestFlightVm(testFlight));
 
@@ -676,16 +685,12 @@ class FlightServiceImplTest {
 
             List<List<Double>> coords = testFlight.getPlannedRoute().coordinates();
             assertThat(coords).hasSize(7);
-            // Phase 1 vertical takeoff at depHub: 0m -> 20m
             assertThat(coords.get(0)).containsExactly(106.7009, 10.7769, 0.0);
             assertThat(coords.get(1)).containsExactly(106.7009, 10.7769, 20.0);
-            // Phase 2 slant climb to TOC at 100m between depHub and WP-1
             assertThat(coords.get(2).get(2)).isEqualTo(100.0);
             assertThat(coords.get(2).get(0)).isBetween(106.6820, 106.7009);
             assertThat(coords.get(2).get(1)).isBetween(10.7680, 10.7769);
-            // Cruise waypoint WP-1
             assertThat(coords.get(3)).containsExactly(106.6820, 10.7680, 100.0);
-            // Symmetric TOD at 100m -> 20m above arrHub -> 0m touchdown
             assertThat(coords.get(4).get(2)).isEqualTo(100.0);
             assertThat(coords.get(4).get(0)).isBetween(106.6598, 106.6820);
             assertThat(coords.get(5)).containsExactly(106.6598, 10.7554, 20.0);

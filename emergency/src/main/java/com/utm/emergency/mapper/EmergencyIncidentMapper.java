@@ -1,8 +1,7 @@
 package com.utm.emergency.mapper;
 
 import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import com.utm.commonlibrary.config.CommonJacksonConfig;
 import com.utm.emergency.model.EmergencyIncident;
 import com.utm.emergency.model.IncidentTimelineEntry;
 import com.utm.emergency.viewmodel.incident.EmergencyIncidentPostVm;
@@ -31,8 +30,6 @@ import java.util.Map;
 )
 public interface EmergencyIncidentMapper {
 
-    ObjectMapper OBJECT_MAPPER = new ObjectMapper().registerModule(new JavaTimeModule());
-
     @Mapping(target = "timeline", source = "timeline", qualifiedByName = "toTimelineVmList")
     EmergencyIncidentVm toVm(EmergencyIncident entity);
 
@@ -56,7 +53,7 @@ public interface EmergencyIncidentMapper {
     @Mapping(target = "detectionData", source = "detectionData", qualifiedByName = "objectToDetectionMap")
     @Mapping(target = "timeline", expression = "java(new java.util.ArrayList<>())")
     @Mapping(target = "wasAutoExecuted", constant = "false")
-    @Mapping(target = "version", constant = "0L")
+    @Mapping(target = "version", ignore = true)
     @Mapping(target = "createdOn", ignore = true)
     @Mapping(target = "createdBy", ignore = true)
     @Mapping(target = "lastModifiedOn", ignore = true)
@@ -94,13 +91,13 @@ public interface EmergencyIncidentMapper {
                 return null;
             }
             try {
-                return OBJECT_MAPPER.readValue(str, new TypeReference<Map<String, Object>>() {});
+                return CommonJacksonConfig.SHARED_MAPPER.readValue(str, new TypeReference<Map<String, Object>>() {});
             } catch (Exception e) {
                 return Map.of("raw", str);
             }
         }
         try {
-            return OBJECT_MAPPER.convertValue(data, new TypeReference<Map<String, Object>>() {});
+            return CommonJacksonConfig.SHARED_MAPPER.convertValue(data, new TypeReference<Map<String, Object>>() {});
         } catch (Exception e) {
             return Map.of("value", data.toString());
         }

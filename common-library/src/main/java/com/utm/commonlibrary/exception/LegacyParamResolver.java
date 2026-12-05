@@ -41,6 +41,7 @@ final class LegacyParamResolver {
             Map.entry(MessageCode.TELEMETRY_NOT_FOUND, "id"),
             Map.entry(MessageCode.SIMULATION_NOT_FOUND, "id"),
             Map.entry(MessageCode.SIMULATION_ALREADY_ACTIVE, "id"),
+            Map.entry(MessageCode.SIMULATION_BLOCKED_EXTERNAL_DEVICE, "droneId"),
             Map.entry(MessageCode.COMMAND_NOT_FOUND, "id")
     );
 

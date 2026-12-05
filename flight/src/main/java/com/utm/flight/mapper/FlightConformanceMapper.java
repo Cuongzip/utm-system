@@ -1,7 +1,7 @@
 package com.utm.flight.mapper;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.utm.commonlibrary.config.CommonJacksonConfig;
 import com.utm.flight.model.Flight;
 import com.utm.flight.model.FlightConformance;
 import com.utm.flight.model.enumeration.ConformanceStatus;
@@ -15,13 +15,16 @@ import org.mapstruct.MappingConstants;
 import org.mapstruct.MappingTarget;
 import org.mapstruct.Named;
 import org.mapstruct.NullValuePropertyMappingStrategy;
+import org.mapstruct.ReportingPolicy;
 
 import java.util.List;
 
-@Mapper(componentModel = MappingConstants.ComponentModel.SPRING, builder = @Builder(disableBuilder = true))
+@Mapper(
+        componentModel = MappingConstants.ComponentModel.SPRING,
+        unmappedTargetPolicy = ReportingPolicy.IGNORE,
+        builder = @Builder(disableBuilder = true)
+)
 public interface FlightConformanceMapper {
-
-    ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
     @Mapping(target = "flightId", source = "flight.id")
     @Mapping(target = "status", source = "status", qualifiedByName = "mapStatusToString")
@@ -82,7 +85,7 @@ public interface FlightConformanceMapper {
             return null;
         }
         try {
-            return OBJECT_MAPPER.writeValueAsString(violations);
+            return CommonJacksonConfig.SHARED_MAPPER.writeValueAsString(violations);
         } catch (JsonProcessingException e) {
             return "[]";
         }

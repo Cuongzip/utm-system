@@ -1,7 +1,10 @@
 package com.utm.conflict.viewmodel.client;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+
 import java.util.Map;
 
+@JsonIgnoreProperties(ignoreUnknown = true)
 public record AlertTriggerPostVm(
         String alertType,
         String severity,
@@ -13,16 +16,5 @@ public record AlertTriggerPostVm(
         String message,
         Map<String, Object> detailsJson
 ) {
-    public AlertTriggerPostVm(
-            String alertType,
-            String severity,
-            String flightId,
-            String droneId,
-            String hubId,
-            String message,
-            Map<String, Object> detailsJson
-    ) {
-        this(alertType, severity, flightId, droneId, hubId, null, null, message, detailsJson);
-    }
 }
 

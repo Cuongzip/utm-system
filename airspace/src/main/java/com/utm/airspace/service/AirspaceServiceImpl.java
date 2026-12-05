@@ -33,6 +33,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.DayOfWeek;
 import java.time.LocalTime;
@@ -56,6 +57,7 @@ public class AirspaceServiceImpl implements AirspaceService {
     private final SpatialCalculationService spatialCalculationService;
     private final HubClientService hubClientService;
     private final WeatherAisClientService weatherAisClientService;
+    private final TransactionTemplate transactionTemplate;
 
     @Autowired
     public AirspaceServiceImpl(
@@ -63,16 +65,17 @@ public class AirspaceServiceImpl implements AirspaceService {
             AirspaceZoneMapper airspaceZoneMapper,
             SpatialCalculationService spatialCalculationService,
             HubClientService hubClientService,
-            @Autowired(required = false) WeatherAisClientService weatherAisClientService) {
+            @Autowired(required = false) WeatherAisClientService weatherAisClientService,
+            @Autowired(required = false) TransactionTemplate transactionTemplate) {
         this.airspaceZoneRepository = airspaceZoneRepository;
         this.airspaceZoneMapper = airspaceZoneMapper;
         this.spatialCalculationService = spatialCalculationService;
         this.hubClientService = hubClientService;
         this.weatherAisClientService = weatherAisClientService;
+        this.transactionTemplate = transactionTemplate;
     }
 
     @Override
-    @Transactional(readOnly = true)
     public AirspaceCheckResultVm checkPoint(AirspaceCheckVm checkVm) {
         List<AirspaceZone> activeZones = new ArrayList<>(airspaceZoneRepository.findByStatus(AirspaceZoneStatus.ACTIVE));
         activeZones.sort(Comparator.comparingInt((AirspaceZone z) -> z.getPriority() != null ? z.getPriority() : 0).reversed());
@@ -194,7 +197,6 @@ public class AirspaceServiceImpl implements AirspaceService {
     }
 
     @Override
-    @Transactional(readOnly = true)
     public AirspaceCheckPathResultVm checkPath(AirspaceCheckPathVm checkPathVm) {
         List<AirspaceZone> activeZones = new ArrayList<>(airspaceZoneRepository.findByStatus(AirspaceZoneStatus.ACTIVE));
         activeZones.sort(Comparator.comparingInt((AirspaceZone z) -> z.getPriority() != null ? z.getPriority() : 0).reversed());
@@ -216,6 +218,9 @@ public class AirspaceServiceImpl implements AirspaceService {
             for (int i = 0; i < activeZones.size(); i++) {
                 AirspaceZone zone = activeZones.get(i);
                 if (!isZoneEffective(zone, now)) {
+                    continue;
+                }
+                if (reportedSegmentZonePairs.contains(pt.segmentIndex() + ":" + zone.getId())) {
                     continue;
                 }
                 AirspaceZoneVm zoneVm = activeZoneVms.get(i);
@@ -354,22 +359,31 @@ public class AirspaceServiceImpl implements AirspaceService {
                     if (!isZoneEffective(zone, now)) {
                         continue;
                     }
-                    if (!isForbiddenType(zone.getZoneType()) && !isRestrictedType(zone.getZoneType())) {
+                    boolean ruleProhibited = isRuleFlagTrue(zone.getRules(), "prohibited")
+                            || isRuleFlagTrue(zone.getRules(), "noFly");
+                    boolean ruleRequiresAuth = isRuleFlagTrue(zone.getRules(), "authorizationRequired")
+                            || isRuleFlagTrue(zone.getRules(), "requiresAuthorization");
+                    boolean forbidden = isForbiddenType(zone.getZoneType()) || ruleProhibited;
+                    boolean restricted = isRestrictedType(zone.getZoneType()) || ruleRequiresAuth;
+                    if (!forbidden && !restricted) {
                         continue;
                     }
                     if (reportedSegmentZonePairs.contains(seg + ":" + zone.getId())) {
                         continue;
                     }
-                    boolean belowFloor = zone.getAltitudeFloor() != null && zone.getAltitudeFloor() > 0.0
-                            && Math.max(p1.alt(), p2.alt()) < zone.getAltitudeFloor();
-                    if (belowFloor) {
+                    Double effectiveFloor = resolveEffectiveFloor(zone);
+                    Double effectiveCeiling = resolveEffectiveCeiling(zone);
+                    boolean belowFloor = effectiveFloor != null && effectiveFloor > 0.0
+                            && Math.max(p1.alt(), p2.alt()) < effectiveFloor;
+                    boolean aboveCeiling = effectiveCeiling != null && effectiveCeiling > 0.0
+                            && Math.min(p1.alt(), p2.alt()) > effectiveCeiling;
+                    if (belowFloor || aboveCeiling) {
                         continue;
                     }
                     AirspaceZoneVm zoneVm = activeZoneVms.get(i);
                     if (spatialCalculationService.doesSegmentIntersectPolygon(
                             p1.lat(), p1.lon(), p2.lat(), p2.lon(), zoneVm.geometry())) {
                         reportedSegmentZonePairs.add(seg + ":" + zone.getId());
-                        boolean forbidden = isForbiddenType(zone.getZoneType());
                         String reason = forbidden
                                 ? String.format("Trajectory segment intersects strictly forbidden airspace '%s'",
                                         zone.getName())
@@ -378,8 +392,8 @@ public class AirspaceServiceImpl implements AirspaceService {
                                 zone.getId(),
                                 zone.getName(),
                                 zone.getZoneType().getValue(),
-                                zone.getAltitudeFloor(),
-                                zone.getAltitudeCeiling(),
+                                effectiveFloor,
+                                effectiveCeiling,
                                 "local",
                                 forbidden ? "critical" : "warning",
                                 new AirspaceCheckPointVm(midLat, midLon, midAlt),
@@ -625,7 +639,6 @@ public class AirspaceServiceImpl implements AirspaceService {
     }
 
     @Override
-    @Transactional
     public AirspaceZoneVm createZone(AirspaceZonePostVm postVm) {
         String trimmedName = postVm.name().trim();
         if (airspaceZoneRepository.existsByName(trimmedName)) {
@@ -653,20 +666,32 @@ public class AirspaceServiceImpl implements AirspaceService {
         validateEffectiveWindow(postVm.effectiveStart(), postVm.effectiveEnd());
         spatialCalculationService.validatePolygon(postVm.geometry());
 
-        AirspaceZone zone = airspaceZoneMapper.toEntity(postVm);
-        zone.setName(trimmedName);
-        zone.setCode(code);
-        if (zone.getHubId() != null && zone.getHubId().isBlank()) {
-            zone.setHubId(null);
+        AirspaceZone saved;
+        if (transactionTemplate != null) {
+            saved = transactionTemplate.execute(status -> {
+                AirspaceZone zone = airspaceZoneMapper.toEntity(postVm);
+                zone.setName(trimmedName);
+                zone.setCode(code);
+                if (zone.getHubId() != null && zone.getHubId().isBlank()) {
+                    zone.setHubId(null);
+                }
+                return airspaceZoneRepository.saveAndFlush(zone);
+            });
+        } else {
+            AirspaceZone zone = airspaceZoneMapper.toEntity(postVm);
+            zone.setName(trimmedName);
+            zone.setCode(code);
+            if (zone.getHubId() != null && zone.getHubId().isBlank()) {
+                zone.setHubId(null);
+            }
+            saved = airspaceZoneRepository.saveAndFlush(zone);
         }
-        AirspaceZone saved = airspaceZoneRepository.saveAndFlush(zone);
         log.info("Created new AirspaceZone with ID: {}, code: {} and name: {}", saved.getId(), saved.getCode(),
                 saved.getName());
         return airspaceZoneMapper.toVm(saved);
     }
 
     @Override
-    @Transactional
     public AirspaceZoneVm updateZone(String id, AirspaceZonePutVm putVm) {
         AirspaceZone zone = airspaceZoneRepository.findById(id)
                 .orElseThrow(() -> new NotFoundException(MessageCode.AIRSPACE_ZONE_NOT_FOUND, "id", id));
@@ -696,14 +721,30 @@ public class AirspaceServiceImpl implements AirspaceService {
             spatialCalculationService.validatePolygon(putVm.geometry());
         }
 
-        airspaceZoneMapper.updateEntityFromPutVm(putVm, zone);
-        if (putVm.name() != null) {
-            zone.setName(putVm.name().trim());
+        AirspaceZone updated;
+        if (transactionTemplate != null) {
+            updated = transactionTemplate.execute(status -> {
+                AirspaceZone managed = airspaceZoneRepository.findById(id)
+                        .orElseThrow(() -> new NotFoundException(MessageCode.AIRSPACE_ZONE_NOT_FOUND, "id", id));
+                airspaceZoneMapper.updateEntityFromPutVm(putVm, managed);
+                if (putVm.name() != null) {
+                    managed.setName(putVm.name().trim());
+                }
+                if (putVm.hubId() != null && putVm.hubId().isBlank()) {
+                    managed.setHubId(null);
+                }
+                return airspaceZoneRepository.saveAndFlush(managed);
+            });
+        } else {
+            airspaceZoneMapper.updateEntityFromPutVm(putVm, zone);
+            if (putVm.name() != null) {
+                zone.setName(putVm.name().trim());
+            }
+            if (putVm.hubId() != null && putVm.hubId().isBlank()) {
+                zone.setHubId(null);
+            }
+            updated = airspaceZoneRepository.saveAndFlush(zone);
         }
-        if (putVm.hubId() != null && putVm.hubId().isBlank()) {
-            zone.setHubId(null);
-        }
-        AirspaceZone updated = airspaceZoneRepository.saveAndFlush(zone);
         log.info("Updated AirspaceZone with ID: {}", updated.getId());
         return airspaceZoneMapper.toVm(updated);
     }

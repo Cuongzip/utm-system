@@ -50,7 +50,9 @@ public class MissionClientServiceImpl implements MissionClientService {
                     .onStatus(HttpStatusCode::is4xxClientError, (req, res) -> {
                     })
                     .body(MissionExecutionStatusClientVm.class);
-            return (exec != null && exec.status() != null) ? Optional.of(exec.status()) : Optional.empty();
+            return (exec != null && exec.id() != null && exec.status() != null)
+                    ? Optional.of(exec.status())
+                    : Optional.empty();
         } catch (Exception ex) {
             log.warn("Failed to retrieve mission execution status {}: {}", executionId, ex.getMessage());
             return Optional.empty();

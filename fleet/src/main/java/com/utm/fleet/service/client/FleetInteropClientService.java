@@ -1,8 +1,8 @@
 package com.utm.fleet.service.client;
 
-import com.utm.fleet.viewmodel.FleetDtos.DroneClientVm;
-import com.utm.fleet.viewmodel.FleetDtos.HubClientVm;
-import com.utm.fleet.viewmodel.FleetDtos.MissionClientVm;
+import com.utm.fleet.viewmodel.client.DroneClientVm;
+import com.utm.fleet.viewmodel.client.HubClientVm;
+import com.utm.fleet.viewmodel.client.MissionClientVm;
 
 import java.util.Collections;
 import java.util.List;

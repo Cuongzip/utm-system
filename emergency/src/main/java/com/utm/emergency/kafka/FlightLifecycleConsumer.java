@@ -6,7 +6,6 @@ import com.utm.commonlibrary.kafka.cdc.BaseCdcConsumer;
 import com.utm.commonlibrary.kafka.cdc.RetrySupportDql;
 import com.utm.commonlibrary.kafka.event.EmergencyStateEvent;
 import com.utm.commonlibrary.kafka.event.FlightLifecycleEvent;
-import com.utm.emergency.kafka.EmergencyEventPublisher;
 import com.utm.emergency.mapper.EmergencyIncidentMapper;
 import com.utm.emergency.model.EmergencyIncident;
 import com.utm.emergency.model.IncidentTimelineEntry;
@@ -26,9 +25,9 @@ import org.springframework.messaging.handler.annotation.Headers;
 import org.springframework.messaging.handler.annotation.Payload;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
@@ -45,6 +44,7 @@ public class FlightLifecycleConsumer extends BaseCdcConsumer<String, FlightLifec
     private final DecisionEngineService decisionEngine;
     private final AlertClientService alertClient;
     private final EmergencyEventPublisher emergencyEventPublisher;
+    private final TransactionTemplate transactionTemplate;
 
     public FlightLifecycleConsumer(
             EmergencyIncidentRepository incidentRepository,
@@ -52,7 +52,18 @@ public class FlightLifecycleConsumer extends BaseCdcConsumer<String, FlightLifec
             SimpMessagingTemplate messagingTemplate,
             DecisionEngineService decisionEngine,
             AlertClientService alertClient) {
-        this(incidentRepository, incidentMapper, messagingTemplate, decisionEngine, alertClient, null);
+        this(incidentRepository, incidentMapper, messagingTemplate, decisionEngine, alertClient, null, null);
+    }
+
+    public FlightLifecycleConsumer(
+            EmergencyIncidentRepository incidentRepository,
+            EmergencyIncidentMapper incidentMapper,
+            SimpMessagingTemplate messagingTemplate,
+            DecisionEngineService decisionEngine,
+            AlertClientService alertClient,
+            EmergencyEventPublisher emergencyEventPublisher) {
+        this(incidentRepository, incidentMapper, messagingTemplate, decisionEngine, alertClient,
+                emergencyEventPublisher, null);
     }
 
     @Autowired
@@ -62,31 +73,26 @@ public class FlightLifecycleConsumer extends BaseCdcConsumer<String, FlightLifec
             SimpMessagingTemplate messagingTemplate,
             DecisionEngineService decisionEngine,
             AlertClientService alertClient,
-            @Autowired(required = false) EmergencyEventPublisher emergencyEventPublisher) {
+            @Autowired(required = false) EmergencyEventPublisher emergencyEventPublisher,
+            @Autowired(required = false) TransactionTemplate transactionTemplate) {
         this.incidentRepository = incidentRepository;
         this.incidentMapper = incidentMapper;
         this.messagingTemplate = messagingTemplate;
         this.decisionEngine = decisionEngine;
         this.alertClient = alertClient;
         this.emergencyEventPublisher = emergencyEventPublisher;
+        this.transactionTemplate = transactionTemplate;
     }
 
-    @KafkaListener(
-            id = "emergency-flight-lifecycle",
-            groupId = "${spring.kafka.consumer.group-id:emergency-service}",
-            topics = "${utm.kafka.topic.flight-events:utm.flight.events}",
-            containerFactory = FLIGHT_LIFECYCLE_LISTENER_CONTAINER_FACTORY
-    )
+    @KafkaListener(id = "emergency-flight-lifecycle", groupId = "${spring.kafka.consumer.group-id:emergency-service}", topics = "${utm.kafka.topic.flight-events:utm.flight.events}", containerFactory = FLIGHT_LIFECYCLE_LISTENER_CONTAINER_FACTORY)
     @RetrySupportDql(listenerContainerFactory = FLIGHT_LIFECYCLE_LISTENER_CONTAINER_FACTORY)
     public void processMessage(
             @Header(value = KafkaHeaders.RECEIVED_KEY, required = false) String key,
             @Payload(required = false) FlightLifecycleEvent event,
-            @Headers MessageHeaders headers
-    ) {
+            @Headers MessageHeaders headers) {
         processMessage(key, event, headers, this::onFlightEventReceived);
     }
 
-    @Transactional
     public void onFlightEventReceived(String key, FlightLifecycleEvent event) {
         if (event == null || event.flightId() == null || event.flightId().isBlank() || event.eventType() == null) {
             return;
@@ -97,42 +103,20 @@ public class FlightLifecycleConsumer extends BaseCdcConsumer<String, FlightLifec
             return;
         }
 
-        List<EmergencyIncident> openIncidents = incidentRepository.findByFlightIdAndStatusIn(
-                event.flightId(), EmergencyIncidentServiceImpl.OPEN_STATUSES);
-        if (openIncidents.isEmpty()) {
+        List<ResolvedIncidentNotification> notifications = executeInTransaction(() -> resolveOpenIncidentsInTx(event));
+        if (notifications == null || notifications.isEmpty()) {
             return;
         }
 
-        ZonedDateTime now = ZonedDateTime.now();
-        List<EmergencyIncidentVm> broadcastVms = new ArrayList<>();
-        for (EmergencyIncident incident : openIncidents) {
-            if (decisionEngine != null) {
-                decisionEngine.cancelPendingConfirmation(incident.getId());
-            }
-            String notes = "Auto-resolved upon flight event " + event.eventType()
-                    + (event.actualLandingHubId() != null ? " at hub " + event.actualLandingHubId() : "");
-            incident.setStatus(IncidentStatus.RESOLVED);
-            incident.setResolvedAt(now);
-            incident.setResolvedBy("system");
-            incident.setResolutionNotes(notes);
-            appendTimeline(incident, "action_completed", Map.of(
-                    "flightEvent", event.eventType(),
-                    "flightId", event.flightId(),
-                    "landingHubId", event.actualLandingHubId() != null ? event.actualLandingHubId() : ""));
-            EmergencyIncident saved = incidentRepository.save(incident);
-            if (emergencyEventPublisher != null) {
-                emergencyEventPublisher.publishStateEvent(EmergencyStateEvent.INCIDENT_RESOLVED, saved);
-            }
-            broadcastVms.add(incidentMapper.toVm(saved));
-            if (alertClient != null) {
-                alertClient.resolveAlertsByIncident(saved.getId(), notes);
-            }
-            log.info("Auto-resolved emergency incident {} upon {} for flight {}",
-                    saved.getId(), event.eventType(), event.flightId());
-        }
-
-        Runnable broadcastAction = () -> {
-            for (EmergencyIncidentVm vm : broadcastVms) {
+        runAfterCommit(() -> {
+            for (ResolvedIncidentNotification item : notifications) {
+                if (emergencyEventPublisher != null) {
+                    emergencyEventPublisher.publishStateEvent(EmergencyStateEvent.INCIDENT_RESOLVED, item.incident());
+                }
+                if (alertClient != null) {
+                    alertClient.resolveAlertsByIncident(item.incident().getId(), item.notes());
+                }
+                EmergencyIncidentVm vm = item.vm();
                 messagingTemplate.convertAndSend("/topic/emergency/incidents", vm);
                 if (vm.droneId() != null && !vm.droneId().isBlank()) {
                     messagingTemplate.convertAndSend("/topic/emergency/drone/" + vm.droneId(), vm);
@@ -140,19 +124,71 @@ public class FlightLifecycleConsumer extends BaseCdcConsumer<String, FlightLifec
                 if (vm.flightId() != null && !vm.flightId().isBlank()) {
                     messagingTemplate.convertAndSend("/topic/emergency/flight/" + vm.flightId(), vm);
                 }
+                log.info("Auto-resolved emergency incident {} upon {} for flight {}",
+                        item.incident().getId(), event.eventType(), event.flightId());
             }
-        };
+        });
+    }
 
+    private List<ResolvedIncidentNotification> resolveOpenIncidentsInTx(FlightLifecycleEvent event) {
+        List<EmergencyIncident> openIncidents = incidentRepository.findByFlightIdAndStatusIn(
+                event.flightId(), EmergencyIncidentServiceImpl.OPEN_STATUSES);
+        if (openIncidents.isEmpty()) {
+            return List.of();
+        }
+
+        ZonedDateTime now = ZonedDateTime.now();
+        String notes = "Auto-resolved upon flight event " + event.eventType()
+                + (event.actualLandingHubId() != null ? " at hub " + event.actualLandingHubId() : "");
+        Map<String, Object> timelineData = Map.of(
+                "flightEvent", event.eventType(),
+                "flightId", event.flightId(),
+                "landingHubId", event.actualLandingHubId() != null ? event.actualLandingHubId() : "");
+        for (EmergencyIncident incident : openIncidents) {
+            if (decisionEngine != null) {
+                decisionEngine.cancelPendingConfirmation(incident.getId());
+            }
+            incident.setStatus(IncidentStatus.RESOLVED);
+            incident.setResolvedAt(now);
+            incident.setResolvedBy("system");
+            incident.setResolutionNotes(notes);
+            appendTimeline(incident, "action_completed", timelineData);
+        }
+
+        List<EmergencyIncident> savedIncidents = incidentRepository.saveAll(openIncidents);
+        List<EmergencyIncident> resolved = (savedIncidents != null && !savedIncidents.isEmpty())
+                ? savedIncidents
+                : openIncidents;
+        return resolved.stream()
+                .map(saved -> new ResolvedIncidentNotification(saved, incidentMapper.toVm(saved), notes))
+                .toList();
+    }
+
+    private <T> T executeInTransaction(java.util.function.Supplier<T> work) {
+        if (transactionTemplate != null) {
+            return transactionTemplate.execute(status -> work.get());
+        }
+        return work.get();
+    }
+
+    private void runAfterCommit(Runnable action) {
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
                 public void afterCommit() {
-                    broadcastAction.run();
+                    action.run();
                 }
             });
         } else {
-            broadcastAction.run();
+            action.run();
         }
+    }
+
+    private record ResolvedIncidentNotification(
+            EmergencyIncident incident,
+            EmergencyIncidentVm vm,
+            String notes
+    ) {
     }
 
     private void appendTimeline(EmergencyIncident incident, String event, Map<String, Object> data) {

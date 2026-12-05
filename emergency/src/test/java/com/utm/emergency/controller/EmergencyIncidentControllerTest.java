@@ -10,6 +10,7 @@ import com.utm.emergency.viewmodel.incident.ConfirmIncidentVm;
 import com.utm.emergency.viewmodel.incident.EmergencyIncidentVm;
 import com.utm.emergency.viewmodel.incident.IncidentPageVm;
 import com.utm.emergency.viewmodel.incident.ResolveIncidentVm;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -19,14 +20,14 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.time.ZonedDateTime;
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
+@DisplayName("Unit Tests: EmergencyIncidentController")
 class EmergencyIncidentControllerTest {
 
     @Mock
@@ -39,18 +40,20 @@ class EmergencyIncidentControllerTest {
     private EmergencyIncidentController incidentController;
 
     @Test
-    void testGetIncidents() {
+    @DisplayName("getIncidents returns 200 with paged incident result")
+    void getIncidents_validQuery_returnsOkPage() {
         when(incidentService.searchIncidents(any(), any(), any(), any(), any(), any(), anyInt(), anyInt()))
                 .thenReturn(new IncidentPageVm(List.of(), 0, 50, 0));
 
         var result = incidentController.getIncidents(null, null, null, null, null, null, 50, 0);
-        assertNotNull(result);
-        assertEquals(200, result.getStatusCode().value());
-        assertEquals(0, result.getBody().total());
+        assertThat(result).isNotNull();
+        assertThat(result.getStatusCode().value()).isEqualTo(200);
+        assertThat(result.getBody().total()).isZero();
     }
 
     @Test
-    void testConfirmIncident() {
+    @DisplayName("confirmIncident delegates to decisionEngine and returns confirmed VM")
+    void confirmIncident_approved_returnsExecutingVm() {
         EmergencyIncidentVm vm = new EmergencyIncidentVm(
                 "inc-1", "INC-20261107-001", "drone-1", "fl-1", null, EmergencyType.BATTERY_LOW, EmergencySeverity.WARNING,
                 IncidentStatus.EXECUTING, "Battery warning", null, 0.0, 0.0, 0.0,
@@ -61,13 +64,14 @@ class EmergencyIncidentControllerTest {
         when(decisionEngine.confirmAction(eq("inc-1"), eq(true), any())).thenReturn(vm);
 
         var res = incidentController.confirmIncident("inc-1", new ConfirmIncidentVm(true), null);
-        assertEquals(200, res.getStatusCode().value());
-        assertEquals("inc-1", res.getBody().id());
-        assertEquals(IncidentStatus.EXECUTING, res.getBody().status());
+        assertThat(res.getStatusCode().value()).isEqualTo(200);
+        assertThat(res.getBody().id()).isEqualTo("inc-1");
+        assertThat(res.getBody().status()).isEqualTo(IncidentStatus.EXECUTING);
     }
 
     @Test
-    void testResolveIncident() {
+    @DisplayName("resolveIncident delegates to incidentService and returns resolved VM")
+    void resolveIncident_withNotes_returnsResolvedVm() {
         EmergencyIncidentVm vm = new EmergencyIncidentVm(
                 "inc-1", "INC-20261107-001", "drone-1", "fl-1", null, EmergencyType.BATTERY_LOW, EmergencySeverity.WARNING,
                 IncidentStatus.RESOLVED, "Battery warning", null, 0.0, 0.0, 0.0,
@@ -78,7 +82,7 @@ class EmergencyIncidentControllerTest {
         when(incidentService.resolveIncident("inc-1", "operator", "Landed safely")).thenReturn(vm);
 
         var res = incidentController.resolveIncident("inc-1", new ResolveIncidentVm("Landed safely"), null);
-        assertEquals(200, res.getStatusCode().value());
-        assertEquals(IncidentStatus.RESOLVED, res.getBody().status());
+        assertThat(res.getStatusCode().value()).isEqualTo(200);
+        assertThat(res.getBody().status()).isEqualTo(IncidentStatus.RESOLVED);
     }
 }

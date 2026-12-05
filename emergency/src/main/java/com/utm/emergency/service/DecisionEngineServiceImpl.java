@@ -279,10 +279,12 @@ public class DecisionEngineServiceImpl implements DecisionEngineService {
             incident.setResolutionNotes("Action rejected by operator");
             appendTimeline(incident, "action_rejected", Map.of("operator", actor));
             incidentRepo.save(incident);
-            if (emergencyEventPublisher != null) {
-                emergencyEventPublisher.publishStateEvent(EmergencyStateEvent.INCIDENT_RESOLVED, incident);
-            }
-            alertClient.resolveAlertsByIncident(incidentId, "Emergency action rejected by operator " + actor);
+            runAfterCommit(() -> {
+                if (emergencyEventPublisher != null) {
+                    emergencyEventPublisher.publishStateEvent(EmergencyStateEvent.INCIDENT_RESOLVED, incident);
+                }
+                alertClient.resolveAlertsByIncident(incidentId, "Emergency action rejected by operator " + actor);
+            });
         }
 
         Map<String, Object> confirmPayload = Map.of(
@@ -558,11 +560,12 @@ public class DecisionEngineServiceImpl implements DecisionEngineService {
                 incident.getId() != null ? "/emergency/incidents/" + incident.getId() : "/emergency",
                 incident.getMessage(),
                 ZonedDateTime.now());
-        if (emergencyEventPublisher != null
-                && EmergencyIncidentServiceImpl.OPEN_STATUSES.contains(incident.getStatus())) {
-            emergencyEventPublisher.publishStateEvent(EmergencyStateEvent.INCIDENT_CREATED, incident);
-        }
+        boolean publishCreated = emergencyEventPublisher != null
+                && EmergencyIncidentServiceImpl.OPEN_STATUSES.contains(incident.getStatus());
         runAfterCommit(() -> {
+            if (publishCreated) {
+                emergencyEventPublisher.publishStateEvent(EmergencyStateEvent.INCIDENT_CREATED, incident);
+            }
             messagingTemplate.convertAndSend("/topic/emergency/incidents", vm);
             messagingTemplate.convertAndSend("/topic/emergency/notifications", notificationVm);
             if (droneId != null && !droneId.isBlank()) {

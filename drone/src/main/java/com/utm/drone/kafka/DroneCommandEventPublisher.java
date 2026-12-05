@@ -1,7 +1,7 @@
 package com.utm.drone.kafka;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.utm.commonlibrary.config.CommonJacksonConfig;
 import com.utm.commonlibrary.kafka.event.DroneCommandEvent;
 import com.utm.drone.model.DroneCommand;
 import lombok.RequiredArgsConstructor;
@@ -19,7 +19,6 @@ import java.time.ZonedDateTime;
 @Slf4j
 public class DroneCommandEventPublisher {
 
-    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
     private final KafkaTemplate<String, Object> kafkaTemplate;
 
     @Value("${utm.kafka.topic.drone-commands:utm.drone.commands}")
@@ -32,7 +31,7 @@ public class DroneCommandEventPublisher {
         String parametersJson = null;
         if (command.getParameters() != null) {
             try {
-                parametersJson = OBJECT_MAPPER.writeValueAsString(command.getParameters());
+                parametersJson = CommonJacksonConfig.SHARED_MAPPER.writeValueAsString(command.getParameters());
             } catch (JsonProcessingException e) {
                 log.warn("Failed to serialize command parameters for command {}: {}", command.getId(), e.getMessage());
             }
@@ -49,7 +48,15 @@ public class DroneCommandEventPublisher {
 
         Runnable sendAction = () -> {
             try {
-                kafkaTemplate.send(droneCommandsTopic, event.droneId(), event);
+                var future = kafkaTemplate.send(droneCommandsTopic, event.droneId(), event);
+                if (future != null) {
+                    future.whenComplete((result, ex) -> {
+                        if (ex != null) {
+                            log.warn("Async failure publishing DroneCommandEvent [{}] for drone {}: {}",
+                                    event.commandType(), event.droneId(), ex.getMessage());
+                        }
+                    });
+                }
                 log.info("Published DroneCommandEvent [{}] for drone {} (flight={}) to topic {}",
                         event.commandType(), event.droneId(), event.flightId(), droneCommandsTopic);
             } catch (Exception ex) {

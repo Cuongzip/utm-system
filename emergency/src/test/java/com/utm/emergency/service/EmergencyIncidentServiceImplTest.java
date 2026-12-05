@@ -426,7 +426,7 @@ class EmergencyIncidentServiceImplTest {
 
             when(incidentRepo.findByStatusInOrderByDetectedAtDesc(EmergencyIncidentServiceImpl.OPEN_STATUSES))
                     .thenReturn(List.of(matching, other));
-            when(incidentRepo.save(matching)).thenReturn(matching);
+            when(incidentRepo.saveAll(List.of(matching))).thenReturn(List.of(matching));
             when(incidentMapper.toVm(matching)).thenReturn(resolvedVm);
 
             int count = incidentService.resolveIncidentsByConflict("conflict-xyz", "Flights cleared safe separation buffer");

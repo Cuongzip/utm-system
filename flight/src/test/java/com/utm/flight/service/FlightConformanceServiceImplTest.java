@@ -329,7 +329,7 @@ class FlightConformanceServiceImplTest {
     @Test
     @DisplayName("checkActiveFlightsConformance - when no active flights exists does nothing")
     void checkActiveFlightsConformance_whenNoActiveFlights_doesNothing() {
-        when(flightRepository.findByStatus(FlightStatus.ACTIVE)).thenReturn(List.of());
+        when(flightRepository.findByStatusIn(List.of(FlightStatus.ACTIVE, FlightStatus.DIVERTED))).thenReturn(List.of());
 
         conformanceService.checkActiveFlightsConformance();
 
@@ -339,7 +339,8 @@ class FlightConformanceServiceImplTest {
     @Test
     @DisplayName("checkActiveFlightsConformance - when active flights exist triggers evaluation for each")
     void checkActiveFlightsConformance_whenActiveFlightsExist_evaluatesEachFlight() {
-        when(flightRepository.findByStatus(FlightStatus.ACTIVE)).thenReturn(List.of(testFlight));
+        when(flightRepository.findByStatusIn(List.of(FlightStatus.ACTIVE, FlightStatus.DIVERTED)))
+                .thenReturn(List.of(testFlight));
         when(conformanceRepository.findByFlightId(FLIGHT_ID)).thenReturn(Optional.of(testConformance));
         when(telemetryClientService.getLatestFlightTelemetry(FLIGHT_ID)).thenReturn(Optional.empty());
         when(conformanceRepository.save(testConformance)).thenReturn(testConformance);
@@ -355,8 +356,8 @@ class FlightConformanceServiceImplTest {
     void checkActiveFlightsConformance_whenBatchActiveTelemetryPresent_skipsPerFlightCalls() {
         TelemetryBriefVm batchTelemetry = new TelemetryBriefVm(
                 10.7769, 106.7009, 100.0, 15.0, 45.0, 85.0, ZonedDateTime.now());
-        when(flightRepository.findByStatus(FlightStatus.ACTIVE)).thenReturn(List.of(testFlight));
-        when(flightRepository.findByStatus(FlightStatus.DIVERTED)).thenReturn(List.of());
+        when(flightRepository.findByStatusIn(List.of(FlightStatus.ACTIVE, FlightStatus.DIVERTED)))
+                .thenReturn(List.of(testFlight));
         when(telemetryClientService.getActiveTelemetryByFlight()).thenReturn(java.util.Map.of(FLIGHT_ID, batchTelemetry));
         when(conformanceRepository.findByFlightId(FLIGHT_ID)).thenReturn(Optional.of(testConformance));
         when(conformanceRepository.save(testConformance)).thenReturn(testConformance);

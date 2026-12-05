@@ -78,20 +78,6 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
     private record AltitudeOverrideState(double targetAltitudeM, Instant expiresAt) {
     }
 
-    public FlightConformanceServiceImpl(
-            FlightRepository flightRepository,
-            FlightConformanceRepository conformanceRepository,
-            TelemetryClientService telemetryClientService,
-            ConflictClientService conflictClientService,
-            EmergencyClientService emergencyClientService,
-            FlightConformanceMapper conformanceMapper,
-            TransactionTemplate transactionTemplate,
-            FlightEventPublisher flightEventPublisher) {
-        this(flightRepository, conformanceRepository, telemetryClientService, conflictClientService,
-                emergencyClientService, conformanceMapper, transactionTemplate,
-                flightEventPublisher, null);
-    }
-
     @Autowired
     public FlightConformanceServiceImpl(
             FlightRepository flightRepository,
@@ -154,15 +140,9 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
     @Override
     @Scheduled(fixedDelay = 5000)
     public void checkActiveFlightsConformance() {
-        List<Flight> activeFlights = new ArrayList<>();
-        List<Flight> primaryActive = flightRepository.findByStatus(FlightStatus.ACTIVE);
-        if (primaryActive != null) {
-            activeFlights.addAll(primaryActive);
-        }
-        List<Flight> divertedActive = flightRepository.findByStatus(FlightStatus.DIVERTED);
-        if (divertedActive != null) {
-            activeFlights.addAll(divertedActive);
-        }
+        List<Flight> queriedFlights = flightRepository.findByStatusIn(
+                List.of(FlightStatus.ACTIVE, FlightStatus.DIVERTED));
+        List<Flight> activeFlights = queriedFlights != null ? queriedFlights : List.of();
         if (activeFlights.isEmpty()) {
             reportedEmergencyTypes.clear();
             lastReachedWaypointIndex.clear();

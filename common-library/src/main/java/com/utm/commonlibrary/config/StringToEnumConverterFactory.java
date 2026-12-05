@@ -37,17 +37,19 @@ public class StringToEnumConverterFactory implements ConverterFactory<String, En
                 }
             }
 
+            Method getValueMethod = findGetValueMethod(enumType);
             for (T constant : enumType.getEnumConstants()) {
                 if (constant.name().equalsIgnoreCase(trimmed)) {
                     return constant;
                 }
-                try {
-                    Method getValueMethod = enumType.getMethod("getValue");
-                    Object val = getValueMethod.invoke(constant);
-                    if (val != null && val.toString().equalsIgnoreCase(trimmed)) {
-                        return constant;
+                if (getValueMethod != null) {
+                    try {
+                        Object val = getValueMethod.invoke(constant);
+                        if (val != null && val.toString().equalsIgnoreCase(trimmed)) {
+                            return constant;
+                        }
+                    } catch (Exception ignored) {
                     }
-                } catch (Exception ignored) {
                 }
             }
 
@@ -67,6 +69,14 @@ public class StringToEnumConverterFactory implements ConverterFactory<String, En
                 }
             }
             return null;
+        }
+
+        private Method findGetValueMethod(Class<T> clazz) {
+            try {
+                return clazz.getMethod("getValue");
+            } catch (NoSuchMethodException ignored) {
+                return null;
+            }
         }
     }
 }

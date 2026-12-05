@@ -22,14 +22,14 @@ import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.Map;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
+@DisplayName("Unit Tests: AlertsController (Specification-Driven)")
 class AlertsControllerTest {
 
     @Mock
@@ -64,36 +64,35 @@ class AlertsControllerTest {
     }
 
     @Test
-    @DisplayName("GET /api/v1/alerts/active - Should return active alerts list")
-    void testGetActiveAlerts() {
+    @DisplayName("GET /api/v1/alerts/active returns active alerts list with 200 OK")
+    void getActiveAlerts_activeAlertsExist_returnsListWithOkStatus() {
         AlertVm alert = createSampleAlertVm("alert-1", AlertType.LATERAL_CORRIDOR_BREACH, AlertSeverity.HIGH, AlertStatus.ACTIVE);
         when(alertService.getActiveAlerts()).thenReturn(List.of(alert));
 
         ResponseEntity<List<AlertVm>> response = alertsController.getActiveAlerts();
 
-        assertEquals(HttpStatus.OK, response.getStatusCode());
-        assertNotNull(response.getBody());
-        assertEquals(1, response.getBody().size());
-        assertEquals("alert-1", response.getBody().get(0).id());
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody()).isNotNull().hasSize(1);
+        assertThat(response.getBody().getFirst().id()).isEqualTo("alert-1");
     }
 
     @Test
-    @DisplayName("GET /api/v1/alerts/{id} - Should return alert detail")
-    void testGetAlertById() {
+    @DisplayName("GET /api/v1/alerts/{id} returns alert detail with 200 OK")
+    void getAlertById_existingId_returnsAlertDetailWithOkStatus() {
         AlertVm alert = createSampleAlertVm("alert-1", AlertType.THREE_D_VOLUME_BREACH, AlertSeverity.CRITICAL, AlertStatus.ACTIVE);
         when(alertService.getAlertById("alert-1")).thenReturn(alert);
 
         ResponseEntity<AlertVm> response = alertsController.getAlertById("alert-1");
 
-        assertEquals(HttpStatus.OK, response.getStatusCode());
-        assertNotNull(response.getBody());
-        assertEquals("alert-1", response.getBody().id());
-        assertEquals(AlertType.THREE_D_VOLUME_BREACH, response.getBody().alertType());
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().id()).isEqualTo("alert-1");
+        assertThat(response.getBody().alertType()).isEqualTo(AlertType.THREE_D_VOLUME_BREACH);
     }
 
     @Test
-    @DisplayName("POST /api/v1/alerts - Should create alert and return 201 Created")
-    void testCreateAlert() {
+    @DisplayName("POST /api/v1/alerts creates alert and returns 201 Created")
+    void createAlert_validPayload_returnsCreatedAlertWith201Status() {
         AlertPostVm postVm = new AlertPostVm(
                 "LATERAL_CORRIDOR_BREACH",
                 "HIGH",
@@ -109,54 +108,54 @@ class AlertsControllerTest {
 
         ResponseEntity<AlertVm> response = alertsController.createAlert(postVm);
 
-        assertEquals(HttpStatus.CREATED, response.getStatusCode());
-        assertNotNull(response.getBody());
-        assertEquals("alert-new-id", response.getBody().id());
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().id()).isEqualTo("alert-new-id");
         verify(alertService).createAlert(postVm);
     }
 
     @Test
-    @DisplayName("POST /api/v1/alerts/{id}/acknowledge - Should acknowledge alert")
-    void testAcknowledgeAlert() {
+    @DisplayName("POST /api/v1/alerts/{id}/acknowledge acknowledges alert and returns 200 OK")
+    void acknowledgeAlert_validPayload_returnsAcknowledgedAlertWithOkStatus() {
         AlertAcknowledgePostVm ackVm = new AlertAcknowledgePostVm("Operator acknowledged", "op_alex");
         AlertVm acknowledged = createSampleAlertVm("alert-1", AlertType.LATERAL_CORRIDOR_BREACH, AlertSeverity.HIGH, AlertStatus.ACKNOWLEDGED);
         when(alertService.acknowledgeAlert(eq("alert-1"), any())).thenReturn(acknowledged);
 
         ResponseEntity<AlertVm> response = alertsController.acknowledgeAlert("alert-1", ackVm);
 
-        assertEquals(HttpStatus.OK, response.getStatusCode());
-        assertNotNull(response.getBody());
-        assertEquals(AlertStatus.ACKNOWLEDGED, response.getBody().status());
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().status()).isEqualTo(AlertStatus.ACKNOWLEDGED);
         verify(alertService).acknowledgeAlert("alert-1", ackVm);
     }
 
     @Test
-    @DisplayName("POST /api/v1/alerts/{id}/resolve - Should mark alert resolved")
-    void testResolveAlert() {
+    @DisplayName("POST /api/v1/alerts/{id}/resolve marks alert resolved and returns 200 OK")
+    void resolveAlert_validPayload_returnsResolvedAlertWithOkStatus() {
         AlertResolvePostVm resolveVm = new AlertResolvePostVm("Drone restored nominal path", "op_alex");
         AlertVm resolved = createSampleAlertVm("alert-1", AlertType.LATERAL_CORRIDOR_BREACH, AlertSeverity.HIGH, AlertStatus.RESOLVED);
         when(alertService.resolveAlert(eq("alert-1"), any())).thenReturn(resolved);
 
         ResponseEntity<AlertVm> response = alertsController.resolveAlert("alert-1", resolveVm);
 
-        assertEquals(HttpStatus.OK, response.getStatusCode());
-        assertNotNull(response.getBody());
-        assertEquals(AlertStatus.RESOLVED, response.getBody().status());
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().status()).isEqualTo(AlertStatus.RESOLVED);
         verify(alertService).resolveAlert("alert-1", resolveVm);
     }
 
     @Test
-    @DisplayName("GET /api/v1/alerts - Should query alerts with pagination")
-    void testGetAlertsPagination() {
+    @DisplayName("GET /api/v1/alerts queries alerts with pagination and returns 200 OK")
+    void getAlerts_withPaginationAndFlightFilter_returnsPagedListVm() {
         AlertVm alert = createSampleAlertVm("alert-1", AlertType.LATERAL_CORRIDOR_BREACH, AlertSeverity.HIGH, AlertStatus.ACTIVE);
         AlertListVm listVm = new AlertListVm(List.of(alert), 0, 10, 1, 1, true);
         when(alertService.getAlerts(null, "flight-456", null, null, null, null, null, 0, 10)).thenReturn(listVm);
 
         ResponseEntity<AlertListVm> response = alertsController.getAlerts(null, "flight-456", null, null, null, null, null, 0, 10, null);
 
-        assertEquals(HttpStatus.OK, response.getStatusCode());
-        assertNotNull(response.getBody());
-        assertEquals(1, response.getBody().totalElements());
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().totalElements()).isEqualTo(1);
     }
 }
 

@@ -52,10 +52,9 @@ class FleetScoringServiceImplTest {
                 .name("Medical Transport")
                 .departureHubId(DEP_HUB_ID)
                 .arrivalHubId("hub-arr-002")
-                .payloadWeightKg(2.5) // requires 2.5 kg
+                .payloadWeightKg(2.5)
                 .build();
 
-        // 2 waypoints roughly ~10 km apart
         Waypoint wp1 = Waypoint.builder().id("wp-1").sequence(1).latitude(10.77).longitude(106.70).altitude(50.0).build();
         Waypoint wp2 = Waypoint.builder().id("wp-2").sequence(2).latitude(10.85).longitude(106.70).altitude(50.0).build();
         waypoints = List.of(wp1, wp2);
@@ -65,7 +64,7 @@ class FleetScoringServiceImplTest {
     @DisplayName("scoreCandidateDrones - when drone max payload is less than mission required payload marks ineligible")
     void scoreCandidateDrones_whenPayloadExceedsMaxPayload_marksIneligible() {
         DroneBriefVm underpoweredDrone = new DroneBriefVm(
-                "d-1", "VN-001", "DJI", "Mini 3", "available", DEP_HUB_ID, 200.0, 1.0); // maxPayload 1.0 < 2.5kg
+                "d-1", "VN-001", "DJI", "Mini 3", "available", DEP_HUB_ID, 200.0, 1.0);
 
         when(missionRepository.findById(MISSION_ID)).thenReturn(Optional.of(mission));
         when(waypointRepository.findByMissionIdOrderBySequenceAsc(MISSION_ID)).thenReturn(waypoints);
@@ -84,7 +83,7 @@ class FleetScoringServiceImplTest {
     @DisplayName("scoreCandidateDrones - when drone battery is insufficient for distance with 20% reserve marks ineligible")
     void scoreCandidateDrones_whenBatteryInsufficient_marksIneligible() {
         DroneBriefVm lowBatteryDrone = new DroneBriefVm(
-                "d-2", "VN-002", "Custom", "HeavyLift", "available", DEP_HUB_ID, 50.0, 5.0); // 50Wh is too small for 10km
+                "d-2", "VN-002", "Custom", "HeavyLift", "available", DEP_HUB_ID, 50.0, 5.0);
 
         when(missionRepository.findById(MISSION_ID)).thenReturn(Optional.of(mission));
         when(waypointRepository.findByMissionIdOrderBySequenceAsc(MISSION_ID)).thenReturn(waypoints);
@@ -116,7 +115,6 @@ class FleetScoringServiceImplTest {
         assertThat(candidates).hasSize(2);
         assertThat(candidates.get(0).eligible()).isTrue();
         assertThat(candidates.get(1).eligible()).isTrue();
-        // The one with larger battery margin scores higher
         assertThat(candidates.get(0).finalScore()).isGreaterThanOrEqualTo(candidates.get(1).finalScore());
     }
 

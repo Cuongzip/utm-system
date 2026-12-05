@@ -2,7 +2,7 @@ package com.utm.weatherais.service;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.utm.commonlibrary.config.CommonJacksonConfig;
 import com.utm.weatherais.viewmodel.dagr.DagrConfigVm;
 import com.utm.weatherais.viewmodel.dagr.DagrConfigVm.DagrAdvisoryVm;
 import com.utm.weatherais.viewmodel.dagr.DagrConfigVm.DagrCheckPointsResponseVm;
@@ -25,7 +25,6 @@ import java.util.stream.Collectors;
 public class DagrServiceImpl implements DagrService {
 
     private static final double ORIGIN_SHIFT = 20037508.342789244;
-    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
     private final UpstreamHttpExecutor httpExecutor;
     private final String wmsUrl;
@@ -61,15 +60,19 @@ public class DagrServiceImpl implements DagrService {
             return Map.of("enabled", false, "features", List.of());
         }
         Map<String, String> merged = new LinkedHashMap<>();
+        if (queryParams != null) {
+            queryParams.forEach((k, v) -> {
+                if (k != null && !k.isBlank() && v != null) {
+                    merged.put(k.trim(), v);
+                }
+            });
+        }
         merged.put("SERVICE", "WMS");
         merged.put("VERSION", "1.3.0");
         merged.put("REQUEST", "GetFeatureInfo");
         merged.put("LAYERS", layer);
         merged.put("QUERY_LAYERS", layer);
         merged.put("INFO_FORMAT", "application/json");
-        if (queryParams != null) {
-            merged.putAll(queryParams);
-        }
 
         String qs = merged.entrySet().stream()
                 .map(e -> URLEncoder.encode(e.getKey(), StandardCharsets.UTF_8) + "="
@@ -79,7 +82,7 @@ public class DagrServiceImpl implements DagrService {
         return httpExecutor.getString(wmsUrl + separator + qs, Map.of(), 6000)
                 .map(body -> {
                     try {
-                        return OBJECT_MAPPER.readValue(body, new TypeReference<Map<String, Object>>() {});
+                        return CommonJacksonConfig.SHARED_MAPPER.readValue(body, new TypeReference<Map<String, Object>>() {});
                     } catch (Exception ex) {
                         return Map.<String, Object>of("enabled", true, "raw", body);
                     }
@@ -109,13 +112,13 @@ public class DagrServiceImpl implements DagrService {
                     "I", "50",
                     "J", "50"
             ));
-            JsonNode root = OBJECT_MAPPER.valueToTree(resp);
+            JsonNode root = CommonJacksonConfig.SHARED_MAPPER.valueToTree(resp);
             JsonNode features = root.get("features");
             if (features != null && features.isArray()) {
                 for (JsonNode f : features) {
                     JsonNode propsNode = f.path("properties");
                     Map<String, Object> props = propsNode.isObject()
-                            ? OBJECT_MAPPER.convertValue(propsNode, new TypeReference<>() {})
+                            ? CommonJacksonConfig.SHARED_MAPPER.convertValue(propsNode, new TypeReference<>() {})
                             : Map.of();
                     String name = propsNode.path("name").asText(propsNode.path("NAME").asText("WMS Drone Zone"));
                     String restriction = propsNode.path("restriction").asText(propsNode.path("TYPE").asText("ADVISORY"));

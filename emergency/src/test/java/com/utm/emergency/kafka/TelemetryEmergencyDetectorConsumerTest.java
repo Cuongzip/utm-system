@@ -4,6 +4,7 @@ import com.utm.emergency.model.enumeration.EmergencySeverity;
 import com.utm.emergency.model.enumeration.EmergencyType;
 import com.utm.emergency.service.EmergencyIncidentService;
 import com.utm.emergency.service.client.WeatherAisClientService;
+import com.utm.emergency.viewmodel.client.AdsbAircraftBriefVm;
 import com.utm.emergency.viewmodel.client.TelemetryStreamVm;
 import com.utm.emergency.viewmodel.incident.EmergencyIncidentPostVm;
 import org.junit.jupiter.api.DisplayName;
@@ -92,7 +93,7 @@ class TelemetryEmergencyDetectorConsumerTest {
                 emergencyIncidentService, weatherAisClient);
 
         when(weatherAisClient.getLiveAircraft()).thenReturn(List.of(
-                new WeatherAisClientService.AdsbAircraftBriefVm(
+                new AdsbAircraftBriefVm(
                         "888123", "HVN214", 10.771, 106.700, 90.0, null, false)));
 
         adsbConsumer.onTelemetryReceived("drone-4", new TelemetryStreamVm(

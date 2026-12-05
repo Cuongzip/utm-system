@@ -881,5 +881,50 @@ class ConflictDetectionServiceImplTest {
 
                         verify(conflictRepository, never()).save(any());
                 }
+
+                @Test
+                @DisplayName("evaluateLiveTelemetry - does not auto-resolve ACAS conflict on vertical separation alone while horizontally converging")
+                void evaluateLiveTelemetry_whenAcasResolvingVerticallySeparatedButStillHorizontallyConverging_doesNotAutoResolveOrResume() {
+                        Conflict acasConflict = Conflict.builder()
+                                        .id("conflict-acas-converging")
+                                        .primaryFlightId(FLIGHT_1_ID)
+                                        .secondaryFlightId(FLIGHT_2_ID)
+                                        .status(ConflictStatus.RESOLVING)
+                                        .severity(ConflictSeverity.CRITICAL)
+                                        .conflictType(ConflictType.LOSS_OF_SEPARATION)
+                                        .resolutionActions(java.util.Map.of(
+                                                        "mode", "ACAS_COORDINATED_VERTICAL",
+                                                        "primaryDroneId", DRONE_1_ID,
+                                                        "secondaryDroneId", DRONE_2_ID))
+                                        .build();
+
+                        TelemetryBriefVm otherAt60mHeadingNorth = new TelemetryBriefVm(
+                                        FLIGHT_2_ID, DRONE_2_ID, 10.7769, 106.7009, 60.0, 15.0, 0.0);
+                        TelemetryBriefVm primaryAt140mConvergingSouth = new TelemetryBriefVm(
+                                        FLIGHT_1_ID, DRONE_1_ID, 10.7790, 106.7009, 140.0, 15.0, 180.0);
+                        TelemetryBriefVm primaryAt140mPassedSouth = new TelemetryBriefVm(
+                                        FLIGHT_1_ID, DRONE_1_ID, 10.7745, 106.7009, 140.0, 15.0, 180.0);
+
+                        when(postResponseSpec.body(AirspaceCheckResponseVm.class))
+                                        .thenReturn(new AirspaceCheckResponseVm(true, Collections.emptyList()));
+                        when(responseSpec.body(FlightListBriefVm.class))
+                                        .thenReturn(new FlightListBriefVm(List.of(flight1, flight2), 2));
+                        when(conflictRepository.findActivePairConflictsForFlight(eq(FLIGHT_1_ID), anyList()))
+                                        .thenReturn(List.of(acasConflict));
+                        when(conflictRepository.findActiveBetweenFlights(eq(FLIGHT_1_ID), eq(FLIGHT_2_ID), anyList()))
+                                        .thenReturn(List.of(acasConflict));
+                        when(conflictRepository.save(acasConflict)).thenReturn(acasConflict);
+
+                        conflictDetectionService.evaluateLiveTelemetry(otherAt60mHeadingNorth);
+                        conflictDetectionService.evaluateLiveTelemetry(primaryAt140mConvergingSouth);
+
+                        verify(conflictDetectionMapper, never()).resolveConflictAuto(any(), anyString());
+                        verify(conflictRepository, never()).save(acasConflict);
+
+                        conflictDetectionService.evaluateLiveTelemetry(primaryAt140mPassedSouth);
+
+                        verify(conflictDetectionMapper).resolveConflictAuto(eq(acasConflict), eq("SYSTEM_AUTO"));
+                        verify(conflictRepository).save(acasConflict);
+                }
         }
 }

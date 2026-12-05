@@ -425,8 +425,8 @@ class TelemetryServiceImplTest {
     class GetLatestByDroneId {
 
         @Test
-        @DisplayName("whenCacheMissAndFoundInDatabase_returnsMappedVmAndCaches")
-        void whenCacheMissAndFoundInDatabase_returnsMappedVmAndCaches() {
+        @DisplayName("Should return mapped ViewModel and populate cache when cache misses and database finds record")
+        void getLatestByDroneId_cacheMissAndFoundInDatabase_returnsMappedVmAndCaches() {
             when(telemetryRecordRepository.findTopByDroneIdOrderByRecordedAtDesc(DRONE_ID))
                     .thenReturn(Optional.of(testRecord));
             when(telemetryMapper.toVm(testRecord)).thenReturn(testRecordVm);
@@ -441,8 +441,8 @@ class TelemetryServiceImplTest {
         }
 
         @Test
-        @DisplayName("whenNotFoundInCacheOrDatabase_throwsNotFoundException")
-        void whenNotFoundInCacheOrDatabase_throwsNotFoundException() {
+        @DisplayName("Should throw NotFoundException when drone telemetry is missing in both cache and database")
+        void getLatestByDroneId_notFoundInCacheOrDatabase_throwsNotFoundException() {
             when(telemetryRecordRepository.findTopByDroneIdOrderByRecordedAtDesc("unknown-drone"))
                     .thenReturn(Optional.empty());
 
@@ -461,8 +461,8 @@ class TelemetryServiceImplTest {
     class GetLatestByFlightId {
 
         @Test
-        @DisplayName("whenCacheMissAndFoundInDatabase_returnsMappedVmAndCaches")
-        void whenCacheMissAndFoundInDatabase_returnsMappedVmAndCaches() {
+        @DisplayName("Should return mapped ViewModel and populate cache when flight cache misses and database finds record")
+        void getLatestByFlightId_cacheMissAndFoundInDatabase_returnsMappedVmAndCaches() {
             when(telemetryRecordRepository.findTopByFlightIdOrderByRecordedAtDesc(FLIGHT_ID))
                     .thenReturn(Optional.of(testRecord));
             when(telemetryMapper.toVm(testRecord)).thenReturn(testRecordVm);
@@ -477,8 +477,8 @@ class TelemetryServiceImplTest {
         }
 
         @Test
-        @DisplayName("whenNotFoundInCacheOrDatabase_throwsNotFoundException")
-        void whenNotFoundInCacheOrDatabase_throwsNotFoundException() {
+        @DisplayName("Should throw NotFoundException when flight telemetry is missing in both cache and database")
+        void getLatestByFlightId_notFoundInCacheOrDatabase_throwsNotFoundException() {
             when(telemetryRecordRepository.findTopByFlightIdOrderByRecordedAtDesc("unknown-flight"))
                     .thenReturn(Optional.empty());
 
@@ -497,8 +497,8 @@ class TelemetryServiceImplTest {
     class GetFlightTrackHistory {
 
         @Test
-        @DisplayName("whenTimeRangeNotSpecified_returnsBoundedFlightRecordsOrderedAsc")
-        void whenTimeRangeNotSpecified_returnsAllFlightRecordsOrderedAsc() {
+        @DisplayName("Should return bounded flight telemetry records ordered ascending when time range is omitted")
+        void getFlightTrackHistory_timeRangeNotSpecified_returnsBoundedRecordsOrderedAsc() {
             when(telemetryRecordRepository.findByFlightIdOrderByRecordedAtAsc(FLIGHT_ID, PageRequest.of(0, 5000)))
                     .thenReturn(List.of(testRecord));
             when(telemetryMapper.toVmList(List.of(testRecord))).thenReturn(List.of(testRecordVm));
@@ -512,8 +512,8 @@ class TelemetryServiceImplTest {
         }
 
         @Test
-        @DisplayName("whenBothFromAndToProvided_queriesRecordedAtBetweenOrderedAscWithCap")
-        void whenBothFromAndToProvided_queriesCreatedOnBetweenOrderedAsc() {
+        @DisplayName("Should query flight telemetry between from and to ordered ascending when both bounds are provided")
+        void getFlightTrackHistory_bothFromAndToProvided_queriesRecordedAtBetweenOrderedAsc() {
             ZonedDateTime from = ZonedDateTime.now().minusHours(2);
             ZonedDateTime to = ZonedDateTime.now();
 
@@ -530,8 +530,8 @@ class TelemetryServiceImplTest {
         }
 
         @Test
-        @DisplayName("whenOnlyFromProvided_defaultsToCurrentTimeAndQueriesBetween")
-        void whenOnlyFromProvided_defaultsToCurrentTimeAndQueriesBetween() {
+        @DisplayName("Should default end timestamp to current time when only start timestamp is provided")
+        void getFlightTrackHistory_onlyFromProvided_defaultsToCurrentTimeAndQueriesBetween() {
             ZonedDateTime from = ZonedDateTime.now().minusHours(1);
 
             when(telemetryRecordRepository.findByFlightIdAndRecordedAtBetweenOrderByRecordedAtAsc(
@@ -547,8 +547,8 @@ class TelemetryServiceImplTest {
         }
 
         @Test
-        @DisplayName("whenOnlyToProvided_defaultsFromToUnixEpochAndQueriesBetween")
-        void whenOnlyToProvided_defaultsFromToUnixEpochAndQueriesBetween() {
+        @DisplayName("Should default start timestamp to Unix epoch when only end timestamp is provided")
+        void getFlightTrackHistory_onlyToProvided_defaultsFromToUnixEpochAndQueriesBetween() {
             ZonedDateTime to = ZonedDateTime.now();
             ZonedDateTime epoch = ZonedDateTime.of(1970, 1, 1, 0, 0, 0, 0, ZoneOffset.UTC);
 
@@ -570,8 +570,8 @@ class TelemetryServiceImplTest {
     class GetDroneTrackHistory {
 
         @Test
-        @DisplayName("whenTimeRangeNotSpecified_returnsBoundedDroneRecordsOrderedAsc")
-        void whenTimeRangeNotSpecified_returnsAllDroneRecordsOrderedAsc() {
+        @DisplayName("Should return bounded drone telemetry records ordered ascending when time range is omitted")
+        void getDroneTrackHistory_timeRangeNotSpecified_returnsBoundedRecordsOrderedAsc() {
             when(telemetryRecordRepository.findByDroneIdOrderByRecordedAtAsc(DRONE_ID, PageRequest.of(0, 5000)))
                     .thenReturn(List.of(testRecord));
             when(telemetryMapper.toVmList(List.of(testRecord))).thenReturn(List.of(testRecordVm));
@@ -585,8 +585,8 @@ class TelemetryServiceImplTest {
         }
 
         @Test
-        @DisplayName("whenBothFromAndToProvided_queriesRecordedAtBetweenOrderedAscWithCap")
-        void whenBothFromAndToProvided_queriesCreatedOnBetweenOrderedAsc() {
+        @DisplayName("Should query drone telemetry between from and to ordered ascending when both bounds are provided")
+        void getDroneTrackHistory_bothFromAndToProvided_queriesRecordedAtBetweenOrderedAsc() {
             ZonedDateTime from = ZonedDateTime.now().minusHours(2);
             ZonedDateTime to = ZonedDateTime.now();
 
@@ -603,8 +603,8 @@ class TelemetryServiceImplTest {
         }
 
         @Test
-        @DisplayName("whenOnlyFromProvided_defaultsToCurrentTimeAndQueriesBetween")
-        void whenOnlyFromProvided_defaultsToCurrentTimeAndQueriesBetween() {
+        @DisplayName("Should default end timestamp to current time when only start timestamp is provided for drone history")
+        void getDroneTrackHistory_onlyFromProvided_defaultsToCurrentTimeAndQueriesBetween() {
             ZonedDateTime from = ZonedDateTime.now().minusHours(1);
 
             when(telemetryRecordRepository.findByDroneIdAndRecordedAtBetweenOrderByRecordedAtAsc(
@@ -620,8 +620,8 @@ class TelemetryServiceImplTest {
         }
 
         @Test
-        @DisplayName("whenOnlyToProvided_defaultsFromToUnixEpochAndQueriesBetween")
-        void whenOnlyToProvided_defaultsFromToUnixEpochAndQueriesBetween() {
+        @DisplayName("Should default start timestamp to Unix epoch when only end timestamp is provided for drone history")
+        void getDroneTrackHistory_onlyToProvided_defaultsFromToUnixEpochAndQueriesBetween() {
             ZonedDateTime to = ZonedDateTime.now();
             ZonedDateTime epoch = ZonedDateTime.of(1970, 1, 1, 0, 0, 0, 0, ZoneOffset.UTC);
 

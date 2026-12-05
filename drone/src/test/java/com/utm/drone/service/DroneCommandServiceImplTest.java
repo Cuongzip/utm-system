@@ -42,6 +42,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
+@SuppressWarnings("unchecked")
 @DisplayName("Unit Tests: DroneCommandServiceImpl (Specification-Driven)")
 class DroneCommandServiceImplTest {
 
@@ -305,7 +306,6 @@ class DroneCommandServiceImplTest {
 
         @Test
         @DisplayName("getCommands returns filtered list when both status and commandType are provided")
-        @SuppressWarnings("unchecked")
         void getCommands_bothStatusAndTypeProvided_callsSpecificQuery() {
                 when(droneRepository.existsById("d1b2c3d4-e5f6-7890-abcd-ef1234567890")).thenReturn(true);
                 Page<DroneCommand> page = new PageImpl<>(List.of(sampleCommand));
@@ -329,7 +329,6 @@ class DroneCommandServiceImplTest {
 
         @Test
         @DisplayName("getCommands returns filtered list when status only is provided")
-        @SuppressWarnings("unchecked")
         void getCommands_statusOnlyProvided_callsStatusQuery() {
                 when(droneRepository.existsById("d1b2c3d4-e5f6-7890-abcd-ef1234567890")).thenReturn(true);
                 Page<DroneCommand> page = new PageImpl<>(List.of(sampleCommand));
@@ -350,7 +349,6 @@ class DroneCommandServiceImplTest {
 
         @Test
         @DisplayName("getCommands returns filtered list when commandType only is provided")
-        @SuppressWarnings("unchecked")
         void getCommands_commandTypeOnlyProvided_callsCommandTypeQuery() {
                 when(droneRepository.existsById("d1b2c3d4-e5f6-7890-abcd-ef1234567890")).thenReturn(true);
                 Page<DroneCommand> page = new PageImpl<>(List.of(sampleCommand));
@@ -371,7 +369,6 @@ class DroneCommandServiceImplTest {
 
         @Test
         @DisplayName("getCommands returns all drone commands when no filters are provided")
-        @SuppressWarnings("unchecked")
         void getCommands_noFiltersProvided_callsAllForDroneQuery() {
                 when(droneRepository.existsById("d1b2c3d4-e5f6-7890-abcd-ef1234567890")).thenReturn(true);
                 Page<DroneCommand> page = new PageImpl<>(List.of(sampleCommand));

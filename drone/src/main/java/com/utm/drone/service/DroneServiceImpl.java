@@ -97,9 +97,7 @@ public class DroneServiceImpl implements DroneService {
 
         if (limit <= 0) {
             List<Drone> all = droneRepository.findAll(spec, Sort.by(Sort.Direction.DESC, "createdOn"));
-            List<DroneVm> items = all.stream()
-                    .map(this::mapToVm)
-                    .toList();
+            List<DroneVm> items = droneMapper.toVmList(all);
             return DroneListVm.of(items, items.size());
         }
 
@@ -108,9 +106,7 @@ public class DroneServiceImpl implements DroneService {
         Pageable pageable = PageRequest.of(pageNumber, pageSize, Sort.by(Sort.Direction.DESC, "createdOn"));
 
         Page<Drone> page = droneRepository.findAll(spec, pageable);
-        List<DroneVm> items = page.getContent().stream()
-                .map(this::mapToVm)
-                .toList();
+        List<DroneVm> items = droneMapper.toVmList(page.getContent());
 
         return DroneListVm.of(items, page.getTotalElements());
     }
@@ -126,7 +122,7 @@ public class DroneServiceImpl implements DroneService {
                 .orElseThrow(() -> new NotFoundException(MessageCode.DRONE_NOT_FOUND, "id", id));
 
         if (!enrich) {
-            return droneMapper.toVm(drone, null, null, null);
+            return droneMapper.toVm(drone);
         }
 
         Optional<OrganizationBriefVm> owner = Optional.empty();
@@ -301,9 +297,5 @@ public class DroneServiceImpl implements DroneService {
         if (hub != null && hub.status() != null && !"active".equalsIgnoreCase(hub.status())) {
             throw new BadRequestException(MessageCode.HUB_NOT_ACTIVE, "id", hub.id());
         }
-    }
-
-    private DroneVm mapToVm(Drone drone) {
-        return droneMapper.toVm(drone, null, null, null);
     }
 }

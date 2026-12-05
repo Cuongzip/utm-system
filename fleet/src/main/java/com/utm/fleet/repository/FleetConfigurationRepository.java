@@ -18,7 +18,7 @@ public interface FleetConfigurationRepository extends JpaRepository<FleetConfigu
 
     List<FleetConfiguration> findAllByOrderByIsActiveDescIsPresetDescNameAsc();
 
-    @Modifying
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("UPDATE FleetConfiguration c SET c.isActive = false WHERE c.isActive = true")
     int deactivateAll();
 }

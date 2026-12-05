@@ -2,6 +2,7 @@ package com.utm.commonlibrary.ai;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.utm.commonlibrary.config.CommonJacksonConfig;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -21,7 +22,7 @@ import java.util.Optional;
 public class LlmReasoningClient {
 
     private static final String ANTHROPIC_VERSION = "2023-06-01";
-    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+    private static final ObjectMapper OBJECT_MAPPER = CommonJacksonConfig.SHARED_MAPPER;
 
     private final HttpClient httpClient;
     private final String apiKey;

@@ -6,13 +6,20 @@ import com.utm.conflict.model.Conflict;
 import com.utm.conflict.model.ConflictSnapshot;
 import com.utm.conflict.model.enumeration.ConflictSeverity;
 import com.utm.conflict.viewmodel.conflict.ConflictSnapshotVm;
+import org.mapstruct.Builder;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
+import org.mapstruct.MappingConstants;
 import org.mapstruct.Named;
+import org.mapstruct.ReportingPolicy;
 
 import java.util.List;
 
-@Mapper(componentModel = "spring", builder = @org.mapstruct.Builder(disableBuilder = true))
+@Mapper(
+        componentModel = MappingConstants.ComponentModel.SPRING,
+        unmappedTargetPolicy = ReportingPolicy.IGNORE,
+        builder = @Builder(disableBuilder = true)
+)
 public abstract class ConflictSnapshotMapper {
 
     @Mapping(target = "conflictId", source = "conflict.id")

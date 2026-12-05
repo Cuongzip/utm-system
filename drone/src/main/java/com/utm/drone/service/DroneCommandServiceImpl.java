@@ -55,14 +55,6 @@ public class DroneCommandServiceImpl implements DroneCommandService {
     private final ScheduledExecutorService commandScheduler = Executors.newScheduledThreadPool(2,
             Thread.ofVirtual().name("drone-cmd-sim-", 0).factory());
 
-    public DroneCommandServiceImpl(
-            DroneRepository droneRepository,
-            DroneCommandRepository droneCommandRepository,
-            DroneCommandMapper droneCommandMapper,
-            DroneCommandEventPublisher commandEventPublisher) {
-        this(droneRepository, droneCommandRepository, droneCommandMapper, commandEventPublisher, null);
-    }
-
     @Autowired
     public DroneCommandServiceImpl(
             DroneRepository droneRepository,

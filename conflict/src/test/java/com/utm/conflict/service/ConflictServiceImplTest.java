@@ -481,7 +481,6 @@ class ConflictServiceImplTest {
                     "http://flight:8086",
                     "http://telemetry:8089",
                     "http://drone:8085",
-                    "http://hub:8084",
                     "http://airspace:8087",
                     "http://alert:8093",
                     "http://emergency:8096");
@@ -534,7 +533,6 @@ class ConflictServiceImplTest {
                     "http://flight:8086",
                     "http://telemetry:8089",
                     "http://drone:8085",
-                    "http://hub:8084",
                     "http://airspace:8087",
                     "http://alert:8093",
                     "http://emergency:8096");
@@ -623,7 +621,6 @@ class ConflictServiceImplTest {
                     "http://flight:8086",
                     "http://telemetry:8089",
                     "http://drone:8085",
-                    "http://hub:8084",
                     "http://airspace:8087",
                     "http://alert:8093",
                     "http://emergency:8096");
@@ -682,7 +679,6 @@ class ConflictServiceImplTest {
             assertThat(altOpt.recommendedActions()).containsKeys("targetAltitude", "targetAltitudeM");
             assertThat(altOpt.rationale()).isEqualTo("Climb away from conflicting drone altitude.");
 
-            // Primary flies North (0 deg), secondary is to the East -> bypass chooses West (< 106.7009)
             var rerouteOpt = advice.options().get(2);
             double chosenLon = ((Number) rerouteOpt.recommendedActions().get("longitude")).doubleValue();
             assertThat(chosenLon).isLessThan(106.7009);
@@ -715,7 +711,7 @@ class ConflictServiceImplTest {
 
             when(conflictRepository.findByPrimaryFlightIdAndStatusIn(eq(PRIMARY_FLIGHT_ID), anyList()))
                     .thenReturn(List.of(c2Conflict, separationConflict));
-            when(conflictRepository.save(c2Conflict)).thenReturn(c2Conflict);
+            when(conflictRepository.saveAll(List.of(c2Conflict))).thenReturn(List.of(c2Conflict));
 
             int count = conflictService.resolveConformanceConflictsByFlight(
                     PRIMARY_FLIGHT_ID, "Flight returned to corridor");
@@ -724,7 +720,7 @@ class ConflictServiceImplTest {
             assertThat(c2Conflict.getStatus()).isEqualTo(ConflictStatus.RESOLVED);
             assertThat(c2Conflict.getResolutionStrategy()).isEqualTo(ResolutionStrategy.AUTO_CLEARED);
             assertThat(separationConflict.getStatus()).isEqualTo(ConflictStatus.DETECTED);
-            verify(conflictRepository).save(c2Conflict);
+            verify(conflictRepository).saveAll(List.of(c2Conflict));
         }
     }
 }

@@ -20,6 +20,7 @@ public final class MessageCode {
     public static final String AIRSPACE_ZONE_NAME_ALREADY_EXISTED = "AIRSPACE_ZONE_NAME_ALREADY_EXISTED";
     public static final String TELEMETRY_NOT_FOUND = "TELEMETRY_NOT_FOUND";
     public static final String SIMULATION_ALREADY_ACTIVE = "SIMULATION_ALREADY_ACTIVE";
+    public static final String SIMULATION_BLOCKED_EXTERNAL_DEVICE = "SIMULATION_BLOCKED_EXTERNAL_DEVICE";
     public static final String SIMULATION_NOT_FOUND = "SIMULATION_NOT_FOUND";
     public static final String INVALID_SIMULATION_WAYPOINTS = "INVALID_SIMULATION_WAYPOINTS";
     public static final String INVALID_SIMULATION_STATE = "INVALID_SIMULATION_STATE";
@@ -107,6 +108,11 @@ public final class MessageCode {
     public static final String MISSION_EXECUTION_PAUSED = "MISSION_EXECUTION_PAUSED";
     public static final String DRONE_NOT_AT_DEPARTURE_HUB = "DRONE_NOT_AT_DEPARTURE_HUB";
     public static final String TRAJECTORY_CONFLICT_DETECTED = "TRAJECTORY_CONFLICT_DETECTED";
+    public static final String DEVICE_REGISTRATION_REVOKED = "DEVICE_REGISTRATION_REVOKED";
+    public static final String INVALID_BENCHMARK_MODE = "INVALID_BENCHMARK_MODE";
+    public static final String INVALID_BENCHMARK_PARAMETERS = "INVALID_BENCHMARK_PARAMETERS";
+    public static final String BENCHMARK_ALREADY_RUNNING = "BENCHMARK_ALREADY_RUNNING";
+    public static final String BENCHMARK_JOB_NOT_FOUND = "BENCHMARK_JOB_NOT_FOUND";
 
     private MessageCode() {
     }

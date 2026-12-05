@@ -111,13 +111,11 @@ public class MissionExecutionServiceImpl implements MissionExecutionService {
     }
 
     @Override
-    @Transactional(readOnly = true)
     public MissionExecutionPlanVm getExecutionPlan(String missionId) {
         return getExecutionPlan(missionId, false);
     }
 
     @Override
-    @Transactional(readOnly = true)
     public MissionExecutionPlanVm getExecutionPlan(String missionId, boolean autoSplitByRange) {
         Mission mission = missionRepository.findById(missionId)
                 .orElseThrow(() -> new NotFoundException(MessageCode.MISSION_NOT_FOUND, "id", missionId));
@@ -181,7 +179,10 @@ public class MissionExecutionServiceImpl implements MissionExecutionService {
                         : "Leg " + (leg.legIndex() + 1) + " has restricted airspace violations");
             }
 
-            List<ScoredDroneCandidateVm> candidates = fleetScoringService.scoreCandidateDronesForLeg(leg);
+            List<ScoredDroneCandidateVm> candidates = (mission.getRequiredCapabilities() != null
+                    && !mission.getRequiredCapabilities().isEmpty())
+                            ? fleetScoringService.scoreCandidateDronesForLeg(leg, mission.getRequiredCapabilities())
+                            : fleetScoringService.scoreCandidateDronesForLeg(leg);
             boolean hasEligibleDrone = candidates.stream().anyMatch(ScoredDroneCandidateVm::eligible);
 
             List<HubBriefVm> recommendedChargingHubs = List.of();
@@ -255,6 +256,7 @@ public class MissionExecutionServiceImpl implements MissionExecutionService {
         return executeScheduledMission(missionId, null, pilotId);
     }
 
+    @Override
     public MissionExecutionResultVm executeScheduledMission(String missionId, String droneId, String pilotId) {
         boolean hasPreAssignedDrone = droneId != null && !droneId.isBlank();
         MissionExecutePostVm postVm = new MissionExecutePostVm(
@@ -325,13 +327,12 @@ public class MissionExecutionServiceImpl implements MissionExecutionService {
         String primaryDroneId = legDroneIds.getOrDefault(0, postVm.droneId());
         List<MissionLegUtils.PlannedLegSpec> finalLegs = legs;
 
-        // Transaction 2: Atomically lock Mission -> EXECUTING (with @Version) & persist MissionExecution BEFORE flight creation
         MissionExecution savedExecution = runInTransaction(() -> {
             mission.setStatus(MissionStatus.EXECUTING);
             missionRepository.saveAndFlush(mission);
 
             MissionExecution execution = missionExecutionMapper.toEntity(postVm, missionId);
-            execution.setPilotId(postVm.pilotId() != null ? postVm.pilotId().trim() : null);
+            execution.setPilotId(postVm.pilotId() != null && !postVm.pilotId().isBlank() ? postVm.pilotId().trim() : null);
             execution.setExecutionMode(mode);
             execution.setPrimaryDroneId(primaryDroneId);
             execution.setCurrentLegIndex(0);
@@ -386,12 +387,15 @@ public class MissionExecutionServiceImpl implements MissionExecutionService {
                 String notes = String.format("Generated from mission: %s (Leg %d/%d, mode=%s)",
                         mission.getName(), leg.legIndex() + 1, finalLegs.size(), mode.getValue());
 
+                String resolvedPilotId = postVm.pilotId() != null && !postVm.pilotId().isBlank()
+                        ? postVm.pilotId().trim()
+                        : "SYSTEM";
                 FlightCreateRequestVm flightReq = new FlightCreateRequestVm(
                         flightNumber,
                         assignedDroneId,
                         leg.departureHubId(),
                         leg.arrivalHubId(),
-                        postVm.pilotId().trim(),
+                        resolvedPilotId,
                         currentDepartureTime,
                         scheduledArrival,
                         cruisingAlt,
@@ -745,9 +749,16 @@ public class MissionExecutionServiceImpl implements MissionExecutionService {
         DroneBriefVm drone = droneClientService.getDroneById(newDroneId)
                 .orElseThrow(() -> new NotFoundException(MessageCode.DRONE_NOT_FOUND, "id", newDroneId));
         Mission mission = missionRepository.findById(execution.getMissionId()).orElse(null);
-        double requiredPayloadKg = mission != null && mission.getPayloadWeightKg() != null
-                ? mission.getPayloadWeightKg()
-                : 0.0;
+        List<Waypoint> missionWps = mission != null
+                ? waypointRepository.findByMissionIdOrderBySequenceAsc(execution.getMissionId())
+                : List.of();
+        Map<String, HubBriefVm> hubMap = mission != null ? fetchRelevantHubs(mission, missionWps) : Map.of();
+        List<MissionLegUtils.PlannedLegSpec> specs = mission != null
+                ? MissionLegUtils.decomposeIntoLegs(mission, missionWps, hubMap)
+                : List.of();
+        double requiredPayloadKg = legIndex >= 0 && legIndex < specs.size()
+                ? specs.get(legIndex).payloadWeightKg()
+                : (mission != null && mission.getPayloadWeightKg() != null ? mission.getPayloadWeightKg() : 0.0);
         validateDroneAvailability(drone, newDroneId, requiredPayloadKg);
 
         if (drone.currentHubId() != null && !drone.currentHubId().isBlank()
@@ -761,7 +772,6 @@ public class MissionExecutionServiceImpl implements MissionExecutionService {
                 .findByExecutionIdOrderByLegIndexAsc(executionId);
 
         if (isIncidentRecovery) {
-            // Spawn a fresh recovery Flight for this leg and relink downstream dependsOnFlightId!
             String prevFlightId = null;
             if (legIndex > 0) {
                 for (MissionExecutionLeg candidate : allLegs) {
@@ -772,11 +782,6 @@ public class MissionExecutionServiceImpl implements MissionExecutionService {
                 }
             }
 
-            List<Waypoint> missionWps = waypointRepository.findByMissionIdOrderBySequenceAsc(execution.getMissionId());
-            Map<String, HubBriefVm> hubMap = mission != null ? fetchRelevantHubs(mission, missionWps) : Map.of();
-            List<MissionLegUtils.PlannedLegSpec> specs = mission != null
-                    ? MissionLegUtils.decomposeIntoLegs(mission, missionWps, hubMap)
-                    : List.of();
             List<Waypoint> legWps = legIndex < specs.size() ? specs.get(legIndex).waypoints() : missionWps;
             long durationSec = legIndex < specs.size()
                     ? MissionLegUtils.computeLegDurationSeconds(specs.get(legIndex), drone, hubMap)
@@ -819,7 +824,6 @@ public class MissionExecutionServiceImpl implements MissionExecutionService {
             leg.setStatus(LegStatus.PLANNED);
             missionExecutionLegRepository.saveAndFlush(leg);
 
-            // Re-link next leg's dependsOnFlightId to the new recovery flight
             for (MissionExecutionLeg nextLeg : allLegs) {
                 if (nextLeg.getLegIndex() == legIndex + 1
                         && (nextLeg.getStatus() == LegStatus.PLANNED || nextLeg.getStatus() == LegStatus.AUTHORIZED)
@@ -1027,7 +1031,6 @@ public class MissionExecutionServiceImpl implements MissionExecutionService {
                         ? missionExecutionLegRepository.findByExecutionIdOrderByLegIndexAsc(executionId)
                         : List.of();
 
-                // Synchronize downstream leg departureHubId when a leg diverts to an alternate Hub
                 if (FlightLifecycleEvent.FLIGHT_DIVERTED.equals(event.eventType())
                         && leg != null
                         && event.actualLandingHubId() != null
@@ -1188,7 +1191,10 @@ public class MissionExecutionServiceImpl implements MissionExecutionService {
                     }
                     selectedDroneId = explicitDroneId;
                 } else {
-                    List<ScoredDroneCandidateVm> scored = fleetScoringService.scoreCandidateDronesForLeg(leg);
+                    List<ScoredDroneCandidateVm> scored = (mission.getRequiredCapabilities() != null
+                            && !mission.getRequiredCapabilities().isEmpty())
+                                    ? fleetScoringService.scoreCandidateDronesForLeg(leg, mission.getRequiredCapabilities())
+                                    : fleetScoringService.scoreCandidateDronesForLeg(leg);
                     ScoredDroneCandidateVm picked = null;
                     if (scored != null && !scored.isEmpty()) {
                         for (ScoredDroneCandidateVm cand : scored) {

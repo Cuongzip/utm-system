@@ -52,7 +52,6 @@ import java.util.concurrent.TimeUnit;
 
 @Service
 @Slf4j
-@Transactional
 public class ConflictServiceImpl implements ConflictService {
 
     private static final double EARTH_RADIUS_M = 6_371_000.0;
@@ -71,15 +70,6 @@ public class ConflictServiceImpl implements ConflictService {
     private final ConflictDetectionService conflictDetectionService;
     private final ScheduledExecutorService resumeScheduler = Executors.newScheduledThreadPool(2,
             Thread.ofVirtual().factory());
-
-    public ConflictServiceImpl(
-            ConflictRepository conflictRepository,
-            ConflictMapper conflictMapper,
-            ObjectMapper objectMapper,
-            RestClient restClient,
-            ServiceUrlConfig serviceUrlConfig) {
-        this(conflictRepository, conflictMapper, objectMapper, restClient, serviceUrlConfig, null, null);
-    }
 
     public ConflictServiceImpl(
             ConflictRepository conflictRepository,
@@ -117,24 +107,37 @@ public class ConflictServiceImpl implements ConflictService {
     @Override
     @Transactional(readOnly = true)
     public List<ConflictVm> getAllConflicts(String status, String severity, String flightId) {
-        ConflictStatus statusEnum = (status != null && !status.isBlank()) ? ConflictStatus.fromValue(status.trim())
-                : null;
-        ConflictSeverity severityEnum = (severity != null && !severity.isBlank())
-                ? ConflictSeverity.fromValue(severity.trim())
-                : null;
+        ConflictStatus statusEnum = null;
+        if (status != null && !status.isBlank()) {
+            statusEnum = ConflictStatus.fromValue(status.trim());
+            if (statusEnum == null) {
+                throw new BadRequestException(MessageCode.INVALID_FLIGHT_STATE,
+                        "Unsupported conflict status filter: " + status);
+            }
+        }
+        ConflictSeverity severityEnum = null;
+        if (severity != null && !severity.isBlank()) {
+            severityEnum = ConflictSeverity.fromValue(severity.trim());
+            if (severityEnum == null) {
+                throw new BadRequestException(MessageCode.INVALID_ALERT_SEVERITY,
+                        "Unsupported conflict severity filter: " + severity);
+            }
+        }
         String cleanFlightId = (flightId != null && !flightId.isBlank()) ? flightId.trim() : null;
 
         if (statusEnum == null && severityEnum == null && cleanFlightId == null) {
             return conflictMapper.toVmList(conflictRepository.findAllByOrderByDetectedAtDesc());
         }
 
+        final ConflictStatus resolvedStatus = statusEnum;
+        final ConflictSeverity resolvedSeverity = severityEnum;
         Specification<Conflict> spec = (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
-            if (statusEnum != null) {
-                predicates.add(cb.equal(root.get("status"), statusEnum));
+            if (resolvedStatus != null) {
+                predicates.add(cb.equal(root.get("status"), resolvedStatus));
             }
-            if (severityEnum != null) {
-                predicates.add(cb.equal(root.get("severity"), severityEnum));
+            if (resolvedSeverity != null) {
+                predicates.add(cb.equal(root.get("severity"), resolvedSeverity));
             }
             if (cleanFlightId != null) {
                 predicates.add(cb.or(
@@ -162,6 +165,7 @@ public class ConflictServiceImpl implements ConflictService {
     }
 
     @Override
+    @Transactional
     public ConflictVm createConflict(ConflictPostVm postVm, String createdBy) {
         ConflictType typeEnum = ConflictType.fromValue(postVm.conflictType());
         if (typeEnum == null) {
@@ -225,6 +229,7 @@ public class ConflictServiceImpl implements ConflictService {
     }
 
     @Override
+    @Transactional
     public ConflictVm acknowledgeConflict(String id, String acknowledgedBy) {
         Conflict conflict = conflictRepository.findById(id)
                 .orElseThrow(() -> new NotFoundException(MessageCode.CONFLICT_NOT_FOUND, "id", id));
@@ -238,6 +243,7 @@ public class ConflictServiceImpl implements ConflictService {
     }
 
     @Override
+    @Transactional
     public ConflictVm resolveConflict(String id, ConflictResolvePostVm resolveVm, String resolvedBy) {
         Conflict conflict = conflictRepository.findById(id)
                 .orElseThrow(() -> new NotFoundException(MessageCode.CONFLICT_NOT_FOUND, "id", id));
@@ -313,6 +319,15 @@ public class ConflictServiceImpl implements ConflictService {
                     scheduleSecondaryAcasPartnerResume(
                             saved.getId(), primaryFlightId, secondaryFlightId, prevActions, clearanceSec);
                 }
+            } else if (wasAcasResolving) {
+                Object actingObj = actionsCopy.get("actingFlightId");
+                String rawActingFlightId = actingObj != null ? String.valueOf(actingObj).trim() : "";
+                String actingFlightId = !rawActingFlightId.isEmpty() ? rawActingFlightId : primaryFlightId;
+                String partnerFlightId = (secondaryFlightId != null && secondaryFlightId.equals(actingFlightId))
+                        ? primaryFlightId
+                        : secondaryFlightId;
+                scheduleSecondaryAcasPartnerResume(
+                        saved.getId(), actingFlightId, partnerFlightId, prevActions, clearanceSec);
             }
             String resolutionNotes = "Conflict resolved by " + resolvedByActor;
             autoResolveLinkedAlerts(saved.getId(), resolutionNotes);
@@ -324,6 +339,7 @@ public class ConflictServiceImpl implements ConflictService {
     }
 
     @Override
+    @Transactional
     public int resolveConformanceConflictsByFlight(String flightId, String reason) {
         if (flightId == null || flightId.isBlank()) {
             return 0;
@@ -338,11 +354,13 @@ public class ConflictServiceImpl implements ConflictService {
             return 0;
         }
         ZonedDateTime now = ZonedDateTime.now();
-        List<String> resolvedIds = new ArrayList<>();
         for (Conflict conflict : active) {
             conflictMapper.markResolved(conflict, ResolutionStrategy.AUTO_CLEARED, conflict.getResolutionActions(),
                     "SYSTEM_AUTO", now);
-            Conflict saved = conflictRepository.save(conflict);
+        }
+        List<Conflict> savedConflicts = conflictRepository.saveAll(active);
+        List<String> resolvedIds = new ArrayList<>();
+        for (Conflict saved : (savedConflicts != null ? savedConflicts : active)) {
             if (saved.getId() != null) {
                 resolvedIds.add(saved.getId());
             }
@@ -360,7 +378,6 @@ public class ConflictServiceImpl implements ConflictService {
     }
 
     @Override
-    @Transactional(readOnly = true)
     public ConflictResolutionAdviceVm getResolutionAdvice(String conflictId) {
         Conflict conflict = conflictRepository.findById(conflictId)
                 .orElseThrow(() -> new NotFoundException(MessageCode.CONFLICT_NOT_FOUND, "id", conflictId));

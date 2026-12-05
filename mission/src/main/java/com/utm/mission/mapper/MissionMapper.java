@@ -63,6 +63,8 @@ public interface MissionMapper {
     @Mapping(target = "id", ignore = true)
     @Mapping(target = "code", ignore = true)
     @Mapping(target = "waypoints", ignore = true)
+    @Mapping(target = "scheduledAt", ignore = true)
+    @Mapping(target = "version", ignore = true)
     @Mapping(target = "createdOn", ignore = true)
     @Mapping(target = "createdBy", ignore = true)
     @Mapping(target = "lastModifiedOn", ignore = true)

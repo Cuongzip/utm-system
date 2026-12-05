@@ -15,6 +15,12 @@ public interface FleetScoringService {
         return List.of();
     }
 
+    default List<ScoredDroneCandidateVm> scoreCandidateDronesForLeg(
+            MissionLegUtils.PlannedLegSpec leg,
+            List<String> requiredCapabilities) {
+        return scoreCandidateDronesForLeg(leg);
+    }
+
     default ScoredDroneCandidateVm getBestCandidateForLeg(MissionLegUtils.PlannedLegSpec leg) {
         throw new UnsupportedOperationException("getBestCandidateForLeg not implemented");
     }

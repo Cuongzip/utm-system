@@ -1,7 +1,7 @@
 package com.utm.weatherais.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.utm.commonlibrary.config.CommonJacksonConfig;
 import com.utm.weatherais.viewmodel.adsb.AdsbFeedVm;
 import com.utm.weatherais.viewmodel.adsb.AdsbFeedVm.AdsbAircraftVm;
 import lombok.extern.slf4j.Slf4j;
@@ -23,7 +23,6 @@ public class AdsbServiceImpl implements AdsbService {
     private static final double FEET_TO_M = 0.3048;
     private static final double KNOT_TO_MS = 0.514444;
     private static final double FPM_TO_MS = 0.00508;
-    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
     private record CenterPoint(double lat, double lon, int radiusNm) {
     }
@@ -67,7 +66,7 @@ public class AdsbServiceImpl implements AdsbService {
                 continue;
             }
             try {
-                JsonNode root = OBJECT_MAPPER.readTree(bodyOpt.get());
+                JsonNode root = CommonJacksonConfig.SHARED_MAPPER.readTree(bodyOpt.get());
                 JsonNode acList = root.get("ac");
                 if (acList != null && acList.isArray()) {
                     anySucceeded = true;
@@ -80,7 +79,9 @@ public class AdsbServiceImpl implements AdsbService {
                         }
                         JsonNode altNode = ac.get("alt_baro");
                         boolean onGround = altNode != null && "ground".equalsIgnoreCase(altNode.asText());
-                        Double altFt = (altNode != null && altNode.isNumber()) ? altNode.asDouble() : (onGround ? 0.0 : null);
+                        Double altFt = (altNode != null && altNode.isNumber())
+                                ? Double.valueOf(altNode.asDouble())
+                                : (onGround ? Double.valueOf(0.0) : null);
                         Double altM = altFt != null ? Math.round(altFt * FEET_TO_M * 10.0) / 10.0 : null;
 
                         Double gsKt = ac.hasNonNull("gs") && ac.get("gs").isNumber() ? ac.get("gs").asDouble() : null;

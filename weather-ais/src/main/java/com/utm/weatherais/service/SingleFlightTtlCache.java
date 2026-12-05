@@ -3,6 +3,7 @@ package com.utm.weatherais.service;
 import lombok.extern.slf4j.Slf4j;
 
 import java.time.Instant;
+import java.util.Iterator;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -10,6 +11,8 @@ import java.util.function.Supplier;
 
 @Slf4j
 public class SingleFlightTtlCache<T> {
+
+    private static final int MAX_ENTRIES = 512;
 
     private record CacheEntry<T>(T value, Instant expiresAt) {
         boolean isFresh() {
@@ -23,12 +26,12 @@ public class SingleFlightTtlCache<T> {
     private final Map<String, CompletableFuture<T>> inFlight = new ConcurrentHashMap<>();
 
     public SingleFlightTtlCache(long ttlMillis) {
-        this(ttlMillis, Math.max(ttlMillis, 15_000L));
+        this(ttlMillis, 15_000L);
     }
 
     public SingleFlightTtlCache(long ttlMillis, long failureBackoffMillis) {
         this.ttlMillis = Math.max(250L, ttlMillis);
-        this.failureBackoffMillis = Math.max(this.ttlMillis, failureBackoffMillis);
+        this.failureBackoffMillis = Math.max(250L, failureBackoffMillis);
     }
 
     public T getOrLoad(String key, Supplier<T> loader, Supplier<T> fallbackSupplier) {
@@ -45,7 +48,7 @@ public class SingleFlightTtlCache<T> {
 
         try {
             T loaded = loader.get();
-            store.put(key, new CacheEntry<>(loaded, Instant.now().plusMillis(ttlMillis)));
+            putEntry(key, loaded, ttlMillis);
             ownFuture.complete(loaded);
             return loaded;
         } catch (Throwable ex) {
@@ -56,7 +59,7 @@ public class SingleFlightTtlCache<T> {
             }
             try {
                 T fallback = existing != null ? existing.value() : fallbackSupplier.get();
-                store.put(key, new CacheEntry<>(fallback, Instant.now().plusMillis(failureBackoffMillis)));
+                putEntry(key, fallback, failureBackoffMillis);
                 ownFuture.complete(fallback);
                 return fallback;
             } catch (Throwable fallbackEx) {
@@ -69,5 +72,20 @@ public class SingleFlightTtlCache<T> {
             }
             inFlight.remove(key, ownFuture);
         }
+    }
+
+    private void putEntry(String key, T value, long durationMillis) {
+        if (store.size() >= MAX_ENTRIES) {
+            store.entrySet().removeIf(entry -> !entry.getValue().isFresh());
+            if (store.size() >= MAX_ENTRIES) {
+                Iterator<String> it = store.keySet().iterator();
+                int toRemove = store.size() - MAX_ENTRIES + 1;
+                while (it.hasNext() && toRemove-- > 0) {
+                    it.next();
+                    it.remove();
+                }
+            }
+        }
+        store.put(key, new CacheEntry<>(value, Instant.now().plusMillis(durationMillis)));
     }
 }

@@ -9,7 +9,7 @@ import com.utm.emergency.model.enumeration.EmergencySeverity;
 import com.utm.emergency.model.enumeration.EmergencyType;
 import com.utm.emergency.service.EmergencyIncidentService;
 import com.utm.emergency.service.client.WeatherAisClientService;
-import com.utm.emergency.service.client.WeatherAisClientService.AdsbAircraftBriefVm;
+import com.utm.emergency.viewmodel.client.AdsbAircraftBriefVm;
 import com.utm.emergency.viewmodel.client.TelemetryStreamVm;
 import com.utm.emergency.viewmodel.incident.EmergencyIncidentPostVm;
 import lombok.extern.slf4j.Slf4j;
@@ -104,6 +104,15 @@ public class TelemetryEmergencyDetectorConsumer extends BaseCdcConsumer<String, 
             return;
         }
 
+        if (batteryWindows.size() > 500) {
+            Instant staleCutoff = sampleTime.minusSeconds(WINDOW_SECONDS * 2L);
+            batteryWindows.entrySet().removeIf(entry -> {
+                Deque<BatterySample> d = entry.getValue();
+                synchronized (d) {
+                    return d.isEmpty() || d.peekLast().timestamp().isBefore(staleCutoff);
+                }
+            });
+        }
         Deque<BatterySample> window = batteryWindows.computeIfAbsent(droneId, k -> new ArrayDeque<>());
         synchronized (window) {
             window.addLast(new BatterySample(sampleTime, telemetry.batteryPercentage()));

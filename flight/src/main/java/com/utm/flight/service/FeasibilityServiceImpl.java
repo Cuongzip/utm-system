@@ -46,6 +46,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -68,18 +69,7 @@ public class FeasibilityServiceImpl implements FeasibilityService {
     private final WeatherAisClientService weatherAisClientService;
     private final MissionClientService missionClientService;
     private final LlmReasoningClient llmReasoningClient;
-
-    public FeasibilityServiceImpl(
-            FlightRepository flightRepository,
-            FeasibilityEvaluationRepository evaluationRepository,
-            EnergyModelService energyModelService,
-            DroneClientService droneClientService,
-            FeasibilityMapper feasibilityMapper,
-            FlightMapper flightMapper,
-            FlightEventPublisher flightEventPublisher) {
-        this(flightRepository, evaluationRepository, energyModelService, droneClientService,
-                feasibilityMapper, flightMapper, flightEventPublisher, null, null, null);
-    }
+    private final TransactionTemplate transactionTemplate;
 
     @Autowired
     public FeasibilityServiceImpl(
@@ -92,7 +82,8 @@ public class FeasibilityServiceImpl implements FeasibilityService {
             @Autowired(required = false) FlightEventPublisher flightEventPublisher,
             @Autowired(required = false) WeatherAisClientService weatherAisClientService,
             @Autowired(required = false) MissionClientService missionClientService,
-            @Autowired(required = false) LlmReasoningClient llmReasoningClient) {
+            @Autowired(required = false) LlmReasoningClient llmReasoningClient,
+            @Autowired(required = false) TransactionTemplate transactionTemplate) {
         this.flightRepository = flightRepository;
         this.evaluationRepository = evaluationRepository;
         this.energyModelService = energyModelService;
@@ -103,10 +94,10 @@ public class FeasibilityServiceImpl implements FeasibilityService {
         this.weatherAisClientService = weatherAisClientService;
         this.missionClientService = missionClientService;
         this.llmReasoningClient = llmReasoningClient;
+        this.transactionTemplate = transactionTemplate;
     }
 
     @Override
-    @Transactional
     public FeasibilityResultVm checkFeasibility(String flightId, FeasibilityCheckPostVm request) {
         Flight flight = flightRepository.findById(flightId)
                 .orElseThrow(() -> new NotFoundException(MessageCode.FLIGHT_NOT_FOUND, "id", flightId));
@@ -164,18 +155,27 @@ public class FeasibilityServiceImpl implements FeasibilityService {
                 energyModelService.calculateEnergy(droneSpec, missionProfile, envConditions),
                 flight.getDroneId(), missionProfile, windSpeedMs, windSource);
 
-        FeasibilityEvaluation evaluation = feasibilityMapper.toEntity(flight, result, windSpeedMs);
-        evaluationRepository.save(evaluation);
-
-        flight.setFeasibilityVerdict(result.verdict());
-        flightRepository.save(flight);
+        final Double finalWindSpeedMs = windSpeedMs;
+        if (transactionTemplate != null) {
+            transactionTemplate.executeWithoutResult(status -> {
+                Flight managed = flightRepository.findById(flightId).orElse(flight);
+                FeasibilityEvaluation evaluation = feasibilityMapper.toEntity(managed, result, finalWindSpeedMs);
+                evaluationRepository.save(evaluation);
+                managed.setFeasibilityVerdict(result.verdict());
+                flightRepository.save(managed);
+            });
+        } else {
+            FeasibilityEvaluation evaluation = feasibilityMapper.toEntity(flight, result, finalWindSpeedMs);
+            evaluationRepository.save(evaluation);
+            flight.setFeasibilityVerdict(result.verdict());
+            flightRepository.save(flight);
+        }
 
         WindUsedVm windUsed = new WindUsedVm(windSpeedMs != null ? windSpeedMs : 0.0, windSource);
         return feasibilityMapper.toResultVm(flight, result, windUsed);
     }
 
     @Override
-    @Transactional
     public FeasibilityResultVm checkStandaloneFeasibility(StandaloneFeasibilityCheckPostVm request) {
         String droneId = request.droneId().trim();
         DroneEnergySpecVm droneSpec = resolveDroneSpec(droneId);
@@ -212,8 +212,16 @@ public class FeasibilityServiceImpl implements FeasibilityService {
                 energyModelService.calculateEnergy(droneSpec, missionProfile, envConditions),
                 droneId, missionProfile, windSpeedMs, windSource);
 
-        FeasibilityEvaluation evaluation = feasibilityMapper.toEntity(null, droneId, result, windSpeedMs);
-        evaluationRepository.save(evaluation);
+        final Double finalWindSpeedMs = windSpeedMs;
+        if (transactionTemplate != null) {
+            transactionTemplate.executeWithoutResult(status -> {
+                FeasibilityEvaluation evaluation = feasibilityMapper.toEntity(null, droneId, result, finalWindSpeedMs);
+                evaluationRepository.save(evaluation);
+            });
+        } else {
+            FeasibilityEvaluation evaluation = feasibilityMapper.toEntity(null, droneId, result, finalWindSpeedMs);
+            evaluationRepository.save(evaluation);
+        }
 
         WindUsedVm windUsed = new WindUsedVm(windSpeedMs != null ? windSpeedMs : 0.0, windSource);
         return feasibilityMapper.toResultVm(null, droneId, result, windUsed);

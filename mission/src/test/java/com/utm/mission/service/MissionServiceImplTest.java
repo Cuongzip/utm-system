@@ -443,7 +443,7 @@ class MissionServiceImplTest {
     @DisplayName("updateMission - when changed departure hub does not exist throws NotFoundException")
     void updateMission_whenNewDepartureHubNotFound_shouldThrowNotFoundException() {
         when(missionRepository.findByIdWithWaypoints(MISSION_ID)).thenReturn(Optional.of(testMission));
-        when(hubClientService.checkHubExists("new-dep-hub")).thenReturn(false);
+        when(hubClientService.getHubById("new-dep-hub")).thenReturn(Optional.empty());
 
         MissionPutVm putVm = new MissionPutVm(null, null, "new-dep-hub", null, null, null);
 
@@ -455,7 +455,7 @@ class MissionServiceImplTest {
     @DisplayName("updateMission - when changed arrival hub does not exist throws NotFoundException")
     void updateMission_whenNewArrivalHubNotFound_shouldThrowNotFoundException() {
         when(missionRepository.findByIdWithWaypoints(MISSION_ID)).thenReturn(Optional.of(testMission));
-        when(hubClientService.checkHubExists("new-arr-hub")).thenReturn(false);
+        when(hubClientService.getHubById("new-arr-hub")).thenReturn(Optional.empty());
 
         MissionPutVm putVm = new MissionPutVm(null, null, null, "new-arr-hub", null, null);
 

@@ -1,12 +1,9 @@
 package com.utm.commonlibrary.model.listener;
 
 import com.utm.commonlibrary.model.AbstractAuditEntity;
+import com.utm.commonlibrary.utils.AuthenticationUtils;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
-import java.util.Optional;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.oauth2.jwt.Jwt;
 
 public class CustomAuditingEntityListener {
 
@@ -37,7 +34,11 @@ public class CustomAuditingEntityListener {
     }
 
     private String getCurrentUserId() {
-        return truncateActor(resolveUserId().orElse("system"));
+        try {
+            return truncateActor(AuthenticationUtils.extractUserId());
+        } catch (Exception ignored) {
+            return "system";
+        }
     }
 
     private String truncateActor(String actor) {
@@ -45,28 +46,5 @@ public class CustomAuditingEntityListener {
         return trimmed.length() > MAX_AUDIT_USER_LENGTH
                 ? trimmed.substring(0, MAX_AUDIT_USER_LENGTH)
                 : trimmed;
-    }
-
-    private Optional<String> resolveUserId() {
-        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-
-        if (authentication == null || !authentication.isAuthenticated()
-                || "anonymousUser".equals(authentication.getPrincipal())) {
-            return Optional.empty();
-        }
-
-        if (authentication.getPrincipal() instanceof Jwt jwt) {
-            String userId = jwt.getSubject();
-            if (userId != null && !userId.isBlank()) {
-                return Optional.of(userId);
-            }
-        }
-
-        String name = authentication.getName();
-        if (name != null && !name.isBlank() && !"anonymousUser".equals(name)) {
-            return Optional.of(name);
-        }
-
-        return Optional.empty();
     }
 }

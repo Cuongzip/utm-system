@@ -77,7 +77,7 @@ public class TelemetryController {
             @ApiResponse(responseCode = "403", description = "Forbidden - Insufficient permissions", content = @Content)
     })
     public ResponseEntity<List<TelemetryRecordVm>> ingestTelemetryBatch(
-            @RequestBody List<@Valid TelemetryIngestVm> batch
+            @Valid @RequestBody List<@Valid TelemetryIngestVm> batch
     ) {
         return ResponseEntity.status(HttpStatus.CREATED).body(telemetryService.ingestTelemetryBatch(batch));
     }

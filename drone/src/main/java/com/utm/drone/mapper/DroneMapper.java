@@ -8,6 +8,8 @@ import com.utm.drone.viewmodel.drone.DronePostVm;
 import com.utm.drone.viewmodel.drone.DronePutVm;
 import com.utm.drone.viewmodel.drone.DroneVm;
 import org.mapstruct.BeanMapping;
+import org.mapstruct.Builder;
+import org.mapstruct.IterableMapping;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 import org.mapstruct.MappingConstants;
@@ -16,10 +18,12 @@ import org.mapstruct.Named;
 import org.mapstruct.NullValuePropertyMappingStrategy;
 import org.mapstruct.ReportingPolicy;
 
+import java.util.List;
+
 @Mapper(
         componentModel = MappingConstants.ComponentModel.SPRING,
         unmappedTargetPolicy = ReportingPolicy.IGNORE,
-        builder = @org.mapstruct.Builder(disableBuilder = true)
+        builder = @Builder(disableBuilder = true)
 )
 public interface DroneMapper {
 
@@ -63,10 +67,14 @@ public interface DroneMapper {
     DroneVm toVm(Drone drone, OrganizationBriefVm owner, HubBriefVm homeHub,
             DeviceRegistrationBriefVm deviceRegistration);
 
+    @Named("toBasicVm")
     @Mapping(target = "owner", ignore = true)
     @Mapping(target = "homeHub", ignore = true)
     @Mapping(target = "deviceRegistration", ignore = true)
     DroneVm toVm(Drone drone);
+
+    @IterableMapping(qualifiedByName = "toBasicVm")
+    List<DroneVm> toVmList(List<Drone> drones);
 
     @Mapping(target = "id", ignore = true)
     @Mapping(target = "status", constant = "AVAILABLE")

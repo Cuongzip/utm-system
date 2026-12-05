@@ -111,3 +111,10 @@ databaseChangeLog:
                   'system'
                 )
               ON CONFLICT (name) DO NOTHING;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              DROP TABLE IF EXISTS rebalancing_task;
+              DROP TABLE IF EXISTS fleet_assignment;
+              DROP TABLE IF EXISTS fleet_configuration;

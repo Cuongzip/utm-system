@@ -1,22 +1,22 @@
 package com.utm.fleet.service;
 
 import com.utm.commonlibrary.kafka.event.FlightLifecycleEvent;
-import com.utm.fleet.viewmodel.FleetDtos.ApproveRebalancingPostVm;
-import com.utm.fleet.viewmodel.FleetDtos.AssignDronePostVm;
-import com.utm.fleet.viewmodel.FleetDtos.AssignmentResultVm;
-import com.utm.fleet.viewmodel.FleetDtos.CancelRebalancingPostVm;
-import com.utm.fleet.viewmodel.FleetDtos.CreateRebalancingPostVm;
-import com.utm.fleet.viewmodel.FleetDtos.DroneAvailabilityVm;
-import com.utm.fleet.viewmodel.FleetDtos.DroneClientVm;
-import com.utm.fleet.viewmodel.FleetDtos.FleetAssignmentVm;
-import com.utm.fleet.viewmodel.FleetDtos.FleetConfigPostVm;
-import com.utm.fleet.viewmodel.FleetDtos.FleetConfigPutVm;
-import com.utm.fleet.viewmodel.FleetDtos.FleetConfigurationVm;
-import com.utm.fleet.viewmodel.FleetDtos.FleetOverviewVm;
-import com.utm.fleet.viewmodel.FleetDtos.HubFleetStatusVm;
-import com.utm.fleet.viewmodel.FleetDtos.RebalancingRecommendationVm;
-import com.utm.fleet.viewmodel.FleetDtos.RebalancingTaskVm;
-import com.utm.fleet.viewmodel.FleetDtos.RejectAssignmentPostVm;
+import com.utm.fleet.viewmodel.assignment.AssignDronePostVm;
+import com.utm.fleet.viewmodel.assignment.AssignmentResultVm;
+import com.utm.fleet.viewmodel.assignment.FleetAssignmentVm;
+import com.utm.fleet.viewmodel.assignment.RejectAssignmentPostVm;
+import com.utm.fleet.viewmodel.client.DroneClientVm;
+import com.utm.fleet.viewmodel.config.FleetConfigPostVm;
+import com.utm.fleet.viewmodel.config.FleetConfigPutVm;
+import com.utm.fleet.viewmodel.config.FleetConfigurationVm;
+import com.utm.fleet.viewmodel.overview.DroneAvailabilityVm;
+import com.utm.fleet.viewmodel.overview.FleetOverviewVm;
+import com.utm.fleet.viewmodel.overview.HubFleetStatusVm;
+import com.utm.fleet.viewmodel.rebalancing.ApproveRebalancingPostVm;
+import com.utm.fleet.viewmodel.rebalancing.CancelRebalancingPostVm;
+import com.utm.fleet.viewmodel.rebalancing.CreateRebalancingPostVm;
+import com.utm.fleet.viewmodel.rebalancing.RebalancingRecommendationVm;
+import com.utm.fleet.viewmodel.rebalancing.RebalancingTaskVm;
 
 import java.util.List;
 

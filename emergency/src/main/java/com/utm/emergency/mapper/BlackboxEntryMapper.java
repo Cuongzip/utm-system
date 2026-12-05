@@ -73,26 +73,26 @@ public interface BlackboxEntryMapper {
                 ? 0.0
                 : (incident.getEmergencyType() == EmergencyType.SIGNAL_WEAK ? 35.0 : 100.0);
 
-        return BlackboxEntry.builder()
-                .droneId(incident.getDroneId())
-                .flightId(resolvedFlightId)
-                .incidentId(incident.getId())
-                .timestamp(telemetry != null && telemetry.timestamp() != null
-                        ? telemetry.timestamp()
-                        : ZonedDateTime.now())
-                .latitude(lat)
-                .longitude(lon)
-                .altitudeMsl(alt)
-                .groundSpeed(speed)
-                .heading(heading)
-                .batteryLevel(battery)
-                .signalStrength(signal)
-                .commandExecuted(action != null ? action.name() : null)
-                .emergencyActive(true)
-                .emergencyType(incident.getEmergencyType())
-                .emergencySeverity(incident.getSeverity())
-                .isEmergencyRecording(true)
-                .build();
+        BlackboxEntry entry = new BlackboxEntry();
+        entry.setDroneId(incident.getDroneId());
+        entry.setFlightId(resolvedFlightId);
+        entry.setIncidentId(incident.getId());
+        entry.setTimestamp(telemetry != null && telemetry.timestamp() != null
+                ? telemetry.timestamp()
+                : ZonedDateTime.now());
+        entry.setLatitude(lat);
+        entry.setLongitude(lon);
+        entry.setAltitudeMsl(alt);
+        entry.setGroundSpeed(speed);
+        entry.setHeading(heading);
+        entry.setBatteryLevel(battery);
+        entry.setSignalStrength(signal);
+        entry.setCommandExecuted(action != null ? action.name() : null);
+        entry.setEmergencyActive(true);
+        entry.setEmergencyType(incident.getEmergencyType());
+        entry.setEmergencySeverity(incident.getSeverity());
+        entry.setEmergencyRecording(true);
+        return entry;
     }
 
     default BlackboxEntry toBackfillEntity(
@@ -130,24 +130,24 @@ public interface BlackboxEntryMapper {
                 : extractBattery(incident.getDetectionData());
         double signal = resolveSignalStrength(incident, sample, isEmergencyMomentOrAfter);
 
-        return BlackboxEntry.builder()
-                .droneId(resolvedDroneId)
-                .flightId(resolvedFlightId)
-                .incidentId(incident.getId())
-                .timestamp(ts)
-                .latitude(lat)
-                .longitude(lon)
-                .altitudeMsl(alt)
-                .groundSpeed(speed)
-                .heading(heading)
-                .batteryLevel(battery)
-                .signalStrength(signal)
-                .commandExecuted(commandAction != null ? commandAction.name() : null)
-                .emergencyActive(isEmergencyMomentOrAfter)
-                .emergencyType(isEmergencyMomentOrAfter ? incident.getEmergencyType() : null)
-                .emergencySeverity(isEmergencyMomentOrAfter ? incident.getSeverity() : null)
-                .isEmergencyRecording(true)
-                .build();
+        BlackboxEntry entry = new BlackboxEntry();
+        entry.setDroneId(resolvedDroneId);
+        entry.setFlightId(resolvedFlightId);
+        entry.setIncidentId(incident.getId());
+        entry.setTimestamp(ts);
+        entry.setLatitude(lat);
+        entry.setLongitude(lon);
+        entry.setAltitudeMsl(alt);
+        entry.setGroundSpeed(speed);
+        entry.setHeading(heading);
+        entry.setBatteryLevel(battery);
+        entry.setSignalStrength(signal);
+        entry.setCommandExecuted(commandAction != null ? commandAction.name() : null);
+        entry.setEmergencyActive(isEmergencyMomentOrAfter);
+        entry.setEmergencyType(isEmergencyMomentOrAfter ? incident.getEmergencyType() : null);
+        entry.setEmergencySeverity(isEmergencyMomentOrAfter ? incident.getSeverity() : null);
+        entry.setEmergencyRecording(true);
+        return entry;
     }
 
     default BlackboxEntryVm toBackfillVm(EmergencyIncident incident, TelemetryStreamVm sample) {

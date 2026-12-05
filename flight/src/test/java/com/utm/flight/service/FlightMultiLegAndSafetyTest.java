@@ -1,6 +1,6 @@
 package com.utm.flight.service;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.utm.commonlibrary.config.CommonJacksonConfig;
 import com.utm.commonlibrary.constants.MessageCode;
 import com.utm.commonlibrary.exception.BadRequestException;
 import com.utm.commonlibrary.kafka.event.FlightLifecycleEvent;
@@ -24,7 +24,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
-import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.ZonedDateTime;
@@ -52,8 +51,6 @@ class FlightMultiLegAndSafetyTest {
     private DroneClientService droneClientService;
     @Mock
     private HubClientService hubClientService;
-    @Spy
-    private ObjectMapper objectMapper = new ObjectMapper();
     @Mock
     private AirspaceClientService airspaceClientService;
     @Mock
@@ -389,7 +386,7 @@ class FlightMultiLegAndSafetyTest {
         when(flightMapper.toVm(activeFlight)).thenReturn(mock(FlightVm.class));
 
         com.utm.flight.kafka.DroneCommandConsumer consumer = new com.utm.flight.kafka.DroneCommandConsumer(
-                flightRepository, serviceWithConflict, objectMapper);
+                flightRepository, serviceWithConflict, CommonJacksonConfig.SHARED_MAPPER, null);
         consumer.onCommandReceived("flt-goto-c2", new com.utm.commonlibrary.kafka.event.DroneCommandEvent(
                 "cmd-alt-220", "drone-goto-1", "flt-goto-c2", "SET_ALTITUDE", 1,
                 "{\"targetAltitude\": 220.0}", "PENDING", ZonedDateTime.now()));
@@ -532,7 +529,7 @@ class FlightMultiLegAndSafetyTest {
 
         FlightConformanceServiceImpl conformanceService = new FlightConformanceServiceImpl(
                 flightRepository, conformanceRepo, telemetryClientService, conflictClient,
-                emergencyClient, conformanceMapper, null, flightEventPublisher);
+                emergencyClient, conformanceMapper, null, flightEventPublisher, null);
 
         Flight vtolFlight = Flight.builder()
                 .id("flt-vtol-conf-1")

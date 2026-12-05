@@ -9,8 +9,10 @@ import com.utm.conflict.viewmodel.client.LocationVm;
 import com.utm.conflict.viewmodel.conflict.ConflictPostVm;
 import com.utm.conflict.viewmodel.conflict.ConflictVm;
 import org.mapstruct.BeanMapping;
+import org.mapstruct.Builder;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
+import org.mapstruct.MappingConstants;
 import org.mapstruct.MappingTarget;
 import org.mapstruct.Named;
 import org.mapstruct.NullValuePropertyMappingStrategy;
@@ -21,7 +23,11 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
-@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.IGNORE, builder = @org.mapstruct.Builder(disableBuilder = true))
+@Mapper(
+        componentModel = MappingConstants.ComponentModel.SPRING,
+        unmappedTargetPolicy = ReportingPolicy.IGNORE,
+        builder = @Builder(disableBuilder = true)
+)
 public abstract class ConflictMapper {
 
     @Mapping(target = "location", source = "entity", qualifiedByName = "mapLocation")

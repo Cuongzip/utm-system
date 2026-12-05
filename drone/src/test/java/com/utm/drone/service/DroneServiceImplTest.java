@@ -164,7 +164,7 @@ class DroneServiceImplTest {
         void getDrones_pagedWithFilters_returnsMatchingList() {
                 Page<Drone> page = new PageImpl<>(List.of(sampleDrone));
                 when(droneRepository.findAll(any(Specification.class), any(Pageable.class))).thenReturn(page);
-                when(droneMapper.toVm(sampleDrone, null, null, null)).thenReturn(sampleDroneVm);
+                when(droneMapper.toVmList(List.of(sampleDrone))).thenReturn(List.of(sampleDroneVm));
 
                 DroneListVm result = droneService.getDrones(DroneStatus.AVAILABLE,
                                 "h1b2c3d4-e5f6-7890-abcd-ef1234567890", "a1b2c3d4-e5f6-7890-abcd-ef1234567890", "DJI",
@@ -186,8 +186,8 @@ class DroneServiceImplTest {
         void getDrones_limitZeroOrNegative_returnsAllUnpaged() {
                 when(droneRepository.findAll(any(Specification.class), any(Sort.class)))
                                 .thenReturn(List.of(sampleDrone, unassignedDrone));
-                when(droneMapper.toVm(sampleDrone, null, null, null)).thenReturn(sampleDroneVm);
-                when(droneMapper.toVm(unassignedDrone, null, null, null)).thenReturn(unassignedDroneVm);
+                when(droneMapper.toVmList(List.of(sampleDrone, unassignedDrone)))
+                                .thenReturn(List.of(sampleDroneVm, unassignedDroneVm));
 
                 DroneListVm result = droneService.getDrones(null, null, null, null, 0, 0);
 

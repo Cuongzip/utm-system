@@ -224,6 +224,27 @@ class WeatherAisServicesTest {
         }
 
         @Test
+        @DisplayName("Should handle airborne ADS-B aircraft missing alt_baro without ternary unboxing NPE")
+        void getAircraft_missingBaroAltitudeWhenAirborne_doesNotThrowAndReturnsNullAltitude() {
+            when(httpExecutor.getString(contains("/v2/point/"), anyMap(), anyInt()))
+                    .thenReturn(Optional.of("""
+                            {"ac":[
+                              {"hex":"888111","flight":"VJC101","lat":10.80,"lon":106.64,"gs":210,"track":90},
+                              {"hex":"888222","flight":"HVN214","lat":10.82,"lon":106.66,"alt_baro":3000,"gs":180,"track":250}
+                            ]}
+                            """));
+
+            AdsbFeedVm feed = adsbService.getAircraft();
+
+            assertThat(feed.count()).isEqualTo(2);
+            var missingAlt = feed.aircraft().get(0);
+            assertThat(missingAlt.hex()).isEqualTo("888111");
+            assertThat(missingAlt.altitudeFt()).isNull();
+            assertThat(missingAlt.altitudeM()).isNull();
+            assertThat(missingAlt.onGround()).isFalse();
+        }
+
+        @Test
         @DisplayName("Should cache fallback empty list during failure backoff when upstream returns HTTP 429")
         void getAircraft_upstreamFailure_cachesFallbackDuringBackoff() {
             when(httpExecutor.getString(contains("/v2/point/"), anyMap(), anyInt()))

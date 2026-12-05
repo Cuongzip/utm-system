@@ -16,7 +16,6 @@ import com.utm.mission.viewmodel.fleet.ScoredDroneCandidateVm;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -50,7 +49,6 @@ public class FleetScoringServiceImpl implements FleetScoringService {
     }
 
     @Override
-    @Transactional(readOnly = true)
     public List<ScoredDroneCandidateVm> scoreCandidateDrones(String missionId) {
         Mission mission = missionRepository.findById(missionId)
                 .orElseThrow(() -> new NotFoundException(MessageCode.MISSION_NOT_FOUND, "id", missionId));
@@ -82,7 +80,6 @@ public class FleetScoringServiceImpl implements FleetScoringService {
     }
 
     @Override
-    @Transactional(readOnly = true)
     public ScoredDroneCandidateVm getBestCandidate(String missionId) {
         List<ScoredDroneCandidateVm> candidates = scoreCandidateDrones(missionId);
         return candidates.stream()
@@ -94,8 +91,14 @@ public class FleetScoringServiceImpl implements FleetScoringService {
     }
 
     @Override
-    @Transactional(readOnly = true)
     public List<ScoredDroneCandidateVm> scoreCandidateDronesForLeg(MissionLegUtils.PlannedLegSpec leg) {
+        return scoreCandidateDronesForLeg(leg, null);
+    }
+
+    @Override
+    public List<ScoredDroneCandidateVm> scoreCandidateDronesForLeg(
+            MissionLegUtils.PlannedLegSpec leg,
+            List<String> requiredCapabilities) {
         if (leg == null || leg.departureHubId() == null) {
             return List.of();
         }
@@ -111,14 +114,13 @@ public class FleetScoringServiceImpl implements FleetScoringService {
             MissionLegUtils.BatteryCycleSegment singleSegment = new MissionLegUtils.BatteryCycleSegment(
                     0, leg.legIndex(), leg.legIndex(), true, legEnergyWh, List.of(leg.legIndex()));
             candidates.add(evaluateAndScoreDroneForSegments(
-                    drone, leg.departureHubId(), leg.payloadWeightKg(), List.of(singleSegment), null));
+                    drone, leg.departureHubId(), leg.payloadWeightKg(), List.of(singleSegment), requiredCapabilities));
         }
         candidates.sort(Comparator.comparing(ScoredDroneCandidateVm::finalScore).reversed());
         return candidates;
     }
 
     @Override
-    @Transactional(readOnly = true)
     public ScoredDroneCandidateVm getBestCandidateForLeg(MissionLegUtils.PlannedLegSpec leg) {
         return scoreCandidateDronesForLeg(leg).stream()
                 .filter(ScoredDroneCandidateVm::eligible)

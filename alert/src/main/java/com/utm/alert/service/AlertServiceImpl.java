@@ -160,10 +160,7 @@ public class AlertServiceImpl implements AlertService {
                 predicates.add(cb.equal(root.get("severity"), sevEnum));
             }
             if (status != null && !status.isBlank()) {
-                AlertStatus statusEnum = AlertStatus.fromValue(status);
-                if (statusEnum != null) {
-                    predicates.add(cb.equal(root.get("status"), statusEnum));
-                }
+                predicates.add(cb.equal(root.get("status"), AlertStatus.fromValue(status)));
             } else {
                 if (resolved != null) {
                     predicates.add(resolved
@@ -307,9 +304,9 @@ public class AlertServiceImpl implements AlertService {
             }
             String existingNotes = alert.getResolutionNotes() != null ? alert.getResolutionNotes() + "\n" : "";
             alert.setResolutionNotes(existingNotes + "[Auto-Resolved]: " + notes);
-            Alert saved = alertRepository.save(alert);
-            broadcastAlert(alertMapper.toVm(saved));
         }
+        List<Alert> savedAlerts = alertRepository.saveAll(openAlerts);
+        broadcastAlerts(alertMapper.toVmList(savedAlerts));
         return openAlerts.size();
     }
 
@@ -318,20 +315,34 @@ public class AlertServiceImpl implements AlertService {
     }
 
     private void broadcastAlert(AlertVm vm) {
+        if (vm != null) {
+            broadcastAlerts(List.of(vm));
+        }
+    }
+
+    private void broadcastAlerts(List<AlertVm> vms) {
+        if (vms == null || vms.isEmpty()) {
+            return;
+        }
         Runnable sendTask = () -> {
-            try {
-                messagingTemplate.convertAndSend("/topic/alerts/live", vm);
-                if (vm.severity() == AlertSeverity.CRITICAL) {
-                    messagingTemplate.convertAndSend("/topic/alerts/critical", vm);
+            for (AlertVm vm : vms) {
+                if (vm == null) {
+                    continue;
                 }
-                if (vm.droneId() != null && !vm.droneId().isBlank()) {
-                    messagingTemplate.convertAndSend("/topic/alerts/drone/" + vm.droneId(), vm);
+                try {
+                    messagingTemplate.convertAndSend("/topic/alerts/live", vm);
+                    if (vm.severity() == AlertSeverity.CRITICAL) {
+                        messagingTemplate.convertAndSend("/topic/alerts/critical", vm);
+                    }
+                    if (vm.droneId() != null && !vm.droneId().isBlank()) {
+                        messagingTemplate.convertAndSend("/topic/alerts/drone/" + vm.droneId(), vm);
+                    }
+                    if (vm.flightId() != null && !vm.flightId().isBlank()) {
+                        messagingTemplate.convertAndSend("/topic/alerts/flight/" + vm.flightId(), vm);
+                    }
+                } catch (Exception ex) {
+                    log.error("Failed to broadcast alert via WebSocket: {}", ex.getMessage());
                 }
-                if (vm.flightId() != null && !vm.flightId().isBlank()) {
-                    messagingTemplate.convertAndSend("/topic/alerts/flight/" + vm.flightId(), vm);
-                }
-            } catch (Exception ex) {
-                log.error("Failed to broadcast alert via WebSocket: {}", ex.getMessage());
             }
         };
         if (TransactionSynchronizationManager.isSynchronizationActive()) {

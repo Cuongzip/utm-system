@@ -1,7 +1,10 @@
 package com.utm.conflict.viewmodel.client;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+
 import java.util.Map;
 
+@JsonIgnoreProperties(ignoreUnknown = true)
 public record EmergencyReportPostVm(
         String droneId,
         String flightId,

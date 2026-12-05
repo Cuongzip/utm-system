@@ -1,7 +1,7 @@
 package com.utm.weatherais.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.utm.commonlibrary.config.CommonJacksonConfig;
 import com.utm.weatherais.viewmodel.notam.NotamFeedVm;
 import com.utm.weatherais.viewmodel.notam.NotamFeedVm.NotamItemVm;
 import org.springframework.beans.factory.annotation.Value;
@@ -17,6 +17,9 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @Service
 public class NotamServiceImpl implements NotamService {
@@ -25,7 +28,8 @@ public class NotamServiceImpl implements NotamService {
     private static final double FL_TO_M = 30.48;
     private static final double FT_TO_M = 0.3048;
     private static final long PERM_EPOCH = 2147483647L;
-    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+    private static final Pattern FT_PATTERN = Pattern.compile("(\\d+)\\s*FT");
+    private static final Pattern FL_PATTERN = Pattern.compile("FL\\s*(\\d+)");
 
     private static final Map<String, String> Q_SUBJECTS = Map.ofEntries(
             Map.entry("RA", "Restricted area"),
@@ -64,6 +68,7 @@ public class NotamServiceImpl implements NotamService {
     private final String clientSecret;
     private final List<String> defaultIcaos;
     private final SingleFlightTtlCache<List<NotamItemVm>> notamCache = new SingleFlightTtlCache<>(300_000L);
+    private final ReentrantLock tokenLock = new ReentrantLock();
 
     private volatile String cachedAccessToken;
     private volatile Instant tokenExpiresAt = Instant.EPOCH;
@@ -111,7 +116,7 @@ public class NotamServiceImpl implements NotamService {
         String body = httpExecutor.getString(url, Map.of("Authorization", "Bearer " + token), 8000)
                 .orElseThrow(() -> new IllegalStateException("Autorouter NOTAM fetch failed"));
         try {
-            JsonNode root = OBJECT_MAPPER.readTree(body);
+            JsonNode root = CommonJacksonConfig.SHARED_MAPPER.readTree(body);
             JsonNode rows = root.has("rows") ? root.get("rows") : root;
             if (!rows.isArray()) {
                 return List.of();
@@ -192,23 +197,35 @@ public class NotamServiceImpl implements NotamService {
         }
     }
 
-    private synchronized String obtainAccessToken() {
+    private String obtainAccessToken() {
         if (cachedAccessToken != null && Instant.now().isBefore(tokenExpiresAt)) {
             return cachedAccessToken;
         }
-        String form = "grant_type=client_credentials"
-                + "&client_id=" + URLEncoder.encode(clientId, StandardCharsets.UTF_8)
-                + "&client_secret=" + URLEncoder.encode(clientSecret, StandardCharsets.UTF_8);
-        String body = httpExecutor.postFormUrlEncoded(baseUrl + "/v1.0/oauth2/token", form, 6000)
-                .orElseThrow(() -> new IllegalStateException("Failed to obtain autorouter OAuth2 token"));
+        tokenLock.lock();
         try {
-            JsonNode json = OBJECT_MAPPER.readTree(body);
-            cachedAccessToken = json.path("access_token").asText();
-            long expiresIn = json.path("expires_in").asLong(3600L);
-            tokenExpiresAt = Instant.now().plusSeconds(Math.max(60L, expiresIn - 60L));
-            return cachedAccessToken;
-        } catch (Exception ex) {
-            throw new IllegalStateException("Invalid autorouter token payload", ex);
+            if (cachedAccessToken != null && Instant.now().isBefore(tokenExpiresAt)) {
+                return cachedAccessToken;
+            }
+            String form = "grant_type=client_credentials"
+                    + "&client_id=" + URLEncoder.encode(clientId, StandardCharsets.UTF_8)
+                    + "&client_secret=" + URLEncoder.encode(clientSecret, StandardCharsets.UTF_8);
+            String body = httpExecutor.postFormUrlEncoded(baseUrl + "/v1.0/oauth2/token", form, 6000)
+                    .orElseThrow(() -> new IllegalStateException("Failed to obtain autorouter OAuth2 token"));
+            try {
+                JsonNode json = CommonJacksonConfig.SHARED_MAPPER.readTree(body);
+                String token = json.path("access_token").asText("").trim();
+                if (token.isEmpty()) {
+                    throw new IllegalStateException("Missing access_token in autorouter token payload");
+                }
+                cachedAccessToken = token;
+                long expiresIn = json.path("expires_in").asLong(3600L);
+                tokenExpiresAt = Instant.now().plusSeconds(Math.max(60L, expiresIn - 60L));
+                return cachedAccessToken;
+            } catch (Exception ex) {
+                throw new IllegalStateException("Invalid autorouter token payload", ex);
+            }
+        } finally {
+            tokenLock.unlock();
         }
     }
 
@@ -250,11 +267,11 @@ public class NotamServiceImpl implements NotamService {
             if (upper.contains("UNL")) {
                 return Math.round(999.0 * FL_TO_M * 10.0) / 10.0;
             }
-            java.util.regex.Matcher ftMatcher = java.util.regex.Pattern.compile("(\\d+)\\s*FT").matcher(upper);
+            Matcher ftMatcher = FT_PATTERN.matcher(upper);
             if (ftMatcher.find()) {
                 return Math.round(Double.parseDouble(ftMatcher.group(1)) * FT_TO_M * 10.0) / 10.0;
             }
-            java.util.regex.Matcher flMatcher = java.util.regex.Pattern.compile("FL\\s*(\\d+)").matcher(upper);
+            Matcher flMatcher = FL_PATTERN.matcher(upper);
             if (flMatcher.find()) {
                 return Math.round(Double.parseDouble(flMatcher.group(1)) * FL_TO_M * 10.0) / 10.0;
             }

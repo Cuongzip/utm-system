@@ -1,7 +1,10 @@
 package com.utm.mission.viewmodel.client;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+
 import java.util.Map;
 
+@JsonIgnoreProperties(ignoreUnknown = true)
 public record FlightWaypointPayloadVm(
         Integer sequence,
         String name,

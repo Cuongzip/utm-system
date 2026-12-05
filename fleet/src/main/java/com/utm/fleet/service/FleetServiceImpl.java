@@ -22,47 +22,51 @@ import com.utm.fleet.repository.RebalancingTaskRepository;
 import com.utm.fleet.service.ScoringEngineService.MissionRequirements;
 import com.utm.fleet.service.ScoringEngineService.ScoredDrone;
 import com.utm.fleet.service.client.FleetInteropClientService;
-import com.utm.fleet.viewmodel.FleetDtos.AlternativeDroneVm;
-import com.utm.fleet.viewmodel.FleetDtos.ApproveRebalancingPostVm;
-import com.utm.fleet.viewmodel.FleetDtos.AssignDronePostVm;
-import com.utm.fleet.viewmodel.FleetDtos.AssignmentResultVm;
-import com.utm.fleet.viewmodel.FleetDtos.CancelRebalancingPostVm;
-import com.utm.fleet.viewmodel.FleetDtos.CreateRebalancingPostVm;
-import com.utm.fleet.viewmodel.FleetDtos.DroneAvailabilityVm;
-import com.utm.fleet.viewmodel.FleetDtos.DroneClientVm;
-import com.utm.fleet.viewmodel.FleetDtos.FleetAssignmentVm;
-import com.utm.fleet.viewmodel.FleetDtos.FleetConfigPostVm;
-import com.utm.fleet.viewmodel.FleetDtos.FleetConfigPutVm;
-import com.utm.fleet.viewmodel.FleetDtos.FleetConfigurationVm;
-import com.utm.fleet.viewmodel.FleetDtos.FleetOverviewVm;
-import com.utm.fleet.viewmodel.FleetDtos.FleetThresholdsVm;
-import com.utm.fleet.viewmodel.FleetDtos.HubClientVm;
-import com.utm.fleet.viewmodel.FleetDtos.HubFleetStatusVm;
-import com.utm.fleet.viewmodel.FleetDtos.MissionClientVm;
-import com.utm.fleet.viewmodel.FleetDtos.RebalancingRecommendationVm;
-import com.utm.fleet.viewmodel.FleetDtos.RebalancingRuleVm;
-import com.utm.fleet.viewmodel.FleetDtos.RebalancingTaskVm;
-import com.utm.fleet.viewmodel.FleetDtos.RejectAssignmentPostVm;
-import com.utm.fleet.viewmodel.FleetDtos.ScoringWeightsVm;
-import lombok.RequiredArgsConstructor;
+import com.utm.fleet.viewmodel.assignment.AlternativeDroneVm;
+import com.utm.fleet.viewmodel.assignment.AssignDronePostVm;
+import com.utm.fleet.viewmodel.assignment.AssignmentResultVm;
+import com.utm.fleet.viewmodel.assignment.FleetAssignmentVm;
+import com.utm.fleet.viewmodel.assignment.RejectAssignmentPostVm;
+import com.utm.fleet.viewmodel.client.DroneClientVm;
+import com.utm.fleet.viewmodel.client.HubClientVm;
+import com.utm.fleet.viewmodel.client.MissionClientVm;
+import com.utm.fleet.viewmodel.config.FleetConfigPostVm;
+import com.utm.fleet.viewmodel.config.FleetConfigPutVm;
+import com.utm.fleet.viewmodel.config.FleetConfigurationVm;
+import com.utm.fleet.viewmodel.config.FleetThresholdsVm;
+import com.utm.fleet.viewmodel.config.ScoringWeightsVm;
+import com.utm.fleet.viewmodel.overview.DroneAvailabilityVm;
+import com.utm.fleet.viewmodel.overview.FleetOverviewVm;
+import com.utm.fleet.viewmodel.overview.HubFleetStatusVm;
+import com.utm.fleet.viewmodel.rebalancing.ApproveRebalancingPostVm;
+import com.utm.fleet.viewmodel.rebalancing.CancelRebalancingPostVm;
+import com.utm.fleet.viewmodel.rebalancing.CreateRebalancingPostVm;
+import com.utm.fleet.viewmodel.rebalancing.RebalancingRecommendationVm;
+import com.utm.fleet.viewmodel.rebalancing.RebalancingRuleVm;
+import com.utm.fleet.viewmodel.rebalancing.RebalancingTaskVm;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalTime;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 @Service
-@RequiredArgsConstructor
 @Slf4j
 public class FleetServiceImpl implements FleetService {
 
@@ -72,6 +76,35 @@ public class FleetServiceImpl implements FleetService {
     private final ScoringEngineService scoringEngine;
     private final FleetInteropClientService interopClient;
     private final FleetMapper fleetMapper;
+    private final TransactionTemplate transactionTemplate;
+
+    public FleetServiceImpl(
+            FleetConfigurationRepository configRepository,
+            FleetAssignmentRepository assignmentRepository,
+            RebalancingTaskRepository rebalancingRepository,
+            ScoringEngineService scoringEngine,
+            FleetInteropClientService interopClient,
+            FleetMapper fleetMapper) {
+        this(configRepository, assignmentRepository, rebalancingRepository, scoringEngine, interopClient, fleetMapper, null);
+    }
+
+    @Autowired
+    public FleetServiceImpl(
+            FleetConfigurationRepository configRepository,
+            FleetAssignmentRepository assignmentRepository,
+            RebalancingTaskRepository rebalancingRepository,
+            ScoringEngineService scoringEngine,
+            FleetInteropClientService interopClient,
+            FleetMapper fleetMapper,
+            @Autowired(required = false) TransactionTemplate transactionTemplate) {
+        this.configRepository = configRepository;
+        this.assignmentRepository = assignmentRepository;
+        this.rebalancingRepository = rebalancingRepository;
+        this.scoringEngine = scoringEngine;
+        this.interopClient = interopClient;
+        this.fleetMapper = fleetMapper;
+        this.transactionTemplate = transactionTemplate;
+    }
 
     @Override
     public FleetOverviewVm getFleetOverview() {
@@ -151,7 +184,6 @@ public class FleetServiceImpl implements FleetService {
     }
 
     @Override
-    @Transactional
     public AssignmentResultVm assignDrone(AssignDronePostVm postVm) {
         if (postVm == null || postVm.missionId() == null || postVm.missionId().isBlank()) {
             throw new BadRequestException(MessageCode.MISSION_NOT_FOUND, "Mission ID is required");
@@ -171,8 +203,10 @@ public class FleetServiceImpl implements FleetService {
                     vi ? "Không tìm thấy Hub khởi hành" : "Departure hub not found");
         }
 
-        FleetConfiguration config = ensureActiveConfig();
-        ScoringWeightsVm weights = config.getWeights() != null ? config.getWeights() : ScoringWeightsVm.balancedDefault();
+        ScoringWeightsVm weights = executeInTransaction(() -> {
+            FleetConfiguration config = ensureActiveConfig();
+            return config.getWeights() != null ? config.getWeights() : ScoringWeightsVm.balancedDefault();
+        });
 
         List<DroneAvailabilityVm> availabilities = getAvailableDrones(null);
         List<DroneClientVm> candidatePool = availabilities.stream()
@@ -247,34 +281,33 @@ public class FleetServiceImpl implements FleetService {
                 eligible.stream().filter(sd -> !sd.drone().id().equals(selected.drone().id())).toList(),
                 4);
 
-        FleetAssignment assignment = new FleetAssignment();
-        assignment.setMissionId(mission.id());
-        assignment.setDroneId(selected.drone().id());
-        assignment.setScores(selected.scores());
-        assignment.setWeights(weights);
-        assignment.setFinalScore(selected.finalScore());
-        assignment.setStatus(AssignmentStatus.PENDING);
-        assignment.setAssignedBy(manualOverride ? AssignedByType.OPERATOR : AssignedByType.SYSTEM);
-        assignment.setOperatorId(manualOverride ? resolveActorId(null) : null);
-        assignment.setAlternativeDrones(alternatives);
-        assignment.setAssignedAt(ZonedDateTime.now());
+        FleetAssignment assignment = fleetMapper.toAssignmentEntity(
+                mission.id(),
+                selected.drone().id(),
+                selected.scores(),
+                weights,
+                selected.finalScore(),
+                manualOverride ? AssignedByType.OPERATOR : AssignedByType.SYSTEM,
+                manualOverride ? resolveActorId(null) : null,
+                alternatives);
 
-        FleetAssignment saved = assignmentRepository.save(assignment);
+        FleetAssignment saved = executeInTransaction(() -> assignmentRepository.save(assignment));
         return new AssignmentResultVm(true, fleetMapper.toAssignmentVm(saved), selected.drone(), alternatives, null);
     }
 
     @Override
-    @Transactional
     public FleetAssignmentVm acceptAssignment(String id) {
-        FleetAssignment assignment = assignmentRepository.findById(id)
-                .orElseThrow(() -> new NotFoundException(MessageCode.FLEET_ASSIGNMENT_NOT_FOUND, "id", id));
-        if (assignment.getStatus() != AssignmentStatus.PENDING) {
-            throw new BadRequestException(MessageCode.FLEET_ASSIGNMENT_INVALID_STATE,
-                    "Only pending assignments can be accepted");
-        }
-        assignment.setStatus(AssignmentStatus.ACCEPTED);
-        assignment.setOperatorId(resolveActorId(assignment.getOperatorId()));
-        FleetAssignment saved = assignmentRepository.save(assignment);
+        FleetAssignment saved = executeInTransaction(() -> {
+            FleetAssignment assignment = assignmentRepository.findById(id)
+                    .orElseThrow(() -> new NotFoundException(MessageCode.FLEET_ASSIGNMENT_NOT_FOUND, "id", id));
+            if (assignment.getStatus() != AssignmentStatus.PENDING) {
+                throw new BadRequestException(MessageCode.FLEET_ASSIGNMENT_INVALID_STATE,
+                        "Only pending assignments can be accepted");
+            }
+            assignment.setStatus(AssignmentStatus.ACCEPTED);
+            assignment.setOperatorId(resolveActorId(assignment.getOperatorId()));
+            return assignmentRepository.save(assignment);
+        });
 
         if (saved.getDroneId() != null) {
             interopClient.updateDroneStatus(saved.getDroneId(), "standby");
@@ -284,22 +317,25 @@ public class FleetServiceImpl implements FleetService {
     }
 
     @Override
-    @Transactional
     public FleetAssignmentVm rejectAssignment(String id, RejectAssignmentPostVm postVm) {
-        FleetAssignment assignment = assignmentRepository.findById(id)
-                .orElseThrow(() -> new NotFoundException(MessageCode.FLEET_ASSIGNMENT_NOT_FOUND, "id", id));
-        if (assignment.getStatus() != AssignmentStatus.PENDING) {
-            throw new BadRequestException(MessageCode.FLEET_ASSIGNMENT_INVALID_STATE,
-                    "Only pending assignments can be rejected");
-        }
-        assignment.setStatus(AssignmentStatus.REJECTED);
-        assignment.setRejectionReason(postVm != null && postVm.reason() != null ? postVm.reason().trim() : "Rejected by operator");
-        assignment.setOperatorId(resolveActorId(assignment.getOperatorId()));
-        FleetAssignment saved = assignmentRepository.save(assignment);
+        FleetAssignment saved = executeInTransaction(() -> {
+            FleetAssignment assignment = assignmentRepository.findById(id)
+                    .orElseThrow(() -> new NotFoundException(MessageCode.FLEET_ASSIGNMENT_NOT_FOUND, "id", id));
+            if (assignment.getStatus() != AssignmentStatus.PENDING) {
+                throw new BadRequestException(MessageCode.FLEET_ASSIGNMENT_INVALID_STATE,
+                        "Only pending assignments can be rejected");
+            }
+            assignment.setStatus(AssignmentStatus.REJECTED);
+            assignment.setRejectionReason(postVm != null && postVm.reason() != null
+                    ? postVm.reason().trim()
+                    : "Rejected by operator");
+            assignment.setOperatorId(resolveActorId(assignment.getOperatorId()));
+            return assignmentRepository.save(assignment);
+        });
 
         if (postVm != null && postVm.alternativeDroneId() != null && !postVm.alternativeDroneId().isBlank()) {
             AssignmentResultVm reassigned = assignDrone(new AssignDronePostVm(
-                    assignment.getMissionId(),
+                    saved.getMissionId(),
                     postVm.alternativeDroneId().trim()));
             if (reassigned.success() && reassigned.assignment() != null) {
                 return reassigned.assignment();
@@ -315,12 +351,13 @@ public class FleetServiceImpl implements FleetService {
     }
 
     @Override
-    @Transactional
     public List<RebalancingRecommendationVm> analyzeRebalancingNeeds() {
-        FleetConfiguration config = ensureActiveConfig();
-        FleetThresholdsVm thresholds = config.getThresholds() != null
-                ? config.getThresholds()
-                : FleetThresholdsVm.balancedDefault();
+        FleetThresholdsVm thresholds = executeInTransaction(() -> {
+            FleetConfiguration config = ensureActiveConfig();
+            return config.getThresholds() != null
+                    ? config.getThresholds()
+                    : FleetThresholdsVm.balancedDefault();
+        });
 
         if (thresholds.quietHoursOnly() && !isWithinQuietHours(thresholds)) {
             return List.of();
@@ -329,6 +366,17 @@ public class FleetServiceImpl implements FleetService {
         long activeRepositions = rebalancingRepository.countByStatus(RebalancingStatus.IN_PROGRESS);
         if (activeRepositions >= thresholds.maxConcurrentRepositions()) {
             return List.of();
+        }
+
+        Set<String> reservedDroneIds = new HashSet<>();
+        List<RebalancingTask> pendingTasks = rebalancingRepository.findByStatusOrderByPriorityDescCreatedOnAsc(RebalancingStatus.PENDING);
+        if (pendingTasks != null) {
+            pendingTasks.stream().map(RebalancingTask::getDroneId).filter(Objects::nonNull).forEach(reservedDroneIds::add);
+        }
+        List<RebalancingTask> activeTasks = rebalancingRepository.findByStatusInOrderByPriorityDescCreatedOnAsc(
+                List.of(RebalancingStatus.APPROVED, RebalancingStatus.IN_PROGRESS));
+        if (activeTasks != null) {
+            activeTasks.stream().map(RebalancingTask::getDroneId).filter(Objects::nonNull).forEach(reservedDroneIds::add);
         }
 
         List<DroneClientVm> allDrones = interopClient.getAllDrones(null);
@@ -349,6 +397,7 @@ public class FleetServiceImpl implements FleetService {
 
         Map<String, Double> activeBatteries = interopClient.getActiveBatteryLevelsByDrone();
         Map<String, Optional<Double>> batteryLookupCache = new HashMap<>();
+        Map<String, Integer> donorRemainingAvailable = new HashMap<>();
         List<RebalancingRecommendationVm> recommendations = new ArrayList<>();
         for (HubFleetStatusVm needy : needyHubs) {
             for (HubFleetStatusVm donor : donorHubs) {
@@ -359,12 +408,16 @@ public class FleetServiceImpl implements FleetService {
                         .filter(d -> isAvailableStatus(d.status()))
                         .sorted(Comparator.comparingDouble(d -> d.totalFlightHours() != null ? d.totalFlightHours() : 0.0))
                         .toList();
-                if (donorAvailable.size() <= thresholds.minDonorReserve()) {
+                int remainingAtDonor = donorRemainingAvailable.computeIfAbsent(donor.hubId(), k -> donorAvailable.size());
+                if (remainingAtDonor <= thresholds.minDonorReserve()) {
                     continue;
                 }
 
                 DroneClientVm chosen = null;
                 for (DroneClientVm candidate : donorAvailable) {
+                    if (reservedDroneIds.contains(candidate.id())) {
+                        continue;
+                    }
                     Double batchBattery = activeBatteries != null ? activeBatteries.get(candidate.id()) : null;
                     Optional<Double> resolvedBattery = batchBattery != null
                             ? Optional.of(batchBattery)
@@ -379,6 +432,9 @@ public class FleetServiceImpl implements FleetService {
                 if (chosen == null) {
                     continue;
                 }
+
+                reservedDroneIds.add(chosen.id());
+                donorRemainingAvailable.put(donor.hubId(), remainingAtDonor - 1);
 
                 int priority = (needy.availableDrones() == 0 ? 100 : (needy.availableDrones() == 1 ? 50 : 25))
                         + (donor.availableDrones() > 5 ? 10 : 0);
@@ -427,40 +483,55 @@ public class FleetServiceImpl implements FleetService {
     }
 
     @Override
-    @Transactional
     public RebalancingTaskVm createRebalancingTask(CreateRebalancingPostVm postVm) {
+        if (postVm == null || postVm.sourceHubId() == null || postVm.sourceHubId().isBlank()
+                || postVm.targetHubId() == null || postVm.targetHubId().isBlank()
+                || postVm.droneId() == null || postVm.droneId().isBlank()) {
+            throw new BadRequestException(MessageCode.REBALANCING_INVALID_STATE,
+                    "Source hub, target hub, and drone ID are required");
+        }
+        if (postVm.sourceHubId().trim().equals(postVm.targetHubId().trim())) {
+            throw new BadRequestException(MessageCode.REBALANCING_INVALID_STATE,
+                    "Source and target hubs must be different");
+        }
+
         HubClientVm sourceHub = interopClient.getHubById(postVm.sourceHubId())
                 .orElseThrow(() -> new NotFoundException(MessageCode.DEPARTURE_HUB_NOT_FOUND, "id", postVm.sourceHubId()));
         HubClientVm targetHub = interopClient.getHubById(postVm.targetHubId())
                 .orElseThrow(() -> new NotFoundException(MessageCode.ARRIVAL_HUB_NOT_FOUND, "id", postVm.targetHubId()));
+        if (sourceHub.id().equals(targetHub.id())) {
+            throw new BadRequestException(MessageCode.REBALANCING_INVALID_STATE,
+                    "Source and target hubs must be different");
+        }
         DroneClientVm drone = interopClient.getDroneById(postVm.droneId())
                 .orElseThrow(() -> new NotFoundException(MessageCode.DRONE_NOT_FOUND, "id", postVm.droneId()));
 
-        FleetConfiguration config = ensureActiveConfig();
-        int minDrones = config.getThresholds() != null ? config.getThresholds().minDronesPerHub() : 2;
         int targetAvailable = (int) interopClient.getAllDrones(targetHub.id()).stream()
                 .filter(d -> isAvailableStatus(d.status()))
                 .count();
-
         boolean autoApprove = Boolean.TRUE.equals(postVm.autoApprove());
-        RebalancingTask task = new RebalancingTask();
-        task.setSourceHubId(sourceHub.id());
-        task.setTargetHubId(targetHub.id());
-        task.setDroneId(drone.id());
-        task.setTrigger(RebalancingTrigger.MANUAL);
-        task.setRule(new RebalancingRuleVm(
-                "manual",
-                "Manual rebalancing transfer from " + sourceHub.name() + " to " + targetHub.name(),
-                minDrones,
-                targetAvailable));
-        task.setPriority(50);
-        task.setStatus(autoApprove ? RebalancingStatus.APPROVED : RebalancingStatus.PENDING);
-        if (autoApprove) {
-            task.setApprovedAt(ZonedDateTime.now());
-            task.setApprovedBy(resolveActorId("system"));
-        }
 
-        return fleetMapper.toRebalancingVm(rebalancingRepository.save(task));
+        RebalancingTask saved = executeInTransaction(() -> {
+            FleetConfiguration config = ensureActiveConfig();
+            int minDrones = config.getThresholds() != null ? config.getThresholds().minDronesPerHub() : 2;
+            RebalancingRuleVm rule = new RebalancingRuleVm(
+                    "manual",
+                    "Manual rebalancing transfer from " + sourceHub.name() + " to " + targetHub.name(),
+                    minDrones,
+                    targetAvailable);
+            RebalancingTask task = fleetMapper.toRebalancingEntity(
+                    sourceHub.id(),
+                    targetHub.id(),
+                    drone.id(),
+                    RebalancingTrigger.MANUAL,
+                    rule,
+                    50,
+                    autoApprove ? RebalancingStatus.APPROVED : RebalancingStatus.PENDING,
+                    autoApprove ? ZonedDateTime.now() : null,
+                    autoApprove ? resolveActorId("system") : null);
+            return rebalancingRepository.save(task);
+        });
+        return fleetMapper.toRebalancingVm(saved);
     }
 
     @Override
@@ -479,31 +550,57 @@ public class FleetServiceImpl implements FleetService {
     }
 
     @Override
-    @Transactional
     public RebalancingTaskVm executeRebalancingTask(String id) {
-        RebalancingTask task = rebalancingRepository.findById(id)
-                .orElseThrow(() -> new NotFoundException(MessageCode.REBALANCING_TASK_NOT_FOUND, "id", id));
-        if (task.getStatus() != RebalancingStatus.APPROVED) {
-            throw new BadRequestException(MessageCode.REBALANCING_INVALID_STATE,
-                    "Only approved rebalancing tasks can be executed");
+        ZonedDateTime startedAt = ZonedDateTime.now();
+        RebalancingTask snapshot = executeInTransaction(() -> {
+            RebalancingTask task = rebalancingRepository.findById(id)
+                    .orElseThrow(() -> new NotFoundException(MessageCode.REBALANCING_TASK_NOT_FOUND, "id", id));
+            if (task.getStatus() != RebalancingStatus.APPROVED) {
+                throw new BadRequestException(MessageCode.REBALANCING_INVALID_STATE,
+                        "Only approved rebalancing tasks can be executed");
+            }
+            int updated = rebalancingRepository.transitionStatus(
+                    id, RebalancingStatus.APPROVED, RebalancingStatus.IN_PROGRESS, startedAt);
+            if (updated == 0) {
+                throw new BadRequestException(MessageCode.REBALANCING_INVALID_STATE,
+                        "Only approved rebalancing tasks can be executed");
+            }
+            return task;
+        });
+
+        Optional<String> missionId;
+        Optional<String> flightId;
+        try {
+            HubClientVm sourceHub = interopClient.getHubById(snapshot.getSourceHubId())
+                    .orElseThrow(() -> new NotFoundException(MessageCode.DEPARTURE_HUB_NOT_FOUND, "id", snapshot.getSourceHubId()));
+            HubClientVm targetHub = interopClient.getHubById(snapshot.getTargetHubId())
+                    .orElseThrow(() -> new NotFoundException(MessageCode.ARRIVAL_HUB_NOT_FOUND, "id", snapshot.getTargetHubId()));
+
+            missionId = interopClient.createRepositioningMission(snapshot.getDroneId(), sourceHub, targetHub);
+            flightId = interopClient.createRepositioningFlight(
+                    missionId.orElse(null), snapshot.getDroneId(), sourceHub, targetHub);
+            if (missionId.isEmpty() && flightId.isEmpty()) {
+                throw new BadRequestException(MessageCode.FLIGHT_CREATION_FAILED,
+                        "Failed to create repositioning mission or flight");
+            }
+        } catch (RuntimeException ex) {
+            executeInTransaction(() -> rebalancingRepository.transitionStatus(
+                    id, RebalancingStatus.IN_PROGRESS, RebalancingStatus.APPROVED, null));
+            throw ex;
         }
 
-        HubClientVm sourceHub = interopClient.getHubById(task.getSourceHubId())
-                .orElseThrow(() -> new NotFoundException(MessageCode.DEPARTURE_HUB_NOT_FOUND, "id", task.getSourceHubId()));
-        HubClientVm targetHub = interopClient.getHubById(task.getTargetHubId())
-                .orElseThrow(() -> new NotFoundException(MessageCode.ARRIVAL_HUB_NOT_FOUND, "id", task.getTargetHubId()));
+        RebalancingTask saved = executeInTransaction(() -> {
+            RebalancingTask task = rebalancingRepository.findById(id)
+                    .orElseThrow(() -> new NotFoundException(MessageCode.REBALANCING_TASK_NOT_FOUND, "id", id));
+            task.setRepositioningMissionId(missionId.orElse(null));
+            task.setRepositioningFlightId(flightId.orElse(null));
+            task.setStatus(RebalancingStatus.IN_PROGRESS);
+            task.setStartedAt(startedAt);
+            return rebalancingRepository.save(task);
+        });
 
-        Optional<String> missionId = interopClient.createRepositioningMission(task.getDroneId(), sourceHub, targetHub);
-        Optional<String> flightId = interopClient.createRepositioningFlight(
-                missionId.orElse(null), task.getDroneId(), sourceHub, targetHub);
-
-        task.setRepositioningMissionId(missionId.orElse(null));
-        task.setRepositioningFlightId(flightId.orElse(null));
-        task.setStatus(RebalancingStatus.IN_PROGRESS);
-        task.setStartedAt(ZonedDateTime.now());
-
-        interopClient.updateDroneStatus(task.getDroneId(), "standby");
-        return fleetMapper.toRebalancingVm(rebalancingRepository.save(task));
+        interopClient.updateDroneStatus(saved.getDroneId(), "standby");
+        return fleetMapper.toRebalancingVm(saved);
     }
 
     @Override
@@ -525,19 +622,24 @@ public class FleetServiceImpl implements FleetService {
     }
 
     @Override
-    @Transactional
     public RebalancingTaskVm completeRebalancingTask(String id) {
-        RebalancingTask task = rebalancingRepository.findById(id)
-                .orElseThrow(() -> new NotFoundException(MessageCode.REBALANCING_TASK_NOT_FOUND, "id", id));
-        if (task.getStatus() == RebalancingStatus.CANCELLED || task.getStatus() == RebalancingStatus.FAILED) {
-            throw new BadRequestException(MessageCode.REBALANCING_INVALID_STATE,
-                    "Cannot complete cancelled or failed rebalancing task");
-        }
-        task.setStatus(RebalancingStatus.COMPLETED);
-        task.setCompletedAt(ZonedDateTime.now());
-        interopClient.updateDroneHub(task.getDroneId(), task.getTargetHubId());
-        interopClient.updateDroneStatus(task.getDroneId(), "available");
-        return fleetMapper.toRebalancingVm(rebalancingRepository.save(task));
+        RebalancingTask saved = executeInTransaction(() -> {
+            RebalancingTask task = rebalancingRepository.findById(id)
+                    .orElseThrow(() -> new NotFoundException(MessageCode.REBALANCING_TASK_NOT_FOUND, "id", id));
+            if (task.getStatus() == RebalancingStatus.CANCELLED
+                    || task.getStatus() == RebalancingStatus.FAILED
+                    || task.getStatus() == RebalancingStatus.COMPLETED
+                    || task.getStatus() == RebalancingStatus.PENDING) {
+                throw new BadRequestException(MessageCode.REBALANCING_INVALID_STATE,
+                        "Cannot complete rebalancing task in " + task.getStatus() + " status");
+            }
+            task.setStatus(RebalancingStatus.COMPLETED);
+            task.setCompletedAt(ZonedDateTime.now());
+            return rebalancingRepository.save(task);
+        });
+        interopClient.updateDroneHub(saved.getDroneId(), saved.getTargetHubId());
+        interopClient.updateDroneStatus(saved.getDroneId(), "available");
+        return fleetMapper.toRebalancingVm(saved);
     }
 
     @Override
@@ -570,14 +672,11 @@ public class FleetServiceImpl implements FleetService {
         if (configRepository.existsByNameIgnoreCase(name)) {
             throw new DuplicatedException(MessageCode.FLEET_CONFIG_NAME_ALREADY_EXISTED, "name", name);
         }
+        if (postVm.weights() != null) {
+            validateWeights(postVm.weights());
+        }
 
-        FleetConfiguration config = new FleetConfiguration();
-        config.setName(name);
-        config.setDescription(postVm.description());
-        config.setWeights(postVm.weights() != null ? postVm.weights() : ScoringWeightsVm.balancedDefault());
-        config.setThresholds(postVm.thresholds() != null ? postVm.thresholds() : FleetThresholdsVm.balancedDefault());
-        config.setIsPreset(false);
-        config.setIsActive(false);
+        FleetConfiguration config = fleetMapper.toConfigEntity(postVm, name);
         return fleetMapper.toConfigVm(configRepository.save(config));
     }
 
@@ -589,21 +688,19 @@ public class FleetServiceImpl implements FleetService {
         if (Boolean.TRUE.equals(config.getIsPreset())) {
             throw new AccessDeniedException(MessageCode.FLEET_PRESET_IMMUTABLE);
         }
+        if (putVm != null && putVm.weights() != null) {
+            validateWeights(putVm.weights());
+        }
 
-        if (putVm.name() != null && !putVm.name().isBlank() && !putVm.name().trim().equalsIgnoreCase(config.getName())) {
+        if (putVm != null && putVm.name() != null && !putVm.name().isBlank()
+                && !putVm.name().trim().equalsIgnoreCase(config.getName())) {
             if (configRepository.existsByNameIgnoreCase(putVm.name().trim())) {
                 throw new DuplicatedException(MessageCode.FLEET_CONFIG_NAME_ALREADY_EXISTED, "name", putVm.name().trim());
             }
             config.setName(putVm.name().trim());
         }
-        if (putVm.description() != null) {
-            config.setDescription(putVm.description());
-        }
-        if (putVm.weights() != null) {
-            config.setWeights(putVm.weights());
-        }
-        if (putVm.thresholds() != null) {
-            config.setThresholds(putVm.thresholds());
+        if (putVm != null) {
+            fleetMapper.updateConfigEntity(putVm, config);
         }
         return fleetMapper.toConfigVm(configRepository.save(config));
     }
@@ -619,7 +716,6 @@ public class FleetServiceImpl implements FleetService {
     }
 
     @Override
-    @Transactional
     public void handleFlightLifecycleEvent(FlightLifecycleEvent event) {
         if (event == null || event.eventType() == null) {
             return;
@@ -632,7 +728,10 @@ public class FleetServiceImpl implements FleetService {
             }
             if (matching.isEmpty() && event.droneId() != null) {
                 matching = rebalancingRepository.findFirstByDroneIdAndStatusOrderByCreatedOnDesc(
-                        event.droneId(), RebalancingStatus.IN_PROGRESS);
+                                event.droneId(), RebalancingStatus.IN_PROGRESS)
+                        .filter(task -> task.getRepositioningFlightId() == null
+                                || task.getRepositioningFlightId().isBlank()
+                                || Objects.equals(task.getRepositioningFlightId(), event.flightId()));
             }
             matching.ifPresent(task -> {
                 log.info("Auto-completing rebalancing task {} upon flight {} completion", task.getId(), event.flightId());
@@ -641,14 +740,40 @@ public class FleetServiceImpl implements FleetService {
         } else if (FlightLifecycleEvent.FLIGHT_CANCELLED.equals(event.eventType())
                 || FlightLifecycleEvent.FLIGHT_EMERGENCY_LANDING.equals(event.eventType())) {
             if (event.flightId() != null) {
-                rebalancingRepository.findFirstByRepositioningFlightIdAndStatus(
-                        event.flightId(), RebalancingStatus.IN_PROGRESS).ifPresent(task -> {
-                    task.setStatus(RebalancingStatus.FAILED);
-                    task.setFailureReason("Repositioning flight terminated with event: " + event.eventType());
-                    rebalancingRepository.save(task);
+                Optional<RebalancingTask> failed = executeInTransaction(() -> {
+                    Optional<RebalancingTask> opt = rebalancingRepository.findFirstByRepositioningFlightIdAndStatus(
+                            event.flightId(), RebalancingStatus.IN_PROGRESS);
+                    opt.ifPresent(task -> {
+                        task.setStatus(RebalancingStatus.FAILED);
+                        task.setFailureReason("Repositioning flight terminated with event: " + event.eventType());
+                        rebalancingRepository.save(task);
+                    });
+                    return opt;
                 });
+                failed.ifPresent(task -> interopClient.updateDroneStatus(task.getDroneId(), "available"));
             }
         }
+    }
+
+    private void validateWeights(ScoringWeightsVm w) {
+        double[] values = { w.proximity(), w.battery(), w.capability(), w.utilization(), w.maintenance() };
+        double sum = 0.0;
+        for (double v : values) {
+            if (!Double.isFinite(v) || v < 0.0) {
+                throw new BadRequestException("Scoring weights must be finite and non-negative");
+            }
+            sum += v;
+        }
+        if (Math.abs(sum - 1.0) > 0.01) {
+            throw new BadRequestException("Scoring weights must sum to 1.0");
+        }
+    }
+
+    private <T> T executeInTransaction(Supplier<T> work) {
+        if (transactionTemplate != null) {
+            return transactionTemplate.execute(status -> work.get());
+        }
+        return work.get();
     }
 
     private FleetConfiguration ensureActiveConfig() {

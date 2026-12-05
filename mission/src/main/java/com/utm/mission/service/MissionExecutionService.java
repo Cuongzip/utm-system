@@ -20,6 +20,8 @@ public interface MissionExecutionService {
 
     MissionExecutionResultVm executeMission(String missionId, MissionExecutePostVm postVm);
 
+    MissionExecutionResultVm executeScheduledMission(String missionId, String droneId, String pilotId);
+
     MissionExecutionVm getExecutionById(String id);
 
     List<MissionExecutionVm> getExecutionsByMissionId(String missionId);

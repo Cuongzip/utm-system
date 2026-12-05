@@ -68,7 +68,6 @@ public class BlackboxServiceImpl implements BlackboxService {
     }
 
     @Override
-    @Transactional(readOnly = true)
     public List<BlackboxEntryVm> getIncidentBlackbox(String incidentId, ZonedDateTime from, ZonedDateTime to) {
         List<BlackboxEntry> list;
         if (from != null && to != null) {

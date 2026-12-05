@@ -97,7 +97,7 @@ public class AlertsController {
     })
     public ResponseEntity<AlertVm> acknowledgeAlert(
             @Parameter(description = "Alert UUID", required = true) @PathVariable String id,
-            @RequestBody(required = false) AlertAcknowledgePostVm acknowledgeVm
+            @Valid @RequestBody(required = false) AlertAcknowledgePostVm acknowledgeVm
     ) {
         return ResponseEntity.ok(alertService.acknowledgeAlert(id, acknowledgeVm));
     }
@@ -112,7 +112,7 @@ public class AlertsController {
     })
     public ResponseEntity<AlertVm> resolveAlert(
             @Parameter(description = "Alert UUID", required = true) @PathVariable String id,
-            @RequestBody(required = false) AlertResolvePostVm resolveVm
+            @Valid @RequestBody(required = false) AlertResolvePostVm resolveVm
     ) {
         return ResponseEntity.ok(alertService.resolveAlert(id, resolveVm));
     }
@@ -122,7 +122,7 @@ public class AlertsController {
     @Operation(summary = "Auto-resolve open alerts linked to a conflict")
     public ResponseEntity<java.util.Map<String, Object>> resolveByConflict(
             @PathVariable String conflictId,
-            @RequestBody(required = false) AlertResolvePostVm resolveVm
+            @Valid @RequestBody(required = false) AlertResolvePostVm resolveVm
     ) {
         String notes = resolveVm != null ? resolveVm.resolutionNotes() : null;
         int resolvedCount = alertService.resolveByConflictId(conflictId, notes);
@@ -134,7 +134,7 @@ public class AlertsController {
     @Operation(summary = "Auto-resolve open alerts linked to an emergency incident")
     public ResponseEntity<java.util.Map<String, Object>> resolveByIncident(
             @PathVariable String incidentId,
-            @RequestBody(required = false) AlertResolvePostVm resolveVm
+            @Valid @RequestBody(required = false) AlertResolvePostVm resolveVm
     ) {
         String notes = resolveVm != null ? resolveVm.resolutionNotes() : null;
         int resolvedCount = alertService.resolveByIncidentId(incidentId, notes);

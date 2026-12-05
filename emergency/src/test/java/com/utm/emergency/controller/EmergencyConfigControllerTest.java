@@ -3,6 +3,7 @@ package com.utm.emergency.controller;
 import com.utm.emergency.model.enumeration.OperationMode;
 import com.utm.emergency.service.EmergencyConfigService;
 import com.utm.emergency.viewmodel.config.EmergencySystemConfigVm;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -11,10 +12,11 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.Map;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
+@DisplayName("Unit Tests: EmergencyConfigController")
 class EmergencyConfigControllerTest {
 
     @Mock
@@ -24,11 +26,12 @@ class EmergencyConfigControllerTest {
     private EmergencyConfigController configController;
 
     @Test
-    void testGetConfig() {
+    @DisplayName("getConfig returns 200 with system emergency operation mode")
+    void getConfig_validRequest_returnsSystemConfig() {
         when(configService.getSystemConfig())
                 .thenReturn(new EmergencySystemConfigVm(OperationMode.SUPERVISED, Map.of()));
         var res = configController.getConfig();
-        assertEquals(200, res.getStatusCode().value());
-        assertEquals(OperationMode.SUPERVISED, res.getBody().mode());
+        assertThat(res.getStatusCode().value()).isEqualTo(200);
+        assertThat(res.getBody().mode()).isEqualTo(OperationMode.SUPERVISED);
     }
 }

@@ -6,8 +6,10 @@ import com.utm.conflict.model.enumeration.ConflictType;
 import com.utm.conflict.viewmodel.conflict.ConflictScanResultVm;
 import com.utm.conflict.viewmodel.client.FlightBriefVm;
 import org.mapstruct.BeanMapping;
+import org.mapstruct.Builder;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
+import org.mapstruct.MappingConstants;
 import org.mapstruct.MappingTarget;
 import org.mapstruct.NullValuePropertyMappingStrategy;
 import org.mapstruct.ReportingPolicy;
@@ -15,9 +17,9 @@ import org.mapstruct.ReportingPolicy;
 import java.time.ZonedDateTime;
 
 @Mapper(
-        componentModel = "spring",
+        componentModel = MappingConstants.ComponentModel.SPRING,
         unmappedTargetPolicy = ReportingPolicy.IGNORE,
-        builder = @org.mapstruct.Builder(disableBuilder = true)
+        builder = @Builder(disableBuilder = true)
 )
 public interface ConflictDetectionMapper {
 

@@ -766,9 +766,9 @@ class AirspaceServiceImplTest {
                     "endTime", "18:00",
                     "timezone", "Asia/Ho_Chi_Minh"));
 
-            ZonedDateTime monMidday = ZonedDateTime.parse("2026-11-23T05:00:00Z"); // Monday 12:00 ICT
-            ZonedDateTime monNight = ZonedDateTime.parse("2026-11-23T14:00:00Z");  // Monday 21:00 ICT
-            ZonedDateTime tueMidday = ZonedDateTime.parse("2026-11-24T05:00:00Z"); // Tuesday 12:00 ICT
+            ZonedDateTime monMidday = ZonedDateTime.parse("2026-11-23T05:00:00Z");
+            ZonedDateTime monNight = ZonedDateTime.parse("2026-11-23T14:00:00Z");
+            ZonedDateTime tueMidday = ZonedDateTime.parse("2026-11-24T05:00:00Z");
 
             assertThat(airspaceService.isZoneEffective(testZone, monMidday)).isTrue();
             assertThat(airspaceService.isZoneEffective(testZone, monNight)).isFalse();
@@ -906,6 +906,8 @@ class AirspaceServiceImplTest {
 
             assertThat(result.safe()).isTrue();
             assertThat(result.violations()).isEmpty();
+            verify(spatialCalculationService, never()).doesSegmentIntersectPolygon(
+                    anyDouble(), anyDouble(), anyDouble(), anyDouble(), any());
         }
     }
 }

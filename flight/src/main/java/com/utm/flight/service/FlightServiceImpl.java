@@ -98,23 +98,7 @@ public class FlightServiceImpl implements FlightService {
     private final MissionClientService missionClientService;
     private final ConflictClientService conflictClientService;
     private final EnergyModelService energyModelService;
-    @Autowired(required = false)
-    private TransactionTemplate transactionTemplate;
-
-    public FlightServiceImpl(
-            FlightRepository flightRepository,
-            FlightMapper flightMapper,
-            DroneClientService droneClientService,
-            HubClientService hubClientService,
-            AirspaceClientService airspaceClientService,
-            TelemetryClientService telemetryClientService,
-            FeasibilityService feasibilityService,
-            FlightEventPublisher flightEventPublisher
-    ) {
-        this(flightRepository, flightMapper, droneClientService, hubClientService,
-                airspaceClientService, telemetryClientService, null, feasibilityService,
-                flightEventPublisher, null, null, null);
-    }
+    private final TransactionTemplate transactionTemplate;
 
     public FlightServiceImpl(
             FlightRepository flightRepository,
@@ -125,11 +109,15 @@ public class FlightServiceImpl implements FlightService {
             TelemetryClientService telemetryClientService,
             WeatherAisClientService weatherAisClientService,
             FeasibilityService feasibilityService,
-            FlightEventPublisher flightEventPublisher
+            FlightEventPublisher flightEventPublisher,
+            MissionClientService missionClientService,
+            ConflictClientService conflictClientService,
+            EnergyModelService energyModelService
     ) {
         this(flightRepository, flightMapper, droneClientService, hubClientService,
-                airspaceClientService, telemetryClientService, weatherAisClientService, feasibilityService,
-                flightEventPublisher, null, null, null);
+                airspaceClientService, telemetryClientService, weatherAisClientService,
+                feasibilityService, flightEventPublisher, missionClientService,
+                conflictClientService, energyModelService, null);
     }
 
     @Autowired
@@ -145,7 +133,8 @@ public class FlightServiceImpl implements FlightService {
             @Autowired(required = false) FlightEventPublisher flightEventPublisher,
             @Autowired(required = false) MissionClientService missionClientService,
             @Autowired(required = false) ConflictClientService conflictClientService,
-            @Autowired(required = false) EnergyModelService energyModelService
+            @Autowired(required = false) EnergyModelService energyModelService,
+            @Autowired(required = false) TransactionTemplate transactionTemplate
     ) {
         this.flightRepository = flightRepository;
         this.flightMapper = flightMapper;
@@ -159,6 +148,7 @@ public class FlightServiceImpl implements FlightService {
         this.missionClientService = missionClientService;
         this.conflictClientService = conflictClientService;
         this.energyModelService = energyModelService;
+        this.transactionTemplate = transactionTemplate;
     }
 
     @Override
@@ -264,7 +254,6 @@ public class FlightServiceImpl implements FlightService {
     }
 
     @Override
-    @Transactional
     public FlightVm createFlight(FlightPostVm flightPostVm) {
         validateScheduleWindow(flightPostVm.scheduledDeparture(), flightPostVm.scheduledArrival());
 
@@ -300,46 +289,34 @@ public class FlightServiceImpl implements FlightService {
 
         GeoJsonLineString plannedRoute = buildPlannedRoute(flightPostVm, depHub, arrHub);
 
-        Flight flight = flightMapper.toEntity(flightPostVm);
-        flight.setFlightNumber(flightNumber);
-        flight.setPlannedRoute(plannedRoute);
-        flight.setActualRoute(GeoJsonLineString.empty());
-        flight.setStatus(FlightStatus.SCHEDULED);
-        flight.setAuthorizationStatus(FlightAuthorizationStatus.PENDING);
-        flight.setConformanceStatus(ConformanceStatus.CONFORMANT);
-        if (flight.getPayloadWeightKg() == null) {
-            flight.setPayloadWeightKg(flightPostVm.payloadWeightKg() != null ? flightPostVm.payloadWeightKg() : 0.0);
-        }
-        if (flightPostVm.expectedInitialBatteryPct() != null) {
-            flight.setExpectedInitialBatteryPct(flightPostVm.expectedInitialBatteryPct());
-        }
-        if (flight.getMinimumTurnaroundMinutes() == null) {
-            flight.setMinimumTurnaroundMinutes(
-                    flightPostVm.minimumTurnaroundMinutes() != null ? Math.max(0, flightPostVm.minimumTurnaroundMinutes()) : 0);
-        }
-        if (flightPostVm.arrivalStopoverType() != null && !flightPostVm.arrivalStopoverType().isBlank()) {
-            flight.setArrivalStopoverType(flightPostVm.arrivalStopoverType().trim().toLowerCase());
-        } else if (flight.getArrivalStopoverType() == null) {
-            flight.setArrivalStopoverType("none");
-        }
+        java.util.function.Supplier<Flight> createAction = () -> {
+            Flight flight = flightMapper.toEntity(flightPostVm);
+            flight.setFlightNumber(flightNumber);
+            flight.setPlannedRoute(plannedRoute);
+            flight.setActualRoute(GeoJsonLineString.empty());
+            flight.setStatus(FlightStatus.SCHEDULED);
+            flight.setAuthorizationStatus(FlightAuthorizationStatus.PENDING);
+            flight.setConformanceStatus(ConformanceStatus.CONFORMANT);
+            if (flight.getPayloadWeightKg() == null) {
+                flight.setPayloadWeightKg(0.0);
+            }
+            if (flight.getMinimumTurnaroundMinutes() == null || flight.getMinimumTurnaroundMinutes() < 0) {
+                flight.setMinimumTurnaroundMinutes(
+                        flightPostVm.minimumTurnaroundMinutes() != null
+                                ? Math.max(0, flightPostVm.minimumTurnaroundMinutes())
+                                : 0);
+            }
+            if (flightPostVm.arrivalStopoverType() != null && !flightPostVm.arrivalStopoverType().isBlank()) {
+                flight.setArrivalStopoverType(flightPostVm.arrivalStopoverType().trim().toLowerCase());
+            } else if (flight.getArrivalStopoverType() == null) {
+                flight.setArrivalStopoverType("none");
+            }
+            return flightRepository.saveAndFlush(flight);
+        };
 
-        if (flightPostVm.executionId() != null && !flightPostVm.executionId().isBlank()) {
-            flight.setExecutionId(flightPostVm.executionId().trim());
-        }
-        if (flightPostVm.missionId() != null && !flightPostVm.missionId().isBlank()) {
-            flight.setMissionId(flightPostVm.missionId().trim());
-        }
-        if (flightPostVm.legIndex() != null) {
-            flight.setLegIndex(flightPostVm.legIndex());
-        }
-        if (flightPostVm.totalLegs() != null) {
-            flight.setTotalLegs(flightPostVm.totalLegs());
-        }
-        if (flightPostVm.dependsOnFlightId() != null && !flightPostVm.dependsOnFlightId().isBlank()) {
-            flight.setDependsOnFlightId(flightPostVm.dependsOnFlightId().trim());
-        }
-
-        Flight savedFlight = flightRepository.saveAndFlush(flight);
+        Flight savedFlight = transactionTemplate != null
+                ? transactionTemplate.execute(status -> createAction.get())
+                : createAction.get();
         runAutomaticPreFlightFeasibility(savedFlight, flightPostVm.waypoints());
         publishEvent(FlightLifecycleEvent.FLIGHT_CREATED, savedFlight, null, null, null);
 
@@ -349,7 +326,6 @@ public class FlightServiceImpl implements FlightService {
     }
 
     @Override
-    @Transactional
     public FlightVm updateFlight(String id, FlightPutVm flightPutVm) {
         Flight flight = flightRepository.findById(id)
                 .orElseThrow(() -> new NotFoundException(MessageCode.FLIGHT_NOT_FOUND, "id", id));
@@ -382,67 +358,83 @@ public class FlightServiceImpl implements FlightService {
             validateDroneScheduleAvailability(targetDroneId, targetDep, targetArr, flight.getId());
         }
 
-        if (flightPutVm.departureHubId() != null && !flightPutVm.departureHubId().isBlank()) {
-            String depHubId = flightPutVm.departureHubId().trim();
-            if (!hubClientService.checkHubExists(depHubId)) {
-                throw new NotFoundException(MessageCode.HUB_NOT_FOUND, "id", depHubId);
+        String targetDepHubId = (flightPutVm.departureHubId() != null && !flightPutVm.departureHubId().isBlank())
+                ? flightPutVm.departureHubId().trim()
+                : flight.getDepartureHubId();
+        String targetArrHubId = (flightPutVm.arrivalHubId() != null && !flightPutVm.arrivalHubId().isBlank())
+                ? flightPutVm.arrivalHubId().trim()
+                : flight.getArrivalHubId();
+
+        boolean hasNewDepHub = flightPutVm.departureHubId() != null && !flightPutVm.departureHubId().isBlank();
+        boolean hasNewArrHub = flightPutVm.arrivalHubId() != null && !flightPutVm.arrivalHubId().isBlank();
+        boolean needsHubResolution = hasNewDepHub
+                || hasNewArrHub
+                || (flightPutVm.plannedRoute() != null && flightPutVm.plannedRoute().coordinates() != null
+                        && !flightPutVm.plannedRoute().coordinates().isEmpty())
+                || (flightPutVm.waypoints() != null && flightPutVm.waypoints().size() >= 2);
+
+        HubBriefVm resolvedDepHub = null;
+        HubBriefVm resolvedArrHub = null;
+        if (needsHubResolution) {
+            if (hasNewDepHub) {
+                resolvedDepHub = hubClientService.getHubById(targetDepHubId)
+                        .orElseThrow(() -> new NotFoundException(MessageCode.HUB_NOT_FOUND, "id", targetDepHubId));
+            }
+            if (hasNewArrHub) {
+                resolvedArrHub = hubClientService.getHubById(targetArrHubId)
+                        .orElseThrow(() -> new NotFoundException(MessageCode.HUB_NOT_FOUND, "id", targetArrHubId));
+            }
+            if (!hasNewDepHub && targetDepHubId != null && !targetDepHubId.isBlank()) {
+                resolvedDepHub = hubClientService.getHubById(targetDepHubId).orElse(null);
+            }
+            if (!hasNewArrHub && targetArrHubId != null && !targetArrHubId.isBlank()) {
+                resolvedArrHub = hubClientService.getHubById(targetArrHubId).orElse(null);
             }
         }
 
-        if (flightPutVm.arrivalHubId() != null && !flightPutVm.arrivalHubId().isBlank()) {
-            String arrHubId = flightPutVm.arrivalHubId().trim();
-            if (!hubClientService.checkHubExists(arrHubId)) {
-                throw new NotFoundException(MessageCode.HUB_NOT_FOUND, "id", arrHubId);
+        final HubBriefVm depHub = resolvedDepHub;
+        final HubBriefVm arrHub = resolvedArrHub;
+
+        Flight updatedFlight = runFlightMutation(id, flight, target -> {
+            flightMapper.updateEntityFromPutVm(target, flightPutVm);
+
+            if (flightPutVm.plannedRoute() != null
+                    && flightPutVm.plannedRoute().coordinates() != null
+                    && !flightPutVm.plannedRoute().coordinates().isEmpty()) {
+                target.setPlannedRoute(ensureVerticalHubShafts(
+                        flightPutVm.plannedRoute(), depHub, arrHub, target.getCruisingAltitudeM()));
+            } else if (flightPutVm.plannedRoute() != null) {
+                target.setPlannedRoute(GeoJsonLineString.of(flightPutVm.plannedRoute().coordinates()));
+            } else if (flightPutVm.waypoints() != null && flightPutVm.waypoints().size() >= 2) {
+                List<List<Double>> anchored = anchorWaypointsWithHubs(
+                        flightPutVm.waypoints(), depHub, arrHub, target.getCruisingAltitudeM());
+                if (anchored.size() >= 2) {
+                    target.setPlannedRoute(GeoJsonLineString.of(anchored));
+                }
+            } else if (flightPutVm.departureHubId() != null || flightPutVm.arrivalHubId() != null) {
+                List<FlightWaypointVm> existingWps = target.getWaypoints() != null
+                        ? flightMapper.toWaypointVms(target.getWaypoints())
+                        : List.of();
+                List<List<Double>> anchored = anchorWaypointsWithHubs(
+                        existingWps != null ? existingWps : List.of(), depHub, arrHub, target.getCruisingAltitudeM());
+                if (anchored.size() >= 2) {
+                    target.setPlannedRoute(GeoJsonLineString.of(anchored));
+                }
             }
-        }
 
-        flightMapper.updateEntityFromPutVm(flight, flightPutVm);
-
-        if (flightPutVm.plannedRoute() != null
-                && flightPutVm.plannedRoute().coordinates() != null
-                && !flightPutVm.plannedRoute().coordinates().isEmpty()) {
-            HubBriefVm depHub = flight.getDepartureHubId() != null
-                    ? hubClientService.getHubById(flight.getDepartureHubId()).orElse(null)
-                    : null;
-            HubBriefVm arrHub = flight.getArrivalHubId() != null
-                    ? hubClientService.getHubById(flight.getArrivalHubId()).orElse(null)
-                    : null;
-            flight.setPlannedRoute(ensureVerticalHubShafts(
-                    flightPutVm.plannedRoute(), depHub, arrHub, flight.getCruisingAltitudeM()));
-        } else if (flightPutVm.plannedRoute() != null) {
-            flight.setPlannedRoute(GeoJsonLineString.of(flightPutVm.plannedRoute().coordinates()));
-        } else if (flightPutVm.waypoints() != null && flightPutVm.waypoints().size() >= 2) {
-            HubBriefVm depHub = hubClientService.getHubById(flight.getDepartureHubId()).orElse(null);
-            HubBriefVm arrHub = hubClientService.getHubById(flight.getArrivalHubId()).orElse(null);
-            List<List<Double>> anchored = anchorWaypointsWithHubs(
-                    flightPutVm.waypoints(), depHub, arrHub, flight.getCruisingAltitudeM());
-            if (anchored.size() >= 2) {
-                flight.setPlannedRoute(GeoJsonLineString.of(anchored));
+            if (flightPutVm.actualRoute() != null) {
+                target.setActualRoute(GeoJsonLineString.of(flightPutVm.actualRoute().coordinates()));
             }
-        } else if (flightPutVm.departureHubId() != null || flightPutVm.arrivalHubId() != null) {
-            HubBriefVm depHub = hubClientService.getHubById(flight.getDepartureHubId()).orElse(null);
-            HubBriefVm arrHub = hubClientService.getHubById(flight.getArrivalHubId()).orElse(null);
-            List<FlightWaypointVm> existingWps = flight.getWaypoints() != null
-                    ? flightMapper.toWaypointVms(flight.getWaypoints())
-                    : List.of();
-            List<List<Double>> anchored = anchorWaypointsWithHubs(
-                    existingWps != null ? existingWps : List.of(), depHub, arrHub, flight.getCruisingAltitudeM());
-            if (anchored.size() >= 2) {
-                flight.setPlannedRoute(GeoJsonLineString.of(anchored));
+
+            if (target.getStatus() == FlightStatus.AUTHORIZED) {
+                target.setStatus(FlightStatus.SCHEDULED);
+                target.setAuthorizationStatus(FlightAuthorizationStatus.PENDING);
+                log.info("Flight {} was modified after authorization; resetting to SCHEDULED/PENDING", id);
             }
-        }
 
-        if (flightPutVm.actualRoute() != null) {
-            flight.setActualRoute(GeoJsonLineString.of(flightPutVm.actualRoute().coordinates()));
-        }
+            return flightRepository.saveAndFlush(target);
+        });
 
-        if (flight.getStatus() == FlightStatus.AUTHORIZED) {
-            flight.setStatus(FlightStatus.SCHEDULED);
-            flight.setAuthorizationStatus(FlightAuthorizationStatus.PENDING);
-            log.info("Flight {} was modified after authorization; resetting to SCHEDULED/PENDING", id);
-        }
-
-        Flight updatedFlight = flightRepository.saveAndFlush(flight);
         boolean impactsFeasibility = flightPutVm.droneId() != null
                 || flightPutVm.waypoints() != null
                 || flightPutVm.plannedRoute() != null
@@ -458,7 +450,6 @@ public class FlightServiceImpl implements FlightService {
     }
 
     @Override
-    @Transactional
     public FlightVm authorizeFlight(String id) {
         Flight flight = flightRepository.findById(id)
                 .orElseThrow(() -> new NotFoundException(MessageCode.FLIGHT_NOT_FOUND, "id", id));
@@ -482,21 +473,9 @@ public class FlightServiceImpl implements FlightService {
         validateHubCapacity(flight, flight.getDepartureHubId(), true);
         validateHubCapacity(flight, flight.getArrivalHubId(), false);
 
-        flight.setAuthorizationStatus(FlightAuthorizationStatus.APPROVED);
-        flight.setStatus(FlightStatus.AUTHORIZED);
-        if (flight.getAuthorizationNumber() == null || flight.getAuthorizationNumber().isBlank()) {
-            flight.setAuthorizationNumber(BusinessCodeGenerator.generateUnique(
-                    new CodePatternRule("AUTH", "yyyyMMdd", 4, "-"),
-                    flightRepository::existsByAuthorizationNumber));
-        }
-        try {
-            flight.setAuthorizedBy(AuthenticationUtils.extractUserId());
-        } catch (Exception ignored) {
-            flight.setAuthorizedBy("ATC");
-        }
-        flight.setAuthorizedAt(ZonedDateTime.now());
+        java.util.Map<String, Object> weatherSnap = null;
         if (weatherAisClientService != null && flight.getDepartureHubId() != null) {
-            weatherAisClientService.getWeatherGoNoGo(flight.getDepartureHubId()).ifPresent(w -> {
+            weatherSnap = weatherAisClientService.getWeatherGoNoGo(flight.getDepartureHubId()).map(w -> {
                 java.util.Map<String, Object> snap = new java.util.LinkedHashMap<>();
                 snap.put("verdict", w.verdict());
                 snap.put("windSpeedMs", w.windSpeedMs());
@@ -504,10 +483,35 @@ public class FlightServiceImpl implements FlightService {
                 snap.put("visibilityM", w.visibilityM());
                 snap.put("flightCategory", w.flightCategory());
                 snap.put("nearestStation", w.nearestStation());
-                flight.setWeatherConditions(snap);
-            });
+                return snap;
+            }).orElse(null);
         }
-        Flight savedFlight = flightRepository.saveAndFlush(flight);
+        final java.util.Map<String, Object> finalWeatherSnap = weatherSnap;
+
+        Flight savedFlight = runFlightMutation(id, flight, target -> {
+            if ((target.getStatus() != FlightStatus.PLANNED && target.getStatus() != FlightStatus.SCHEDULED)
+                    || target.getAuthorizationStatus() != FlightAuthorizationStatus.PENDING) {
+                throw new BadRequestException(MessageCode.INVALID_FLIGHT_STATE,
+                        "Only planned/scheduled flights with pending authorization can be authorized");
+            }
+            target.setAuthorizationStatus(FlightAuthorizationStatus.APPROVED);
+            target.setStatus(FlightStatus.AUTHORIZED);
+            if (target.getAuthorizationNumber() == null || target.getAuthorizationNumber().isBlank()) {
+                target.setAuthorizationNumber(BusinessCodeGenerator.generateUnique(
+                        new CodePatternRule("AUTH", "yyyyMMdd", 4, "-"),
+                        flightRepository::existsByAuthorizationNumber));
+            }
+            try {
+                target.setAuthorizedBy(AuthenticationUtils.extractUserId());
+            } catch (Exception ignored) {
+                target.setAuthorizedBy("ATC");
+            }
+            target.setAuthorizedAt(ZonedDateTime.now());
+            if (finalWeatherSnap != null) {
+                target.setWeatherConditions(finalWeatherSnap);
+            }
+            return flightRepository.saveAndFlush(target);
+        });
         publishEvent(FlightLifecycleEvent.FLIGHT_AUTHORIZED, savedFlight, null, null, null);
         log.info("Flight ID: {} authorized by ATC", id);
         return flightMapper.toVm(savedFlight);
@@ -553,7 +557,6 @@ public class FlightServiceImpl implements FlightService {
                     "Flight must be in AUTHORIZED status and APPROVED by ATC before takeoff");
         }
 
-        // Gate 1: Block takeoff if parent MissionExecution is PAUSED / ABORTED / FAILED
         if (flight.getExecutionId() != null && !flight.getExecutionId().isBlank() && missionClientService != null) {
             Optional<String> execStatusOpt = missionClientService.getExecutionStatus(flight.getExecutionId());
             if (execStatusOpt.isPresent()) {
@@ -578,7 +581,6 @@ public class FlightServiceImpl implements FlightService {
 
         Optional<DroneBriefVm> droneOpt = droneClientService.getDroneById(flight.getDroneId());
 
-        // Gate 2: Ground turnaround time check for consecutive legs using the same drone
         int minTurnaroundMin = flight.getMinimumTurnaroundMinutes() != null ? flight.getMinimumTurnaroundMinutes() : 0;
         if (prevFlight != null && minTurnaroundMin > 0
                 && Objects.equals(prevFlight.getDroneId(), flight.getDroneId())
@@ -591,15 +593,13 @@ public class FlightServiceImpl implements FlightService {
             }
         }
 
-        // Gate 3: Live drone availability, hub location, and real current battery sufficiency
         if (droneOpt.isPresent()) {
             DroneBriefVm drone = droneOpt.get();
             boolean blockedByOtherFlight = "in_flight".equalsIgnoreCase(drone.status())
-                    && flightRepository.findByDroneId(flight.getDroneId()).stream()
-                            .anyMatch(other -> other != null
-                                    && !Objects.equals(other.getId(), flight.getId())
-                                    && (other.getStatus() == FlightStatus.ACTIVE
-                                            || other.getStatus() == FlightStatus.DIVERTED));
+                    && flightRepository.existsByDroneIdAndStatusInAndIdNot(
+                            flight.getDroneId(),
+                            List.of(FlightStatus.ACTIVE, FlightStatus.DIVERTED),
+                            flight.getId());
             if (drone.status() != null && (blockedByOtherFlight
                     || "charging".equalsIgnoreCase(drone.status())
                     || "maintenance".equalsIgnoreCase(drone.status())

@@ -119,22 +119,4 @@ public record TelemetryIngestVm(
         this(droneId, flightId, latitude, longitude, altitude, speed, heading, pitch, roll, yaw, batteryPercentage,
                 null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
     }
-
-    public TelemetryIngestVm(
-            String droneId,
-            String flightId,
-            Double latitude,
-            Double longitude,
-            Double altitude,
-            Double speed,
-            Double heading,
-            Double pitch,
-            Double roll,
-            Double yaw,
-            Double batteryPercentage,
-            ZonedDateTime recordedAt
-    ) {
-        this(droneId, flightId, latitude, longitude, altitude, speed, heading, pitch, roll, yaw, batteryPercentage,
-                recordedAt, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
-    }
 }

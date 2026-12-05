@@ -1,11 +1,11 @@
 package com.utm.fleet.service;
 
 import com.utm.commonlibrary.utils.LocaleUtils;
-import com.utm.fleet.viewmodel.FleetDtos.AlternativeDroneVm;
-import com.utm.fleet.viewmodel.FleetDtos.DroneClientVm;
-import com.utm.fleet.viewmodel.FleetDtos.DroneScoreVm;
-import com.utm.fleet.viewmodel.FleetDtos.HubClientVm;
-import com.utm.fleet.viewmodel.FleetDtos.ScoringWeightsVm;
+import com.utm.fleet.viewmodel.assignment.AlternativeDroneVm;
+import com.utm.fleet.viewmodel.assignment.DroneScoreVm;
+import com.utm.fleet.viewmodel.client.DroneClientVm;
+import com.utm.fleet.viewmodel.client.HubClientVm;
+import com.utm.fleet.viewmodel.config.ScoringWeightsVm;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;

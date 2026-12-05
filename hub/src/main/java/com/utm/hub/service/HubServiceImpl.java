@@ -44,14 +44,6 @@ public class HubServiceImpl implements HubService {
     private final DroneClientService droneClientService;
     private final TransactionTemplate transactionTemplate;
 
-    public HubServiceImpl(
-            HubRepository hubRepository,
-            HubMapper hubMapper,
-            FlightClientService flightClientService,
-            TransactionTemplate transactionTemplate) {
-        this(hubRepository, hubMapper, flightClientService, null, transactionTemplate);
-    }
-
     @Autowired
     public HubServiceImpl(
             HubRepository hubRepository,
@@ -105,7 +97,6 @@ public class HubServiceImpl implements HubService {
     }
 
     @Override
-    @Transactional(readOnly = true)
     public HubOperationalStatusVm getHubOperationalStatus(String id) {
         Hub hub = hubRepository.findById(id)
                 .orElseThrow(() -> new NotFoundException(MessageCode.HUB_NOT_FOUND, "id", id));

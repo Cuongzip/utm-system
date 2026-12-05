@@ -102,7 +102,7 @@ public class EmergencyIncidentController {
     @Operation(summary = "Manually resolve an active, pending, executing, or escalated emergency incident")
     public ResponseEntity<EmergencyIncidentVm> resolveIncident(
             @PathVariable String id,
-            @RequestBody(required = false) ResolveIncidentVm body,
+            @Valid @RequestBody(required = false) ResolveIncidentVm body,
             @AuthenticationPrincipal Jwt jwt) {
         String userId = jwt != null ? jwt.getSubject() : "operator";
         String notes = body != null ? body.resolutionNotes() : null;
@@ -114,7 +114,7 @@ public class EmergencyIncidentController {
     @Operation(summary = "Auto-resolve open emergency incidents linked to a conflict")
     public ResponseEntity<java.util.Map<String, Object>> resolveByConflict(
             @PathVariable String conflictId,
-            @RequestBody(required = false) ResolveIncidentVm body) {
+            @Valid @RequestBody(required = false) ResolveIncidentVm body) {
         String notes = body != null ? body.resolutionNotes() : null;
         int resolvedCount = incidentService.resolveIncidentsByConflict(conflictId, notes);
         return ResponseEntity.ok(java.util.Map.of("conflictId", conflictId, "resolvedCount", resolvedCount));

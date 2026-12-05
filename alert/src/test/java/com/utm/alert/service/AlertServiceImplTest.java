@@ -56,6 +56,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
+@SuppressWarnings("unchecked")
 @DisplayName("Unit Tests: AlertServiceImpl (Specification-Driven)")
 class AlertServiceImplTest {
 
@@ -358,7 +359,6 @@ class AlertServiceImplTest {
 
                 @Test
                 @DisplayName("getAlerts with filters executes specification and returns paginated result")
-                @SuppressWarnings("unchecked")
                 void getAlerts_withMultiFieldFilters_buildsSpecificationAndReturnsListVm() {
                         Alert alert = createSampleAlert("alert-uuid-201", AlertType.CONFLICT_PROXIMITY,
                                         AlertSeverity.CRITICAL, AlertStatus.ACTIVE);
@@ -414,7 +414,6 @@ class AlertServiceImplTest {
 
                 @Test
                 @DisplayName("getAlerts normalizes invalid pagination bounds")
-                @SuppressWarnings("unchecked")
                 void getAlerts_normalizesPaginationBounds() {
                         Page<Alert> emptyPage = new PageImpl<>(Collections.emptyList(), PageRequest.of(0, 100), 0);
                         when(alertRepository.findAll(any(Specification.class), any(PageRequest.class)))
@@ -509,14 +508,15 @@ class AlertServiceImplTest {
 
                         when(alertRepository.findByConflictIdAndStatusIn(eq("conflict-99"), anyList()))
                                         .thenReturn(List.of(open));
-                        when(alertRepository.save(open)).thenReturn(open);
-                        when(alertMapper.toVm(open)).thenReturn(resolvedVm);
+                        when(alertRepository.saveAll(List.of(open))).thenReturn(List.of(open));
+                        when(alertMapper.toVmList(List.of(open))).thenReturn(List.of(resolvedVm));
 
                         int count = alertService.resolveByConflictId("conflict-99", "Separation restored");
 
                         assertThat(count).isEqualTo(1);
                         assertThat(open.getStatus()).isEqualTo(AlertStatus.RESOLVED);
                         assertThat(open.getResolutionNotes()).contains("Separation restored");
+                        verify(messagingTemplate).convertAndSend(eq("/topic/alerts/live"), eq(resolvedVm));
                 }
         }
 }

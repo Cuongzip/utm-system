@@ -79,8 +79,4 @@ public class MessagesUtils {
         }
         return errorCode;
     }
-
-    public static String getMessage(String errorCode, Object... var2) {
-        return getCleanMessage(errorCode);
-    }
 }

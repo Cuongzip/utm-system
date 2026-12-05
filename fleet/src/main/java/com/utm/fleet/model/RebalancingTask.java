@@ -3,7 +3,7 @@ package com.utm.fleet.model;
 import com.utm.commonlibrary.model.AbstractAuditEntity;
 import com.utm.fleet.model.enumeration.RebalancingStatus;
 import com.utm.fleet.model.enumeration.RebalancingTrigger;
-import com.utm.fleet.viewmodel.FleetDtos.RebalancingRuleVm;
+import com.utm.fleet.viewmodel.rebalancing.RebalancingRuleVm;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;

@@ -1,7 +1,7 @@
 package com.utm.weatherais.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.utm.commonlibrary.config.CommonJacksonConfig;
 import com.utm.commonlibrary.constants.MessageCode;
 import com.utm.commonlibrary.exception.NotFoundException;
 import com.utm.commonlibrary.utils.LocaleUtils;
@@ -40,7 +40,6 @@ public class WeatherServiceImpl implements WeatherService {
     private static final double KNOT_TO_MS = 0.514444;
     private static final double STATUTE_MILE_TO_M = 1609.34;
     private static final double EARTH_RADIUS_KM = 6371.0;
-    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
     public record AerodromeCoord(String icao, String name, double lat, double lon) {
     }
@@ -111,7 +110,10 @@ public class WeatherServiceImpl implements WeatherService {
 
     @Override
     public CurrentWeatherVm getCurrentWeather(String hubId) {
-        HubBriefVm hub = requireHubWithCoordinates(hubId);
+        return getCurrentWeather(requireHubWithCoordinates(hubId));
+    }
+
+    private CurrentWeatherVm getCurrentWeather(HubBriefVm hub) {
         return currentCache.getOrLoad(
                 "current:" + hub.id() + ":" + LocaleUtils.currentLanguageTag(),
                 () -> fetchOpenMeteoCurrent(hub),
@@ -233,7 +235,7 @@ public class WeatherServiceImpl implements WeatherService {
 
         List<MetarReportVm> metars = getMetar(nearest.icao());
         MetarReportVm metar = metars.isEmpty() ? null : metars.getFirst();
-        CurrentWeatherVm current = getCurrentWeather(hubId);
+        CurrentWeatherVm current = getCurrentWeather(hub);
         List<SigmetReportVm> sigmets = getSigmet(null);
 
         Double metarWind = metar != null ? metar.windSpeedMs() : null;
@@ -392,7 +394,7 @@ public class WeatherServiceImpl implements WeatherService {
         String body = httpExecutor.getString(url, Map.of(), 7000)
                 .orElseThrow(() -> new IllegalStateException("NOAA METAR unavailable"));
         try {
-            JsonNode root = OBJECT_MAPPER.readTree(body);
+            JsonNode root = CommonJacksonConfig.SHARED_MAPPER.readTree(body);
             if (!root.isArray()) {
                 return List.of();
             }
@@ -416,7 +418,7 @@ public class WeatherServiceImpl implements WeatherService {
 
                 String fltCat = textOrNull(node, "fltCat");
                 if (fltCat == null && visibM != null) {
-                    fltCat = deriveFlightCategory(visibM, null);
+                    fltCat = deriveFlightCategory(visibM);
                 }
 
                 list.add(new MetarReportVm(
@@ -451,7 +453,7 @@ public class WeatherServiceImpl implements WeatherService {
         String body = httpExecutor.getString(url, Map.of(), 7000)
                 .orElseThrow(() -> new IllegalStateException("NOAA TAF unavailable"));
         try {
-            JsonNode root = OBJECT_MAPPER.readTree(body);
+            JsonNode root = CommonJacksonConfig.SHARED_MAPPER.readTree(body);
             if (!root.isArray()) {
                 return List.of();
             }
@@ -479,7 +481,7 @@ public class WeatherServiceImpl implements WeatherService {
         String body = httpExecutor.getString(url, Map.of(), 8000)
                 .orElseThrow(() -> new IllegalStateException("NOAA SIGMET unavailable"));
         try {
-            JsonNode root = OBJECT_MAPPER.readTree(body);
+            JsonNode root = CommonJacksonConfig.SHARED_MAPPER.readTree(body);
             if (!root.isArray()) {
                 return List.of();
             }
@@ -540,7 +542,7 @@ public class WeatherServiceImpl implements WeatherService {
         String body = httpExecutor.getString(url, Map.of(), 7000)
                 .orElseThrow(() -> new IllegalStateException("Open-Meteo current weather unavailable"));
         try {
-            JsonNode root = OBJECT_MAPPER.readTree(body);
+            JsonNode root = CommonJacksonConfig.SHARED_MAPPER.readTree(body);
             JsonNode cur = root.path("current");
             Double tempC = numberOrNull(cur, "temperature_2m");
             Double appTempC = numberOrNull(cur, "apparent_temperature");
@@ -554,7 +556,7 @@ public class WeatherServiceImpl implements WeatherService {
             Double precip = numberOrNull(cur, "precipitation");
             Integer code = intOrNull(cur, "weather_code");
 
-            String flightCat = deriveFlightCategory(visM != null ? visM : 10000.0, clouds);
+            String flightCat = deriveFlightCategory(visM != null ? visM : 10000.0);
             String flightCond = deriveFlightConditions(windMs, gustMs, visM, code);
 
             return new CurrentWeatherVm(
@@ -592,7 +594,7 @@ public class WeatherServiceImpl implements WeatherService {
         String body = httpExecutor.getString(url, Map.of(), 7000)
                 .orElseThrow(() -> new IllegalStateException("Open-Meteo forecast unavailable"));
         try {
-            JsonNode root = OBJECT_MAPPER.readTree(body);
+            JsonNode root = CommonJacksonConfig.SHARED_MAPPER.readTree(body);
             JsonNode hourly = root.path("hourly");
             JsonNode times = hourly.path("time");
             List<WeatherForecastVm.ForecastHourVm> items = new ArrayList<>();
@@ -685,7 +687,7 @@ public class WeatherServiceImpl implements WeatherService {
                 .collect(Collectors.joining(","));
     }
 
-    private static String deriveFlightCategory(double visibilityM, Integer cloudCoverPct) {
+    private static String deriveFlightCategory(double visibilityM) {
         if (visibilityM < 1600.0) {
             return "LIFR";
         }

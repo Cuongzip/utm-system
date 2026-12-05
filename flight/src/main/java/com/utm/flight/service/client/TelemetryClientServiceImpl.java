@@ -1,16 +1,15 @@
 package com.utm.flight.service.client;
 
-import com.fasterxml.jackson.annotation.JsonAlias;
-import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.utm.flight.config.ServiceUrlConfig;
+import com.utm.flight.viewmodel.client.ActiveTelemetryClientVm;
 import com.utm.flight.viewmodel.client.TelemetryBriefVm;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 
-import java.time.ZonedDateTime;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -31,14 +30,15 @@ public class TelemetryClientServiceImpl implements TelemetryClientService {
             return Optional.empty();
         }
 
-        String endpoint = serviceUrlConfig.getTelemetryUrl() + "/api/v1/telemetry/flight/" + flightId.trim() + "/latest";
-
         try {
             TelemetryBriefVm record = restClient.get()
-                    .uri(endpoint)
+                    .uri(serviceUrlConfig.getTelemetryUrl() + "/api/v1/telemetry/flight/{flightId}/latest",
+                            flightId.trim())
                     .retrieve()
+                    .onStatus(HttpStatusCode::is4xxClientError, (req, res) -> {
+                    })
                     .body(TelemetryBriefVm.class);
-            return Optional.ofNullable(record);
+            return (record != null && record.latitude() != null) ? Optional.of(record) : Optional.empty();
         } catch (Exception ex) {
             log.debug("Telemetry not found or unavailable for flight '{}': {}", flightId, ex.getMessage());
             return Optional.empty();
@@ -52,6 +52,8 @@ public class TelemetryClientServiceImpl implements TelemetryClientService {
             List<ActiveTelemetryClientVm> snapshots = restClient.get()
                     .uri(endpoint)
                     .retrieve()
+                    .onStatus(HttpStatusCode::is4xxClientError, (req, res) -> {
+                    })
                     .body(new ParameterizedTypeReference<>() {
                     });
             if (snapshots == null || snapshots.isEmpty()) {
@@ -79,34 +81,19 @@ public class TelemetryClientServiceImpl implements TelemetryClientService {
         }
     }
 
-    @JsonIgnoreProperties(ignoreUnknown = true)
-    private record ActiveTelemetryClientVm(
-            String flightId,
-            Double latitude,
-            Double longitude,
-            Double altitude,
-            Double speed,
-            Double heading,
-            @JsonAlias({"batteryPercentage", "batteryLevel", "battery"})
-            Double batteryPercentage,
-            @JsonAlias({"timestamp", "createdOn"})
-            ZonedDateTime timestamp,
-            String flightMode,
-            Double verticalSpeed
-    ) {
-    }
-
     @Override
     public List<TelemetryBriefVm> getFlightTrack(String flightId) {
         if (flightId == null || flightId.isBlank()) {
             return Collections.emptyList();
         }
 
-        String endpoint = serviceUrlConfig.getTelemetryUrl() + "/api/v1/telemetry/flight/" + flightId.trim();
         try {
             List<TelemetryBriefVm> track = restClient.get()
-                    .uri(endpoint)
+                    .uri(serviceUrlConfig.getTelemetryUrl() + "/api/v1/telemetry/flight/{flightId}",
+                            flightId.trim())
                     .retrieve()
+                    .onStatus(HttpStatusCode::is4xxClientError, (req, res) -> {
+                    })
                     .body(new ParameterizedTypeReference<>() {
                     });
             return track != null ? track : Collections.emptyList();

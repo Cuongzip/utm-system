@@ -1,8 +1,8 @@
 package com.utm.fleet.model;
 
 import com.utm.commonlibrary.model.AbstractAuditEntity;
-import com.utm.fleet.viewmodel.FleetDtos.FleetThresholdsVm;
-import com.utm.fleet.viewmodel.FleetDtos.ScoringWeightsVm;
+import com.utm.fleet.viewmodel.config.FleetThresholdsVm;
+import com.utm.fleet.viewmodel.config.ScoringWeightsVm;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;

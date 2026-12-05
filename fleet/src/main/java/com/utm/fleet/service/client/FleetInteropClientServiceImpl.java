@@ -1,13 +1,14 @@
 package com.utm.fleet.service.client;
 
 import com.utm.fleet.config.ServiceUrlConfig;
-import com.utm.fleet.viewmodel.FleetDtos.DroneClientVm;
-import com.utm.fleet.viewmodel.FleetDtos.DroneListClientVm;
-import com.utm.fleet.viewmodel.FleetDtos.HubClientVm;
-import com.utm.fleet.viewmodel.FleetDtos.HubListClientVm;
-import com.utm.fleet.viewmodel.FleetDtos.MissionClientVm;
-import com.utm.fleet.viewmodel.FleetDtos.MissionListClientVm;
-import com.utm.fleet.viewmodel.FleetDtos.TelemetryClientVm;
+import com.utm.fleet.viewmodel.client.CreatedIdClientVm;
+import com.utm.fleet.viewmodel.client.DroneClientVm;
+import com.utm.fleet.viewmodel.client.DroneListClientVm;
+import com.utm.fleet.viewmodel.client.HubClientVm;
+import com.utm.fleet.viewmodel.client.HubListClientVm;
+import com.utm.fleet.viewmodel.client.MissionClientVm;
+import com.utm.fleet.viewmodel.client.MissionListClientVm;
+import com.utm.fleet.viewmodel.client.TelemetryClientVm;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.MediaType;
@@ -275,15 +276,15 @@ public class FleetInteropClientServiceImpl implements FleetInteropClientService 
                 payload.put("missionId", missionId);
             }
 
-            @SuppressWarnings("unchecked")
-            Map<String, Object> created = restClient.post()
+            CreatedIdClientVm created = restClient.post()
                     .uri(serviceUrlConfig.getFlightUrl() + "/api/v1/flights")
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(payload)
                     .retrieve()
-                    .body(Map.class);
-            Object id = created != null ? created.get("id") : null;
-            return id != null ? Optional.of(String.valueOf(id)) : Optional.empty();
+                    .body(CreatedIdClientVm.class);
+            return created != null && created.id() != null && !created.id().isBlank()
+                    ? Optional.of(created.id())
+                    : Optional.empty();
         } catch (Exception ex) {
             log.warn("Failed to create repositioning flight via flight service: {}", ex.getMessage());
             return Optional.empty();

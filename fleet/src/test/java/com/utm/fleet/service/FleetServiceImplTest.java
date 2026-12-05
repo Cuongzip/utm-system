@@ -12,16 +12,17 @@ import com.utm.fleet.repository.FleetAssignmentRepository;
 import com.utm.fleet.repository.FleetConfigurationRepository;
 import com.utm.fleet.repository.RebalancingTaskRepository;
 import com.utm.fleet.service.client.FleetInteropClientService;
-import com.utm.fleet.viewmodel.FleetDtos.AssignDronePostVm;
-import com.utm.fleet.viewmodel.FleetDtos.AssignmentResultVm;
-import com.utm.fleet.viewmodel.FleetDtos.DroneClientVm;
-import com.utm.fleet.viewmodel.FleetDtos.FleetAssignmentVm;
-import com.utm.fleet.viewmodel.FleetDtos.FleetConfigPutVm;
-import com.utm.fleet.viewmodel.FleetDtos.FleetThresholdsVm;
-import com.utm.fleet.viewmodel.FleetDtos.HubClientVm;
-import com.utm.fleet.viewmodel.FleetDtos.MissionClientVm;
-import com.utm.fleet.viewmodel.FleetDtos.RebalancingRecommendationVm;
-import com.utm.fleet.viewmodel.FleetDtos.ScoringWeightsVm;
+import com.utm.fleet.viewmodel.assignment.AssignDronePostVm;
+import com.utm.fleet.viewmodel.assignment.AssignmentResultVm;
+import com.utm.fleet.viewmodel.assignment.FleetAssignmentVm;
+import com.utm.fleet.viewmodel.client.DroneClientVm;
+import com.utm.fleet.viewmodel.client.HubClientVm;
+import com.utm.fleet.viewmodel.client.MissionClientVm;
+import com.utm.fleet.viewmodel.client.TelemetryClientVm;
+import com.utm.fleet.viewmodel.config.FleetConfigPutVm;
+import com.utm.fleet.viewmodel.config.FleetThresholdsVm;
+import com.utm.fleet.viewmodel.config.ScoringWeightsVm;
+import com.utm.fleet.viewmodel.rebalancing.RebalancingRecommendationVm;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -241,7 +242,7 @@ class FleetServiceImplTest {
         var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
         var vm = mapper.readValue("""
                 {"droneId":"d1","batteryPercentage":78.5}
-                """, com.utm.fleet.viewmodel.FleetDtos.TelemetryClientVm.class);
+                """, TelemetryClientVm.class);
         assertThat(vm.droneId()).isEqualTo("d1");
         assertThat(vm.batteryLevel()).isEqualTo(78.5);
     }

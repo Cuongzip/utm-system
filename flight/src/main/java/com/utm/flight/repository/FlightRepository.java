@@ -31,7 +31,11 @@ public interface FlightRepository extends JpaRepository<Flight, String>, JpaSpec
 
     List<Flight> findByStatus(FlightStatus status);
 
+    List<Flight> findByStatusIn(Collection<FlightStatus> statuses);
+
     List<Flight> findByDroneId(String droneId);
+
+    boolean existsByDroneIdAndStatusInAndIdNot(String droneId, Collection<FlightStatus> statuses, String id);
 
     default List<Flight> findOverlappingFlights(
             String droneId,

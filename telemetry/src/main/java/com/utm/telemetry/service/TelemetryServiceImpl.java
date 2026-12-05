@@ -82,11 +82,8 @@ public class TelemetryServiceImpl implements TelemetryService {
     @Transactional(readOnly = true)
     public List<TelemetryRecordVm> getActiveTelemetry() {
         ZonedDateTime cutoff = ZonedDateTime.now().minusMinutes(ACTIVE_WINDOW_MINUTES);
-        if (activeCacheHydrated.get() && !latestByDroneCache.isEmpty()) {
-            List<TelemetryRecordVm> activeCached = filterActiveCached(cutoff);
-            if (!activeCached.isEmpty()) {
-                return activeCached;
-            }
+        if (activeCacheHydrated.get()) {
+            return filterActiveCached(cutoff);
         }
 
         List<TelemetryRecord> recentRecords = telemetryRecordRepository
@@ -137,7 +134,7 @@ public class TelemetryServiceImpl implements TelemetryService {
         }
         Runnable emitSideEffects = () -> {
             for (TelemetryRecordVm vm : vms) {
-                cacheLatest(vm);
+                cacheLatestIfNewer(vm);
                 broadcastTelemetry(vm);
                 publishTelemetryToKafka(vm);
             }
@@ -152,21 +149,6 @@ public class TelemetryServiceImpl implements TelemetryService {
             });
         } else {
             emitSideEffects.run();
-        }
-    }
-
-    private void cacheLatest(TelemetryRecordVm vm) {
-        if (vm == null) {
-            return;
-        }
-        ZonedDateTime staleCutoff = ZonedDateTime.now().minusMinutes(CACHE_STALE_MINUTES);
-        if (vm.droneId() != null && !vm.droneId().isBlank()) {
-            pruneCacheIfOversized(latestByDroneCache, staleCutoff);
-            latestByDroneCache.put(vm.droneId(), vm);
-        }
-        if (vm.flightId() != null && !vm.flightId().isBlank()) {
-            pruneCacheIfOversized(latestByFlightCache, staleCutoff);
-            latestByFlightCache.put(vm.flightId(), vm);
         }
     }
 
@@ -207,13 +189,30 @@ public class TelemetryServiceImpl implements TelemetryService {
         }
         cache.entrySet().removeIf(entry -> {
             TelemetryRecordVm val = entry.getValue();
-            return val == null || (val.timestamp() != null && val.timestamp().isBefore(staleCutoff));
+            return val == null || val.timestamp() == null || val.timestamp().isBefore(staleCutoff);
         });
+        if (cache.size() > MAX_LATEST_CACHE_ENTRIES) {
+            int excess = cache.size() - MAX_LATEST_CACHE_ENTRIES;
+            var iterator = cache.keySet().iterator();
+            while (excess > 0 && iterator.hasNext()) {
+                iterator.next();
+                iterator.remove();
+                excess--;
+            }
+        }
     }
 
     private void publishTelemetryToKafka(TelemetryRecordVm vm) {
         try {
-            kafkaTemplate.send(telemetryTopic, vm.droneId(), vm);
+            var future = kafkaTemplate.send(telemetryTopic, vm.droneId(), vm);
+            if (future != null) {
+                future.whenComplete((result, ex) -> {
+                    if (ex != null) {
+                        log.error("Async failure publishing telemetry to Kafka topic '{}' for drone '{}': {}",
+                                telemetryTopic, vm.droneId(), ex.getMessage());
+                    }
+                });
+            }
         } catch (Exception ex) {
             log.error("Failed to publish telemetry to Kafka topic '{}' for drone '{}': {}", telemetryTopic, vm.droneId(), ex.getMessage());
         }
@@ -241,7 +240,7 @@ public class TelemetryServiceImpl implements TelemetryService {
         TelemetryRecord record = telemetryRecordRepository.findTopByDroneIdOrderByRecordedAtDesc(droneId)
                 .orElseThrow(() -> new NotFoundException(MessageCode.TELEMETRY_NOT_FOUND, "droneId", droneId));
         TelemetryRecordVm vm = telemetryMapper.toVm(record);
-        cacheLatest(vm);
+        cacheLatestIfNewer(vm);
         return vm;
     }
 
@@ -255,7 +254,7 @@ public class TelemetryServiceImpl implements TelemetryService {
         TelemetryRecord record = telemetryRecordRepository.findTopByFlightIdOrderByRecordedAtDesc(flightId)
                 .orElseThrow(() -> new NotFoundException(MessageCode.TELEMETRY_NOT_FOUND, "flightId", flightId));
         TelemetryRecordVm vm = telemetryMapper.toVm(record);
-        cacheLatest(vm);
+        cacheLatestIfNewer(vm);
         return vm;
     }
 

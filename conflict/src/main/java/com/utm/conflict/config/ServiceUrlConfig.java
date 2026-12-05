@@ -8,7 +8,6 @@ public record ServiceUrlConfig(
         String flight,
         String telemetry,
         String drone,
-        String hub,
         String airspace,
         String alert,
         String emergency) {
@@ -23,10 +22,6 @@ public record ServiceUrlConfig(
 
     public String getDroneUrl() {
         return ClientUrlUtils.normalizeBaseUrl(drone, "http://drone:8085", "drone");
-    }
-
-    public String getHubUrl() {
-        return ClientUrlUtils.normalizeBaseUrl(hub, "http://hub:8084", "hub");
     }
 
     public String getAirspaceUrl() {

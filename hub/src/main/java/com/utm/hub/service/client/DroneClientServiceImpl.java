@@ -23,15 +23,12 @@ public class DroneClientServiceImpl implements DroneClientService {
         }
         try {
             DroneListClientVm response = restClient.get()
-                    .uri(serviceUrlConfig.getDroneUrl() + "/api/v1/drones?hubId={hubId}&limit=0", hubId.trim())
+                    .uri(serviceUrlConfig.getDroneUrl() + "/api/v1/drones?hubId={hubId}&limit=1", hubId.trim())
                     .retrieve()
                     .onStatus(HttpStatusCode::is4xxClientError, (req, res) -> {
                     })
                     .body(DroneListClientVm.class);
-            if (response == null || response.items() == null) {
-                return 0;
-            }
-            return response.items().size();
+            return response != null ? (int) response.total() : 0;
         } catch (Exception ex) {
             log.warn("Failed to count stationed drones at hub {}: {}", hubId, ex.getMessage());
             return 0;

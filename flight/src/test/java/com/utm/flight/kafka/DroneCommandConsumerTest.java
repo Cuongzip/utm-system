@@ -1,6 +1,6 @@
 package com.utm.flight.kafka;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.utm.commonlibrary.config.CommonJacksonConfig;
 import com.utm.commonlibrary.kafka.event.DroneCommandEvent;
 import com.utm.flight.model.Flight;
 import com.utm.flight.model.enumeration.FlightStatus;
@@ -38,7 +38,7 @@ class DroneCommandConsumerTest {
 
     @BeforeEach
     void setUp() {
-        consumer = new DroneCommandConsumer(flightRepository, flightService, new ObjectMapper(), conformanceService);
+        consumer = new DroneCommandConsumer(flightRepository, flightService, CommonJacksonConfig.SHARED_MAPPER, conformanceService);
         activeFlight = Flight.builder()
                 .id("flight-acas-1")
                 .droneId("drone-acas-1")

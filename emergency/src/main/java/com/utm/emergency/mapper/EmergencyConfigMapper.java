@@ -2,7 +2,7 @@ package com.utm.emergency.mapper;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.utm.commonlibrary.config.CommonJacksonConfig;
 import com.utm.emergency.model.EmergencyConfig;
 import com.utm.emergency.viewmodel.config.ConfigValueVm;
 import com.utm.emergency.viewmodel.config.EmergencyConfigVm;
@@ -24,8 +24,6 @@ import java.util.List;
         unmappedTargetPolicy = ReportingPolicy.IGNORE
 )
 public interface EmergencyConfigMapper {
-
-    ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
     @Mapping(target = "value", source = "value", qualifiedByName = "stringToJsonNode")
     EmergencyConfigVm toVm(EmergencyConfig entity);
@@ -78,7 +76,7 @@ public interface EmergencyConfigMapper {
     default JsonNode stringToJsonNode(String json) {
         if (json == null || json.isBlank()) return null;
         try {
-            return OBJECT_MAPPER.readTree(json);
+            return CommonJacksonConfig.SHARED_MAPPER.readTree(json);
         } catch (JsonProcessingException e) {
             return null;
         }

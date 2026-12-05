@@ -25,8 +25,8 @@ import com.utm.mission.viewmodel.mission.MissionPutVm;
 import com.utm.mission.viewmodel.mission.MissionVm;
 import com.utm.mission.viewmodel.waypoint.WaypointVm;
 import jakarta.persistence.criteria.Predicate;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -34,6 +34,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
@@ -45,7 +46,6 @@ import java.util.Optional;
 import java.util.Set;
 
 @Service
-@RequiredArgsConstructor
 @Slf4j
 public class MissionServiceImpl implements MissionService {
 
@@ -56,9 +56,25 @@ public class MissionServiceImpl implements MissionService {
     private final MissionMapper missionMapper;
     private final WaypointMapper waypointMapper;
     private final HubClientService hubClientService;
+    private final TransactionTemplate transactionTemplate;
+
+    @Autowired
+    public MissionServiceImpl(
+            MissionRepository missionRepository,
+            WaypointRepository waypointRepository,
+            MissionMapper missionMapper,
+            WaypointMapper waypointMapper,
+            HubClientService hubClientService,
+            @Autowired(required = false) TransactionTemplate transactionTemplate) {
+        this.missionRepository = missionRepository;
+        this.waypointRepository = waypointRepository;
+        this.missionMapper = missionMapper;
+        this.waypointMapper = waypointMapper;
+        this.hubClientService = hubClientService;
+        this.transactionTemplate = transactionTemplate;
+    }
 
     @Override
-    @Transactional
     public MissionVm createMission(MissionPostVm postVm) {
         HubBriefVm depHub = hubClientService.getHubById(postVm.departureHubId())
                 .orElseThrow(() -> new NotFoundException(MessageCode.DEPARTURE_HUB_NOT_FOUND, "id",
@@ -85,27 +101,34 @@ public class MissionServiceImpl implements MissionService {
             }
         }
 
-        Mission mission = missionMapper.toEntity(postVm);
-        mission.setCode(code);
-        mission.setStatus(MissionStatus.DRAFT);
-        initializeTerminalHubWaypoints(mission, depHub, arrHub);
-        double initialDistance = calculateEstimatedDistance(mission.getWaypoints(), depHub, arrHub);
-        mission.setEstimatedDistance(initialDistance);
-        mission.setEstimatedDuration(calculateEstimatedDuration(mission.getWaypoints(), initialDistance));
-        Mission saved = missionRepository.save(mission);
+        java.util.function.Supplier<Mission> saveAction = () -> {
+            Mission mission = missionMapper.toEntity(postVm);
+            mission.setCode(code);
+            mission.setStatus(MissionStatus.DRAFT);
+            initializeTerminalHubWaypoints(mission, depHub, arrHub);
+            double initialDistance = calculateEstimatedDistance(mission.getWaypoints(), depHub, arrHub);
+            mission.setEstimatedDistance(initialDistance);
+            mission.setEstimatedDuration(calculateEstimatedDuration(mission.getWaypoints(), initialDistance));
+            return missionRepository.save(mission);
+        };
 
+        Mission saved = transactionTemplate != null
+                ? transactionTemplate.execute(status -> saveAction.get())
+                : saveAction.get();
+
+        double initialDistance = saved.getEstimatedDistance() != null
+                ? saved.getEstimatedDistance()
+                : calculateEstimatedDistance(saved.getWaypoints(), depHub, arrHub);
         return toEnrichedMissionVm(saved, depHub, arrHub, initialDistance);
     }
 
     @Override
-    @Transactional(readOnly = true)
     public MissionListVm getMissions(String status, String departureHubId, String arrivalHubId,
             String scheduleType, Integer limit, Integer offset) {
         return getMissions(status, departureHubId, arrivalHubId, null, scheduleType, limit, offset);
     }
 
     @Override
-    @Transactional(readOnly = true)
     public MissionListVm getMissions(String status, String departureHubId, String arrivalHubId, String droneId,
             String scheduleType, Integer limit, Integer offset) {
         Specification<Mission> spec = (root, query, cb) -> {
@@ -176,7 +199,6 @@ public class MissionServiceImpl implements MissionService {
     }
 
     @Override
-    @Transactional(readOnly = true)
     public MissionVm getMissionById(String id) {
         Mission mission = missionRepository.findByIdWithWaypoints(id)
                 .orElseThrow(() -> new NotFoundException(MessageCode.MISSION_NOT_FOUND, "id", id));
@@ -190,7 +212,6 @@ public class MissionServiceImpl implements MissionService {
     }
 
     @Override
-    @Transactional
     public MissionVm updateMission(String id, MissionPutVm putVm) {
         Mission mission = missionRepository.findByIdWithWaypoints(id)
                 .orElseThrow(() -> new NotFoundException(MessageCode.MISSION_NOT_FOUND, "id", id));
@@ -202,20 +223,6 @@ public class MissionServiceImpl implements MissionService {
             throw new BadRequestException(MessageCode.MISSION_NOT_IN_DRAFT_STATUS);
         }
 
-        if (putVm.departureHubId() != null && !putVm.departureHubId().isBlank()
-                && !putVm.departureHubId().equals(mission.getDepartureHubId())) {
-            if (!hubClientService.checkHubExists(putVm.departureHubId())) {
-                throw new NotFoundException(MessageCode.DEPARTURE_HUB_NOT_FOUND, "id",
-                        putVm.departureHubId());
-            }
-        }
-        if (putVm.arrivalHubId() != null && !putVm.arrivalHubId().isBlank()
-                && !putVm.arrivalHubId().equals(mission.getArrivalHubId())) {
-            if (!hubClientService.checkHubExists(putVm.arrivalHubId())) {
-                throw new NotFoundException(MessageCode.ARRIVAL_HUB_NOT_FOUND, "id", putVm.arrivalHubId());
-            }
-        }
-
         MissionScheduleType targetScheduleType = putVm.scheduleType() != null ? putVm.scheduleType()
                 : mission.getScheduleType();
         ZonedDateTime targetScheduledAt = putVm.scheduledAt() != null ? putVm.scheduledAt() : mission.getScheduledAt();
@@ -225,20 +232,62 @@ public class MissionServiceImpl implements MissionService {
             }
         }
 
-        String previousDepHubId = mission.getDepartureHubId();
-        String previousArrHubId = mission.getArrivalHubId();
-        missionMapper.updateEntityFromVm(putVm, mission);
+        String targetDepHubId = (putVm.departureHubId() != null && !putVm.departureHubId().isBlank())
+                ? putVm.departureHubId().trim()
+                : mission.getDepartureHubId();
+        String targetArrHubId = (putVm.arrivalHubId() != null && !putVm.arrivalHubId().isBlank())
+                ? putVm.arrivalHubId().trim()
+                : mission.getArrivalHubId();
 
-        Optional<HubBriefVm> depHub = hubClientService.getHubById(mission.getDepartureHubId());
-        Optional<HubBriefVm> arrHub = hubClientService.getHubById(mission.getArrivalHubId());
-        syncTerminalHubWaypoints(mission, previousDepHubId, previousArrHubId, depHub.orElse(null), arrHub.orElse(null));
-        double estimatedDistance = calculateEstimatedDistance(
-                mission.getWaypoints(), depHub.orElse(null), arrHub.orElse(null));
-        mission.setEstimatedDistance(estimatedDistance);
-        mission.setEstimatedDuration(calculateEstimatedDuration(mission.getWaypoints(), estimatedDistance));
+        boolean depHubChanged = putVm.departureHubId() != null && !putVm.departureHubId().isBlank()
+                && !targetDepHubId.equals(mission.getDepartureHubId());
+        boolean arrHubChanged = putVm.arrivalHubId() != null && !putVm.arrivalHubId().isBlank()
+                && !targetArrHubId.equals(mission.getArrivalHubId());
 
-        Mission updated = missionRepository.save(mission);
-        return toEnrichedMissionVm(updated, depHub.orElse(null), arrHub.orElse(null), estimatedDistance);
+        HubBriefVm resolvedDepHub = null;
+        HubBriefVm resolvedArrHub = null;
+        if (depHubChanged) {
+            resolvedDepHub = hubClientService.getHubById(targetDepHubId)
+                    .orElseThrow(() -> new NotFoundException(MessageCode.DEPARTURE_HUB_NOT_FOUND, "id",
+                            putVm.departureHubId()));
+        }
+        if (arrHubChanged) {
+            resolvedArrHub = hubClientService.getHubById(targetArrHubId)
+                    .orElseThrow(() -> new NotFoundException(MessageCode.ARRIVAL_HUB_NOT_FOUND, "id",
+                            putVm.arrivalHubId()));
+        }
+        if (!depHubChanged && targetDepHubId != null) {
+            resolvedDepHub = hubClientService.getHubById(targetDepHubId).orElse(null);
+        }
+        if (!arrHubChanged && targetArrHubId != null) {
+            resolvedArrHub = hubClientService.getHubById(targetArrHubId).orElse(null);
+        }
+
+        final HubBriefVm depHub = resolvedDepHub;
+        final HubBriefVm arrHub = resolvedArrHub;
+
+        java.util.function.Supplier<Mission> updateAction = () -> {
+            Mission managed = transactionTemplate != null
+                    ? missionRepository.findByIdWithWaypoints(id)
+                            .orElseThrow(() -> new NotFoundException(MessageCode.MISSION_NOT_FOUND, "id", id))
+                    : mission;
+            String previousDepHubId = managed.getDepartureHubId();
+            String previousArrHubId = managed.getArrivalHubId();
+            missionMapper.updateEntityFromVm(putVm, managed);
+            syncTerminalHubWaypoints(managed, previousDepHubId, previousArrHubId, depHub, arrHub);
+            double estimatedDistance = calculateEstimatedDistance(managed.getWaypoints(), depHub, arrHub);
+            managed.setEstimatedDistance(estimatedDistance);
+            managed.setEstimatedDuration(calculateEstimatedDuration(managed.getWaypoints(), estimatedDistance));
+            return missionRepository.save(managed);
+        };
+
+        Mission updated = transactionTemplate != null
+                ? transactionTemplate.execute(status -> updateAction.get())
+                : updateAction.get();
+        double estimatedDistance = updated.getEstimatedDistance() != null
+                ? updated.getEstimatedDistance()
+                : calculateEstimatedDistance(updated.getWaypoints(), depHub, arrHub);
+        return toEnrichedMissionVm(updated, depHub, arrHub, estimatedDistance);
     }
 
     @Override
@@ -255,101 +304,116 @@ public class MissionServiceImpl implements MissionService {
     }
 
     @Override
-    @Transactional
     public MissionVm scheduleMission(String id) {
-        Mission mission = missionRepository.findByIdWithWaypoints(id)
-                .orElseThrow(() -> new NotFoundException(MessageCode.MISSION_NOT_FOUND, "id", id));
+        java.util.function.Supplier<Mission> scheduleAction = () -> {
+            Mission mission = missionRepository.findByIdWithWaypoints(id)
+                    .orElseThrow(() -> new NotFoundException(MessageCode.MISSION_NOT_FOUND, "id", id));
 
-        if (mission.getStatus() != MissionStatus.DRAFT
-                && mission.getStatus() != MissionStatus.COMPLETED
-                && mission.getStatus() != MissionStatus.ABORTED
-                && mission.getStatus() != MissionStatus.FAILED) {
-            throw new BadRequestException(MessageCode.MISSION_NOT_IN_DRAFT_STATUS);
-        }
-        if ((mission.getScheduleType() != MissionScheduleType.SCHEDULED
-                && mission.getScheduleType() != MissionScheduleType.RECURRING)
-                || mission.getScheduledAt() == null
-                || !mission.getScheduledAt().isAfter(ZonedDateTime.now())) {
-            throw new BadRequestException(MessageCode.SCHEDULED_TIME_MUST_BE_FUTURE);
-        }
-        if (mission.getWaypoints() == null || mission.getWaypoints().size() < 2) {
-            throw new BadRequestException(MessageCode.MISSION_WAYPOINTS_LESS_THAN_TWO,
-                    "Mission must have at least 2 waypoints to be scheduled");
-        }
-        if (mission.getDepartureHubId() != null
-                && mission.getDepartureHubId().equals(mission.getArrivalHubId())
-                && mission.getWaypoints().size() <= 2
-                && mission.getWaypoints().stream().allMatch(w -> w.getWaypointType() == WaypointType.HUB
-                        && (w.getStopoverType() == null || w.getStopoverType() == StopoverType.NONE))) {
-            throw new BadRequestException(MessageCode.MISSION_WAYPOINTS_LESS_THAN_TWO,
-                    "Round-trip mission returning to the same hub requires at least 1 intermediate waypoint");
-        }
-
-        mission.setStatus(MissionStatus.SCHEDULED);
-        Mission saved = missionRepository.save(mission);
-
-        Optional<HubBriefVm> depHub = hubClientService.getHubById(saved.getDepartureHubId());
-        Optional<HubBriefVm> arrHub = hubClientService.getHubById(saved.getArrivalHubId());
-        double estimatedDistance = calculateEstimatedDistance(
-                saved.getWaypoints(), depHub.orElse(null), arrHub.orElse(null));
-
-        return toEnrichedMissionVm(saved, depHub.orElse(null), arrHub.orElse(null), estimatedDistance);
-    }
-
-    @Override
-    @Transactional
-    public MissionVm unscheduleMission(String id) {
-        Mission mission = missionRepository.findByIdWithWaypoints(id)
-                .orElseThrow(() -> new NotFoundException(MessageCode.MISSION_NOT_FOUND, "id", id));
-
-        if (mission.getStatus() != MissionStatus.SCHEDULED) {
-            throw new BadRequestException(MessageCode.MISSION_EXECUTION_INVALID_STATE,
-                    "Only scheduled missions can be reverted to draft");
-        }
-
-        mission.setStatus(MissionStatus.DRAFT);
-        Mission saved = missionRepository.save(mission);
-
-        Optional<HubBriefVm> depHub = hubClientService.getHubById(saved.getDepartureHubId());
-        Optional<HubBriefVm> arrHub = hubClientService.getHubById(saved.getArrivalHubId());
-        double estimatedDistance = calculateEstimatedDistance(
-                saved.getWaypoints(), depHub.orElse(null), arrHub.orElse(null));
-
-        return toEnrichedMissionVm(saved, depHub.orElse(null), arrHub.orElse(null), estimatedDistance);
-    }
-
-    @Override
-    @Transactional
-    public MissionVm duplicateMission(String id) {
-        Mission original = missionRepository.findByIdWithWaypoints(id)
-                .orElseThrow(() -> new NotFoundException(MessageCode.MISSION_NOT_FOUND, "id", id));
-
-        Mission copy = missionMapper.cloneEntity(original);
-        copy.setCode(BusinessCodeGenerator.generateUnique(
-                CodePatternRule.MISSION_CODE,
-                missionRepository::existsByCode));
-        copy.setName(original.getName() + " (Copy)");
-        copy.setScheduleType(MissionScheduleType.IMMEDIATE);
-        copy.setStatus(MissionStatus.DRAFT);
-
-        Mission savedCopy = missionRepository.save(copy);
-
-        if (original.getWaypoints() != null && !original.getWaypoints().isEmpty()) {
-            for (Waypoint origWp : original.getWaypoints()) {
-                Waypoint wpCopy = waypointMapper.cloneEntity(origWp);
-                wpCopy.setMission(savedCopy);
-                if (origWp.getActions() != null) {
-                    wpCopy.setActions(new HashMap<>(origWp.getActions()));
-                }
-                if (origWp.getConditions() != null) {
-                    wpCopy.setConditions(new HashMap<>(origWp.getConditions()));
-                }
-                savedCopy.addWaypoint(wpCopy);
+            if (mission.getStatus() != MissionStatus.DRAFT
+                    && mission.getStatus() != MissionStatus.COMPLETED
+                    && mission.getStatus() != MissionStatus.ABORTED
+                    && mission.getStatus() != MissionStatus.FAILED) {
+                throw new BadRequestException(MessageCode.MISSION_NOT_IN_DRAFT_STATUS);
             }
-            missionRepository.save(savedCopy);
-        }
+            if ((mission.getScheduleType() != MissionScheduleType.SCHEDULED
+                    && mission.getScheduleType() != MissionScheduleType.RECURRING)
+                    || mission.getScheduledAt() == null
+                    || !mission.getScheduledAt().isAfter(ZonedDateTime.now())) {
+                throw new BadRequestException(MessageCode.SCHEDULED_TIME_MUST_BE_FUTURE);
+            }
+            if (mission.getWaypoints() == null || mission.getWaypoints().size() < 2) {
+                throw new BadRequestException(MessageCode.MISSION_WAYPOINTS_LESS_THAN_TWO,
+                        "Mission must have at least 2 waypoints to be scheduled");
+            }
+            if (mission.getDepartureHubId() != null
+                    && mission.getDepartureHubId().equals(mission.getArrivalHubId())
+                    && mission.getWaypoints().size() <= 2
+                    && mission.getWaypoints().stream().allMatch(w -> w.getWaypointType() == WaypointType.HUB
+                            && (w.getStopoverType() == null || w.getStopoverType() == StopoverType.NONE))) {
+                throw new BadRequestException(MessageCode.MISSION_WAYPOINTS_LESS_THAN_TWO,
+                        "Round-trip mission returning to the same hub requires at least 1 intermediate waypoint");
+            }
 
-        return getMissionById(savedCopy.getId());
+            mission.setStatus(MissionStatus.SCHEDULED);
+            return missionRepository.save(mission);
+        };
+
+        Mission saved = transactionTemplate != null
+                ? transactionTemplate.execute(status -> scheduleAction.get())
+                : scheduleAction.get();
+
+        Optional<HubBriefVm> depHub = hubClientService.getHubById(saved.getDepartureHubId());
+        Optional<HubBriefVm> arrHub = hubClientService.getHubById(saved.getArrivalHubId());
+        double estimatedDistance = calculateEstimatedDistance(
+                saved.getWaypoints(), depHub.orElse(null), arrHub.orElse(null));
+
+        return toEnrichedMissionVm(saved, depHub.orElse(null), arrHub.orElse(null), estimatedDistance);
+    }
+
+    @Override
+    public MissionVm unscheduleMission(String id) {
+        java.util.function.Supplier<Mission> unscheduleAction = () -> {
+            Mission mission = missionRepository.findByIdWithWaypoints(id)
+                    .orElseThrow(() -> new NotFoundException(MessageCode.MISSION_NOT_FOUND, "id", id));
+
+            if (mission.getStatus() != MissionStatus.SCHEDULED) {
+                throw new BadRequestException(MessageCode.MISSION_EXECUTION_INVALID_STATE,
+                        "Only scheduled missions can be reverted to draft");
+            }
+
+            mission.setStatus(MissionStatus.DRAFT);
+            return missionRepository.save(mission);
+        };
+
+        Mission saved = transactionTemplate != null
+                ? transactionTemplate.execute(status -> unscheduleAction.get())
+                : unscheduleAction.get();
+
+        Optional<HubBriefVm> depHub = hubClientService.getHubById(saved.getDepartureHubId());
+        Optional<HubBriefVm> arrHub = hubClientService.getHubById(saved.getArrivalHubId());
+        double estimatedDistance = calculateEstimatedDistance(
+                saved.getWaypoints(), depHub.orElse(null), arrHub.orElse(null));
+
+        return toEnrichedMissionVm(saved, depHub.orElse(null), arrHub.orElse(null), estimatedDistance);
+    }
+
+    @Override
+    public MissionVm duplicateMission(String id) {
+        java.util.function.Supplier<String> duplicateAction = () -> {
+            Mission original = missionRepository.findByIdWithWaypoints(id)
+                    .orElseThrow(() -> new NotFoundException(MessageCode.MISSION_NOT_FOUND, "id", id));
+
+            Mission copy = missionMapper.cloneEntity(original);
+            copy.setCode(BusinessCodeGenerator.generateUnique(
+                    CodePatternRule.MISSION_CODE,
+                    missionRepository::existsByCode));
+            copy.setName(original.getName() + " (Copy)");
+            copy.setScheduleType(MissionScheduleType.IMMEDIATE);
+            copy.setStatus(MissionStatus.DRAFT);
+
+            Mission savedCopy = missionRepository.save(copy);
+
+            if (original.getWaypoints() != null && !original.getWaypoints().isEmpty()) {
+                for (Waypoint origWp : original.getWaypoints()) {
+                    Waypoint wpCopy = waypointMapper.cloneEntity(origWp);
+                    wpCopy.setMission(savedCopy);
+                    if (origWp.getActions() != null) {
+                        wpCopy.setActions(new HashMap<>(origWp.getActions()));
+                    }
+                    if (origWp.getConditions() != null) {
+                        wpCopy.setConditions(new HashMap<>(origWp.getConditions()));
+                    }
+                    savedCopy.addWaypoint(wpCopy);
+                }
+                missionRepository.save(savedCopy);
+            }
+            return savedCopy.getId();
+        };
+
+        String copiedId = transactionTemplate != null
+                ? transactionTemplate.execute(status -> duplicateAction.get())
+                : duplicateAction.get();
+        return getMissionById(copiedId);
     }
 
     private MissionVm toEnrichedMissionVm(Mission mission, HubBriefVm depHub, HubBriefVm arrHub,

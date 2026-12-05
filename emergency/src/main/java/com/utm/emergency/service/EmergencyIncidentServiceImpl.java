@@ -273,13 +273,15 @@ public class EmergencyIncidentServiceImpl implements EmergencyIncidentService {
 
         EmergencyIncident saved = incidentRepo.save(incident);
         EmergencyIncidentVm vm = incidentMapper.toVm(saved);
-        if (emergencyEventPublisher != null) {
-            emergencyEventPublisher.publishStateEvent(EmergencyStateEvent.INCIDENT_RESOLVED, saved);
-        }
-        broadcastIncidentAfterCommit(vm, saved.getDroneId(), saved.getFlightId());
-        if (alertClient != null) {
-            alertClient.resolveAlertsByIncident(saved.getId(), notes);
-        }
+        runAfterCommit(() -> {
+            if (emergencyEventPublisher != null) {
+                emergencyEventPublisher.publishStateEvent(EmergencyStateEvent.INCIDENT_RESOLVED, saved);
+            }
+            broadcastVm(vm, saved.getDroneId(), saved.getFlightId());
+            if (alertClient != null) {
+                alertClient.resolveAlertsByIncident(saved.getId(), notes);
+            }
+        });
         return vm;
     }
 
@@ -294,14 +296,18 @@ public class EmergencyIncidentServiceImpl implements EmergencyIncidentService {
                 ? resolutionNotes.trim()
                 : "Clear of conflict: safe separation restored";
         List<EmergencyIncident> openIncidents = incidentRepo.findByStatusInOrderByDetectedAtDesc(OPEN_STATUSES);
-        int resolvedCount = 0;
+        List<EmergencyIncident> toResolve = new ArrayList<>();
+        ZonedDateTime now = ZonedDateTime.now();
+        Map<String, Object> timelineData = Map.of(
+                "resolvedBy", "conflict-acas",
+                "conflictId", targetConflictId,
+                "notes", notes);
         for (EmergencyIncident incident : openIncidents) {
             Map<String, Object> data = incident.getDetectionData();
             if (data == null || !targetConflictId.equals(String.valueOf(data.get("conflictId")).trim())) {
                 continue;
             }
             decisionEngine.cancelPendingConfirmation(incident.getId());
-            ZonedDateTime now = ZonedDateTime.now();
             incident.setStatus(IncidentStatus.RESOLVED);
             incident.setResolvedAt(now);
             incident.setResolvedBy("conflict-acas");
@@ -309,26 +315,31 @@ public class EmergencyIncidentServiceImpl implements EmergencyIncidentService {
             List<IncidentTimelineEntry> timeline = incident.getTimeline() != null
                     ? new ArrayList<>(incident.getTimeline())
                     : new ArrayList<>();
-            timeline.add(new IncidentTimelineEntry(
-                    now.toString(),
-                    "incident_resolved",
-                    Map.of("resolvedBy", "conflict-acas", "conflictId", targetConflictId, "notes", notes)));
+            timeline.add(new IncidentTimelineEntry(now.toString(), "incident_resolved", timelineData));
             incident.setTimeline(timeline);
-            EmergencyIncident saved = incidentRepo.save(incident);
-            EmergencyIncidentVm vm = incidentMapper.toVm(saved);
-            if (emergencyEventPublisher != null) {
-                emergencyEventPublisher.publishStateEvent(EmergencyStateEvent.INCIDENT_RESOLVED, saved);
-            }
-            broadcastIncidentAfterCommit(vm, saved.getDroneId(), saved.getFlightId());
-            if (alertClient != null && saved.getId() != null) {
-                alertClient.resolveAlertsByIncident(saved.getId(), notes);
-            }
-            resolvedCount++;
+            toResolve.add(incident);
         }
-        if (resolvedCount > 0) {
-            log.info("Auto-resolved {} emergency incident(s) linked to conflict {}", resolvedCount, targetConflictId);
+        if (toResolve.isEmpty()) {
+            return 0;
         }
-        return resolvedCount;
+        List<EmergencyIncident> savedList = incidentRepo.saveAll(toResolve);
+        List<EmergencyIncident> resolved = (savedList != null && !savedList.isEmpty()) ? savedList : toResolve;
+        List<EmergencyIncidentVm> resolvedVms = resolved.stream().map(incidentMapper::toVm).toList();
+        runAfterCommit(() -> {
+            for (int i = 0; i < resolved.size(); i++) {
+                EmergencyIncident saved = resolved.get(i);
+                EmergencyIncidentVm vm = resolvedVms.get(i);
+                if (emergencyEventPublisher != null) {
+                    emergencyEventPublisher.publishStateEvent(EmergencyStateEvent.INCIDENT_RESOLVED, saved);
+                }
+                broadcastVm(vm, saved.getDroneId(), saved.getFlightId());
+                if (alertClient != null && saved.getId() != null) {
+                    alertClient.resolveAlertsByIncident(saved.getId(), notes);
+                }
+            }
+        });
+        log.info("Auto-resolved {} emergency incident(s) linked to conflict {}", resolved.size(), targetConflictId);
+        return resolved.size();
     }
 
     private static boolean isDelegatedFromConflict(Map<String, Object> detectionData) {
@@ -430,15 +441,20 @@ public class EmergencyIncidentServiceImpl implements EmergencyIncidentService {
     }
 
     private void broadcastIncidentAfterCommit(EmergencyIncidentVm vm, String droneId, String flightId) {
-        Runnable sendTask = () -> {
-            messagingTemplate.convertAndSend("/topic/emergency/incidents", vm);
-            if (droneId != null && !droneId.isBlank()) {
-                messagingTemplate.convertAndSend("/topic/emergency/drone/" + droneId, vm);
-            }
-            if (flightId != null && !flightId.isBlank()) {
-                messagingTemplate.convertAndSend("/topic/emergency/flight/" + flightId, vm);
-            }
-        };
+        runAfterCommit(() -> broadcastVm(vm, droneId, flightId));
+    }
+
+    private void broadcastVm(EmergencyIncidentVm vm, String droneId, String flightId) {
+        messagingTemplate.convertAndSend("/topic/emergency/incidents", vm);
+        if (droneId != null && !droneId.isBlank()) {
+            messagingTemplate.convertAndSend("/topic/emergency/drone/" + droneId, vm);
+        }
+        if (flightId != null && !flightId.isBlank()) {
+            messagingTemplate.convertAndSend("/topic/emergency/flight/" + flightId, vm);
+        }
+    }
+
+    private void runAfterCommit(Runnable sendTask) {
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override

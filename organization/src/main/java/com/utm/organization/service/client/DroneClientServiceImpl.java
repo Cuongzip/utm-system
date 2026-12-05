@@ -4,6 +4,7 @@ import com.utm.organization.config.ServiceUrlConfig;
 import com.utm.organization.viewmodel.client.DroneListClientVm;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 
@@ -26,6 +27,8 @@ public class DroneClientServiceImpl implements DroneClientService {
             DroneListClientVm response = restClient.get()
                     .uri(droneUrl + "/api/v1/drones?ownerId={ownerId}&status=in_flight&limit=1", organizationId.trim())
                     .retrieve()
+                    .onStatus(HttpStatusCode::is4xxClientError, (req, res) -> {
+                    })
                     .body(DroneListClientVm.class);
 
             return response != null && response.total() > 0;

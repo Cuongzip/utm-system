@@ -2,10 +2,11 @@ package com.utm.drone.mapper;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.utm.commonlibrary.config.CommonJacksonConfig;
 import com.utm.drone.model.DroneCommand;
 import com.utm.drone.viewmodel.command.DroneCommandPostVm;
 import com.utm.drone.viewmodel.command.DroneCommandVm;
+import org.mapstruct.Builder;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 import org.mapstruct.MappingConstants;
@@ -18,11 +19,10 @@ import java.util.Map;
 @Mapper(
         componentModel = MappingConstants.ComponentModel.SPRING,
         unmappedTargetPolicy = ReportingPolicy.IGNORE,
-        builder = @org.mapstruct.Builder(disableBuilder = true)
+        builder = @Builder(disableBuilder = true)
 )
 public interface DroneCommandMapper {
 
-    ObjectMapper OBJECT_MAPPER = new ObjectMapper();
     TypeReference<Map<String, Object>> MAP_TYPE_REF = new TypeReference<>() {};
 
     @Mapping(target = "parameters", source = "parameters", qualifiedByName = "mapToJson")
@@ -63,7 +63,7 @@ public interface DroneCommandMapper {
             return null;
         }
         try {
-            return OBJECT_MAPPER.readValue(json, MAP_TYPE_REF);
+            return CommonJacksonConfig.SHARED_MAPPER.readValue(json, MAP_TYPE_REF);
         } catch (JsonProcessingException e) {
             throw new IllegalArgumentException("Command parameters must be a valid JSON object", e);
         }
@@ -75,7 +75,7 @@ public interface DroneCommandMapper {
             return null;
         }
         try {
-            return OBJECT_MAPPER.writeValueAsString(map);
+            return CommonJacksonConfig.SHARED_MAPPER.writeValueAsString(map);
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("Failed to serialize command parameters", e);
         }

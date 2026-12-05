@@ -2,7 +2,7 @@ package com.utm.weatherais.service;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.utm.commonlibrary.config.CommonJacksonConfig;
 import com.utm.weatherais.viewmodel.openaip.OpenaipFeedVm;
 import com.utm.weatherais.viewmodel.openaip.OpenaipFeedVm.OpenaipAirspaceVm;
 import org.springframework.beans.factory.annotation.Value;
@@ -23,7 +23,6 @@ public class OpenaipServiceImpl implements OpenaipService {
 
     private static final double FEET_TO_M = 0.3048;
     private static final double FL_TO_M = 30.48;
-    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
     private final UpstreamHttpExecutor httpExecutor;
     private final String apiBaseUrl;
@@ -89,14 +88,21 @@ public class OpenaipServiceImpl implements OpenaipService {
 
     @Override
     public Optional<byte[]> getTile(int z, int x, int y) {
-        if (!hasKey() || z < 0 || z > 20 || x < 0 || y < 0) {
+        if (!hasKey() || z < 0 || z > 20) {
+            return Optional.empty();
+        }
+        int maxCoord = 1 << z;
+        if (x < 0 || y < 0 || x >= maxCoord || y >= maxCoord) {
             return Optional.empty();
         }
         String key = z + "/" + x + "/" + y;
         return tileCache.getOrLoad(key, () -> {
             String url = String.format("%s/api/data/openaip/%d/%d/%d.png?apiKey=%s",
                     tileBaseUrl, z, x, y, URLEncoder.encode(apiKey, StandardCharsets.UTF_8));
-            return httpExecutor.getBytes(url, Map.of(), 7000);
+            return httpExecutor.getBytes(url, Map.of(), 7000)
+                    .filter(bytes -> bytes.length > 0)
+                    .map(Optional::of)
+                    .orElseThrow(() -> new IllegalStateException("openAIP tile unavailable"));
         }, Optional::empty);
     }
 
@@ -105,7 +111,7 @@ public class OpenaipServiceImpl implements OpenaipService {
         String body = httpExecutor.getString(url, Map.of("x-openaip-api-key", apiKey), 10000)
                 .orElseThrow(() -> new IllegalStateException("openAIP airspaces unavailable"));
         try {
-            JsonNode root = OBJECT_MAPPER.readTree(body);
+            JsonNode root = CommonJacksonConfig.SHARED_MAPPER.readTree(body);
             JsonNode itemsNode = root.has("items") ? root.get("items") : root;
             if (!itemsNode.isArray()) {
                 return List.of();
@@ -118,7 +124,7 @@ public class OpenaipServiceImpl implements OpenaipService {
                 Double lowerM = parseLimitMeters(item.get("lowerLimit"), 0.0);
                 Double upperM = parseLimitMeters(item.get("upperLimit"), 9999.0);
                 Map<String, Object> geometry = item.hasNonNull("geometry")
-                        ? OBJECT_MAPPER.convertValue(item.get("geometry"), new TypeReference<>() {})
+                        ? CommonJacksonConfig.SHARED_MAPPER.convertValue(item.get("geometry"), new TypeReference<>() {})
                         : null;
 
                 list.add(new OpenaipAirspaceVm(

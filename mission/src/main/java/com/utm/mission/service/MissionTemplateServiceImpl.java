@@ -31,8 +31,8 @@ import com.utm.mission.viewmodel.template.MissionTemplateVm;
 import com.utm.mission.viewmodel.template.TemplateVariableVm;
 import com.utm.mission.viewmodel.template.WaypointBlueprintVm;
 import jakarta.persistence.criteria.Predicate;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -40,6 +40,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDate;
 import java.time.ZonedDateTime;
@@ -55,7 +56,6 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 @Service
-@RequiredArgsConstructor
 @Slf4j
 public class MissionTemplateServiceImpl implements MissionTemplateService {
 
@@ -67,6 +67,25 @@ public class MissionTemplateServiceImpl implements MissionTemplateService {
     private final MissionTemplateMapper templateMapper;
     private final MissionService missionService;
     private final HubClientService hubClientService;
+    private final TransactionTemplate transactionTemplate;
+
+    @Autowired
+    public MissionTemplateServiceImpl(
+            MissionTemplateRepository templateRepository,
+            MissionRepository missionRepository,
+            WaypointRepository waypointRepository,
+            MissionTemplateMapper templateMapper,
+            MissionService missionService,
+            HubClientService hubClientService,
+            @Autowired(required = false) TransactionTemplate transactionTemplate) {
+        this.templateRepository = templateRepository;
+        this.missionRepository = missionRepository;
+        this.waypointRepository = waypointRepository;
+        this.templateMapper = templateMapper;
+        this.missionService = missionService;
+        this.hubClientService = hubClientService;
+        this.transactionTemplate = transactionTemplate;
+    }
 
     @Override
     @Transactional
@@ -221,7 +240,6 @@ public class MissionTemplateServiceImpl implements MissionTemplateService {
     }
 
     @Override
-    @Transactional
     public MissionVm instantiateTemplate(String id, MissionTemplateInstantiatePostVm postVm) {
         MissionTemplate template = findLatestTemplateOrThrow(id);
         Map<String, Object> values = new HashMap<>();
@@ -317,36 +335,44 @@ public class MissionTemplateServiceImpl implements MissionTemplateService {
         mission.setEstimatedDistance(dist);
         mission.setEstimatedDuration(dur);
 
-        Mission savedMission = missionRepository.save(mission);
-        List<Waypoint> finalWaypoints = new ArrayList<>();
-        boolean hasDepTerminal = !resolvedWaypoints.isEmpty()
-                && resolvedWaypoints.getFirst().getWaypointType() == WaypointType.HUB
-                && departureHubId.equals(resolvedWaypoints.getFirst().getHubId())
-                && (resolvedWaypoints.getFirst().getStopoverType() == null
-                        || resolvedWaypoints.getFirst().getStopoverType() == StopoverType.NONE);
-        boolean hasArrTerminal = resolvedWaypoints.size() >= 2
-                && resolvedWaypoints.getLast().getWaypointType() == WaypointType.HUB
-                && resolvedArrivalHubId.equals(resolvedWaypoints.getLast().getHubId())
-                && (resolvedWaypoints.getLast().getStopoverType() == null
-                        || resolvedWaypoints.getLast().getStopoverType() == StopoverType.NONE);
+        java.util.function.Supplier<Mission> persistInstantiation = () -> {
+            Mission savedMission = missionRepository.save(mission);
+            List<Waypoint> finalWaypoints = new ArrayList<>();
+            boolean hasDepTerminal = !resolvedWaypoints.isEmpty()
+                    && resolvedWaypoints.getFirst().getWaypointType() == WaypointType.HUB
+                    && departureHubId.equals(resolvedWaypoints.getFirst().getHubId())
+                    && (resolvedWaypoints.getFirst().getStopoverType() == null
+                            || resolvedWaypoints.getFirst().getStopoverType() == StopoverType.NONE);
+            boolean hasArrTerminal = resolvedWaypoints.size() >= 2
+                    && resolvedWaypoints.getLast().getWaypointType() == WaypointType.HUB
+                    && resolvedArrivalHubId.equals(resolvedWaypoints.getLast().getHubId())
+                    && (resolvedWaypoints.getLast().getStopoverType() == null
+                            || resolvedWaypoints.getLast().getStopoverType() == StopoverType.NONE);
 
-        if (!hasDepTerminal && depHub.latitude() != null && depHub.longitude() != null) {
-            finalWaypoints.add(MissionServiceImpl.buildTerminalHubWaypoint(savedMission, depHub, 1, true));
-        }
-        finalWaypoints.addAll(resolvedWaypoints);
-        if (!hasArrTerminal && arrHub.latitude() != null && arrHub.longitude() != null) {
-            finalWaypoints.add(MissionServiceImpl.buildTerminalHubWaypoint(savedMission, arrHub, finalWaypoints.size() + 1, false));
-        }
+            if (!hasDepTerminal && depHub.latitude() != null && depHub.longitude() != null) {
+                finalWaypoints.add(MissionServiceImpl.buildTerminalHubWaypoint(savedMission, depHub, 1, true));
+            }
+            finalWaypoints.addAll(resolvedWaypoints);
+            if (!hasArrTerminal && arrHub.latitude() != null && arrHub.longitude() != null) {
+                finalWaypoints.add(MissionServiceImpl.buildTerminalHubWaypoint(
+                        savedMission, arrHub, finalWaypoints.size() + 1, false));
+            }
 
-        int seq = 1;
-        for (Waypoint wp : finalWaypoints) {
-            wp.setMission(savedMission);
-            wp.setSequence(seq++);
-        }
-        waypointRepository.saveAll(finalWaypoints);
+            int seq = 1;
+            for (Waypoint wp : finalWaypoints) {
+                wp.setMission(savedMission);
+                wp.setSequence(seq++);
+            }
+            waypointRepository.saveAll(finalWaypoints);
 
-        template.setUsageCount((template.getUsageCount() != null ? template.getUsageCount() : 0) + 1);
-        templateRepository.save(template);
+            template.setUsageCount((template.getUsageCount() != null ? template.getUsageCount() : 0) + 1);
+            templateRepository.save(template);
+            return savedMission;
+        };
+
+        Mission savedMission = transactionTemplate != null
+                ? transactionTemplate.execute(status -> persistInstantiation.get())
+                : persistInstantiation.get();
 
         return missionService.getMissionById(savedMission.getId());
     }
