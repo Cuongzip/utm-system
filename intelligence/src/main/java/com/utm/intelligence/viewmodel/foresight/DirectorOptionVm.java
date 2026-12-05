@@ -11,6 +11,19 @@ public record DirectorOptionVm(
         Double lateralOffsetM,
         String objectId,
         String rationale,
-        String sideEffects
+        String sideEffects,
+        Double targetSpeedMps
 ) {
+    public DirectorOptionVm(
+            String kind,
+            String label,
+            Integer delaySec,
+            Double altitudeDeltaM,
+            Double lateralOffsetM,
+            String objectId,
+            String rationale,
+            String sideEffects
+    ) {
+        this(kind, label, delaySec, altitudeDeltaM, lateralOffsetM, objectId, rationale, sideEffects, null);
+    }
 }

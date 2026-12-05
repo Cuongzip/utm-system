@@ -15,6 +15,15 @@ export type ForesightPrediction = NonNullable<zod.infer<typeof predictResponse>>
 export type ForesightPredictedConflict = NonNullable<
     NonNullable<ForesightPrediction["predictedConflicts"]>[number]
 >;
+export type ForesightScheduledManeuver = NonNullable<
+    NonNullable<ForesightPrediction["scheduledManeuvers"]>[number]
+>;
+export const SCHEDULED_MANEUVER_STATUS = {
+    ARMED: "ARMED",
+    EXECUTING: "EXECUTING",
+} as const;
+export type ScheduledManeuverStatus =
+    (typeof SCHEDULED_MANEUVER_STATUS)[keyof typeof SCHEDULED_MANEUVER_STATUS];
 export type ForesightAutoResolutionEvent = NonNullable<ForesightPrediction["lastAutoResolution"]>;
 export interface ForesightAutoConfig {
     enabled: boolean;
@@ -34,6 +43,7 @@ export interface ForesightResolutionManeuver {
     delaySec?: number;
     altitudeDeltaM?: number;
     lateralOffsetM?: number;
+    targetSpeedMps?: number;
 }
 
 export interface ApplyForesightResolutionPayload {

@@ -11,6 +11,7 @@ import com.utm.intelligence.viewmodel.foresight.ForesightSimulatePostVm;
 import com.utm.intelligence.viewmodel.foresight.ForesightTimelineVm;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -40,16 +41,18 @@ public class ForesightController {
     }
 
     @PostMapping("/advise")
-    @Operation(summary = "Air Traffic Director: 3 ranked resolution options (hold / altitude / lateral)")
+    @PreAuthorize("hasAnyRole('admin', 'atc', 'hub_operator', 'operator', 'pilot')")
+    @Operation(summary = "Air Traffic Director: 4 ranked resolution options (speed / hold / altitude / lateral)")
     public ResponseEntity<DirectorAdviceVm> advise(
-            @RequestBody(required = false) ForesightAdvisePostVm postVm) {
+            @Valid @RequestBody(required = false) ForesightAdvisePostVm postVm) {
         return ResponseEntity.ok(foresightService.advise(postVm != null ? postVm.conflict() : null));
     }
 
     @PostMapping("/simulate-resolution")
+    @PreAuthorize("hasAnyRole('admin', 'atc', 'hub_operator', 'operator', 'pilot')")
     @Operation(summary = "Preview re-prediction with candidate resolution maneuvers applied")
     public ResponseEntity<ForesightTimelineVm> simulateResolution(
-            @RequestBody(required = false) ForesightSimulatePostVm postVm) {
+            @Valid @RequestBody(required = false) ForesightSimulatePostVm postVm) {
         return ResponseEntity.ok(foresightService.predict(
                 postVm != null ? postVm.horizon() : null,
                 postVm != null ? postVm.step() : null,
@@ -60,7 +63,7 @@ public class ForesightController {
     @PreAuthorize("hasAnyRole('pilot', 'hub_operator', 'atc', 'admin')")
     @Operation(summary = "Apply chosen deconfliction maneuver to live flight/simulation and return updated 4D timeline")
     public ResponseEntity<ForesightTimelineVm> applyResolution(
-            @RequestBody(required = false) ForesightApplyPostVm postVm) {
+            @Valid @RequestBody(required = false) ForesightApplyPostVm postVm) {
         return ResponseEntity.ok(foresightService.applyResolution(postVm));
     }
 
@@ -82,7 +85,7 @@ public class ForesightController {
     @PreAuthorize("hasAnyRole('pilot', 'hub_operator', 'atc', 'admin')")
     @Operation(summary = "Toggle autonomous 4D Foresight deconfliction watchdog")
     public ResponseEntity<ForesightAutoConfigVm> setAutoResolveConfig(
-            @RequestBody(required = false) ForesightAutoConfigPostVm postVm) {
+            @Valid @RequestBody(required = false) ForesightAutoConfigPostVm postVm) {
         boolean enabled = postVm == null || postVm.enabled();
         return ResponseEntity.ok(foresightService.setAutoResolveEnabled(enabled));
     }

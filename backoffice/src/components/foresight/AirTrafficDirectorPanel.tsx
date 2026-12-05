@@ -150,6 +150,7 @@ export function AirTrafficDirectorPanel({
                         delaySec: option.delaySec,
                         altitudeDeltaM: option.altitudeDeltaM,
                         lateralOffsetM: option.lateralOffsetM,
+                        targetSpeedMps: option.targetSpeedMps,
                     },
                 ],
                 horizon: horizonSec,
@@ -177,6 +178,7 @@ export function AirTrafficDirectorPanel({
                     delaySec: option.delaySec,
                     altitudeDeltaM: option.altitudeDeltaM,
                     lateralOffsetM: option.lateralOffsetM,
+                    targetSpeedMps: option.targetSpeedMps,
                 },
                 conflictId: conflict.id,
                 horizon: horizonSec,
@@ -228,14 +230,16 @@ export function AirTrafficDirectorPanel({
     const buildOptionSummary = (opt: ForesightResolutionOption, targetFlightLabel: string) => {
         const parts: string[] = [targetFlightLabel];
         const kind = (opt.kind || "").toLowerCase();
-        if (kind === "hold" && opt.delaySec) {
+        if (kind === "hold" && opt.delaySec != null && opt.delaySec > 0) {
             parts.push(t("director.specDelay", { sec: Math.round(opt.delaySec) }));
         } else if (kind === "altitude") {
             parts.push(t("director.zeroDelay"));
-        } else if (kind === "lateral" && opt.lateralOffsetM) {
+        } else if (kind === "lateral" && opt.lateralOffsetM != null && opt.lateralOffsetM !== 0) {
             parts.push(
                 t("director.specLateral", { dist: Math.round(Math.abs(opt.lateralOffsetM)) })
             );
+        } else if (kind === "speed" && opt.targetSpeedMps != null && opt.targetSpeedMps > 0) {
+            parts.push(t("director.specSpeed", { speed: Math.round(opt.targetSpeedMps) }));
         }
         const estSepM = extractEstimatedSepM(opt);
         if (estSepM !== null) {

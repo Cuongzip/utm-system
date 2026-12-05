@@ -19,6 +19,7 @@ export const simulateResolutionBody = zod.object({
                 delaySec: zod.number().optional(),
                 altitudeDeltaM: zod.number().optional(),
                 lateralOffsetM: zod.number().optional(),
+                targetSpeedMps: zod.number().optional(),
             })
         )
         .optional(),
@@ -102,6 +103,21 @@ export const simulateResolutionResponse = zod.object({
             label: zod.string().optional(),
             targetFlightLabel: zod.string().optional(),
         })
+        .optional(),
+    scheduledManeuvers: zod
+        .array(
+            zod.object({
+                objectId: zod.string().optional(),
+                objectLabel: zod.string().optional(),
+                kind: zod.string().optional(),
+                status: zod.string().optional(),
+                targetAltitudeM: zod.number().optional(),
+                returnCruiseAltM: zod.number().optional(),
+                targetSpeedMps: zod.number().optional(),
+                returnCruiseSpeedMps: zod.number().optional(),
+                activatesInSec: zod.number().optional(),
+            })
+        )
         .optional(),
 });
 
@@ -596,6 +612,7 @@ export const applyResolutionBody = zod.object({
             delaySec: zod.number().optional(),
             altitudeDeltaM: zod.number().optional(),
             lateralOffsetM: zod.number().optional(),
+            targetSpeedMps: zod.number().optional(),
         })
         .optional(),
     conflictId: zod.string().optional(),
@@ -680,6 +697,21 @@ export const applyResolutionResponse = zod.object({
             targetFlightLabel: zod.string().optional(),
         })
         .optional(),
+    scheduledManeuvers: zod
+        .array(
+            zod.object({
+                objectId: zod.string().optional(),
+                objectLabel: zod.string().optional(),
+                kind: zod.string().optional(),
+                status: zod.string().optional(),
+                targetAltitudeM: zod.number().optional(),
+                returnCruiseAltM: zod.number().optional(),
+                targetSpeedMps: zod.number().optional(),
+                returnCruiseSpeedMps: zod.number().optional(),
+                activatesInSec: zod.number().optional(),
+            })
+        )
+        .optional(),
 });
 
 /**
@@ -729,6 +761,7 @@ export const adviseResponse = zod.object({
                 objectId: zod.string().optional(),
                 rationale: zod.string().optional(),
                 sideEffects: zod.string().optional(),
+                targetSpeedMps: zod.number().optional(),
             })
         )
         .optional(),
@@ -861,6 +894,21 @@ export const predictResponse = zod.object({
             label: zod.string().optional(),
             targetFlightLabel: zod.string().optional(),
         })
+        .optional(),
+    scheduledManeuvers: zod
+        .array(
+            zod.object({
+                objectId: zod.string().optional(),
+                objectLabel: zod.string().optional(),
+                kind: zod.string().optional(),
+                status: zod.string().optional(),
+                targetAltitudeM: zod.number().optional(),
+                returnCruiseAltM: zod.number().optional(),
+                targetSpeedMps: zod.number().optional(),
+                returnCruiseSpeedMps: zod.number().optional(),
+                activatesInSec: zod.number().optional(),
+            })
+        )
         .optional(),
 });
 

@@ -102,6 +102,26 @@ class ForesightAlgorithmsTest {
     }
 
     @Test
+    @DisplayName("MultiObjectiveCostEvaluator - ranks gentle en-route speed adjustment ahead of altitude/hold under BALANCED early detection")
+    void multiObjectiveCostEvaluator_balancedEarlyDetection_prefersSpeedAdjustmentOverAltitudeOrHold() {
+        MultiObjectiveCostEvaluator evaluator = new MultiObjectiveCostEvaluator();
+
+        EvaluationInput speedOpt = new EvaluationInput(
+                "speed", true, 0, 350.0, 180.0, 0.0, 30.0, 32, 0.0, 0.0, 16.0, true, 13.0);
+        EvaluationInput altOpt = new EvaluationInput(
+                "altitude", true, 0, 14.0, 180.0, 50.0, 30.0, 0, -50.0, 0.0, 16.0, true, 0.0);
+        EvaluationInput holdOpt = new EvaluationInput(
+                "hold", true, 0, 400.0, 180.0, 0.0, 30.0, 45, 0.0, 0.0, 16.0, true, 0.0);
+
+        CostBreakdown speedCost = evaluator.evaluate(speedOpt, WeightProfile.BALANCED);
+        CostBreakdown altCost = evaluator.evaluate(altOpt, WeightProfile.BALANCED);
+        CostBreakdown holdCost = evaluator.evaluate(holdOpt, WeightProfile.BALANCED);
+
+        assertThat(speedCost.totalCost()).isLessThan(altCost.totalCost());
+        assertThat(altCost.totalCost()).isLessThan(holdCost.totalCost());
+    }
+
+    @Test
     @DisplayName("LocalAStarPathfinder - routes smoothly around active blocking NFZ within 100ms")
     void localAStarPathfinder_blockingNfz_returnsSafeDetourWaypoints() {
         LocalAStarPathfinder pathfinder = new LocalAStarPathfinder(true, 75.0, 60.0);

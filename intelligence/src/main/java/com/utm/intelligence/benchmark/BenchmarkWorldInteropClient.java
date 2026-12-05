@@ -73,7 +73,8 @@ public class BenchmarkWorldInteropClient implements IntelligenceInteropClientSer
         final double destLat;
         final double destLon;
         final double nominalCruiseAltM;
-        final double cruiseSpeedMps;
+        final double nominalCruiseSpeedMps;
+        double cruiseSpeedMps;
         final double nominalDistanceM;
         final int nominalCompletionSec;
         final double nominalEnergyWh;
@@ -110,6 +111,7 @@ public class BenchmarkWorldInteropClient implements IntelligenceInteropClientSer
             this.destLon = endPt.get(0);
             this.destLat = endPt.get(1);
             this.nominalCruiseAltM = spec.startAltM();
+            this.nominalCruiseSpeedMps = spec.cruiseSpeedMps();
             this.cruiseSpeedMps = spec.cruiseSpeedMps();
             this.nominalDistanceM = Math.max(100.0, nominalDistanceM);
             this.nominalCompletionSec = (int) Math.ceil(this.nominalDistanceM / this.cruiseSpeedMps);
@@ -381,11 +383,26 @@ public class BenchmarkWorldInteropClient implements IntelligenceInteropClientSer
                     u.targetAltM = Math.max(30.0, Math.min(145.0, nAlt.doubleValue()));
                 }
             }
+            case "CONFIGURE" -> {
+                Object speedObj = cmd.parameters() != null
+                        ? (cmd.parameters().get("targetSpeedMps") != null
+                                ? cmd.parameters().get("targetSpeedMps")
+                                : cmd.parameters().get("speed"))
+                        : null;
+                if (speedObj instanceof Number n) {
+                    double targetSpeed = Math.max(4.0, Math.min(22.0, n.doubleValue()));
+                    u.cruiseSpeedMps = targetSpeed;
+                    if (u.holdUntilSec <= 0) {
+                        u.speedMps = targetSpeed;
+                    }
+                }
+            }
             case "RESUME" -> {
                 u.holdUntilSec = -1;
                 u.hasGoto = false;
                 u.targetAltM = u.nominalCruiseAltM;
                 u.altOverrideUntilSec = -1;
+                u.cruiseSpeedMps = u.nominalCruiseSpeedMps;
                 u.speedMps = u.cruiseSpeedMps;
                 u.flightMode = "CRUISE";
             }
@@ -434,7 +451,6 @@ public class BenchmarkWorldInteropClient implements IntelligenceInteropClientSer
                 }
             }
 
-            // NFZ check
             for (AirspaceZoneClientVm z : activeZones) {
                 String zKey = a.flight.id() + "::" + z.id();
                 double floor = z.altitudeFloor() != null ? z.altitudeFloor() : 0.0;
@@ -449,7 +465,6 @@ public class BenchmarkWorldInteropClient implements IntelligenceInteropClientSer
                 }
             }
 
-            // ADS-B proximity check
             for (AdsbSimState ac : adsbStates) {
                 String acKey = a.flight.id() + "::" + ac.base.hex();
                 double dHoriz = haversineMeters(a.lat, a.lon, ac.lat, ac.lon);

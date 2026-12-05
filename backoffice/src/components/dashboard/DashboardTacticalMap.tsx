@@ -27,6 +27,7 @@ import { cn } from "@/lib";
 import {
     AIRSPACE_ZONE_STATUS,
     HUB_STATUS,
+    SCHEDULED_MANEUVER_STATUS,
     type Flight,
     type Hub,
     type AirspaceZone,
@@ -692,7 +693,39 @@ export function DashboardTacticalMap({
                                 setRawIsResolved(cleared);
                                 if (cleared) {
                                     setSelectedConflictId(null);
-                                    toast.success(tf("director.appliedResolvedToast"));
+                                    const scheduled = updated.scheduledManeuvers?.[0];
+                                    if (scheduled?.status === SCHEDULED_MANEUVER_STATUS.ARMED) {
+                                        toast.success(
+                                            tf("director.appliedArmedToast", {
+                                                flight:
+                                                    scheduled.objectLabel ??
+                                                    scheduled.objectId ??
+                                                    "UAV",
+                                                alt: Math.round(scheduled.targetAltitudeM ?? 0),
+                                                sec: Math.max(
+                                                    0,
+                                                    Math.round(scheduled.activatesInSec ?? 0)
+                                                ),
+                                            })
+                                        );
+                                    } else if ((scheduled?.kind ?? "").toLowerCase() === "speed") {
+                                        toast.success(
+                                            tf("director.appliedSpeedToast", {
+                                                flight:
+                                                    scheduled?.objectLabel ??
+                                                    scheduled?.objectId ??
+                                                    "UAV",
+                                                speed: Math.round(scheduled?.targetSpeedMps ?? 0),
+                                                cruise: Math.round(
+                                                    scheduled?.returnCruiseSpeedMps ??
+                                                        scheduled?.targetSpeedMps ??
+                                                        0
+                                                ),
+                                            })
+                                        );
+                                    } else {
+                                        toast.success(tf("director.appliedResolvedToast"));
+                                    }
                                 } else {
                                     setSelectedConflictId(
                                         updated.predictedConflicts?.[0]?.id ?? null
@@ -735,6 +768,7 @@ export function DashboardTacticalMap({
                             isResolved={isResolved}
                             hasOpenDirector={Boolean(selectedConflict)}
                             lastAutoResolution={foresightData?.lastAutoResolution ?? null}
+                            scheduledManeuvers={foresightData?.scheduledManeuvers}
                             selectedConflict={selectedConflict}
                             onSelectConflict={(conflict) => {
                                 if (conflict) {

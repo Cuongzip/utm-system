@@ -1,5 +1,6 @@
 package com.utm.intelligence.service;
 
+import com.utm.commonlibrary.constants.MessageCode;
 import com.utm.commonlibrary.exception.BadRequestException;
 import com.utm.commonlibrary.exception.NotFoundException;
 import com.utm.intelligence.benchmark.BenchmarkConfig.AblationMode;
@@ -64,11 +65,11 @@ public class ForesightBenchmarkService {
 
     public BenchmarkJobVm startRun(BenchmarkRunPostVm request) {
         if (request == null || request.modes() == null || request.modes().isEmpty()) {
-            throw new BadRequestException("INVALID_BENCHMARK_MODE");
+            throw new BadRequestException(MessageCode.INVALID_BENCHMARK_MODE);
         }
         if (request.uavCount() == null || request.uavCount() < 10 || request.uavCount() > 100
                 || request.seeds() == null || request.seeds() < 1 || request.seeds() > 10) {
-            throw new BadRequestException("INVALID_ARGUMENT");
+            throw new BadRequestException(MessageCode.INVALID_BENCHMARK_PARAMETERS);
         }
         int uavCount = request.uavCount();
         int seeds = request.seeds();
@@ -119,7 +120,7 @@ public class ForesightBenchmarkService {
         synchronized (this) {
             JobState current = activeJob.get();
             if (current != null && current.status == BenchmarkJobStatus.RUNNING) {
-                throw new BadRequestException("BENCHMARK_ALREADY_RUNNING");
+                throw new BadRequestException(MessageCode.BENCHMARK_ALREADY_RUNNING);
             }
             activeJob.set(state);
             jobsById.put(jobId, state);
@@ -149,7 +150,7 @@ public class ForesightBenchmarkService {
     public BenchmarkJobVm getRun(String jobId) {
         JobState state = jobsById.get(jobId);
         if (state == null) {
-            throw new NotFoundException("BENCHMARK_JOB_NOT_FOUND", "jobId", jobId);
+            throw new NotFoundException(MessageCode.BENCHMARK_JOB_NOT_FOUND, "jobId", jobId);
         }
         return toVm(state);
     }
@@ -157,7 +158,7 @@ public class ForesightBenchmarkService {
     public BenchmarkJobVm cancelRun(String jobId) {
         JobState state = jobsById.get(jobId);
         if (state == null) {
-            throw new NotFoundException("BENCHMARK_JOB_NOT_FOUND", "jobId", jobId);
+            throw new NotFoundException(MessageCode.BENCHMARK_JOB_NOT_FOUND, "jobId", jobId);
         }
         if (state.status == BenchmarkJobStatus.RUNNING) {
             state.cancelRequested.set(true);
@@ -279,12 +280,12 @@ public class ForesightBenchmarkService {
         Set<AblationMode> modes = new LinkedHashSet<>();
         for (AblationMode mode : rawModes) {
             if (mode == null) {
-                throw new BadRequestException("INVALID_BENCHMARK_MODE");
+                throw new BadRequestException(MessageCode.INVALID_BENCHMARK_MODE);
             }
             modes.add(mode);
         }
         if (modes.isEmpty()) {
-            throw new BadRequestException("INVALID_BENCHMARK_MODE");
+            throw new BadRequestException(MessageCode.INVALID_BENCHMARK_MODE);
         }
         return List.copyOf(modes);
     }

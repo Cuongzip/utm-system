@@ -7,13 +7,12 @@ public final class MultiObjectiveCostEvaluator {
     private static final double POWER_HOVER_W = 340.0;
     private static final double POWER_CRUISE_W = 275.0;
     private static final double CLIMB_EXCESS_W = 185.0;
-    private static final double CLIMB_RATE_MPS = 4.5;
     private static final double LOW_BATTERY_THRESHOLD_PCT = 35.0;
 
     public enum WeightProfile {
-        BALANCED(0.35, 0.25, 0.25, 0.15),
+        BALANCED(0.35, 0.20, 0.15, 0.30),
         TIME_CRITICAL(0.35, 0.15, 0.40, 0.10),
-        LOW_BATTERY(0.30, 0.50, 0.10, 0.10);
+        LOW_BATTERY(0.30, 0.45, 0.10, 0.15);
 
         private final double wSep;
         private final double wEnergy;
@@ -56,8 +55,27 @@ public final class MultiObjectiveCostEvaluator {
             double altitudeDeltaM,
             double addedPathKm,
             double cruiseSpeedMps,
-            boolean airspaceSafe
+            boolean airspaceSafe,
+            double targetSpeedMps
     ) {
+        public EvaluationInput(
+                String kind,
+                boolean clearedPrimary,
+                int secondaryConflictCount,
+                double horizSepM,
+                double horizThresholdM,
+                double vertSepM,
+                double vertThresholdM,
+                int delaySec,
+                double altitudeDeltaM,
+                double addedPathKm,
+                double cruiseSpeedMps,
+                boolean airspaceSafe
+        ) {
+            this(kind, clearedPrimary, secondaryConflictCount, horizSepM, horizThresholdM,
+                    vertSepM, vertThresholdM, delaySec, altitudeDeltaM, addedPathKm,
+                    cruiseSpeedMps, airspaceSafe, 0.0);
+        }
     }
 
     public record CostBreakdown(
@@ -133,7 +151,11 @@ public final class MultiObjectiveCostEvaluator {
         } else if ("lateral".equals(kind)) {
             airspaceCost = 0.45;
         } else if ("hold".equals(kind)) {
-            airspaceCost = 0.20;
+            airspaceCost = 0.30;
+        } else if ("altitude".equals(kind)) {
+            airspaceCost = 0.55;
+        } else if ("speed".equals(kind)) {
+            airspaceCost = 0.02;
         } else {
             airspaceCost = 0.05;
         }
@@ -159,12 +181,12 @@ public final class MultiObjectiveCostEvaluator {
         return switch (kind) {
             case "hold" -> (POWER_HOVER_W * Math.max(0, input.delaySec())) / 3600.0;
             case "altitude" -> {
-                if (input.altitudeDeltaM() > 0.0) {
-                    double climbTimeSec = Math.abs(input.altitudeDeltaM()) / CLIMB_RATE_MPS;
-                    yield (CLIMB_EXCESS_W * climbTimeSec) / 3600.0 + 0.30;
-                }
-                yield 0.15;
+                // Tactical step-down also climbs back to cruise after Clear-of-Conflict
+                double climbTimeSec = Math.abs(input.altitudeDeltaM()) / 4.0;
+                double overhead = input.altitudeDeltaM() > 0.0 ? 0.30 : 0.15;
+                yield (CLIMB_EXCESS_W * climbTimeSec) / 3600.0 + overhead;
             }
+            case "speed" -> Math.max(0.08, (POWER_CRUISE_W * 0.25 * Math.max(0, input.delaySec())) / 3600.0);
             case "lateral" -> {
                 double speed = Math.max(5.0, input.cruiseSpeedMps());
                 double extraSec = (Math.max(0.0, input.addedPathKm()) * 1000.0) / speed;
@@ -176,7 +198,7 @@ public final class MultiObjectiveCostEvaluator {
 
     private int estimateDelaySec(String kind, EvaluationInput input) {
         return switch (kind) {
-            case "hold" -> Math.max(0, input.delaySec());
+            case "hold", "speed" -> Math.max(0, input.delaySec());
             case "altitude" -> 0;
             case "lateral" -> {
                 double speed = Math.max(5.0, input.cruiseSpeedMps());

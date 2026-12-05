@@ -1,5 +1,6 @@
 package com.utm.intelligence.service;
 
+import com.utm.commonlibrary.constants.MessageCode;
 import com.utm.commonlibrary.exception.BadRequestException;
 import com.utm.commonlibrary.exception.NotFoundException;
 import com.utm.intelligence.benchmark.BenchmarkConfig.AblationMode;
@@ -98,7 +99,8 @@ class ForesightBenchmarkServiceTest {
 
         assertThatThrownBy(() -> benchmarkService.startRun(nullModeRequest))
                 .isInstanceOf(BadRequestException.class)
-                .hasMessage("INVALID_BENCHMARK_MODE");
+                .extracting(ex -> ((BadRequestException) ex).getErrorCode())
+                .isEqualTo(MessageCode.INVALID_BENCHMARK_MODE);
 
         BenchmarkRunPostVm outOfRangeDensity = new BenchmarkRunPostVm(
                 List.of(AblationMode.BASELINE),
@@ -114,14 +116,17 @@ class ForesightBenchmarkServiceTest {
 
         assertThatThrownBy(() -> benchmarkService.startRun(outOfRangeDensity))
                 .isInstanceOf(BadRequestException.class)
-                .hasMessage("INVALID_ARGUMENT");
+                .extracting(ex -> ((BadRequestException) ex).getErrorCode())
+                .isEqualTo(MessageCode.INVALID_BENCHMARK_PARAMETERS);
     }
 
     @Test
     @DisplayName("getRun throws NotFoundException for nonexistent jobId")
     void getRun_unknownJobId_throwsNotFoundException() {
         assertThatThrownBy(() -> benchmarkService.getRun("non-existent-job-id"))
-                .isInstanceOf(NotFoundException.class);
+                .isInstanceOf(NotFoundException.class)
+                .extracting(ex -> ((NotFoundException) ex).getErrorCode())
+                .isEqualTo(MessageCode.BENCHMARK_JOB_NOT_FOUND);
     }
 
     @Test
@@ -143,7 +148,8 @@ class ForesightBenchmarkServiceTest {
 
         assertThatThrownBy(() -> benchmarkService.startRun(heavyRequest))
                 .isInstanceOf(BadRequestException.class)
-                .hasMessage("BENCHMARK_ALREADY_RUNNING");
+                .extracting(ex -> ((BadRequestException) ex).getErrorCode())
+                .isEqualTo(MessageCode.BENCHMARK_ALREADY_RUNNING);
 
         BenchmarkJobVm cancelAck = benchmarkService.cancelRun(first.jobId());
         assertThat(cancelAck.jobId()).isEqualTo(first.jobId());

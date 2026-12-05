@@ -1,6 +1,7 @@
 package com.utm.intelligence.service.client;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.utm.commonlibrary.config.CommonJacksonConfig;
 import com.utm.commonlibrary.service.SystemTokenService;
 import com.utm.intelligence.config.ServiceUrlConfig;
 import com.utm.intelligence.viewmodel.client.AdsbAircraftClientVm;
@@ -36,6 +37,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
 
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
@@ -80,8 +82,8 @@ public class IntelligenceInteropClientServiceImpl implements IntelligenceInterop
         this.serviceUrlConfig = serviceUrlConfig;
         this.systemTokenServiceProvider = systemTokenServiceProvider;
         this.objectMapper = objectMapperProvider != null
-                ? objectMapperProvider.getIfAvailable(ObjectMapper::new)
-                : new ObjectMapper();
+                ? objectMapperProvider.getIfAvailable(() -> CommonJacksonConfig.SHARED_MAPPER)
+                : CommonJacksonConfig.SHARED_MAPPER;
     }
 
     private Consumer<HttpHeaders> systemAuthHeaders() {
@@ -374,10 +376,17 @@ public class IntelligenceInteropClientServiceImpl implements IntelligenceInterop
                 || spec.waypoints() == null || spec.waypoints().isEmpty()) {
             return Optional.empty();
         }
+        return createAndLaunchDemoFlightWithRegistration(spec, spec.droneRegistration(), true);
+    }
+
+    private Optional<LaunchedDemoFlightVm> createAndLaunchDemoFlightWithRegistration(
+            DemoFlightLaunchSpec spec,
+            String droneRegistration,
+            boolean allowExternalDeviceFallback) {
         try {
-            String droneId = ensureDemoDrone(spec.droneRegistration(), spec.departureHubId());
+            String droneId = ensureDemoDrone(droneRegistration, spec.departureHubId());
             if (droneId == null || droneId.isBlank()) {
-                log.warn("Could not provision demo drone {} at hub {}", spec.droneRegistration(), spec.departureHubId());
+                log.warn("Could not provision demo drone {} at hub {}", droneRegistration, spec.departureHubId());
                 return Optional.empty();
             }
 
@@ -455,6 +464,16 @@ public class IntelligenceInteropClientServiceImpl implements IntelligenceInterop
                     sessionId = sim.id();
                 }
             } catch (Exception simEx) {
+                String errDetail = (simEx instanceof RestClientResponseException rre
+                        ? rre.getResponseBodyAsString()
+                        : "") + " " + String.valueOf(simEx.getMessage());
+                if (allowExternalDeviceFallback && errDetail.contains("SIMULATION_BLOCKED_EXTERNAL_DEVICE")) {
+                    abortFlightIfNonTerminal(flightId);
+                    String fallbackReg = droneRegistration + "-SIM";
+                    log.info("Demo drone {} ({}) has an active external device; retrying simulation with virtual drone {}",
+                            droneRegistration, droneId, fallbackReg);
+                    return createAndLaunchDemoFlightWithRegistration(spec, fallbackReg, false);
+                }
                 log.debug("Direct simulation session bootstrap for demo flight {} fell back to active lookup: {}",
                         flightId, simEx.getMessage());
                 sessionId = findActiveSimulationSessionId(flightId);
@@ -572,6 +591,7 @@ public class IntelligenceInteropClientServiceImpl implements IntelligenceInterop
             actionMeta.put("appliedForesightStrategy", resolvedStrategy);
             if (markForesightApplied) {
                 actionMeta.put("appliedBy", "foresight_4d");
+                actionMeta.put("actingFlightId", cleanFlightId);
             }
             if (actions != null) {
                 actionMeta.putAll(actions);
@@ -609,11 +629,7 @@ public class IntelligenceInteropClientServiceImpl implements IntelligenceInterop
             targetDrones.putAll(trackedDroneHubs);
         }
 
-        List<FlightClientVm> candidateFlights = new ArrayList<>(getFlights(null, null));
-        for (String status : List.of(
-                "active", "diverted", "emergency_landing", "authorized", "scheduled", "completed", "cancelled")) {
-            candidateFlights.addAll(getFlights(status, null));
-        }
+        List<FlightClientVm> candidateFlights = getFlights(null, null);
         for (FlightClientVm f : candidateFlights) {
             if (f != null && f.id() != null && f.flightNumber() != null
                     && f.flightNumber().toUpperCase(Locale.ROOT).startsWith("FL-DEMO-")) {
@@ -876,28 +892,20 @@ public class IntelligenceInteropClientServiceImpl implements IntelligenceInterop
             return;
         }
         try {
+            Map<String, Object> resetPayload = new LinkedHashMap<>();
+            resetPayload.put("status", "available");
+            resetPayload.put("currentBatteryPct", 100.0);
+            if (hubId != null && !hubId.isBlank()) {
+                resetPayload.put("homeHubId", hubId);
+                resetPayload.put("currentHubId", hubId);
+            }
             restClient.put()
                     .uri(serviceUrlConfig.getDroneUrl() + "/api/v1/drones/{id}", droneId)
                     .headers(systemAuthHeaders())
                     .contentType(MediaType.APPLICATION_JSON)
-                    .body(Map.of("status", "available", "currentBatteryPct", 100.0))
+                    .body(resetPayload)
                     .retrieve()
                     .toBodilessEntity();
-
-            if (hubId != null && !hubId.isBlank()) {
-                Map<String, Object> hubReset = new LinkedHashMap<>();
-                hubReset.put("homeHubId", hubId);
-                hubReset.put("currentHubId", hubId);
-                hubReset.put("status", "available");
-                hubReset.put("currentBatteryPct", 100.0);
-                restClient.put()
-                        .uri(serviceUrlConfig.getDroneUrl() + "/api/v1/drones/{id}", droneId)
-                        .headers(systemAuthHeaders())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .body(hubReset)
-                        .retrieve()
-                        .toBodilessEntity();
-            }
         } catch (Exception ex) {
             log.debug("Could not reset demo drone {} to hub {}: {}", droneId, hubId, ex.getMessage());
         }

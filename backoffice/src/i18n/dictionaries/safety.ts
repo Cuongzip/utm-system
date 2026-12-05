@@ -387,6 +387,9 @@ export const enSafety = {
             simulateFailed: "Failed to simulate resolution maneuver",
             applyFailed: "Could not apply the maneuver — please try again.",
             appliedResolvedToast: "Resolution maneuver dispatched — airspace separation restored",
+            appliedArmedToast: "Armed on {flight}: holds {alt}m step until ~{sec}s before CPA",
+            appliedSpeedToast:
+                "Adjusted {flight} speed to {speed} m/s (auto-restores {cruise} m/s after CPA)",
             appliedRemainingNote:
                 "Maneuver applied, but a conflict remains ({sep}m separation). Try another option.",
             computingAria: "Computing deconfliction vectors",
@@ -407,11 +410,19 @@ export const enSafety = {
             zeroDelay: "Delay +0s",
             specVert: "Vert {sign}{delta}m",
             specLateral: "Offset {dist}m",
+            specSpeed: "Speed {speed} m/s",
             sepSummary: "Sep: {sep}m",
             preview4d: "Preview",
             previewActive: "Previewing",
             confirm: "Apply",
             emptyError: "Unable to retrieve deconfliction options.",
+        },
+        scheduled: {
+            armedBadge: "ARMED",
+            executingBadge: "EXECUTING",
+            armedDetail: "{flight}: {cruise}m -> {target}m in {sec}s",
+            executingAltDetail: "{flight}: Hold {target}m -> auto-return {cruise}m",
+            executingSpeedDetail: "{flight}: {speed} m/s -> auto-restore {cruise} m/s",
         },
     },
     emergency: {
@@ -1210,6 +1221,10 @@ export const viSafety: typeof enSafety = {
             simulateFailed: "Không thể mô phỏng phương án giải tỏa",
             applyFailed: "Không thể áp dụng lệnh điều chỉnh — vui lòng thử lại.",
             appliedResolvedToast: "Đã gửi lệnh điều chỉnh chuyến bay — khôi phục phân cách an toàn",
+            appliedArmedToast:
+                "Đã gài lệnh chờ trên {flight}: giữ hành trình đến trước CPA ~{sec}s mới đổi {alt}m",
+            appliedSpeedToast:
+                "Đã chỉnh tốc độ {flight} còn {speed} m/s (tự trả {cruise} m/s sau khi qua CPA)",
             appliedRemainingNote:
                 "Đã áp dụng lệnh nhưng vẫn còn xung đột (giãn cách {sep}m). Hãy thử phương án khác.",
             computingAria: "Đang tính phương án phân cách",
@@ -1230,11 +1245,19 @@ export const viSafety: typeof enSafety = {
             zeroDelay: "Trễ +0s",
             specVert: "Đứng {sign}{delta}m",
             specLateral: "Lệch {dist}m",
+            specSpeed: "Tốc độ {speed} m/s",
             sepSummary: "Giãn cách: {sep}m",
             preview4d: "Xem thử",
             previewActive: "Đang xem",
             confirm: "Áp dụng",
             emptyError: "Không lấy được phương án giải tỏa.",
+        },
+        scheduled: {
+            armedBadge: "CHỜ KÍCH HOẠT",
+            executingBadge: "ĐANG THỰC THI",
+            armedDetail: "{flight}: {cruise}m -> {target}m sau {sec}s",
+            executingAltDetail: "{flight}: Tránh ở {target}m -> tự về {cruise}m sau CPA",
+            executingSpeedDetail: "{flight}: {speed} m/s -> tự trả {cruise} m/s sau CPA",
         },
     },
     emergency: {

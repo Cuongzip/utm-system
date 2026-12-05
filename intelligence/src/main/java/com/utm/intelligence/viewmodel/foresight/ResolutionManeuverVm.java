@@ -8,6 +8,16 @@ public record ResolutionManeuverVm(
         String kind,
         Integer delaySec,
         Double altitudeDeltaM,
-        Double lateralOffsetM
+        Double lateralOffsetM,
+        Double targetSpeedMps
 ) {
+    public ResolutionManeuverVm(
+            String objectId,
+            String kind,
+            Integer delaySec,
+            Double altitudeDeltaM,
+            Double lateralOffsetM
+    ) {
+        this(objectId, kind, delaySec, altitudeDeltaM, lateralOffsetM, null);
+    }
 }

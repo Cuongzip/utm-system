@@ -4,10 +4,12 @@ import { useTranslations } from "next-intl";
 import { Play, Pause, RotateCcw, Loader2, X } from "lucide-react";
 import { ChamferCard, Tooltip } from "@/components/ui";
 import { cn } from "@/lib";
-import type {
-    ForesightPrediction,
-    ForesightPredictedConflict,
-    ForesightAutoResolutionEvent,
+import {
+    SCHEDULED_MANEUVER_STATUS,
+    type ForesightPrediction,
+    type ForesightPredictedConflict,
+    type ForesightAutoResolutionEvent,
+    type ForesightScheduledManeuver,
 } from "@/types";
 
 interface ForesightControlsProps {
@@ -27,6 +29,7 @@ interface ForesightControlsProps {
     isResolved?: boolean;
     hasOpenDirector?: boolean;
     lastAutoResolution?: ForesightAutoResolutionEvent | null;
+    scheduledManeuvers?: ForesightScheduledManeuver[];
     selectedConflict: ForesightPredictedConflict | null;
     onSelectConflict: (conflict: ForesightPredictedConflict | null) => void;
     onClose: () => void;
@@ -49,6 +52,7 @@ export function ForesightControls({
     isResolved = false,
     hasOpenDirector = false,
     lastAutoResolution,
+    scheduledManeuvers,
     selectedConflict,
     onSelectConflict,
     onClose,
@@ -65,6 +69,9 @@ export function ForesightControls({
     const hasTrackedUavs = (activeData?.objects ?? []).some((obj) => obj.kind !== "manned");
     const demoBusy = isRunningDemo || isResettingDemo;
 
+    const hasArmedManeuver =
+        !simulatedPrediction &&
+        Boolean(scheduledManeuvers?.some((m) => m.status === SCHEDULED_MANEUVER_STATUS.ARMED));
     const statusDotClass =
         loading || isRunningDemo
             ? "bg-sky-400 animate-pulse"
@@ -72,9 +79,14 @@ export function ForesightControls({
               ? "bg-rose-500 animate-pulse"
               : simulatedPrediction
                 ? "bg-cyan-400"
-                : liveConflicts.length === 0 && (isResolved || Boolean(lastAutoResolution))
-                  ? "bg-emerald-400"
-                  : "bg-slate-400";
+                : hasArmedManeuver
+                  ? "bg-amber-400 animate-pulse"
+                  : liveConflicts.length === 0 &&
+                      (isResolved ||
+                          Boolean(lastAutoResolution) ||
+                          Boolean(scheduledManeuvers?.length))
+                    ? "bg-emerald-400"
+                    : "bg-slate-400";
 
     const playLabel = !hasTrackedUavs
         ? t("runDemo")
@@ -252,6 +264,75 @@ export function ForesightControls({
                         T+{currentOffset}s
                     </span>
                 </div>
+
+                {!simulatedPrediction && scheduledManeuvers && scheduledManeuvers.length > 0 && (
+                    <div
+                        className="flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-slate-800/80"
+                        data-testid="foresight-scheduled-maneuvers"
+                    >
+                        {scheduledManeuvers.map((item, idx) => {
+                            const isArmed = item.status === SCHEDULED_MANEUVER_STATUS.ARMED;
+                            const flight = item.objectLabel ?? item.objectId ?? "UAV";
+                            const targetAlt = Math.round(item.targetAltitudeM ?? 0);
+                            const cruiseAlt = Math.round(item.returnCruiseAltM ?? targetAlt);
+                            const sec = Math.max(0, Math.round(item.activatesInSec ?? 0));
+                            const targetSpeed = Math.round(item.targetSpeedMps ?? 0);
+                            const cruiseSpeed = Math.round(
+                                item.returnCruiseSpeedMps ?? targetSpeed
+                            );
+
+                            let detail: string;
+                            if (isArmed) {
+                                detail = t("scheduled.armedDetail", {
+                                    flight,
+                                    cruise: cruiseAlt,
+                                    target: targetAlt,
+                                    sec,
+                                });
+                            } else if ((item.kind ?? "").toLowerCase() === "speed") {
+                                detail = t("scheduled.executingSpeedDetail", {
+                                    flight,
+                                    speed: targetSpeed,
+                                    cruise: cruiseSpeed,
+                                });
+                            } else {
+                                detail = t("scheduled.executingAltDetail", {
+                                    flight,
+                                    target: targetAlt,
+                                    cruise: cruiseAlt,
+                                });
+                            }
+
+                            return (
+                                <div
+                                    key={`${item.objectId ?? flight}-${idx}`}
+                                    className={cn(
+                                        "inline-flex items-center gap-1.5 px-2 py-1 rounded-[4px] border text-[11px] font-mono tabular-nums max-w-full",
+                                        isArmed
+                                            ? "bg-amber-950/55 border-amber-500/45 text-amber-100"
+                                            : "bg-sky-950/55 border-sky-500/45 text-sky-100"
+                                    )}
+                                >
+                                    <span
+                                        className={cn(
+                                            "w-1.5 h-1.5 rounded-full shrink-0",
+                                            isArmed
+                                                ? "bg-amber-400 animate-pulse"
+                                                : "bg-emerald-400 animate-pulse"
+                                        )}
+                                        aria-hidden="true"
+                                    />
+                                    <span className="font-bold tracking-wider uppercase shrink-0">
+                                        {isArmed
+                                            ? t("scheduled.armedBadge")
+                                            : t("scheduled.executingBadge")}
+                                    </span>
+                                    <span className="text-slate-200 truncate">{detail}</span>
+                                </div>
+                            );
+                        })}
+                    </div>
+                )}
             </ChamferCard>
         </div>
     );

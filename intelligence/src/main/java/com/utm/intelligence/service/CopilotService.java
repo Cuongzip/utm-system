@@ -2,8 +2,8 @@ package com.utm.intelligence.service;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.utm.commonlibrary.ai.LlmReasoningClient;
+import com.utm.commonlibrary.config.CommonJacksonConfig;
 import com.utm.commonlibrary.utils.LocaleUtils;
 import com.utm.intelligence.service.client.IntelligenceInteropClientService;
 import com.utm.intelligence.viewmodel.client.AdsbAircraftClientVm;
@@ -41,8 +41,6 @@ public class CopilotService {
             + "Never invent identifiers. Reply in the same language the operator used (Vietnamese or English). "
             + "When the operator asks to authorize/abort a flight, resolve a conflict, or confirm an emergency, "
             + "gather evidence first and call the corresponding propose_* tool (which returns a confirm-gated UI proposal without executing).";
-
-    private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private final IntelligenceInteropClientService interopClient;
     private final BriefingService briefingService;
@@ -119,7 +117,7 @@ public class CopilotService {
                     String toolUseId = block.path("id").asText();
                     String name = block.path("name").asText();
                     Map<String, Object> input = block.has("input") && block.get("input").isObject()
-                            ? MAPPER.convertValue(block.get("input"), new TypeReference<Map<String, Object>>() {})
+                            ? CommonJacksonConfig.SHARED_MAPPER.convertValue(block.get("input"), new TypeReference<Map<String, Object>>() {})
                             : Map.of();
 
                     assistantBlocks.add(Map.of(
@@ -136,7 +134,7 @@ public class CopilotService {
 
                     String serializedResult;
                     try {
-                        serializedResult = MAPPER.writeValueAsString(outcome.result());
+                        serializedResult = CommonJacksonConfig.SHARED_MAPPER.writeValueAsString(outcome.result());
                     } catch (Exception ex) {
                         serializedResult = String.valueOf(outcome.result());
                     }
@@ -275,9 +273,9 @@ public class CopilotService {
         if (raw instanceof Map<?, ?> map) {
             Object total = map.getOrDefault("totalDrones", null);
             Object available = map.getOrDefault("availableDrones", null);
-            Object inFlight = map.getOrDefault("inFlightDrones", null);
+            Object inFlight = map.containsKey("busyDrones") ? map.get("busyDrones") : map.get("inFlightDrones");
             Object charging = map.getOrDefault("chargingDrones", null);
-            Object health = map.getOrDefault("fleetHealthScore", null);
+            Object health = map.containsKey("fleetHealth") ? map.get("fleetHealth") : map.get("fleetHealthScore");
             if (total != null) {
                 if (vi) {
                     return String.format(Locale.US,
