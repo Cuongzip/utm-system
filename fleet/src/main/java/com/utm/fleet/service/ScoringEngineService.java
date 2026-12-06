@@ -1,6 +1,6 @@
 package com.utm.fleet.service;
 
-import com.utm.commonlibrary.utils.LocaleUtils;
+import com.utm.commonlibrary.viewmodel.common.LocalizedMessageVm;
 import com.utm.fleet.viewmodel.assignment.AlternativeDroneVm;
 import com.utm.fleet.viewmodel.assignment.DroneScoreVm;
 import com.utm.fleet.viewmodel.client.DroneClientVm;
@@ -38,8 +38,18 @@ public class ScoringEngineService {
             DroneScoreVm scores,
             double finalScore,
             boolean eligible,
-            String ineligibilityReason
+            String ineligibilityReason,
+            LocalizedMessageVm ineligibilityMessage
     ) {
+        public ScoredDrone(
+                DroneClientVm drone,
+                DroneScoreVm scores,
+                double finalScore,
+                boolean eligible,
+                String ineligibilityReason
+        ) {
+            this(drone, scores, finalScore, eligible, ineligibilityReason, null);
+        }
     }
 
     public List<ScoredDrone> scoreDrones(
@@ -63,13 +73,14 @@ public class ScoringEngineService {
             Map<String, HubClientVm> hubMap,
             Double liveBatteryPct,
             double fleetAverageFlightHours) {
-        String ineligibility = checkIneligibilityReason(drone, requirements);
+        LocalizedMessageVm ineligibility = checkIneligibilityReason(drone, requirements);
         if (ineligibility != null) {
             return new ScoredDrone(
                     drone,
                     new DroneScoreVm(0, 0, 0, 0, 0),
                     0.0,
                     false,
+                    ineligibility.defaultMessage(),
                     ineligibility);
         }
 
@@ -89,20 +100,14 @@ public class ScoringEngineService {
                         + maintenance * w.maintenance());
 
         if (battery <= 0 || capability <= 0) {
-            boolean vi = LocaleUtils.isVietnamese();
-            String reason;
-            if (battery <= 0) {
-                reason = vi
-                        ? "Mức pin không đủ cho ngưỡng dự phòng nhiệm vụ"
-                        : "Insufficient battery level for mission reserve";
-            } else {
-                reason = vi
-                        ? "Thiếu năng lực thiết bị bắt buộc của Drone"
-                        : "Missing required drone capabilities";
-            }
-            return new ScoredDrone(drone, scores, 0.0, false, reason);
+            LocalizedMessageVm msg = battery <= 0
+                    ? new LocalizedMessageVm("FLEET_INELIGIBLE_BATTERY",
+                            "Insufficient battery level for mission reserve")
+                    : new LocalizedMessageVm("FLEET_INELIGIBLE_CAPABILITIES",
+                            "Missing required drone capabilities");
+            return new ScoredDrone(drone, scores, 0.0, false, msg.defaultMessage(), msg);
         }
-        return new ScoredDrone(drone, scores, finalScore, true, null);
+        return new ScoredDrone(drone, scores, finalScore, true, null, null);
     }
 
     public List<AlternativeDroneVm> formatAlternatives(List<ScoredDrone> scored, int topN) {
@@ -113,33 +118,49 @@ public class ScoringEngineService {
                         sd.drone().registrationNumber(),
                         sd.finalScore(),
                         sd.scores(),
-                        sd.ineligibilityReason()))
+                        sd.ineligibilityReason(),
+                        sd.ineligibilityMessage()))
                 .toList();
     }
 
-    private String checkIneligibilityReason(DroneClientVm drone, MissionRequirements req) {
-        boolean vi = LocaleUtils.isVietnamese();
+    private LocalizedMessageVm checkIneligibilityReason(DroneClientVm drone, MissionRequirements req) {
         String status = drone.status() != null ? drone.status().toLowerCase(Locale.ROOT) : "";
         if (!"available".equals(status) && !"standby".equals(status)) {
-            return vi ? "Trạng thái Drone hiện là " + drone.status() : "Drone status is " + drone.status();
+            String rawStatus = drone.status() != null ? drone.status() : "";
+            return new LocalizedMessageVm(
+                    "FLEET_INELIGIBLE_STATUS",
+                    Map.of("status", rawStatus),
+                    "Drone status is " + rawStatus);
         }
         String hubId = effectiveHubId(drone);
         if (hubId == null || hubId.isBlank()) {
-            return vi ? "Drone hiện không đỗ tại Hub nào" : "Drone is not stationed at a hub";
+            return new LocalizedMessageVm(
+                    "FLEET_INELIGIBLE_NO_HUB",
+                    "Drone is not stationed at a hub");
         }
         if (req.requiredPayloadKg() != null && req.requiredPayloadKg() > 0) {
             double maxPayload = drone.maxPayloadKg() != null ? drone.maxPayloadKg() : 0.0;
             if (maxPayload < req.requiredPayloadKg()) {
-                return vi
-                        ? String.format(Locale.US, "Tải trọng tối đa không đủ (%.2fkg < %.2fkg)", maxPayload, req.requiredPayloadKg())
-                        : String.format("Insufficient payload capacity (%.2fkg < %.2fkg)", maxPayload, req.requiredPayloadKg());
+                String msg = String.format(Locale.US, "Insufficient payload capacity (%.2fkg < %.2fkg)",
+                        maxPayload, req.requiredPayloadKg());
+                return new LocalizedMessageVm(
+                        "FLEET_INELIGIBLE_PAYLOAD",
+                        Map.of(
+                                "maxPayloadKg", String.format(Locale.US, "%.2f", maxPayload),
+                                "requiredPayloadKg", String.format(Locale.US, "%.2f", req.requiredPayloadKg())),
+                        msg);
             }
         }
         if (req.estimatedDistanceM() != null && req.estimatedDistanceM() > 0 && drone.maxRangeM() != null && drone.maxRangeM() > 0) {
             if (drone.maxRangeM() < req.estimatedDistanceM()) {
-                return vi
-                        ? String.format(Locale.US, "Tầm bay tối đa không đủ (%.0fm < %.0fm)", drone.maxRangeM(), req.estimatedDistanceM())
-                        : String.format("Insufficient range (%.0fm < %.0fm)", drone.maxRangeM(), req.estimatedDistanceM());
+                String msg = String.format(Locale.US, "Insufficient range (%.0fm < %.0fm)",
+                        drone.maxRangeM(), req.estimatedDistanceM());
+                return new LocalizedMessageVm(
+                        "FLEET_INELIGIBLE_RANGE",
+                        Map.of(
+                                "maxRangeM", String.format(Locale.US, "%.0f", drone.maxRangeM()),
+                                "requiredRangeM", String.format(Locale.US, "%.0f", req.estimatedDistanceM())),
+                        msg);
             }
         }
         return null;

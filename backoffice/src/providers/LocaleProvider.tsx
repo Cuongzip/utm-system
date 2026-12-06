@@ -18,7 +18,9 @@ export function LocaleProvider({ children }: { children: React.ReactNode }) {
         document.documentElement.lang = locale;
         if (prevLocaleRef.current !== locale) {
             prevLocaleRef.current = locale;
-            queryClient.invalidateQueries();
+            queryClient.invalidateQueries({
+                predicate: (q) => q.queryKey[0] === "conflicts" && q.queryKey[2] === "advice",
+            });
         }
     }, [locale, queryClient]);
 

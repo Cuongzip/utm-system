@@ -267,32 +267,32 @@ export function EmergencyIncidentsClient() {
                     />
                 ) : (
                     <>
-                        <Table fixed={false}>
+                        <Table className="min-w-[880px]">
                             <TableHeader>
                                 <TableRow>
-                                    <TableHead className="px-3">
+                                    <TableHead width={148} className="px-3">
                                         {t("incidentsPage.colIncident")}
                                     </TableHead>
-                                    <TableHead className="px-3">
+                                    <TableHead className="px-2.5">
                                         {t("incidentsPage.colTypeSummary")}
                                     </TableHead>
-                                    <TableHead className="px-3">
+                                    <TableHead width={116} className="px-2.5">
                                         {t("incidentsPage.colAircraft")}
                                     </TableHead>
-                                    <TableHead className="px-3">
+                                    <TableHead width={106} className="px-2.5">
                                         {t("incidentsPage.colSeverity")}
                                     </TableHead>
-                                    <TableHead className="px-3">
+                                    <TableHead width={118} className="px-2.5">
                                         {t("incidentsPage.colAction")}
                                     </TableHead>
-                                    <TableHead className="px-3">
+                                    <TableHead width={126} className="px-2.5">
                                         {t("incidentsPage.colStatus")}
                                     </TableHead>
-                                    <TableHead className="px-3">
+                                    <TableHead width={118} className="px-2.5">
                                         {t("incidentsPage.colDetected")}
                                     </TableHead>
-                                    <TableHead className="pl-3 pr-5" align="right">
-                                        {tCommon("actions")}
+                                    <TableHead width={40} className="pl-1 pr-3" align="right">
+                                        <span className="sr-only">{tCommon("actions")}</span>
                                     </TableHead>
                                 </TableRow>
                             </TableHeader>
@@ -340,11 +340,12 @@ export function EmergencyIncidentsClient() {
                                                     mono
                                                     bold
                                                     darkText
-                                                    className="px-3 whitespace-nowrap"
+                                                    truncate
+                                                    className="px-3 text-xs whitespace-nowrap"
                                                 >
                                                     {incidentCode}
                                                 </TableCell>
-                                                <TableCell className="px-3 min-w-[180px] max-w-[320px]">
+                                                <TableCell className="px-2.5">
                                                     <div className="flex flex-col min-w-0">
                                                         <span
                                                             className="text-xs font-semibold text-slate-900 truncate"
@@ -352,7 +353,7 @@ export function EmergencyIncidentsClient() {
                                                         >
                                                             {summary}
                                                         </span>
-                                                        <span className="text-[11px] font-mono text-slate-500 truncate">
+                                                        <span className="text-[11px] font-sans text-slate-500 truncate">
                                                             {typeLabel}
                                                         </span>
                                                     </div>
@@ -360,18 +361,19 @@ export function EmergencyIncidentsClient() {
                                                 <TableCell
                                                     mono
                                                     darkText
-                                                    className="px-3 whitespace-nowrap"
+                                                    truncate
+                                                    className="px-2.5 text-xs whitespace-nowrap"
                                                 >
                                                     {droneLabel}
                                                 </TableCell>
-                                                <TableCell className="px-3 whitespace-nowrap">
+                                                <TableCell className="px-2.5 whitespace-nowrap">
                                                     <StatusBadge status={incident.severity} />
                                                 </TableCell>
-                                                <TableCell mono className="px-3 whitespace-nowrap">
+                                                <TableCell className="px-2.5 whitespace-nowrap">
                                                     {incident.responseAction &&
                                                     incident.responseAction !==
                                                         RESPONSE_ACTION.NONE ? (
-                                                        <span className="px-2 py-0.5 text-[11px] font-mono font-bold rounded bg-slate-100 text-slate-700 border border-slate-200">
+                                                        <span className="px-2 py-0.5 text-[11px] font-sans font-semibold rounded bg-slate-100 text-slate-700 border border-slate-200">
                                                             {localizeResponseAction(
                                                                 incident.responseAction,
                                                                 locale,
@@ -384,17 +386,24 @@ export function EmergencyIncidentsClient() {
                                                         </span>
                                                     )}
                                                 </TableCell>
-                                                <TableCell className="px-3 whitespace-nowrap">
+                                                <TableCell className="px-2.5 whitespace-nowrap">
                                                     <StatusBadge status={incident.status} />
                                                 </TableCell>
                                                 <TableCell
                                                     mono
                                                     muted
-                                                    className="px-3 whitespace-nowrap"
+                                                    className="px-2.5 text-xs whitespace-nowrap"
                                                 >
-                                                    {formatDateTime(incident.detectedAt)}
+                                                    <span
+                                                        title={formatDateTime(incident.detectedAt)}
+                                                    >
+                                                        {formatDateTime(
+                                                            incident.detectedAt,
+                                                            "dd/MM HH:mm:ss"
+                                                        )}
+                                                    </span>
                                                 </TableCell>
-                                                <TableCell className="pl-3 pr-5 text-right whitespace-nowrap">
+                                                <TableCell className="pl-1 pr-3 text-right whitespace-nowrap">
                                                     <Link
                                                         href={`/dashboard/emergency/incidents/${incident.id}`}
                                                         onClick={(e) => e.stopPropagation()}

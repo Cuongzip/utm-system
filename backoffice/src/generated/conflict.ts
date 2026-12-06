@@ -502,6 +502,15 @@ export const getResolutionAdviceParams = zod.object({
     id: zod.string().describe("Unique UUID identifier of the conflict"),
 });
 
+export const getResolutionAdviceResponseOptionsItemRationaleMessageCodeMin = 3;
+export const getResolutionAdviceResponseOptionsItemRationaleMessageCodeMax = 50;
+export const getResolutionAdviceResponseOptionsItemRationaleMessageCodeRegExp = new RegExp(
+    "^[A-Za-z0-9_-]+$"
+);
+export const getResolutionAdviceResponseSummaryMessageCodeMin = 3;
+export const getResolutionAdviceResponseSummaryMessageCodeMax = 50;
+export const getResolutionAdviceResponseSummaryMessageCodeRegExp = new RegExp("^[A-Za-z0-9_-]+$");
+
 export const getResolutionAdviceResponse = zod
     .object({
         conflictId: zod.string().optional().describe("Conflict UUID"),
@@ -548,6 +557,24 @@ export const getResolutionAdviceResponse = zod
                             .string()
                             .optional()
                             .describe("Explanation of why this maneuver is recommended"),
+                        rationaleMessage: zod
+                            .object({
+                                code: zod
+                                    .string()
+                                    .min(
+                                        getResolutionAdviceResponseOptionsItemRationaleMessageCodeMin
+                                    )
+                                    .max(
+                                        getResolutionAdviceResponseOptionsItemRationaleMessageCodeMax
+                                    )
+                                    .regex(
+                                        getResolutionAdviceResponseOptionsItemRationaleMessageCodeRegExp
+                                    )
+                                    .optional(),
+                                params: zod.record(zod.string(), zod.any()).optional(),
+                                defaultMessage: zod.string().optional(),
+                            })
+                            .optional(),
                     })
                     .describe("Ranked tactical deconfliction maneuver option for ATC / operators")
             )
@@ -562,6 +589,18 @@ export const getResolutionAdviceResponse = zod
             .string()
             .optional()
             .describe("Concise tactical summary of the conflict geometry"),
+        summaryMessage: zod
+            .object({
+                code: zod
+                    .string()
+                    .min(getResolutionAdviceResponseSummaryMessageCodeMin)
+                    .max(getResolutionAdviceResponseSummaryMessageCodeMax)
+                    .regex(getResolutionAdviceResponseSummaryMessageCodeRegExp)
+                    .optional(),
+                params: zod.record(zod.string(), zod.any()).optional(),
+                defaultMessage: zod.string().optional(),
+            })
+            .optional(),
     })
     .describe("Tactical conflict resolution advisory with ranked deconfliction maneuvers");
 

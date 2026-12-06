@@ -1,5 +1,6 @@
 package com.utm.conflict.viewmodel.conflict;
 
+import com.utm.commonlibrary.viewmodel.common.LocalizedMessageVm;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.time.ZonedDateTime;
@@ -32,7 +33,10 @@ public record ConflictResolutionAdviceVm(
         String source,
 
         @Schema(description = "Concise tactical summary of the conflict geometry")
-        String summary
+        String summary,
+
+        @Schema(description = "Structured localization descriptor for deterministic tactical summary")
+        LocalizedMessageVm summaryMessage
 ) {
     public ConflictResolutionAdviceVm(
             String conflictId,
@@ -43,6 +47,20 @@ public record ConflictResolutionAdviceVm(
             List<ResolutionAdviceOptionVm> options,
             ZonedDateTime generatedAt) {
         this(conflictId, primaryFlightId, secondaryFlightId, conflictType, severity, options,
-                generatedAt, "deterministic", null);
+                generatedAt, "deterministic", null, null);
+    }
+
+    public ConflictResolutionAdviceVm(
+            String conflictId,
+            String primaryFlightId,
+            String secondaryFlightId,
+            String conflictType,
+            String severity,
+            List<ResolutionAdviceOptionVm> options,
+            ZonedDateTime generatedAt,
+            String source,
+            String summary) {
+        this(conflictId, primaryFlightId, secondaryFlightId, conflictType, severity, options,
+                generatedAt, source, summary, null);
     }
 }

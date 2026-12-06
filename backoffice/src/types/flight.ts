@@ -1,4 +1,5 @@
 import type zod from "zod";
+import type { LocalizedMessageLike } from "@/utils";
 import {
     createFlightBody,
     updateFlightBody,
@@ -114,7 +115,18 @@ export type FlightListResponse = Omit<
     items?: Flight[];
 };
 
-export type FeasibilityResult = NonNullable<zod.infer<typeof checkFeasibilityResponse>>;
+type GeneratedFeasibilityResult = NonNullable<zod.infer<typeof checkFeasibilityResponse>>;
+type GeneratedFeasibilitySolution = NonNullable<
+    NonNullable<GeneratedFeasibilityResult["solutions"]>[number]
+>;
+export type FeasibilitySolution = GeneratedFeasibilitySolution & {
+    labelMessage?: LocalizedMessageLike;
+    detailMessage?: LocalizedMessageLike;
+};
+export type FeasibilityResult = Omit<GeneratedFeasibilityResult, "solutions"> & {
+    solutions?: FeasibilitySolution[];
+    explanationMessages?: LocalizedMessageLike[];
+};
 export type FeasibilityVerdict = NonNullable<FeasibilityResult["verdict"]>;
 
 export interface FeasibilityCheckPayload {

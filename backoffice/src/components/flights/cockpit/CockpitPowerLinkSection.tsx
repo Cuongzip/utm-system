@@ -5,7 +5,7 @@ import { CloudSun } from "lucide-react";
 import { StatusBadge } from "@/components/ui";
 import type { AppLocale } from "@/i18n";
 import { cn } from "@/lib";
-import { formatCoordinates, localizeServerText } from "@/utils";
+import { formatCoordinates, formatLocalizedMessage } from "@/utils";
 import {
     TELEMETRY_MODES,
     type Hub,
@@ -155,9 +155,9 @@ export function CockpitPowerLinkSection({
                     {arrivalGoNoGo?.verdict ? (
                         <span
                             title={
-                                arrivalGoNoGo.reasons?.[0]
-                                    ? localizeServerText(arrivalGoNoGo.reasons[0], locale)
-                                    : undefined
+                                formatLocalizedMessage(arrivalGoNoGo.reasonMessages?.[0], locale, {
+                                    fallbackText: arrivalGoNoGo.reasons?.[0],
+                                }) || undefined
                             }
                         >
                             <StatusBadge status={arrivalGoNoGo.verdict.toLowerCase()} tone="dark" />

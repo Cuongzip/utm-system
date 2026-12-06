@@ -147,7 +147,17 @@ export function AirspaceBriefingModal({ isOpen, onClose }: AirspaceBriefingModal
             title={t("briefing.title")}
             maxWidth="620px"
             footer={
-                <div className="flex items-center justify-between w-full gap-2">
+                <div className="flex items-center justify-end w-full gap-2.5">
+                    <ChamferButton
+                        variant="outline"
+                        size="sm"
+                        clip="xs"
+                        type="button"
+                        onClick={handleClose}
+                    >
+                        {tCommon("close")}
+                    </ChamferButton>
+
                     <ChamferButton
                         type="button"
                         variant="dark"
@@ -167,24 +177,20 @@ export function AirspaceBriefingModal({ isOpen, onClose }: AirspaceBriefingModal
                                 : t("briefing.runCheck")}
                         </span>
                     </ChamferButton>
-
-                    <ChamferButton
-                        variant="outline"
-                        size="sm"
-                        clip="xs"
-                        type="button"
-                        onClick={handleClose}
-                    >
-                        {tCommon("close")}
-                    </ChamferButton>
                 </div>
             }
         >
             <div className="flex flex-col gap-3.5">
-                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                <div
+                    className={
+                        hubOptions.length > 0
+                            ? "grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_136px] gap-3 items-end"
+                            : "grid grid-cols-1 gap-3"
+                    }
+                >
                     {hubOptions.length > 0 && (
                         <>
-                            <div className="form-group sm:col-span-5">
+                            <div className="form-group min-w-0">
                                 <label htmlFor="briefing-origin-hub" className="form-label">
                                     {t("briefing.originHub")}
                                 </label>
@@ -196,7 +202,7 @@ export function AirspaceBriefingModal({ isOpen, onClose }: AirspaceBriefingModal
                                     placeholder={t("briefing.originHubPlaceholder")}
                                 />
                             </div>
-                            <div className="form-group sm:col-span-5">
+                            <div className="form-group min-w-0">
                                 <label htmlFor="briefing-dest-hub" className="form-label">
                                     {t("briefing.destHub")}
                                 </label>
@@ -211,13 +217,16 @@ export function AirspaceBriefingModal({ isOpen, onClose }: AirspaceBriefingModal
                         </>
                     )}
                     <div
-                        className={
-                            hubOptions.length > 0 ? "form-group sm:col-span-2" : "form-group w-44"
-                        }
+                        className={hubOptions.length > 0 ? "form-group min-w-0" : "form-group w-44"}
                     >
-                        <FormInput
+                        <label
+                            htmlFor="briefing-cruise-alt"
+                            className="form-label whitespace-nowrap"
+                        >
+                            {t("briefing.cruiseAlt")}
+                        </label>
+                        <input
                             id="briefing-cruise-alt"
-                            label={t("briefing.cruiseAlt")}
                             type="number"
                             min="5"
                             max="1000"
@@ -239,7 +248,7 @@ export function AirspaceBriefingModal({ isOpen, onClose }: AirspaceBriefingModal
                                     setCruiseAltStr(String(end.alt ?? 120));
                                 }
                             }}
-                            className="font-mono text-xs"
+                            className="form-input font-mono text-[13px] tabular-nums min-h-11 lg:min-h-0 lg:h-[38px]"
                         />
                     </div>
                 </div>
@@ -254,7 +263,7 @@ export function AirspaceBriefingModal({ isOpen, onClose }: AirspaceBriefingModal
                         type="button"
                         aria-expanded={showAdvanced}
                         onClick={() => setShowAdvanced((prev) => !prev)}
-                        className="inline-flex items-center gap-1 text-[11px] font-mono font-semibold text-slate-700 hover:text-slate-950 cursor-pointer"
+                        className="inline-flex items-center gap-1 text-[11px] font-sans font-semibold text-slate-700 hover:text-slate-950 cursor-pointer"
                     >
                         <SlidersHorizontal className="w-3 h-3 text-slate-500" />
                         <span>{t("briefing.customCoords")}</span>

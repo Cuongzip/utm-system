@@ -1,14 +1,104 @@
 import zod from "zod";
-import { getCurrentLocale, MESSAGES } from "@/i18n";
+import { getCurrentLocale, MESSAGES, type AppLocale } from "@/i18n";
 
 let zodConfigured = false;
+const JAVA_INTEGER_MAX = 2147483647;
 
-function getValidationDict() {
-    return MESSAGES[getCurrentLocale()].validation;
+function getValidationDict(locale: AppLocale = getCurrentLocale()) {
+    return MESSAGES[locale].validation;
 }
 
-export function humanizeValidationMessage(rawMessage: string): string {
-    const v = getValidationDict();
+export function translateFieldValidationError(
+    code?: string | null,
+    params?: Record<string, unknown> | null,
+    defaultMessage?: string | null,
+    locale: AppLocale = getCurrentLocale()
+): string {
+    const v = getValidationDict(locale);
+    const normalized = code
+        ? code
+              .trim()
+              .toUpperCase()
+              .replace(/[\s-]+/g, "_")
+        : "";
+
+    switch (normalized) {
+        case "NOT_BLANK":
+        case "NOT_EMPTY":
+            return v.required;
+        case "NOT_NULL":
+            return v.notNull;
+        case "SIZE": {
+            const rawMin = params?.min;
+            const rawMax = params?.max;
+            const hasMin = rawMin !== undefined && rawMin !== null && Number(rawMin) > 0;
+            const hasMax =
+                rawMax !== undefined && rawMax !== null && Number(rawMax) < JAVA_INTEGER_MAX;
+            if (hasMin && hasMax) {
+                return v.rangeChars
+                    .replace("{min}", String(rawMin))
+                    .replace("{max}", String(rawMax));
+            }
+            if (hasMin) {
+                return v.minChars.replace("{min}", String(rawMin));
+            }
+            if (hasMax) {
+                return v.maxChars.replace("{max}", String(rawMax));
+            }
+            break;
+        }
+        case "RANGE": {
+            const min = params?.min;
+            const max = params?.max;
+            if (min !== undefined && min !== null && max !== undefined && max !== null) {
+                return v.rangeNumber.replace("{min}", String(min)).replace("{max}", String(max));
+            }
+            break;
+        }
+        case "MIN":
+        case "DECIMAL_MIN": {
+            const val = params?.value ?? params?.min;
+            if (val !== undefined && val !== null) {
+                return v.minNumber.replace("{min}", String(val));
+            }
+            break;
+        }
+        case "MAX":
+        case "DECIMAL_MAX": {
+            const val = params?.value ?? params?.max;
+            if (val !== undefined && val !== null) {
+                return v.maxNumber.replace("{max}", String(val));
+            }
+            break;
+        }
+        case "POSITIVE":
+            return v.positive;
+        case "POSITIVE_OR_ZERO":
+            return v.positiveOrZero;
+        case "PATTERN":
+            return v.pattern;
+        case "EMAIL":
+            return v.validEmail;
+        case "URL":
+            return v.validUrl;
+        case "FUTURE":
+        case "FUTURE_OR_PRESENT":
+            return v.future;
+        case "PAST":
+        case "PAST_OR_PRESENT":
+            return v.past;
+        default:
+            break;
+    }
+
+    return defaultMessage ? humanizeValidationMessage(defaultMessage, locale) : v.invalidValue;
+}
+
+export function humanizeValidationMessage(
+    rawMessage: string,
+    locale: AppLocale = getCurrentLocale()
+): string {
+    const v = getValidationDict(locale);
     const trimmed = rawMessage.trim();
     if (!trimmed) return v.invalidValue;
 

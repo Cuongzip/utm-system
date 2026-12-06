@@ -1901,6 +1901,22 @@ export const checkFeasibilityBody = zod
     })
     .describe("Parameters for evaluating flight feasibility and energy profile");
 
+export const checkFeasibilityResponseSolutionsItemLabelMessageCodeMin = 3;
+export const checkFeasibilityResponseSolutionsItemLabelMessageCodeMax = 50;
+export const checkFeasibilityResponseSolutionsItemLabelMessageCodeRegExp = new RegExp(
+    "^[A-Za-z0-9_-]+$"
+);
+export const checkFeasibilityResponseSolutionsItemDetailMessageCodeMin = 3;
+export const checkFeasibilityResponseSolutionsItemDetailMessageCodeMax = 50;
+export const checkFeasibilityResponseSolutionsItemDetailMessageCodeRegExp = new RegExp(
+    "^[A-Za-z0-9_-]+$"
+);
+export const checkFeasibilityResponseExplanationMessagesItemCodeMin = 3;
+export const checkFeasibilityResponseExplanationMessagesItemCodeMax = 50;
+export const checkFeasibilityResponseExplanationMessagesItemCodeRegExp = new RegExp(
+    "^[A-Za-z0-9_-]+$"
+);
+
 export const checkFeasibilityResponse = zod
     .object({
         flightId: zod.string().optional().describe("Flight UUID identifier"),
@@ -1961,6 +1977,34 @@ export const checkFeasibilityResponse = zod
                             .string()
                             .optional()
                             .describe("Detailed actionable recommendation"),
+                        labelMessage: zod
+                            .object({
+                                code: zod
+                                    .string()
+                                    .min(checkFeasibilityResponseSolutionsItemLabelMessageCodeMin)
+                                    .max(checkFeasibilityResponseSolutionsItemLabelMessageCodeMax)
+                                    .regex(
+                                        checkFeasibilityResponseSolutionsItemLabelMessageCodeRegExp
+                                    )
+                                    .optional(),
+                                params: zod.record(zod.string(), zod.any()).optional(),
+                                defaultMessage: zod.string().optional(),
+                            })
+                            .optional(),
+                        detailMessage: zod
+                            .object({
+                                code: zod
+                                    .string()
+                                    .min(checkFeasibilityResponseSolutionsItemDetailMessageCodeMin)
+                                    .max(checkFeasibilityResponseSolutionsItemDetailMessageCodeMax)
+                                    .regex(
+                                        checkFeasibilityResponseSolutionsItemDetailMessageCodeRegExp
+                                    )
+                                    .optional(),
+                                params: zod.record(zod.string(), zod.any()).optional(),
+                                defaultMessage: zod.string().optional(),
+                            })
+                            .optional(),
                     })
                     .describe(
                         "Mitigation solution or recommendation for marginal/no-go feasibility"
@@ -1977,6 +2021,21 @@ export const checkFeasibilityResponse = zod
             .datetime({})
             .optional()
             .describe("Timestamp when evaluation was executed"),
+        explanationMessages: zod
+            .array(
+                zod.object({
+                    code: zod
+                        .string()
+                        .min(checkFeasibilityResponseExplanationMessagesItemCodeMin)
+                        .max(checkFeasibilityResponseExplanationMessagesItemCodeMax)
+                        .regex(checkFeasibilityResponseExplanationMessagesItemCodeRegExp)
+                        .optional(),
+                    params: zod.record(zod.string(), zod.any()).optional(),
+                    defaultMessage: zod.string().optional(),
+                })
+            )
+            .optional()
+            .describe("Structured localization descriptors for deterministic explanation segments"),
     })
     .describe("Outcome of pre-flight feasibility and energy calculation");
 
@@ -2050,6 +2109,22 @@ export const checkStandaloneFeasibilityBody = zod
     })
     .describe("Standalone pre-flight energy & wind feasibility check request");
 
+export const checkStandaloneFeasibilityResponseSolutionsItemLabelMessageCodeMin = 3;
+export const checkStandaloneFeasibilityResponseSolutionsItemLabelMessageCodeMax = 50;
+export const checkStandaloneFeasibilityResponseSolutionsItemLabelMessageCodeRegExp = new RegExp(
+    "^[A-Za-z0-9_-]+$"
+);
+export const checkStandaloneFeasibilityResponseSolutionsItemDetailMessageCodeMin = 3;
+export const checkStandaloneFeasibilityResponseSolutionsItemDetailMessageCodeMax = 50;
+export const checkStandaloneFeasibilityResponseSolutionsItemDetailMessageCodeRegExp = new RegExp(
+    "^[A-Za-z0-9_-]+$"
+);
+export const checkStandaloneFeasibilityResponseExplanationMessagesItemCodeMin = 3;
+export const checkStandaloneFeasibilityResponseExplanationMessagesItemCodeMax = 50;
+export const checkStandaloneFeasibilityResponseExplanationMessagesItemCodeRegExp = new RegExp(
+    "^[A-Za-z0-9_-]+$"
+);
+
 export const checkStandaloneFeasibilityResponse = zod
     .object({
         flightId: zod.string().optional().describe("Flight UUID identifier"),
@@ -2110,6 +2185,42 @@ export const checkStandaloneFeasibilityResponse = zod
                             .string()
                             .optional()
                             .describe("Detailed actionable recommendation"),
+                        labelMessage: zod
+                            .object({
+                                code: zod
+                                    .string()
+                                    .min(
+                                        checkStandaloneFeasibilityResponseSolutionsItemLabelMessageCodeMin
+                                    )
+                                    .max(
+                                        checkStandaloneFeasibilityResponseSolutionsItemLabelMessageCodeMax
+                                    )
+                                    .regex(
+                                        checkStandaloneFeasibilityResponseSolutionsItemLabelMessageCodeRegExp
+                                    )
+                                    .optional(),
+                                params: zod.record(zod.string(), zod.any()).optional(),
+                                defaultMessage: zod.string().optional(),
+                            })
+                            .optional(),
+                        detailMessage: zod
+                            .object({
+                                code: zod
+                                    .string()
+                                    .min(
+                                        checkStandaloneFeasibilityResponseSolutionsItemDetailMessageCodeMin
+                                    )
+                                    .max(
+                                        checkStandaloneFeasibilityResponseSolutionsItemDetailMessageCodeMax
+                                    )
+                                    .regex(
+                                        checkStandaloneFeasibilityResponseSolutionsItemDetailMessageCodeRegExp
+                                    )
+                                    .optional(),
+                                params: zod.record(zod.string(), zod.any()).optional(),
+                                defaultMessage: zod.string().optional(),
+                            })
+                            .optional(),
                     })
                     .describe(
                         "Mitigation solution or recommendation for marginal/no-go feasibility"
@@ -2126,6 +2237,21 @@ export const checkStandaloneFeasibilityResponse = zod
             .datetime({})
             .optional()
             .describe("Timestamp when evaluation was executed"),
+        explanationMessages: zod
+            .array(
+                zod.object({
+                    code: zod
+                        .string()
+                        .min(checkStandaloneFeasibilityResponseExplanationMessagesItemCodeMin)
+                        .max(checkStandaloneFeasibilityResponseExplanationMessagesItemCodeMax)
+                        .regex(checkStandaloneFeasibilityResponseExplanationMessagesItemCodeRegExp)
+                        .optional(),
+                    params: zod.record(zod.string(), zod.any()).optional(),
+                    defaultMessage: zod.string().optional(),
+                })
+            )
+            .optional()
+            .describe("Structured localization descriptors for deterministic explanation segments"),
     })
     .describe("Outcome of pre-flight feasibility and energy calculation");
 
@@ -2195,6 +2321,17 @@ export const getHistoryQueryParams = zod.object({
     limit: zod.number().default(getHistoryQueryLimitDefault).describe("Page size limit"),
     offset: zod.number().optional().describe("Page offset"),
 });
+
+export const getHistoryResponseItemsItemSolutionsItemLabelMessageCodeMin = 3;
+export const getHistoryResponseItemsItemSolutionsItemLabelMessageCodeMax = 50;
+export const getHistoryResponseItemsItemSolutionsItemLabelMessageCodeRegExp = new RegExp(
+    "^[A-Za-z0-9_-]+$"
+);
+export const getHistoryResponseItemsItemSolutionsItemDetailMessageCodeMin = 3;
+export const getHistoryResponseItemsItemSolutionsItemDetailMessageCodeMax = 50;
+export const getHistoryResponseItemsItemSolutionsItemDetailMessageCodeRegExp = new RegExp(
+    "^[A-Za-z0-9_-]+$"
+);
 
 export const getHistoryResponse = zod
     .object({
@@ -2275,6 +2412,46 @@ export const getHistoryResponse = zod
                                             .string()
                                             .optional()
                                             .describe("Detailed actionable recommendation"),
+                                        labelMessage: zod
+                                            .object({
+                                                code: zod
+                                                    .string()
+                                                    .min(
+                                                        getHistoryResponseItemsItemSolutionsItemLabelMessageCodeMin
+                                                    )
+                                                    .max(
+                                                        getHistoryResponseItemsItemSolutionsItemLabelMessageCodeMax
+                                                    )
+                                                    .regex(
+                                                        getHistoryResponseItemsItemSolutionsItemLabelMessageCodeRegExp
+                                                    )
+                                                    .optional(),
+                                                params: zod
+                                                    .record(zod.string(), zod.any())
+                                                    .optional(),
+                                                defaultMessage: zod.string().optional(),
+                                            })
+                                            .optional(),
+                                        detailMessage: zod
+                                            .object({
+                                                code: zod
+                                                    .string()
+                                                    .min(
+                                                        getHistoryResponseItemsItemSolutionsItemDetailMessageCodeMin
+                                                    )
+                                                    .max(
+                                                        getHistoryResponseItemsItemSolutionsItemDetailMessageCodeMax
+                                                    )
+                                                    .regex(
+                                                        getHistoryResponseItemsItemSolutionsItemDetailMessageCodeRegExp
+                                                    )
+                                                    .optional(),
+                                                params: zod
+                                                    .record(zod.string(), zod.any())
+                                                    .optional(),
+                                                defaultMessage: zod.string().optional(),
+                                            })
+                                            .optional(),
                                     })
                                     .describe(
                                         "Mitigation solution or recommendation for marginal/no-go feasibility"
@@ -2320,6 +2497,17 @@ export const getHistoryAliasQueryParams = zod.object({
     limit: zod.number().default(getHistoryAliasQueryLimitDefault),
     offset: zod.number().optional(),
 });
+
+export const getHistoryAliasResponseItemsItemSolutionsItemLabelMessageCodeMin = 3;
+export const getHistoryAliasResponseItemsItemSolutionsItemLabelMessageCodeMax = 50;
+export const getHistoryAliasResponseItemsItemSolutionsItemLabelMessageCodeRegExp = new RegExp(
+    "^[A-Za-z0-9_-]+$"
+);
+export const getHistoryAliasResponseItemsItemSolutionsItemDetailMessageCodeMin = 3;
+export const getHistoryAliasResponseItemsItemSolutionsItemDetailMessageCodeMax = 50;
+export const getHistoryAliasResponseItemsItemSolutionsItemDetailMessageCodeRegExp = new RegExp(
+    "^[A-Za-z0-9_-]+$"
+);
 
 export const getHistoryAliasResponse = zod
     .object({
@@ -2400,6 +2588,46 @@ export const getHistoryAliasResponse = zod
                                             .string()
                                             .optional()
                                             .describe("Detailed actionable recommendation"),
+                                        labelMessage: zod
+                                            .object({
+                                                code: zod
+                                                    .string()
+                                                    .min(
+                                                        getHistoryAliasResponseItemsItemSolutionsItemLabelMessageCodeMin
+                                                    )
+                                                    .max(
+                                                        getHistoryAliasResponseItemsItemSolutionsItemLabelMessageCodeMax
+                                                    )
+                                                    .regex(
+                                                        getHistoryAliasResponseItemsItemSolutionsItemLabelMessageCodeRegExp
+                                                    )
+                                                    .optional(),
+                                                params: zod
+                                                    .record(zod.string(), zod.any())
+                                                    .optional(),
+                                                defaultMessage: zod.string().optional(),
+                                            })
+                                            .optional(),
+                                        detailMessage: zod
+                                            .object({
+                                                code: zod
+                                                    .string()
+                                                    .min(
+                                                        getHistoryAliasResponseItemsItemSolutionsItemDetailMessageCodeMin
+                                                    )
+                                                    .max(
+                                                        getHistoryAliasResponseItemsItemSolutionsItemDetailMessageCodeMax
+                                                    )
+                                                    .regex(
+                                                        getHistoryAliasResponseItemsItemSolutionsItemDetailMessageCodeRegExp
+                                                    )
+                                                    .optional(),
+                                                params: zod
+                                                    .record(zod.string(), zod.any())
+                                                    .optional(),
+                                                defaultMessage: zod.string().optional(),
+                                            })
+                                            .optional(),
                                     })
                                     .describe(
                                         "Mitigation solution or recommendation for marginal/no-go feasibility"

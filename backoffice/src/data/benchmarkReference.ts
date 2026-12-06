@@ -70,12 +70,8 @@ export interface ReferenceRobustnessCell {
 }
 
 export interface ReferenceFigureMeta {
-    id: string;
+    id: "fig1" | "fig2" | "fig3" | "fig4" | "fig5" | "fig6";
     filename: string;
-    titleEn: string;
-    titleVi: string;
-    captionEn: string;
-    captionVi: string;
 }
 
 export const REFERENCE_ABLATION_ROWS: readonly ReferenceAblationRow[] = [
@@ -567,64 +563,10 @@ export const REFERENCE_ROBUSTNESS_GRID: readonly ReferenceRobustnessCell[] = [
 ];
 
 export const REFERENCE_FIGURES: readonly ReferenceFigureMeta[] = [
-    {
-        id: "fig1",
-        filename: "fig1_safety_nmac_los_scaling.png",
-        titleEn: "Fig 1 · Safety Scaling (NMAC & LoS)",
-        titleVi: "Hình 1 · An toàn theo Mật độ (NMAC & LoS)",
-        captionEn:
-            "50-seed mean NMAC and LoS episodes across 10–100 concurrent UAVs with 95% bootstrap confidence intervals.",
-        captionVi:
-            "Số sự cố NMAC và mất phân cách LoS trung bình (50 seeds, khoảng tin cậy Bootstrap 95%) từ 10–100 UAV.",
-    },
-    {
-        id: "fig2",
-        filename: "fig2_layer1_interception_rate.png",
-        titleEn: "Fig 2 · Layer-1 Interception vs. ACAS RA",
-        titleVi: "Hình 2 · Tỷ lệ Chặn Tầng 1 & ACAS RA",
-        captionEn:
-            "Proactive 4D Foresight conflict interception percentage alongside reactive Layer-2 ACAS RA fallback triggers.",
-        captionVi:
-            "Tỷ lệ chặn xung đột chủ động tại Tầng 1 và số lượt kích hoạt phản ứng khẩn cấp ACAS RA Tầng 2.",
-    },
-    {
-        id: "fig3",
-        filename: "fig3_operational_cost_tradeoff.png",
-        titleEn: "Fig 3 · Operational Cost Trade-off",
-        titleVi: "Hình 3 · Chi phí Khai thác & Năng lượng",
-        captionEn:
-            "Mission arrival delay Δt, energy delta ΔE (Wh), and path detour distance across active deconfliction strategies.",
-        captionVi:
-            "Độ trễ đến đích Δt, tiêu thụ năng lượng cộng thêm ΔE (Wh) và quãng đường tránh né giữa các chiến lược.",
-    },
-    {
-        id: "fig4",
-        filename: "fig4_realtime_latency_and_caching.png",
-        titleEn: "Fig 4 · Watchdog Latency & Intent Caching",
-        titleVi: "Hình 4 · Độ trễ Thời gian thực & Intent Cache",
-        captionEn:
-            "p50/p95/p99 watchdog cycle scaling under the 2000 ms budget vs. cold LLM advisory latency.",
-        captionVi:
-            "Độ trễ chu kỳ quét watchdog (p50/p95/p99) dưới ngưỡng 2000 ms so với gọi LLM trực tiếp.",
-    },
-    {
-        id: "fig5",
-        filename: "fig5_uncertainty_tube_astar_ablation.png",
-        titleEn: "Fig 5 · Wind Tube & Local A* Ablation",
-        titleVi: "Hình 5 · Đối chứng Ống Gió Động & Local A*",
-        captionEn:
-            "Paired comparison under strong wind gusts and pop-up NFZs (N=50, 50 seeds) with Wilcoxon p-values.",
-        captionVi:
-            "Đối chứng thành phần dưới gió giật mạnh + NFZ đột xuất (N=50, 50 seeds) kèm kiểm định Wilcoxon.",
-    },
-    {
-        id: "fig6",
-        filename: "fig6_robustness_gps_c2_heatmap.png",
-        titleEn: "Fig 6 · GPS Noise × C2 Latency Robustness",
-        titleVi: "Hình 6 · Độ bền vững Nhiễu GPS × Trễ C2",
-        captionEn:
-            "3×3 sensitivity sweep over GPS Gaussian noise σ ∈ {0, 5, 10} m and C2 uplink delay ∈ {0, 2, 5} s.",
-        captionVi:
-            "Ma trận độ nhạy 3×3 theo nhiễu định vị GPS σ ∈ {0, 5, 10} m và độ trễ lệnh C2 ∈ {0, 2, 5} s.",
-    },
+    { id: "fig1", filename: "fig1_safety_nmac_los_scaling.png" },
+    { id: "fig2", filename: "fig2_layer1_interception_rate.png" },
+    { id: "fig3", filename: "fig3_operational_cost_tradeoff.png" },
+    { id: "fig4", filename: "fig4_realtime_latency_and_caching.png" },
+    { id: "fig5", filename: "fig5_uncertainty_tube_astar_ablation.png" },
+    { id: "fig6", filename: "fig6_robustness_gps_c2_heatmap.png" },
 ];

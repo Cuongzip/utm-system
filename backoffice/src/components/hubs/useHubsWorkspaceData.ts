@@ -1,13 +1,14 @@
 "use client";
 
 import { useState, useCallback, useMemo, useEffect, useDeferredValue } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { SelectOption } from "@/components/ui";
 import { hubService } from "@/services/hubService";
 import { QUERY_KEYS, useCurrentUser, useDronesAll, useFlightsAll, useHubsAll } from "@/hooks";
+import type { AppLocale } from "@/i18n";
 import { createStatusOptions, hasAnyRole, compareCreatedDesc } from "@/utils";
 import {
     ACTIVE_FLIGHT_STATUSES,
@@ -30,13 +31,17 @@ const HUB_STATUS_RANK: Record<string, number> = {
 
 export function useHubsWorkspaceData() {
     const t = useTranslations("hubs");
+    const locale = useLocale() as AppLocale;
     const queryClient = useQueryClient();
     const searchParams = useSearchParams();
     const { data: currentUser } = useCurrentUser();
     const canManageHubs = hasAnyRole(currentUser?.roles, ["admin"]);
     const canEditHubs = hasAnyRole(currentUser?.roles, ["admin", "hub_operator"]);
 
-    const statusOptions: SelectOption[] = createStatusOptions(HUB_STATUSES);
+    const statusOptions: SelectOption[] = useMemo(
+        () => createStatusOptions(HUB_STATUSES, undefined, undefined, locale),
+        [locale]
+    );
 
     const {
         data: hubs = [],

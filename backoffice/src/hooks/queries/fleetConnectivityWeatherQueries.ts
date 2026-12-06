@@ -1,7 +1,6 @@
 "use client";
 
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { useAppLocale, type AppLocale } from "@/i18n";
 import { ApiError } from "@/services/apiClient";
 import { connectivityService } from "@/services/connectivityService";
 import { fleetService } from "@/services/fleetService";
@@ -206,9 +205,8 @@ export function useAdsbAircraft(enabled = true, refetchInterval = 15000) {
 }
 
 export function useHubCurrentWeather(hubId?: string | null, enabled = true) {
-    const locale = useAppLocale();
     return useQuery({
-        queryKey: QUERY_KEYS.weatherHubCurrent(hubId ?? "", locale),
+        queryKey: QUERY_KEYS.weatherHubCurrent(hubId ?? ""),
         queryFn: () => weatherAisService.getHubCurrentWeather(hubId!),
         enabled: Boolean(hubId) && enabled,
         staleTime: 1000 * 60 * 2,
@@ -216,9 +214,8 @@ export function useHubCurrentWeather(hubId?: string | null, enabled = true) {
 }
 
 export function useHubWeatherForecast(hubId?: string | null, enabled = true) {
-    const locale = useAppLocale();
     return useQuery({
-        queryKey: QUERY_KEYS.weatherHubForecast(hubId ?? "", locale),
+        queryKey: QUERY_KEYS.weatherHubForecast(hubId ?? ""),
         queryFn: () => weatherAisService.getHubForecast(hubId!),
         enabled: Boolean(hubId) && enabled,
         staleTime: 1000 * 60 * 5,
@@ -226,9 +223,8 @@ export function useHubWeatherForecast(hubId?: string | null, enabled = true) {
 }
 
 export function useHubWeatherAlerts(hubId?: string | null, enabled = true) {
-    const locale = useAppLocale();
     return useQuery({
-        queryKey: QUERY_KEYS.weatherHubAlerts(hubId ?? "", locale),
+        queryKey: QUERY_KEYS.weatherHubAlerts(hubId ?? ""),
         queryFn: () => weatherAisService.getHubAlerts(hubId!),
         enabled: Boolean(hubId) && enabled,
         staleTime: 1000 * 60 * 2,
@@ -236,9 +232,8 @@ export function useHubWeatherAlerts(hubId?: string | null, enabled = true) {
 }
 
 export function useHubWeatherGoNoGo(hubId?: string | null, enabled = true) {
-    const locale = useAppLocale();
     return useQuery({
-        queryKey: QUERY_KEYS.weatherHubGoNoGo(hubId ?? "", locale),
+        queryKey: QUERY_KEYS.weatherHubGoNoGo(hubId ?? ""),
         queryFn: () => weatherAisService.getHubGoNoGo(hubId!),
         enabled: Boolean(hubId) && enabled,
         staleTime: 1000 * 120,
@@ -246,10 +241,10 @@ export function useHubWeatherGoNoGo(hubId?: string | null, enabled = true) {
     });
 }
 
-export function useHubsWeatherGoNoGo(hubs: Hub[], locale: AppLocale) {
+export function useHubsWeatherGoNoGo(hubs: Hub[]) {
     return useQueries({
         queries: hubs.map((hub) => ({
-            queryKey: QUERY_KEYS.weatherHubGoNoGo(hub.id, locale),
+            queryKey: QUERY_KEYS.weatherHubGoNoGo(hub.id),
             queryFn: () => weatherAisService.getHubGoNoGo(hub.id),
             staleTime: 1000 * 60 * 2,
             retry: false,

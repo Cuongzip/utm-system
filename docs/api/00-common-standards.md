@@ -46,15 +46,22 @@ Mọi API danh sách (`GET /api/v1/{resources}`) đều áp dụng cơ chế ph�
 
 ## 3. QUY CHUẨN ĐỐI TƯỢNG BÁO LỖI (`ErrorVm`)
 
-Khi xảy ra lỗi (Validation `400`, Không tìm thấy `404`, Xung đột dữ liệu `409`, Vi phạm an toàn bay), backend luôn trả về cấu trúc lỗi thống nhất:
+Khi xảy ra lỗi (Validation `400`, Không tìm thấy `404`, Xung đột dữ liệu `409`, Vi phạm an toàn bay), backend luôn trả về cấu trúc lỗi thống nhất kèm `errorCode`, `params` và `fieldErrors` có cấu trúc để frontend tự dịch đa ngôn ngữ:
 
 ```json
 {
-  "statusCode": "400",
-  "title": "Validation Failed",
-  "detail": "Request payload contains invalid fields",
+  "statusCode": "400 BAD_REQUEST",
+  "errorCode": "VALIDATION_FAILED",
+  "title": "Bad Request",
+  "detail": "Request information is not valid",
+  "params": {},
   "fieldErrors": [
-    "name: Organization name is required"
+    {
+      "field": "name",
+      "code": "SIZE",
+      "params": { "min": 1, "max": 255 },
+      "defaultMessage": "Name must be between 1 and 255 characters"
+    }
   ]
 }
 ```

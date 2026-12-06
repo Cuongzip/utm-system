@@ -104,9 +104,8 @@ export function useMissionExecutionPlan(
     enabled = true,
     autoSplitByRange = false
 ) {
-    const locale = useAppLocale();
     return useQuery({
-        queryKey: QUERY_KEYS.missionExecutionPlan(missionId ?? "", autoSplitByRange, locale),
+        queryKey: QUERY_KEYS.missionExecutionPlan(missionId ?? "", autoSplitByRange),
         queryFn: () => missionService.getExecutionPlan(missionId!, autoSplitByRange),
         enabled: Boolean(missionId) && enabled,
         staleTime: 1000 * 10,

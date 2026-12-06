@@ -2,7 +2,7 @@
 
 import { useState, useCallback, useMemo, useDeferredValue } from "react";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Plus, RotateCw } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -13,7 +13,7 @@ import {
     type SelectOption,
 } from "@/components/ui";
 import { MissionsTable, ExecuteMissionModal } from "@/components/missions";
-import { useAppLocale } from "@/i18n";
+import type { AppLocale } from "@/i18n";
 import { missionService } from "@/services/missionService";
 import { useCrudList, useHubsAll, QUERY_KEYS } from "@/hooks";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -24,8 +24,11 @@ export default function MissionsPage() {
     const router = useRouter();
     const t = useTranslations("missions");
     const tCommon = useTranslations("common");
-    useAppLocale();
-    const statusOptions: SelectOption[] = createStatusOptions(MISSION_STATUSES);
+    const locale = useLocale() as AppLocale;
+    const statusOptions: SelectOption[] = useMemo(
+        () => createStatusOptions(MISSION_STATUSES, undefined, undefined, locale),
+        [locale]
+    );
     const queryClient = useQueryClient();
     const { data: hubs = [] } = useHubsAll();
 

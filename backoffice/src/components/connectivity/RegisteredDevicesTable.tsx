@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useMemo } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Activity, Trash2, Radio, ShieldCheck, Gauge, Plus } from "lucide-react";
 import {
     ChamferCard,
@@ -26,6 +26,7 @@ import {
     ChamferButton,
 } from "@/components/ui";
 import { usePagination } from "@/hooks";
+import type { AppLocale } from "@/i18n";
 import {
     OFFLINE_DEVICE_STATUS,
     DEVICE_CONNECTION_STATUSES,
@@ -73,6 +74,7 @@ export function RegisteredDevicesTable({
     const tModes = useTranslations("connectivity.modes");
     const tConn = useTranslations("connectivity");
     const tCommon = useTranslations("common");
+    const locale = useLocale() as AppLocale;
     const [search, setSearch] = useState("");
     const [statusFilter, setStatusFilter] = useState<"all" | DeviceConnectionStatus>("all");
     const [deviceToRevoke, setDeviceToRevoke] = useState<DeviceRegistration | null>(null);
@@ -80,7 +82,10 @@ export function RegisteredDevicesTable({
     const [selectedMode, setSelectedMode] = useState<TelemetryMode>("normal");
     const [modeReason, setModeReason] = useState("");
 
-    const deviceStatusOptions: SelectOption[] = createStatusOptions(DEVICE_CONNECTION_STATUSES);
+    const deviceStatusOptions: SelectOption[] = useMemo(
+        () => createStatusOptions(DEVICE_CONNECTION_STATUSES, undefined, undefined, locale),
+        [locale]
+    );
 
     const telemetryModeOptions: SelectOption[] = useMemo(() => {
         const cfgMap = new Map(modeConfigs.filter((c) => Boolean(c.mode)).map((c) => [c.mode!, c]));

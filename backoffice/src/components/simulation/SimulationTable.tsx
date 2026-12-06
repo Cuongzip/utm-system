@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useMemo } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { PlayCircle, Pause, Play, Square, Trash2, Eye, AlertTriangle, Search } from "lucide-react";
@@ -25,6 +25,7 @@ import {
 } from "@/components/ui";
 import { InjectScenarioModal } from "./InjectScenarioModal";
 import { useFlightsAll, useDronesAll, usePagination } from "@/hooks";
+import type { AppLocale } from "@/i18n";
 import { formatDistance, createStatusOptions, compareCreatedDesc } from "@/utils";
 import {
     SIMULATION_STATUS,
@@ -54,6 +55,7 @@ export function SimulationTable({
 }: SimulationTableProps) {
     const t = useTranslations("simulation.table");
     const tCommon = useTranslations("common");
+    const locale = useLocale() as AppLocale;
     const router = useRouter();
     const { data: flights = [] } = useFlightsAll();
     const { data: drones = [] } = useDronesAll();
@@ -62,7 +64,10 @@ export function SimulationTable({
     const [sessionToDelete, setSessionToDelete] = useState<SimulationSession | null>(null);
     const [sessionForInject, setSessionForInject] = useState<SimulationSession | null>(null);
 
-    const statusOptions: SelectOption[] = createStatusOptions(SIMULATION_SESSION_STATUSES);
+    const statusOptions: SelectOption[] = useMemo(
+        () => createStatusOptions(SIMULATION_SESSION_STATUSES, undefined, undefined, locale),
+        [locale]
+    );
 
     const flightMap = useMemo(
         () => new Map(flights.filter((f) => f.id).map((f) => [f.id, f])),

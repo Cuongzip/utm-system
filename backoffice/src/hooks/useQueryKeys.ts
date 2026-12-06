@@ -27,14 +27,10 @@ export const QUERY_KEYS = {
     airspaceDetail: (id: string) => ["airspace", "detail", id] as const,
     missions: ["missions"] as const,
     missionDetail: (id: string) => ["missions", "detail", id] as const,
-    missionExecutionPlan: (id: string, autoSplitByRange = false, locale?: string) =>
+    missionExecutionPlan: (id: string, autoSplitByRange = false) =>
         autoSplitByRange
-            ? locale
-                ? (["missions", id, "execution-plan", "auto-split", locale] as const)
-                : (["missions", id, "execution-plan", "auto-split"] as const)
-            : locale
-              ? (["missions", id, "execution-plan", locale] as const)
-              : (["missions", id, "execution-plan"] as const),
+            ? (["missions", id, "execution-plan", "auto-split"] as const)
+            : (["missions", id, "execution-plan"] as const),
     missionExecutions: (id: string) => ["missions", id, "executions"] as const,
     connectivity: ["connectivity"] as const,
     connectivityDevices: ["connectivity", "devices"] as const,
@@ -77,22 +73,10 @@ export const QUERY_KEYS = {
     weatherSigmet: ["weather", "sigmet"] as const,
     weatherNotams: ["weather", "notams"] as const,
     weatherAdsb: ["weather", "adsb"] as const,
-    weatherHubCurrent: (hubId: string, locale?: string) =>
-        locale
-            ? (["weather", "current", hubId, locale] as const)
-            : (["weather", "current", hubId] as const),
-    weatherHubForecast: (hubId: string, locale?: string) =>
-        locale
-            ? (["weather", "forecast", hubId, locale] as const)
-            : (["weather", "forecast", hubId] as const),
-    weatherHubAlerts: (hubId: string, locale?: string) =>
-        locale
-            ? (["weather", "alerts", hubId, locale] as const)
-            : (["weather", "alerts", hubId] as const),
-    weatherHubGoNoGo: (hubId: string, locale?: string) =>
-        locale
-            ? (["weather", "go-no-go", hubId, locale] as const)
-            : (["weather", "go-no-go", hubId] as const),
+    weatherHubCurrent: (hubId: string) => ["weather", "current", hubId] as const,
+    weatherHubForecast: (hubId: string) => ["weather", "forecast", hubId] as const,
+    weatherHubAlerts: (hubId: string) => ["weather", "alerts", hubId] as const,
+    weatherHubGoNoGo: (hubId: string) => ["weather", "go-no-go", hubId] as const,
     connectivityStatus: ["connectivity", "status"] as const,
     connectivityTelemetryModes: ["connectivity", "telemetry", "modes"] as const,
     connectivityCaCert: ["connectivity", "ca-certificate"] as const,

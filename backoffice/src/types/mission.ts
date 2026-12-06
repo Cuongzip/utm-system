@@ -1,4 +1,5 @@
 import type zod from "zod";
+import type { LocalizedMessageLike } from "@/utils";
 import {
     getMissionByIdResponse,
     createMissionBody,
@@ -211,6 +212,7 @@ export interface ScoredDroneCandidate {
     batteryMarginPct?: number;
     eligible?: boolean;
     ineligibilityReason?: string;
+    ineligibilityMessage?: LocalizedMessageLike;
     finalScore?: number;
 }
 
@@ -246,6 +248,7 @@ export interface MissionExecutionPlan {
     totalEnergyWh: number;
     feasible: boolean;
     warnings?: string[];
+    warningMessages?: LocalizedMessageLike[];
     legs: PlannedLeg[];
 }
 

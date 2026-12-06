@@ -2,6 +2,7 @@ package com.utm.mission.service;
 
 import com.utm.commonlibrary.exception.BadRequestException;
 import com.utm.commonlibrary.kafka.event.FlightLifecycleEvent;
+import com.utm.commonlibrary.viewmodel.common.LocalizedMessageVm;
 import com.utm.mission.mapper.MissionExecutionMapper;
 import com.utm.mission.model.Mission;
 import com.utm.mission.model.MissionExecution;
@@ -40,9 +41,11 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.i18n.LocaleContextHolder;
 
 import java.time.ZonedDateTime;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
@@ -417,10 +420,20 @@ class MissionExecutionMultiLegTest {
             return spec.distanceMeters() > 35000.0 ? List.of(ineligibleCandidate) : List.of(eligibleCandidate);
         });
 
-        MissionExecutionPlanVm unsplitPlan = service.getExecutionPlan("m-long-preview", false);
+        LocaleContextHolder.setLocale(Locale.forLanguageTag("vi"));
+        MissionExecutionPlanVm unsplitPlan;
+        try {
+            unsplitPlan = service.getExecutionPlan("m-long-preview", false);
+        } finally {
+            LocaleContextHolder.resetLocaleContext();
+        }
         assertThat(unsplitPlan.missionId()).isEqualTo("m-long-preview");
         assertThat(unsplitPlan.totalLegs()).isEqualTo(1);
         assertThat(unsplitPlan.feasible()).isFalse();
+        assertThat(unsplitPlan.warnings()).anyMatch(w -> w.contains("exceeds single-charge battery range"));
+        assertThat(unsplitPlan.warningMessages())
+                .extracting(LocalizedMessageVm::code)
+                .contains("MISSION_WARN_LEG_RANGE");
         assertThat(unsplitPlan.legs()).hasSize(1);
         assertThat(unsplitPlan.legs().getFirst().departureHubId()).isEqualTo("hub-start");
         assertThat(unsplitPlan.legs().getFirst().arrivalHubId()).isEqualTo("hub-end");

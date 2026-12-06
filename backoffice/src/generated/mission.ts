@@ -3981,11 +3981,18 @@ export const getExecutionPlanResponseLegsItemCandidateDronesItemRegistrationNumb
 export const getExecutionPlanResponseLegsItemCandidateDronesItemRegistrationNumberRegExp =
     new RegExp("^[A-Za-z0-9_-]+$");
 export const getExecutionPlanResponseLegsItemCandidateDronesItemBatteryCapacityWhMin = 0;
+export const getExecutionPlanResponseLegsItemCandidateDronesItemIneligibilityMessageCodeMin = 3;
+export const getExecutionPlanResponseLegsItemCandidateDronesItemIneligibilityMessageCodeMax = 50;
+export const getExecutionPlanResponseLegsItemCandidateDronesItemIneligibilityMessageCodeRegExp =
+    new RegExp("^[A-Za-z0-9_-]+$");
 export const getExecutionPlanResponseLegsItemRecommendedChargingHubsItemCodeMin = 3;
 export const getExecutionPlanResponseLegsItemRecommendedChargingHubsItemCodeMax = 50;
 export const getExecutionPlanResponseLegsItemRecommendedChargingHubsItemCodeRegExp = new RegExp(
     "^[A-Za-z0-9_-]+$"
 );
+export const getExecutionPlanResponseWarningMessagesItemCodeMin = 3;
+export const getExecutionPlanResponseWarningMessagesItemCodeMax = 50;
+export const getExecutionPlanResponseWarningMessagesItemCodeRegExp = new RegExp("^[A-Za-z0-9_-]+$");
 
 export const getExecutionPlanResponse = zod
     .object({
@@ -4087,6 +4094,26 @@ export const getExecutionPlanResponse = zod
                                             .describe(
                                                 "Overall suitability score from 0.0 to 100.0"
                                             ),
+                                        ineligibilityMessage: zod
+                                            .object({
+                                                code: zod
+                                                    .string()
+                                                    .min(
+                                                        getExecutionPlanResponseLegsItemCandidateDronesItemIneligibilityMessageCodeMin
+                                                    )
+                                                    .max(
+                                                        getExecutionPlanResponseLegsItemCandidateDronesItemIneligibilityMessageCodeMax
+                                                    )
+                                                    .regex(
+                                                        getExecutionPlanResponseLegsItemCandidateDronesItemIneligibilityMessageCodeRegExp
+                                                    )
+                                                    .optional(),
+                                                params: zod
+                                                    .record(zod.string(), zod.any())
+                                                    .optional(),
+                                                defaultMessage: zod.string().optional(),
+                                            })
+                                            .optional(),
                                     })
                                     .describe(
                                         "Evaluation and score of a candidate drone for a mission"
@@ -4152,6 +4179,20 @@ export const getExecutionPlanResponse = zod
                     .describe("Dry-run preview plan of an individual leg decomposed from a mission")
             )
             .optional(),
+        warningMessages: zod
+            .array(
+                zod.object({
+                    code: zod
+                        .string()
+                        .min(getExecutionPlanResponseWarningMessagesItemCodeMin)
+                        .max(getExecutionPlanResponseWarningMessagesItemCodeMax)
+                        .regex(getExecutionPlanResponseWarningMessagesItemCodeRegExp)
+                        .optional(),
+                    params: zod.record(zod.string(), zod.any()).optional(),
+                    defaultMessage: zod.string().optional(),
+                })
+            )
+            .optional(),
     })
     .describe("Comprehensive dry-run multi-leg execution plan for a mission");
 
@@ -4167,6 +4208,11 @@ export const getCandidateDronesResponseRegistrationNumberMin = 3;
 export const getCandidateDronesResponseRegistrationNumberMax = 50;
 export const getCandidateDronesResponseRegistrationNumberRegExp = new RegExp("^[A-Za-z0-9_-]+$");
 export const getCandidateDronesResponseBatteryCapacityWhMin = 0;
+export const getCandidateDronesResponseIneligibilityMessageCodeMin = 3;
+export const getCandidateDronesResponseIneligibilityMessageCodeMax = 50;
+export const getCandidateDronesResponseIneligibilityMessageCodeRegExp = new RegExp(
+    "^[A-Za-z0-9_-]+$"
+);
 
 export const getCandidateDronesResponseItem = zod
     .object({
@@ -4203,6 +4249,18 @@ export const getCandidateDronesResponseItem = zod
             .optional()
             .describe("Reason for ineligibility if not eligible"),
         finalScore: zod.number().optional().describe("Overall suitability score from 0.0 to 100.0"),
+        ineligibilityMessage: zod
+            .object({
+                code: zod
+                    .string()
+                    .min(getCandidateDronesResponseIneligibilityMessageCodeMin)
+                    .max(getCandidateDronesResponseIneligibilityMessageCodeMax)
+                    .regex(getCandidateDronesResponseIneligibilityMessageCodeRegExp)
+                    .optional(),
+                params: zod.record(zod.string(), zod.any()).optional(),
+                defaultMessage: zod.string().optional(),
+            })
+            .optional(),
     })
     .describe("Evaluation and score of a candidate drone for a mission");
 export const getCandidateDronesResponse = zod.array(getCandidateDronesResponseItem);

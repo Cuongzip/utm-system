@@ -6,7 +6,9 @@ import { useMutation } from "@tanstack/react-query";
 import { X, Loader2, AlertTriangle, Eye, RefreshCw } from "lucide-react";
 import { ChamferCard, Switch, Tooltip } from "@/components/ui";
 import { intelligenceService } from "@/services";
+import { useAppLocale } from "@/i18n";
 import { cn } from "@/lib";
+import { formatLocalizedMessage } from "@/utils";
 import type {
     ForesightPredictedConflict,
     ForesightResolutionOption,
@@ -126,6 +128,7 @@ export function AirTrafficDirectorPanel({
 }: AirTrafficDirectorPanelProps) {
     const t = useTranslations("foresight");
     const tCommon = useTranslations("common");
+    const locale = useAppLocale();
     const [applyingIndex, setApplyingIndex] = useState<number | null>(null);
     const [previewingIndex, setPreviewingIndex] = useState<number | null>(null);
     const [statusNoteState, setStatusNoteState] = useState<{
@@ -437,7 +440,13 @@ export function AirTrafficDirectorPanel({
                                         >
                                             <div className="flex items-center justify-between gap-2 min-w-0">
                                                 <span className="font-sans text-xs font-semibold text-white leading-snug truncate">
-                                                    {opt.label ||
+                                                    {formatLocalizedMessage(
+                                                        opt.labelMessage,
+                                                        locale,
+                                                        {
+                                                            fallbackText: opt.label,
+                                                        }
+                                                    ) ||
                                                         opt.kind ||
                                                         t("director.optionFallback", {
                                                             index: originalIndex + 1,

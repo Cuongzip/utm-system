@@ -451,6 +451,11 @@ export const rejectAssignmentResponseAlternativeDronesItemRegistrationNumberMax 
 export const rejectAssignmentResponseAlternativeDronesItemRegistrationNumberRegExp = new RegExp(
     "^[A-Za-z0-9_-]+$"
 );
+export const rejectAssignmentResponseAlternativeDronesItemReasonMessageCodeMin = 3;
+export const rejectAssignmentResponseAlternativeDronesItemReasonMessageCodeMax = 50;
+export const rejectAssignmentResponseAlternativeDronesItemReasonMessageCodeRegExp = new RegExp(
+    "^[A-Za-z0-9_-]+$"
+);
 
 export const rejectAssignmentResponse = zod.object({
     id: zod.string().optional(),
@@ -499,6 +504,20 @@ export const rejectAssignmentResponse = zod.object({
                     })
                     .optional(),
                 reason: zod.string().optional(),
+                reasonMessage: zod
+                    .object({
+                        code: zod
+                            .string()
+                            .min(rejectAssignmentResponseAlternativeDronesItemReasonMessageCodeMin)
+                            .max(rejectAssignmentResponseAlternativeDronesItemReasonMessageCodeMax)
+                            .regex(
+                                rejectAssignmentResponseAlternativeDronesItemReasonMessageCodeRegExp
+                            )
+                            .optional(),
+                        params: zod.record(zod.string(), zod.any()).optional(),
+                        defaultMessage: zod.string().optional(),
+                    })
+                    .optional(),
             })
         )
         .optional(),
@@ -518,6 +537,11 @@ export const acceptAssignmentParams = zod.object({
 export const acceptAssignmentResponseAlternativeDronesItemRegistrationNumberMin = 3;
 export const acceptAssignmentResponseAlternativeDronesItemRegistrationNumberMax = 50;
 export const acceptAssignmentResponseAlternativeDronesItemRegistrationNumberRegExp = new RegExp(
+    "^[A-Za-z0-9_-]+$"
+);
+export const acceptAssignmentResponseAlternativeDronesItemReasonMessageCodeMin = 3;
+export const acceptAssignmentResponseAlternativeDronesItemReasonMessageCodeMax = 50;
+export const acceptAssignmentResponseAlternativeDronesItemReasonMessageCodeRegExp = new RegExp(
     "^[A-Za-z0-9_-]+$"
 );
 
@@ -568,6 +592,20 @@ export const acceptAssignmentResponse = zod.object({
                     })
                     .optional(),
                 reason: zod.string().optional(),
+                reasonMessage: zod
+                    .object({
+                        code: zod
+                            .string()
+                            .min(acceptAssignmentResponseAlternativeDronesItemReasonMessageCodeMin)
+                            .max(acceptAssignmentResponseAlternativeDronesItemReasonMessageCodeMax)
+                            .regex(
+                                acceptAssignmentResponseAlternativeDronesItemReasonMessageCodeRegExp
+                            )
+                            .optional(),
+                        params: zod.record(zod.string(), zod.any()).optional(),
+                        defaultMessage: zod.string().optional(),
+                    })
+                    .optional(),
             })
         )
         .optional(),
@@ -592,6 +630,11 @@ export const assignDroneResponseAssignmentAlternativeDronesItemRegistrationNumbe
 export const assignDroneResponseAssignmentAlternativeDronesItemRegistrationNumberMax = 50;
 export const assignDroneResponseAssignmentAlternativeDronesItemRegistrationNumberRegExp =
     new RegExp("^[A-Za-z0-9_-]+$");
+export const assignDroneResponseAssignmentAlternativeDronesItemReasonMessageCodeMin = 3;
+export const assignDroneResponseAssignmentAlternativeDronesItemReasonMessageCodeMax = 50;
+export const assignDroneResponseAssignmentAlternativeDronesItemReasonMessageCodeRegExp = new RegExp(
+    "^[A-Za-z0-9_-]+$"
+);
 export const assignDroneResponseSelectedDroneRegistrationNumberMin = 3;
 export const assignDroneResponseSelectedDroneRegistrationNumberMax = 50;
 export const assignDroneResponseSelectedDroneRegistrationNumberRegExp = new RegExp(
@@ -602,6 +645,14 @@ export const assignDroneResponseAlternativesItemRegistrationNumberMax = 50;
 export const assignDroneResponseAlternativesItemRegistrationNumberRegExp = new RegExp(
     "^[A-Za-z0-9_-]+$"
 );
+export const assignDroneResponseAlternativesItemReasonMessageCodeMin = 3;
+export const assignDroneResponseAlternativesItemReasonMessageCodeMax = 50;
+export const assignDroneResponseAlternativesItemReasonMessageCodeRegExp = new RegExp(
+    "^[A-Za-z0-9_-]+$"
+);
+export const assignDroneResponseReasonMessageCodeMin = 3;
+export const assignDroneResponseReasonMessageCodeMax = 50;
+export const assignDroneResponseReasonMessageCodeRegExp = new RegExp("^[A-Za-z0-9_-]+$");
 
 export const assignDroneResponse = zod.object({
     success: zod.boolean().optional(),
@@ -659,6 +710,24 @@ export const assignDroneResponse = zod.object({
                             })
                             .optional(),
                         reason: zod.string().optional(),
+                        reasonMessage: zod
+                            .object({
+                                code: zod
+                                    .string()
+                                    .min(
+                                        assignDroneResponseAssignmentAlternativeDronesItemReasonMessageCodeMin
+                                    )
+                                    .max(
+                                        assignDroneResponseAssignmentAlternativeDronesItemReasonMessageCodeMax
+                                    )
+                                    .regex(
+                                        assignDroneResponseAssignmentAlternativeDronesItemReasonMessageCodeRegExp
+                                    )
+                                    .optional(),
+                                params: zod.record(zod.string(), zod.any()).optional(),
+                                defaultMessage: zod.string().optional(),
+                            })
+                            .optional(),
                     })
                 )
                 .optional(),
@@ -711,10 +780,34 @@ export const assignDroneResponse = zod.object({
                     })
                     .optional(),
                 reason: zod.string().optional(),
+                reasonMessage: zod
+                    .object({
+                        code: zod
+                            .string()
+                            .min(assignDroneResponseAlternativesItemReasonMessageCodeMin)
+                            .max(assignDroneResponseAlternativesItemReasonMessageCodeMax)
+                            .regex(assignDroneResponseAlternativesItemReasonMessageCodeRegExp)
+                            .optional(),
+                        params: zod.record(zod.string(), zod.any()).optional(),
+                        defaultMessage: zod.string().optional(),
+                    })
+                    .optional(),
             })
         )
         .optional(),
     reason: zod.string().optional(),
+    reasonMessage: zod
+        .object({
+            code: zod
+                .string()
+                .min(assignDroneResponseReasonMessageCodeMin)
+                .max(assignDroneResponseReasonMessageCodeMax)
+                .regex(assignDroneResponseReasonMessageCodeRegExp)
+                .optional(),
+            params: zod.record(zod.string(), zod.any()).optional(),
+            defaultMessage: zod.string().optional(),
+        })
+        .optional(),
 });
 
 /**
@@ -795,6 +888,9 @@ export const analyzeRebalancingResponseRecommendedDroneRegistrationNumberMax = 5
 export const analyzeRebalancingResponseRecommendedDroneRegistrationNumberRegExp = new RegExp(
     "^[A-Za-z0-9_-]+$"
 );
+export const analyzeRebalancingResponseReasonMessageCodeMin = 3;
+export const analyzeRebalancingResponseReasonMessageCodeMax = 50;
+export const analyzeRebalancingResponseReasonMessageCodeRegExp = new RegExp("^[A-Za-z0-9_-]+$");
 
 export const analyzeRebalancingResponseItem = zod.object({
     sourceHub: zod
@@ -850,6 +946,18 @@ export const analyzeRebalancingResponseItem = zod.object({
     trigger: zod.string().optional(),
     priority: zod.number().optional(),
     reason: zod.string().optional(),
+    reasonMessage: zod
+        .object({
+            code: zod
+                .string()
+                .min(analyzeRebalancingResponseReasonMessageCodeMin)
+                .max(analyzeRebalancingResponseReasonMessageCodeMax)
+                .regex(analyzeRebalancingResponseReasonMessageCodeRegExp)
+                .optional(),
+            params: zod.record(zod.string(), zod.any()).optional(),
+            defaultMessage: zod.string().optional(),
+        })
+        .optional(),
 });
 export const analyzeRebalancingResponse = zod.array(analyzeRebalancingResponseItem);
 
@@ -1061,6 +1169,11 @@ export const getAssignmentHistoryResponseAlternativeDronesItemRegistrationNumber
 export const getAssignmentHistoryResponseAlternativeDronesItemRegistrationNumberRegExp = new RegExp(
     "^[A-Za-z0-9_-]+$"
 );
+export const getAssignmentHistoryResponseAlternativeDronesItemReasonMessageCodeMin = 3;
+export const getAssignmentHistoryResponseAlternativeDronesItemReasonMessageCodeMax = 50;
+export const getAssignmentHistoryResponseAlternativeDronesItemReasonMessageCodeRegExp = new RegExp(
+    "^[A-Za-z0-9_-]+$"
+);
 
 export const getAssignmentHistoryResponseItem = zod.object({
     id: zod.string().optional(),
@@ -1111,6 +1224,24 @@ export const getAssignmentHistoryResponseItem = zod.object({
                     })
                     .optional(),
                 reason: zod.string().optional(),
+                reasonMessage: zod
+                    .object({
+                        code: zod
+                            .string()
+                            .min(
+                                getAssignmentHistoryResponseAlternativeDronesItemReasonMessageCodeMin
+                            )
+                            .max(
+                                getAssignmentHistoryResponseAlternativeDronesItemReasonMessageCodeMax
+                            )
+                            .regex(
+                                getAssignmentHistoryResponseAlternativeDronesItemReasonMessageCodeRegExp
+                            )
+                            .optional(),
+                        params: zod.record(zod.string(), zod.any()).optional(),
+                        defaultMessage: zod.string().optional(),
+                    })
+                    .optional(),
             })
         )
         .optional(),

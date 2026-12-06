@@ -6,7 +6,7 @@ import { Compass, Check, AlertTriangle } from "lucide-react";
 import { Modal, CustomSelect, FormInput, Skeleton, TacticalCallout } from "@/components/ui";
 import { useConflictAdvice, useEntityCodeMap } from "@/hooks";
 import type { AppLocale } from "@/i18n";
-import { localizeServerText, validateSchema } from "@/utils";
+import { formatLocalizedMessage, localizeServerText, validateSchema } from "@/utils";
 import { resolveConflictBody } from "@/generated/conflict";
 import {
     RESOLUTION_STRATEGIES,
@@ -105,7 +105,12 @@ function ResolveConflictModalBody({
         setStrategy(mappedStrategy);
         setSelectedAdviceRank(option.rank);
         setNotes(
-            option.rationale ? localizeServerText(option.rationale, locale, { entityMap }) : ""
+            option.rationaleMessage || option.rationale
+                ? formatLocalizedMessage(option.rationaleMessage, locale, {
+                      entityMap,
+                      fallbackText: option.rationale,
+                  })
+                : ""
         );
 
         const actions = option.recommendedActions || {};
@@ -214,9 +219,12 @@ function ResolveConflictModalBody({
                             {t("modal.selectManeuver")}
                         </span>
                     </div>
-                    {advice?.summary && (
+                    {(advice?.summaryMessage || advice?.summary) && (
                         <p className="text-[11px] text-slate-600 leading-snug">
-                            {localizeServerText(advice.summary, locale, { entityMap })}
+                            {formatLocalizedMessage(advice.summaryMessage, locale, {
+                                entityMap,
+                                fallbackText: advice.summary,
+                            })}
                         </p>
                     )}
 
@@ -278,11 +286,16 @@ function ResolveConflictModalBody({
                                                     : ""}
                                             </span>
                                         </div>
-                                        {opt.rationale && (
+                                        {(opt.rationaleMessage || opt.rationale) && (
                                             <p className="mt-1 text-[11px] text-slate-600 leading-snug">
-                                                {localizeServerText(opt.rationale, locale, {
-                                                    entityMap,
-                                                })}
+                                                {formatLocalizedMessage(
+                                                    opt.rationaleMessage,
+                                                    locale,
+                                                    {
+                                                        entityMap,
+                                                        fallbackText: opt.rationale,
+                                                    }
+                                                )}
                                             </p>
                                         )}
                                     </button>

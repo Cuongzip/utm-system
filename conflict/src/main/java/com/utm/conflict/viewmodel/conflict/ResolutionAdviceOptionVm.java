@@ -1,5 +1,6 @@
 package com.utm.conflict.viewmodel.conflict;
 
+import com.utm.commonlibrary.viewmodel.common.LocalizedMessageVm;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.util.Map;
@@ -25,6 +26,21 @@ public record ResolutionAdviceOptionVm(
         int estimatedDelaySeconds,
 
         @Schema(description = "Explanation of why this maneuver is recommended")
-        String rationale
+        String rationale,
+
+        @Schema(description = "Structured localization descriptor for deterministic rationale")
+        LocalizedMessageVm rationaleMessage
 ) {
+    public ResolutionAdviceOptionVm(
+            String strategy,
+            int rank,
+            String commandType,
+            Map<String, Object> recommendedActions,
+            double expectedSeparationGainM,
+            int estimatedDelaySeconds,
+            String rationale
+    ) {
+        this(strategy, rank, commandType, recommendedActions, expectedSeparationGainM,
+                estimatedDelaySeconds, rationale, null);
+    }
 }

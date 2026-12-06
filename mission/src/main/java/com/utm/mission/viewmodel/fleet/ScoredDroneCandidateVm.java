@@ -1,5 +1,6 @@
 package com.utm.mission.viewmodel.fleet;
 
+import com.utm.commonlibrary.viewmodel.common.LocalizedMessageVm;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 @Schema(description = "Evaluation and score of a candidate drone for a mission")
@@ -35,6 +36,37 @@ public record ScoredDroneCandidateVm(
         String ineligibilityReason,
 
         @Schema(description = "Overall suitability score from 0.0 to 100.0", example = "92.4")
-        Double finalScore
+        Double finalScore,
+
+        @Schema(description = "Structured localization payload for ineligibility reason")
+        LocalizedMessageVm ineligibilityMessage
 ) {
+    public ScoredDroneCandidateVm(
+            String droneId,
+            String registrationNumber,
+            String manufacturer,
+            String model,
+            Double maxPayloadKg,
+            Double batteryCapacityWh,
+            Double estimatedEnergyConsumptionWh,
+            Double batteryMarginPct,
+            Boolean eligible,
+            String ineligibilityReason,
+            Double finalScore
+    ) {
+        this(
+                droneId,
+                registrationNumber,
+                manufacturer,
+                model,
+                maxPayloadKg,
+                batteryCapacityWh,
+                estimatedEnergyConsumptionWh,
+                batteryMarginPct,
+                eligible,
+                ineligibilityReason,
+                finalScore,
+                null
+        );
+    }
 }

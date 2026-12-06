@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useCallback, useMemo, useDeferredValue } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Plus } from "lucide-react";
 import { toast } from "sonner";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -15,6 +15,7 @@ import {
 import { OrganizationsTable, OrganizationModal } from "@/components/organizations";
 import { organizationService } from "@/services/organizationService";
 import { useCrudList, usePermissions, QUERY_KEYS } from "@/hooks";
+import type { AppLocale } from "@/i18n";
 import { createStatusOptions, compareCreatedDesc } from "@/utils";
 import {
     ORGANIZATION_STATUSES,
@@ -25,12 +26,20 @@ import {
 
 export default function OrganizationsPage() {
     const t = useTranslations("organizations");
+    const locale = useLocale() as AppLocale;
     const queryClient = useQueryClient();
     const { canManageOrganizations } = usePermissions();
 
-    const statusOptions: SelectOption[] = createStatusOptions(ORGANIZATION_STATUSES, {
-        pending_verification: t("statusPendingVerification"),
-    });
+    const statusOptions: SelectOption[] = useMemo(
+        () =>
+            createStatusOptions(
+                ORGANIZATION_STATUSES,
+                { pending_verification: t("statusPendingVerification") },
+                undefined,
+                locale
+            ),
+        [t, locale]
+    );
 
     const fetchOrganizations = useCallback(
         () => organizationService.getOrganizations({ limit: 0 }),

@@ -4,7 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.utm.commonlibrary.config.CommonJacksonConfig;
 import com.utm.commonlibrary.constants.MessageCode;
 import com.utm.commonlibrary.exception.NotFoundException;
-import com.utm.commonlibrary.utils.LocaleUtils;
+import com.utm.commonlibrary.viewmodel.common.LocalizedMessageVm;
 import com.utm.weatherais.service.client.HubClientService;
 import com.utm.weatherais.viewmodel.client.HubBriefVm;
 import com.utm.weatherais.viewmodel.weather.CurrentWeatherVm;
@@ -115,7 +115,7 @@ public class WeatherServiceImpl implements WeatherService {
 
     private CurrentWeatherVm getCurrentWeather(HubBriefVm hub) {
         return currentCache.getOrLoad(
-                "current:" + hub.id() + ":" + LocaleUtils.currentLanguageTag(),
+                "current:" + hub.id(),
                 () -> fetchOpenMeteoCurrent(hub),
                 () -> buildFallbackCurrentWeather(hub));
     }
@@ -124,7 +124,7 @@ public class WeatherServiceImpl implements WeatherService {
     public WeatherForecastVm getForecast(String hubId) {
         HubBriefVm hub = requireHubWithCoordinates(hubId);
         return forecastCache.getOrLoad(
-                "forecast:" + hub.id() + ":" + LocaleUtils.currentLanguageTag(),
+                "forecast:" + hub.id(),
                 () -> fetchOpenMeteoForecast(hub),
                 () -> new WeatherForecastVm(hub.id(), hub.name(), hub.location().lat(), hub.location().lng(), ZonedDateTime.now(ZoneOffset.UTC), List.of()));
     }
@@ -132,93 +132,116 @@ public class WeatherServiceImpl implements WeatherService {
     @Override
     public List<WeatherAlertVm> getAlerts(String hubId) {
         CurrentWeatherVm current = getCurrentWeather(hubId);
-        boolean vi = LocaleUtils.isVietnamese();
         List<WeatherAlertVm> alerts = new ArrayList<>();
         ZonedDateTime now = ZonedDateTime.now(ZoneOffset.UTC);
 
         if (current.windSpeedMs() != null) {
             if (current.windSpeedMs() > 12.0) {
+                String title = "Excessive Wind Speed";
+                String msg = String.format(Locale.US, "Sustained wind %.1f m/s exceeds 12.0 m/s drone limit", current.windSpeedMs());
                 alerts.add(new WeatherAlertVm(
                         "HIGH_WIND",
                         "critical",
-                        vi ? "Tốc độ gió vượt ngưỡng" : "Excessive Wind Speed",
-                        vi
-                                ? String.format(Locale.US, "Gió duy trì %.1f m/s vượt giới hạn an toàn Drone 12.0 m/s", current.windSpeedMs())
-                                : String.format(Locale.US, "Sustained wind %.1f m/s exceeds 12.0 m/s drone limit", current.windSpeedMs()),
-                        current.windSpeedMs(), 12.0, "m/s", now));
+                        title,
+                        msg,
+                        current.windSpeedMs(), 12.0, "m/s", now,
+                        new LocalizedMessageVm("WEATHER_ALERT_WIND_CRITICAL_TITLE", title),
+                        new LocalizedMessageVm("WEATHER_ALERT_WIND_CRITICAL_MSG",
+                                Map.of("windMs", fmt1(current.windSpeedMs()), "limitMs", "12.0"), msg)));
             } else if (current.windSpeedMs() > 9.0) {
+                String title = "Elevated Wind Speed";
+                String msg = String.format(Locale.US, "Sustained wind %.1f m/s exceeds 9.0 m/s caution threshold", current.windSpeedMs());
                 alerts.add(new WeatherAlertVm(
                         "HIGH_WIND",
                         "warning",
-                        vi ? "Tốc độ gió cao" : "Elevated Wind Speed",
-                        vi
-                                ? String.format(Locale.US, "Gió duy trì %.1f m/s vượt ngưỡng cảnh báo 9.0 m/s", current.windSpeedMs())
-                                : String.format(Locale.US, "Sustained wind %.1f m/s exceeds 9.0 m/s caution threshold", current.windSpeedMs()),
-                        current.windSpeedMs(), 9.0, "m/s", now));
+                        title,
+                        msg,
+                        current.windSpeedMs(), 9.0, "m/s", now,
+                        new LocalizedMessageVm("WEATHER_ALERT_WIND_WARNING_TITLE", title),
+                        new LocalizedMessageVm("WEATHER_ALERT_WIND_WARNING_MSG",
+                                Map.of("windMs", fmt1(current.windSpeedMs()), "limitMs", "9.0"), msg)));
             }
         }
 
         if (current.windGustMs() != null) {
             if (current.windGustMs() > 15.0) {
+                String title = "Severe Wind Gusts";
+                String msg = String.format(Locale.US, "Wind gusts %.1f m/s exceed 15.0 m/s safety ceiling", current.windGustMs());
                 alerts.add(new WeatherAlertVm(
                         "WIND_GUST",
                         "critical",
-                        vi ? "Gió giật mạnh nguy hiểm" : "Severe Wind Gusts",
-                        vi
-                                ? String.format(Locale.US, "Gió giật %.1f m/s vượt trần an toàn 15.0 m/s", current.windGustMs())
-                                : String.format(Locale.US, "Wind gusts %.1f m/s exceed 15.0 m/s safety ceiling", current.windGustMs()),
-                        current.windGustMs(), 15.0, "m/s", now));
+                        title,
+                        msg,
+                        current.windGustMs(), 15.0, "m/s", now,
+                        new LocalizedMessageVm("WEATHER_ALERT_GUST_CRITICAL_TITLE", title),
+                        new LocalizedMessageVm("WEATHER_ALERT_GUST_CRITICAL_MSG",
+                                Map.of("gustMs", fmt1(current.windGustMs()), "limitMs", "15.0"), msg)));
             } else if (current.windGustMs() > 12.0) {
+                String title = "Moderate Wind Gusts";
+                String msg = String.format(Locale.US, "Wind gusts %.1f m/s exceed 12.0 m/s caution threshold", current.windGustMs());
                 alerts.add(new WeatherAlertVm(
                         "WIND_GUST",
                         "warning",
-                        vi ? "Gió giật trung bình" : "Moderate Wind Gusts",
-                        vi
-                                ? String.format(Locale.US, "Gió giật %.1f m/s vượt ngưỡng cảnh báo 12.0 m/s", current.windGustMs())
-                                : String.format(Locale.US, "Wind gusts %.1f m/s exceed 12.0 m/s caution threshold", current.windGustMs()),
-                        current.windGustMs(), 12.0, "m/s", now));
+                        title,
+                        msg,
+                        current.windGustMs(), 12.0, "m/s", now,
+                        new LocalizedMessageVm("WEATHER_ALERT_GUST_WARNING_TITLE", title),
+                        new LocalizedMessageVm("WEATHER_ALERT_GUST_WARNING_MSG",
+                                Map.of("gustMs", fmt1(current.windGustMs()), "limitMs", "12.0"), msg)));
             }
         }
 
         if (current.visibilityM() != null) {
             if (current.visibilityM() < 1500.0) {
+                String title = "Poor Visibility";
+                String msg = String.format(Locale.US, "Visibility %.0f m is below 1500 m VLOS minimum", current.visibilityM());
                 alerts.add(new WeatherAlertVm(
                         "LOW_VISIBILITY",
                         "critical",
-                        vi ? "Tầm nhìn kém" : "Poor Visibility",
-                        vi
-                                ? String.format(Locale.US, "Tầm nhìn %.0f m thấp hơn mức tối thiểu VLOS 1500 m", current.visibilityM())
-                                : String.format(Locale.US, "Visibility %.0f m is below 1500 m VLOS minimum", current.visibilityM()),
-                        current.visibilityM(), 1500.0, "m", now));
+                        title,
+                        msg,
+                        current.visibilityM(), 1500.0, "m", now,
+                        new LocalizedMessageVm("WEATHER_ALERT_VISIBILITY_CRITICAL_TITLE", title),
+                        new LocalizedMessageVm("WEATHER_ALERT_VISIBILITY_CRITICAL_MSG",
+                                Map.of("visibilityM", fmt0(current.visibilityM()), "limitM", "1500"), msg)));
             } else if (current.visibilityM() < 5000.0) {
+                String title = "Reduced Visibility";
+                String msg = String.format(Locale.US, "Visibility %.0f m is below 5000 m VFR standard", current.visibilityM());
                 alerts.add(new WeatherAlertVm(
                         "LOW_VISIBILITY",
                         "warning",
-                        vi ? "Tầm nhìn suy giảm" : "Reduced Visibility",
-                        vi
-                                ? String.format(Locale.US, "Tầm nhìn %.0f m thấp hơn tiêu chuẩn VFR 5000 m", current.visibilityM())
-                                : String.format(Locale.US, "Visibility %.0f m is below 5000 m VFR standard", current.visibilityM()),
-                        current.visibilityM(), 5000.0, "m", now));
+                        title,
+                        msg,
+                        current.visibilityM(), 5000.0, "m", now,
+                        new LocalizedMessageVm("WEATHER_ALERT_VISIBILITY_WARNING_TITLE", title),
+                        new LocalizedMessageVm("WEATHER_ALERT_VISIBILITY_WARNING_MSG",
+                                Map.of("visibilityM", fmt0(current.visibilityM()), "limitM", "5000"), msg)));
             }
         }
 
         int code = current.weatherCode() != null ? current.weatherCode() : 0;
         if (code >= 95) {
+            String title = "Thunderstorm Activity";
+            String msg = "Active thunderstorm reported at hub coordinates";
             alerts.add(new WeatherAlertVm(
                     "THUNDERSTORM",
                     "critical",
-                    vi ? "Hoạt động giông bão" : "Thunderstorm Activity",
-                    vi ? "Ghi nhận giông bão đang hoạt động tại tọa độ Hub" : "Active thunderstorm reported at hub coordinates",
-                    (double) code, 95.0, "WMO", now));
+                    title,
+                    msg,
+                    (double) code, 95.0, "WMO", now,
+                    new LocalizedMessageVm("WEATHER_ALERT_THUNDERSTORM_TITLE", title),
+                    new LocalizedMessageVm("WEATHER_ALERT_THUNDERSTORM_MSG", msg)));
         } else if (code >= 63 && code <= 67) {
+            String title = "Moderate to Heavy Rain";
+            String msg = "Precipitation may degrade optical sensors and propulsion efficiency";
             alerts.add(new WeatherAlertVm(
                     "RAIN",
                     "warning",
-                    vi ? "Mưa vừa đến mưa to" : "Moderate to Heavy Rain",
-                    vi
-                            ? "Lượng mưa có thể làm suy giảm cảm biến quang học và hiệu suất lực đẩy"
-                            : "Precipitation may degrade optical sensors and propulsion efficiency",
-                    current.precipitationMm(), 2.5, "mm", now));
+                    title,
+                    msg,
+                    current.precipitationMm(), 2.5, "mm", now,
+                    new LocalizedMessageVm("WEATHER_ALERT_RAIN_TITLE", title),
+                    new LocalizedMessageVm("WEATHER_ALERT_RAIN_MSG", msg)));
         }
 
         return alerts;
@@ -280,90 +303,108 @@ public class WeatherServiceImpl implements WeatherService {
                 metar != null ? metar.flightCategory() : null,
                 current.flightCategory());
 
-        boolean vi = LocaleUtils.isVietnamese();
         List<String> noGoReasons = new ArrayList<>();
+        List<LocalizedMessageVm> noGoMessages = new ArrayList<>();
         List<String> cautionReasons = new ArrayList<>();
+        List<LocalizedMessageVm> cautionMessages = new ArrayList<>();
 
         if (windMs != null) {
             if (windMs > 12.0) {
-                noGoReasons.add(vi
-                        ? String.format(Locale.US, "Gió duy trì %.1f m/s vượt giới hạn 12.0 m/s (%s)", windMs, windSource)
-                        : String.format(Locale.US, "Sustained wind %.1f m/s exceeds 12.0 m/s limit (%s)", windMs, windSource));
+                String msg = String.format(Locale.US, "Sustained wind %.1f m/s exceeds 12.0 m/s limit (%s)", windMs, windSource);
+                noGoReasons.add(msg);
+                noGoMessages.add(new LocalizedMessageVm("WEATHER_NOGO_WIND",
+                        Map.of("windMs", fmt1(windMs), "limitMs", "12.0", "source", windSource), msg));
             } else if (windMs > 9.0) {
-                cautionReasons.add(vi
-                        ? String.format(Locale.US, "Gió duy trì %.1f m/s vượt ngưỡng cảnh báo 9.0 m/s (%s)", windMs, windSource)
-                        : String.format(Locale.US, "Sustained wind %.1f m/s exceeds 9.0 m/s caution threshold (%s)", windMs, windSource));
+                String msg = String.format(Locale.US, "Sustained wind %.1f m/s exceeds 9.0 m/s caution threshold (%s)", windMs, windSource);
+                cautionReasons.add(msg);
+                cautionMessages.add(new LocalizedMessageVm("WEATHER_CAUTION_WIND",
+                        Map.of("windMs", fmt1(windMs), "limitMs", "9.0", "source", windSource), msg));
             }
         }
 
         if (gustMs != null) {
             if (gustMs > 15.0) {
-                noGoReasons.add(vi
-                        ? String.format(Locale.US, "Gió giật %.1f m/s vượt giới hạn 15.0 m/s", gustMs)
-                        : String.format(Locale.US, "Wind gusts %.1f m/s exceed 15.0 m/s limit", gustMs));
+                String msg = String.format(Locale.US, "Wind gusts %.1f m/s exceed 15.0 m/s limit", gustMs);
+                noGoReasons.add(msg);
+                noGoMessages.add(new LocalizedMessageVm("WEATHER_NOGO_GUST",
+                        Map.of("gustMs", fmt1(gustMs), "limitMs", "15.0"), msg));
             } else if (gustMs > 12.0) {
-                cautionReasons.add(vi
-                        ? String.format(Locale.US, "Gió giật %.1f m/s vượt ngưỡng cảnh báo 12.0 m/s", gustMs)
-                        : String.format(Locale.US, "Wind gusts %.1f m/s exceed 12.0 m/s caution threshold", gustMs));
+                String msg = String.format(Locale.US, "Wind gusts %.1f m/s exceed 12.0 m/s caution threshold", gustMs);
+                cautionReasons.add(msg);
+                cautionMessages.add(new LocalizedMessageVm("WEATHER_CAUTION_GUST",
+                        Map.of("gustMs", fmt1(gustMs), "limitMs", "12.0"), msg));
             }
         }
 
         if (visibilityM != null) {
             if (visibilityM < 1500.0) {
-                noGoReasons.add(vi
-                        ? String.format(Locale.US, "Tầm nhìn %.0f m thấp hơn mức tối thiểu 1500 m", visibilityM)
-                        : String.format(Locale.US, "Visibility %.0f m is below 1500 m minimum", visibilityM));
+                String msg = String.format(Locale.US, "Visibility %.0f m is below 1500 m minimum", visibilityM);
+                noGoReasons.add(msg);
+                noGoMessages.add(new LocalizedMessageVm("WEATHER_NOGO_VISIBILITY",
+                        Map.of("visibilityM", fmt0(visibilityM), "limitM", "1500"), msg));
             } else if (visibilityM < 5000.0) {
-                cautionReasons.add(vi
-                        ? String.format(Locale.US, "Tầm nhìn %.0f m thấp hơn tiêu chuẩn VFR 5000 m", visibilityM)
-                        : String.format(Locale.US, "Visibility %.0f m is below 5000 m VFR standard", visibilityM));
+                String msg = String.format(Locale.US, "Visibility %.0f m is below 5000 m VFR standard", visibilityM);
+                cautionReasons.add(msg);
+                cautionMessages.add(new LocalizedMessageVm("WEATHER_CAUTION_VISIBILITY",
+                        Map.of("visibilityM", fmt0(visibilityM), "limitM", "5000"), msg));
             }
         }
 
         if ("IFR".equalsIgnoreCase(flightCategory) || "LIFR".equalsIgnoreCase(flightCategory)) {
-            noGoReasons.add(vi
-                    ? "Phân loại điều kiện bay tại sân bay là " + flightCategory
-                    : "Aerodrome flight category is " + flightCategory);
+            String msg = "Aerodrome flight category is " + flightCategory;
+            noGoReasons.add(msg);
+            noGoMessages.add(new LocalizedMessageVm("WEATHER_NOGO_FLIGHT_CATEGORY",
+                    Map.of("category", flightCategory), msg));
         } else if ("MVFR".equalsIgnoreCase(flightCategory)) {
-            cautionReasons.add(vi
-                    ? "Phân loại điều kiện bay tại sân bay là MVFR"
-                    : "Aerodrome flight category is MVFR");
+            String msg = "Aerodrome flight category is MVFR";
+            cautionReasons.add(msg);
+            cautionMessages.add(new LocalizedMessageVm("WEATHER_CAUTION_MVFR", msg));
         }
 
         if (current.weatherCode() != null) {
             if (current.weatherCode() >= 95) {
-                noGoReasons.add(vi
-                        ? "Phát hiện hoạt động giông bão (mã WMO " + current.weatherCode() + ")"
-                        : "Thunderstorm activity detected (WMO code " + current.weatherCode() + ")");
+                String msg = "Thunderstorm activity detected (WMO code " + current.weatherCode() + ")";
+                noGoReasons.add(msg);
+                noGoMessages.add(new LocalizedMessageVm("WEATHER_NOGO_THUNDERSTORM",
+                        Map.of("wmoCode", current.weatherCode()), msg));
             } else if (current.weatherCode() >= 61) {
-                cautionReasons.add(vi
-                        ? "Đang có mưa tại khu vực Hub (" + describeWmoCode(current.weatherCode(), true) + ")"
-                        : "Active precipitation at hub (" + describeWmoCode(current.weatherCode(), false) + ")");
+                String condition = describeWmoCode(current.weatherCode());
+                String msg = "Active precipitation at hub (" + condition + ")";
+                cautionReasons.add(msg);
+                cautionMessages.add(new LocalizedMessageVm("WEATHER_CAUTION_PRECIPITATION",
+                        Map.of("wmoCode", current.weatherCode(), "condition", condition), msg));
             }
         }
 
         for (SigmetReportVm sigmet : sigmets) {
             String hazard = sigmet.hazard() != null ? sigmet.hazard().toUpperCase(Locale.ROOT) : "SIGMET";
+            String firId = sigmet.firId() != null ? sigmet.firId() : "";
             if (hazard.contains("TS") || hazard.contains("SEV") || hazard.contains("TC") || hazard.contains("VA")) {
-                noGoReasons.add(vi
-                        ? "SIGMET nguy hiểm đang hiệu lực trong FIR " + sigmet.firId() + " (" + hazard + ")"
-                        : "Active severe SIGMET in FIR " + sigmet.firId() + " (" + hazard + ")");
+                String msg = "Active severe SIGMET in FIR " + firId + " (" + hazard + ")";
+                noGoReasons.add(msg);
+                noGoMessages.add(new LocalizedMessageVm("WEATHER_NOGO_SIGMET",
+                        Map.of("firId", firId, "hazard", hazard), msg));
             } else {
-                cautionReasons.add(vi
-                        ? "Khuyến cáo SIGMET đang hiệu lực trong FIR " + sigmet.firId() + " (" + hazard + ")"
-                        : "Active SIGMET advisory in FIR " + sigmet.firId() + " (" + hazard + ")");
+                String msg = "Active SIGMET advisory in FIR " + firId + " (" + hazard + ")";
+                cautionReasons.add(msg);
+                cautionMessages.add(new LocalizedMessageVm("WEATHER_CAUTION_SIGMET",
+                        Map.of("firId", firId, "hazard", hazard), msg));
             }
         }
 
         String verdict;
         List<String> reasons = new ArrayList<>();
+        List<LocalizedMessageVm> reasonMessages = new ArrayList<>();
         if (!noGoReasons.isEmpty()) {
             verdict = "NO_GO";
             reasons.addAll(noGoReasons);
             reasons.addAll(cautionReasons);
+            reasonMessages.addAll(noGoMessages);
+            reasonMessages.addAll(cautionMessages);
         } else if (!cautionReasons.isEmpty()) {
             verdict = "CAUTION";
             reasons.addAll(cautionReasons);
+            reasonMessages.addAll(cautionMessages);
         } else {
             verdict = "GO";
         }
@@ -384,7 +425,8 @@ public class WeatherServiceImpl implements WeatherService {
                 reasons,
                 metar,
                 current,
-                ZonedDateTime.now(ZoneOffset.UTC)
+                ZonedDateTime.now(ZoneOffset.UTC),
+                reasonMessages
         );
     }
 
@@ -638,7 +680,6 @@ public class WeatherServiceImpl implements WeatherService {
     }
 
     private CurrentWeatherVm buildFallbackCurrentWeather(HubBriefVm hub) {
-        boolean vi = LocaleUtils.isVietnamese();
         return new CurrentWeatherVm(
                 hub.id(),
                 hub.name(),
@@ -655,7 +696,7 @@ public class WeatherServiceImpl implements WeatherService {
                 1012.0,
                 0.0,
                 1,
-                vi ? "Trời quang đến ít mây (dự phòng)" : "Mainly clear (fallback)",
+                "Mainly clear (fallback)",
                 "VFR",
                 "OPTIMAL",
                 ZonedDateTime.now(ZoneOffset.UTC)
@@ -738,25 +779,8 @@ public class WeatherServiceImpl implements WeatherService {
     }
 
     private static String describeWmoCode(Integer code) {
-        return describeWmoCode(code, LocaleUtils.isVietnamese());
-    }
-
-    private static String describeWmoCode(Integer code, boolean vi) {
         if (code == null) {
-            return vi ? "Không xác định" : "Unknown";
-        }
-        if (vi) {
-            return switch (code) {
-                case 0 -> "Trời quang";
-                case 1, 2, 3 -> "Ít mây đến có mây";
-                case 45, 48 -> "Sương mù";
-                case 51, 53, 55 -> "Mưa phùn";
-                case 61, 63, 65 -> "Mưa";
-                case 71, 73, 75 -> "Tuyết rơi";
-                case 80, 81, 82 -> "Mưa rào";
-                case 95, 96, 99 -> "Giông bão";
-                default -> "Mã thời tiết " + code;
-            };
+            return "Unknown";
         }
         return switch (code) {
             case 0 -> "Clear sky";
@@ -769,6 +793,14 @@ public class WeatherServiceImpl implements WeatherService {
             case 95, 96, 99 -> "Thunderstorm";
             default -> "Weather code " + code;
         };
+    }
+
+    private static String fmt1(double val) {
+        return String.format(Locale.US, "%.1f", val);
+    }
+
+    private static String fmt0(double val) {
+        return String.format(Locale.US, "%.0f", val);
     }
 
     private static Double parseVisibilityMeters(JsonNode node) {

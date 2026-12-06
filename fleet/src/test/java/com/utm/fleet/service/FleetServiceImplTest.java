@@ -30,9 +30,11 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mapstruct.factory.Mappers;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.i18n.LocaleContextHolder;
 
 import java.time.ZonedDateTime;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -161,13 +163,25 @@ class FleetServiceImplTest {
         when(interopClient.getAllHubs()).thenReturn(List.of(donorHub, needyHub));
         when(interopClient.getLatestBatteryLevel("d1")).thenReturn(Optional.of(92.0));
 
-        List<RebalancingRecommendationVm> recs = fleetService.analyzeRebalancingNeeds();
+        LocaleContextHolder.setLocale(Locale.forLanguageTag("vi"));
+        try {
+            List<RebalancingRecommendationVm> recs = fleetService.analyzeRebalancingNeeds();
 
-        assertThat(recs).hasSize(1);
-        assertThat(recs.get(0).sourceHub().hubId()).isEqualTo("hub-donor");
-        assertThat(recs.get(0).targetHub().hubId()).isEqualTo("hub-needy");
-        assertThat(recs.get(0).recommendedDrone().id()).isEqualTo("d1");
-        assertThat(recs.get(0).priority()).isEqualTo(100);
+            assertThat(recs).hasSize(1);
+            assertThat(recs.get(0).sourceHub().hubId()).isEqualTo("hub-donor");
+            assertThat(recs.get(0).targetHub().hubId()).isEqualTo("hub-needy");
+            assertThat(recs.get(0).recommendedDrone().id()).isEqualTo("d1");
+            assertThat(recs.get(0).priority()).isEqualTo(100);
+            assertThat(recs.get(0).reason()).contains("Shortage Hub").contains("available drones");
+            assertThat(recs.get(0).reasonMessage()).isNotNull();
+            assertThat(recs.get(0).reasonMessage().code()).isEqualTo("FLEET_REBALANCE_LOW_DRONES");
+            assertThat(recs.get(0).reasonMessage().params())
+                    .containsEntry("hubName", "Shortage Hub")
+                    .containsEntry("availableDrones", 0)
+                    .containsEntry("minDrones", 2);
+        } finally {
+            LocaleContextHolder.resetLocaleContext();
+        }
     }
 
     @Test

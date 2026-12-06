@@ -229,30 +229,6 @@ export function buildConflictRules(): readonly PhraseRule[] {
             "Phát hiện xung đột vận hành [$1] đối với chuyến bay $2",
         ],
         [
-            /^Lateral offset (\d+)m outside restricted boundary to clear airspace violation immediately$/i,
-            "Dịch ngang $1m ra ngoài ranh giới hạn chế để thoát vi phạm không phận ngay lập tức",
-        ],
-        [
-            /^Hold position in hover while ATC issues reroute clearance$/i,
-            "Bay lơ lửng giữ vị trí trong khi ATC cấp huấn lệnh đổi lộ trình",
-        ],
-        [
-            /^Abort segment and return directly to departure hub$/i,
-            "Hủy chặng bay hiện tại và quay thẳng về trạm Hub xuất phát",
-        ],
-        [
-            /Adjust primary flight altitude from (\d+(?:\.\d+)?)m to (\d+(?:\.\d+)?)m for immediate vertical separation\s*\(>(\d+)m buffer\)/gi,
-            "Điều chỉnh độ cao chuyến bay chính từ $1m lên $2m để tạo phân cách đứng tức thì (đệm >$3m)",
-        ],
-        [
-            /Hold primary flight in hover for (\d+)s until conflicting traffic clears CPA/gi,
-            "Cho chuyến bay chính bay lơ lửng chờ $1 giây đến khi lưu lượng xung đột thoát qua điểm CPA",
-        ],
-        [
-            /^Apply (\d+)m lateral offset waypoint to establish wide horizontal separation$/i,
-            "Áp dụng điểm tránh ngang $1m để thiết lập khoảng cách phân cách ngang an toàn",
-        ],
-        [
             /^Applied tactical resolution from Cockpit$/i,
             "Đã áp dụng phương án giải tỏa chiến thuật từ Buồng lái",
         ],

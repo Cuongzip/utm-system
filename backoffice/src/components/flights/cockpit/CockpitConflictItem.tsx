@@ -8,7 +8,7 @@ import { StatusBadge } from "@/components/ui";
 import { conflictService } from "@/services";
 import { QUERY_KEYS, useConflictAdvice } from "@/hooks";
 import type { AppLocale } from "@/i18n";
-import { localizeResponseAction, localizeServerText } from "@/utils";
+import { formatLocalizedMessage, localizeResponseAction, localizeServerText } from "@/utils";
 import {
     RESOLUTION_STRATEGY,
     type Conflict,
@@ -109,7 +109,10 @@ export function CockpitConflictItem({ conflict, flight, entityMap }: CockpitConf
                         </span>
                     </div>
                     <p className="text-[11px] font-sans text-slate-300">
-                        {localizeServerText(topOption.rationale, locale, { entityMap })}
+                        {formatLocalizedMessage(topOption.rationaleMessage, locale, {
+                            entityMap,
+                            fallbackText: topOption.rationale,
+                        })}
                     </p>
                     <div className="flex items-center justify-end gap-1.5 pt-1">
                         <button

@@ -70,6 +70,7 @@ public interface FeasibilityMapper {
     @Mapping(target = "solutions", source = "result.solutions")
     @Mapping(target = "explanation", source = "result.explanation")
     @Mapping(target = "explanationSource", source = "result.explanationSource")
+    @Mapping(target = "explanationMessages", source = "result.explanationMessages")
     @Mapping(target = "evaluatedAt", expression = "java(java.time.ZonedDateTime.now())")
     FeasibilityResultVm toResultVm(String flightId, String droneId, EnergyCalculationResultVm result,
             WindUsedVm windUsed);

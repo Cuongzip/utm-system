@@ -7,7 +7,7 @@ import com.utm.commonlibrary.exception.DuplicatedException;
 import com.utm.commonlibrary.exception.NotFoundException;
 import com.utm.commonlibrary.kafka.event.FlightLifecycleEvent;
 import com.utm.commonlibrary.utils.AuthenticationUtils;
-import com.utm.commonlibrary.utils.LocaleUtils;
+import com.utm.commonlibrary.viewmodel.common.LocalizedMessageVm;
 import com.utm.fleet.mapper.FleetMapper;
 import com.utm.fleet.model.FleetAssignment;
 import com.utm.fleet.model.FleetConfiguration;
@@ -191,16 +191,17 @@ public class FleetServiceImpl implements FleetService {
         MissionClientVm mission = interopClient.getMissionById(postVm.missionId())
                 .orElseThrow(() -> new NotFoundException(MessageCode.MISSION_NOT_FOUND, "id", postVm.missionId()));
 
-        boolean vi = LocaleUtils.isVietnamese();
         HubClientVm depHub = interopClient.getHubById(mission.departureHubId())
                 .orElse(null);
         if (depHub == null) {
+            String reason = "Departure hub not found";
             return new AssignmentResultVm(
                     false,
                     null,
                     null,
                     List.of(),
-                    vi ? "Không tìm thấy Hub khởi hành" : "Departure hub not found");
+                    reason,
+                    new LocalizedMessageVm("FLEET_ASSIGN_DEP_HUB_NOT_FOUND", reason));
         }
 
         ScoringWeightsVm weights = executeInTransaction(() -> {
@@ -215,12 +216,14 @@ public class FleetServiceImpl implements FleetService {
                 .toList();
 
         if (candidatePool.isEmpty()) {
+            String reason = "No unassigned drones available in fleet";
             return new AssignmentResultVm(
                     false,
                     null,
                     null,
                     List.of(),
-                    vi ? "Không có Drone chưa phân công nào sẵn sàng trong đội bay" : "No unassigned drones available in fleet");
+                    reason,
+                    new LocalizedMessageVm("FLEET_ASSIGN_NO_UNASSIGNED_DRONES", reason));
         }
 
         Map<String, HubClientVm> hubMap = interopClient.getAllHubs().stream()
@@ -250,11 +253,28 @@ public class FleetServiceImpl implements FleetService {
         List<ScoredDrone> eligible = scored.stream().filter(ScoredDrone::eligible).toList();
 
         if (eligible.isEmpty()) {
-            String detail = scored.isEmpty() || scored.get(0).ineligibilityReason() == null
-                    ? ""
-                    : scored.get(0).ineligibilityReason();
-            String reason = (vi ? "Không tìm thấy Drone đủ điều kiện. " : "No eligible drones found. ") + detail;
-            return new AssignmentResultVm(false, null, null, scoringEngine.formatAlternatives(scored, 5), reason.trim());
+            ScoredDrone top = scored.isEmpty() ? null : scored.get(0);
+            String detail = top != null && top.ineligibilityReason() != null ? top.ineligibilityReason() : "";
+            LocalizedMessageVm detailMsg = top != null ? top.ineligibilityMessage() : null;
+            String reason = ("No eligible drones found. " + detail).trim();
+            LocalizedMessageVm reasonMsg;
+            if (detailMsg != null) {
+                reasonMsg = new LocalizedMessageVm(
+                        "FLEET_ASSIGN_NO_ELIGIBLE_DRONES_DETAIL",
+                        Map.of(
+                                "detailCode", detailMsg.code(),
+                                "detailParams", detailMsg.params(),
+                                "detail", detailMsg.defaultMessage()),
+                        reason);
+            } else if (!detail.isBlank()) {
+                reasonMsg = new LocalizedMessageVm(
+                        "FLEET_ASSIGN_NO_ELIGIBLE_DRONES_DETAIL",
+                        Map.of("detail", detail),
+                        reason);
+            } else {
+                reasonMsg = new LocalizedMessageVm("FLEET_ASSIGN_NO_ELIGIBLE_DRONES", reason);
+            }
+            return new AssignmentResultVm(false, null, null, scoringEngine.formatAlternatives(scored, 5), reason, reasonMsg);
         }
 
         ScoredDrone selected;
@@ -265,12 +285,14 @@ public class FleetServiceImpl implements FleetService {
                     .filter(sd -> overrideId.equals(sd.drone().id()))
                     .findFirst();
             if (overrideMatch.isEmpty()) {
+                String reason = "Operator-selected drone is not eligible";
                 return new AssignmentResultVm(
                         false,
                         null,
                         null,
                         scoringEngine.formatAlternatives(eligible, 5),
-                        vi ? "Drone do điều phái viên chọn không đủ điều kiện" : "Operator-selected drone is not eligible");
+                        reason,
+                        new LocalizedMessageVm("FLEET_ASSIGN_OVERRIDE_INELIGIBLE", reason));
             }
             selected = overrideMatch.get();
         } else {
@@ -438,11 +460,15 @@ public class FleetServiceImpl implements FleetService {
 
                 int priority = (needy.availableDrones() == 0 ? 100 : (needy.availableDrones() == 1 ? 50 : 25))
                         + (donor.availableDrones() > 5 ? 10 : 0);
-                String reason = LocaleUtils.isVietnamese()
-                        ? String.format("Hub %s hiện có %d Drone sẵn sàng (tối thiểu: %d)",
-                                needy.hubName(), needy.availableDrones(), thresholds.minDronesPerHub())
-                        : String.format("Hub %s has %d available drones (minimum: %d)",
-                                needy.hubName(), needy.availableDrones(), thresholds.minDronesPerHub());
+                String reason = String.format("Hub %s has %d available drones (minimum: %d)",
+                        needy.hubName(), needy.availableDrones(), thresholds.minDronesPerHub());
+                LocalizedMessageVm reasonMsg = new LocalizedMessageVm(
+                        "FLEET_REBALANCE_LOW_DRONES",
+                        Map.of(
+                                "hubName", needy.hubName() != null ? needy.hubName() : "",
+                                "availableDrones", needy.availableDrones(),
+                                "minDrones", thresholds.minDronesPerHub()),
+                        reason);
 
                 recommendations.add(new RebalancingRecommendationVm(
                         donor,
@@ -450,7 +476,8 @@ public class FleetServiceImpl implements FleetService {
                         chosen,
                         RebalancingTrigger.THRESHOLD_BREACH.getValue(),
                         priority,
-                        reason));
+                        reason,
+                        reasonMsg));
             }
         }
 

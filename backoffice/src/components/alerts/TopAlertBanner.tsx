@@ -63,9 +63,8 @@ export function TopAlertBanner() {
     return (
         <div
             className={cn(
-                isCockpit
-                    ? "pointer-events-none absolute inset-x-0 top-14 z-40 flex justify-center px-3 sm:px-6"
-                    : "relative z-30 shrink-0 px-4 sm:px-6 lg:px-8 pt-3 bg-[var(--color-surface-base)]"
+                "pointer-events-none absolute inset-x-0 z-40 flex justify-center px-3 sm:px-6",
+                isCockpit ? "top-14" : "top-3"
             )}
         >
             <div
@@ -80,12 +79,7 @@ export function TopAlertBanner() {
                         setOverlayInteracting(false);
                     }
                 }}
-                className={cn(
-                    "select-none",
-                    isCockpit
-                        ? "pointer-events-auto w-fit max-w-full sm:max-w-[min(56rem,100%)] drop-shadow-[0_10px_24px_rgba(15,23,42,0.28)]"
-                        : "w-full"
-                )}
+                className="select-none pointer-events-auto w-fit max-w-full sm:max-w-[min(54rem,100%)] drop-shadow-[0_10px_24px_rgba(15,23,42,0.28)]"
             >
                 <ChamferCard
                     size="sm"

@@ -14,7 +14,7 @@ import {
 } from "@/hooks";
 import { useAppLocale } from "@/i18n";
 import { missionService } from "@/services/missionService";
-import { localizeServerText } from "@/utils";
+import { formatLocalizedMessage, localizeServerText } from "@/utils";
 import {
     EXECUTION_MODE,
     EXECUTION_MODES,
@@ -112,6 +112,19 @@ function ExecuteMissionModalBody({
     );
 
     const globalSummaryWarnings = useMemo(() => {
+        const warningMessages = plan?.warningMessages;
+        if (warningMessages && warningMessages.length > 0) {
+            const filteredMsgs = isMultiLeg
+                ? warningMessages.filter((m) => m.code !== "MISSION_WARN_LEG_AIRSPACE")
+                : warningMessages;
+            return Array.from(
+                new Set(
+                    filteredMsgs
+                        .map((m) => formatLocalizedMessage(m, locale).trim())
+                        .filter((w) => w.length > 0)
+                )
+            );
+        }
         const list = plan?.warnings ?? [];
         const filtered = isMultiLeg
             ? list.filter((w) => !/^Leg \d+ has restricted airspace violations$/i.test(w.trim()))
@@ -131,7 +144,7 @@ function ExecuteMissionModalBody({
                     )
             )
         );
-    }, [plan?.warnings, isMultiLeg, locale]);
+    }, [plan?.warningMessages, plan?.warnings, isMultiLeg, locale]);
 
     const primaryCandidates = useMemo(() => plan?.legs?.[0]?.candidateDrones ?? [], [plan]);
     const topCandidate = useMemo(

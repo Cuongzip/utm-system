@@ -2,7 +2,9 @@ package com.utm.intelligence.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.utm.commonlibrary.ai.LlmReasoningClient;
+import com.utm.commonlibrary.config.CommonJacksonConfig;
 import com.utm.intelligence.service.client.IntelligenceInteropClientService;
+import com.utm.intelligence.viewmodel.briefing.AiAssessmentDecisionVm;
 import com.utm.intelligence.viewmodel.client.AirspaceCheckPathClientVm;
 import com.utm.intelligence.viewmodel.copilot.ChatMessageVm;
 import com.utm.intelligence.viewmodel.copilot.CopilotChatPostVm;
@@ -33,8 +35,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.i18n.LocaleContextHolder;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
@@ -84,12 +88,52 @@ class IntelligenceServicesTest {
                 when(interopClient.getAdsbAircraft()).thenReturn(List.of());
                 when(interopClient.getNotams()).thenReturn(List.of());
 
-                FlightBriefingVm briefing = briefingService.getFlightBriefing("flt-1");
-                assertThat(briefing.verdict()).isEqualTo("GREEN");
+                LocaleContextHolder.setLocale(Locale.forLanguageTag("vi"));
+                FlightBriefingVm briefing;
+                FlightAssessmentVm assessment;
+                try {
+                        briefing = briefingService.getFlightBriefing("flt-1");
+                        assessment = briefingService.assessFlight("flt-1");
+                } finally {
+                        LocaleContextHolder.resetLocaleContext();
+                }
 
-                FlightAssessmentVm assessment = briefingService.assessFlight("flt-1");
+                assertThat(briefing.verdict()).isEqualTo("GREEN");
+                assertThat(briefing.sections().notam()).containsEntry("messageKey", "BRIEFING_NOTAM_NONE");
+                assertThat(briefing.sections().notam()).containsEntry("message", "No active NOTAMs affecting this route");
+
                 assertThat(assessment.ai().decision()).isEqualTo("GO");
                 assertThat(assessment.ai().blockingReasons()).isEmpty();
+                assertThat(assessment.ai().humanSummary()).contains("All weather, airspace geofence");
+                assertThat(assessment.ai().humanSummaryMessage()).isNotNull();
+                assertThat(assessment.ai().humanSummaryMessage().code()).isEqualTo("BRIEFING_SUMMARY_CLEAR");
+                assertThat(assessment.ai().humanSummaryMessage().params()).containsEntry("flightNumber", "FLT-VN-001");
+        }
+
+        @Test
+        @DisplayName("AiAssessmentDecisionVm - deserializes 5-key LLM JSON cleanly via CommonJacksonConfig.SHARED_MAPPER")
+        void aiAssessmentDecisionVm_deserializesFiveKeyLlmJson() throws Exception {
+                String json = """
+                                {
+                                  "decision": "GO",
+                                  "confidence": "high",
+                                  "blockingReasons": [],
+                                  "conditions": ["Maintain visual observer watch"],
+                                  "humanSummary": "All pre-flight safety checks passed."
+                                }
+                                """;
+
+                AiAssessmentDecisionVm decision = CommonJacksonConfig.SHARED_MAPPER.readValue(
+                                json, AiAssessmentDecisionVm.class);
+
+                assertThat(decision.decision()).isEqualTo("GO");
+                assertThat(decision.confidence()).isEqualTo("high");
+                assertThat(decision.blockingReasons()).isEmpty();
+                assertThat(decision.conditions()).containsExactly("Maintain visual observer watch");
+                assertThat(decision.humanSummary()).isEqualTo("All pre-flight safety checks passed.");
+                assertThat(decision.blockingReasonMessages()).isEmpty();
+                assertThat(decision.conditionMessages()).isEmpty();
+                assertThat(decision.humanSummaryMessage()).isNull();
         }
 
         @Test
@@ -2094,5 +2138,59 @@ class IntelligenceServicesTest {
                 DirectorAdviceVm advice = foresightService.advise(timeline.predictedConflicts().getFirst());
                 assertThat(advice.options()).hasSize(4);
                 assertThat(advice.options().get(advice.recommendedIndex()).kind()).isEqualTo("altitude");
+        }
+
+        @Test
+        @DisplayName("ForesightService - deterministic advise emits English defaults and FORESIGHT_* LocalizedMessageVm codes under Vietnamese locale")
+        void foresightService_adviseUnderVietnameseLocale_returnsEnglishDefaultsAndStructuredMessages() {
+                FlightClientVm c1 = new FlightClientVm(
+                                "flt-vi-1", "FL-VI-1", "drn-vi-1", "hub-1", "hub-2",
+                                "active", 100.0, 140.0,
+                                new GeoJsonRouteVm("LineString", List.of(
+                                                List.of(106.7000, 10.7700, 100.0),
+                                                List.of(106.7300, 10.7700, 100.0))),
+                                "delivery");
+                FlightClientVm c2 = new FlightClientVm(
+                                "flt-vi-2", "FL-VI-2", "drn-vi-2", "hub-2", "hub-1",
+                                "active", 100.0, 140.0,
+                                new GeoJsonRouteVm("LineString", List.of(
+                                                List.of(106.7250, 10.7700, 100.0),
+                                                List.of(106.6950, 10.7700, 100.0))),
+                                "delivery");
+
+                when(interopClient.getFlights("active", null)).thenReturn(List.of(c1, c2));
+                when(interopClient.getFlights("diverted", null)).thenReturn(List.of());
+                when(interopClient.getActiveTelemetry()).thenReturn(List.of(
+                                new TelemetryClientVm("flt-vi-1", "drn-vi-1", 10.7700, 106.7000, 100.0, 16.0, 90.0, 0.0,
+                                                "AUTONOMOUS"),
+                                new TelemetryClientVm("flt-vi-2", "drn-vi-2", 10.7700, 106.7250, 100.0, 16.0, 270.0,
+                                                0.0, "AUTONOMOUS")));
+                when(interopClient.getAdsbAircraft()).thenReturn(List.of());
+                when(interopClient.getMetarReports()).thenReturn(List.of());
+
+                LocaleContextHolder.setLocale(Locale.forLanguageTag("vi"));
+                try {
+                        ForesightTimelineVm timeline = foresightService.predict(300, 10, List.of());
+                        assertThat(timeline.predictedConflicts()).hasSize(1);
+                        DirectorAdviceVm advice = foresightService.advise(timeline.predictedConflicts().getFirst());
+
+                        assertThat(advice.source()).isEqualTo("deterministic");
+                        assertThat(advice.summary()).startsWith("Predicted separation loss");
+                        assertThat(advice.summaryMessage()).isNotNull();
+                        assertThat(advice.summaryMessage().code()).startsWith("FORESIGHT_ADVICE_SUMMARY");
+                        assertThat(advice.causeMessage()).isNotNull();
+                        assertThat(advice.causeMessage().code()).isEqualTo("FORESIGHT_CAUSE_HEAD_ON");
+                        assertThat(advice.options()).hasSize(4);
+                        assertThat(advice.options()).allSatisfy(opt -> {
+                                assertThat(opt.labelMessage()).isNotNull();
+                                assertThat(opt.labelMessage().code()).startsWith("FORESIGHT_OPT_");
+                                assertThat(opt.rationaleMessage()).isNotNull();
+                                assertThat(opt.rationaleMessage().code()).startsWith("FORESIGHT_OPT_");
+                                assertThat(opt.sideEffectsMessage()).isNotNull();
+                                assertThat(opt.sideEffectsMessage().code()).startsWith("FORESIGHT_OPT_");
+                        });
+                } finally {
+                        LocaleContextHolder.resetLocaleContext();
+                }
         }
 }

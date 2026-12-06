@@ -1,4 +1,5 @@
 import type zod from "zod";
+import type { LocalizedMessageLike } from "@/utils";
 import type {
     getFleetOverviewResponse,
     getHubStatusResponse,
@@ -31,7 +32,9 @@ export type UpdateFleetConfigPayload = zod.infer<typeof updateConfigBody>;
 export type RebalancingTask = NonNullable<zod.infer<typeof getPendingRebalancingResponseItem>>;
 export type RebalancingRecommendation = NonNullable<
     zod.infer<typeof analyzeRebalancingResponseItem>
->;
+> & {
+    reasonMessage?: LocalizedMessageLike;
+};
 export type CreateRebalancingPayload = zod.infer<typeof createRebalancingTaskBody>;
 export type ApproveRebalancingPayload = zod.infer<typeof approveRebalancingTaskBody>;
 export type CancelRebalancingPayload = zod.infer<typeof cancelRebalancingTaskBody>;

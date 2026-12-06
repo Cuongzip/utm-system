@@ -25,7 +25,7 @@ import { useFlightBriefing } from "@/hooks";
 import { intelligenceService } from "@/services";
 import { translateStatusLabel, useAppLocale } from "@/i18n";
 import type { FlightAssessment } from "@/types";
-import { formatDateTime, localizeServerText } from "@/utils";
+import { formatDateTime, formatLocalizedMessage } from "@/utils";
 
 interface PreFlightBriefingModalProps {
     isOpen: boolean;
@@ -302,9 +302,19 @@ export function PreFlightBriefingModal({
                                     </strong>
                                 </div>
                                 <div className="text-[11px] text-slate-600">
-                                    {notamRelevant === 0
-                                        ? t("noNotams")
-                                        : t("activeNotams", { count: notamRelevant })}
+                                    {readStr(nt, "messageKey")
+                                        ? formatLocalizedMessage(
+                                              {
+                                                  code: readStr(nt, "messageKey"),
+                                                  params: nt?.messageParams as
+                                                      Record<string, unknown> | undefined,
+                                                  defaultMessage: readStr(nt, "message"),
+                                              },
+                                              locale
+                                          )
+                                        : notamRelevant === 0
+                                          ? t("noNotams")
+                                          : t("activeNotams", { count: notamRelevant })}
                                 </div>
                             </div>
                         </div>
@@ -325,39 +335,68 @@ export function PreFlightBriefingModal({
                                 </span>
                             }
                             description={
-                                assessment.ai?.humanSummary
-                                    ? localizeServerText(assessment.ai.humanSummary, locale)
+                                assessment.ai?.humanSummaryMessage || assessment.ai?.humanSummary
+                                    ? formatLocalizedMessage(
+                                          assessment.ai.humanSummaryMessage,
+                                          locale,
+                                          { fallbackText: assessment.ai.humanSummary }
+                                      )
                                     : undefined
                             }
                             rightSlot={
                                 <StatusBadge status={rawDecisionCode} label={decisionLabel} />
                             }
                         >
-                            {assessment.ai?.blockingReasons &&
-                                assessment.ai.blockingReasons.length > 0 && (
-                                    <div className="flex flex-col gap-1 pt-1">
-                                        <span className="text-[10px] font-sans font-bold uppercase text-red-700 flex items-center gap-1">
-                                            <AlertTriangle className="w-3 h-3" />
-                                            {t("blockingReasons")}
-                                        </span>
-                                        <ul className="list-disc list-inside text-xs text-red-800 space-y-0.5">
-                                            {assessment.ai.blockingReasons.map((r, i) => (
-                                                <li key={i}>{localizeServerText(r, locale)}</li>
-                                            ))}
-                                        </ul>
-                                    </div>
-                                )}
+                            {((assessment.ai?.blockingReasonMessages?.length ?? 0) > 0 ||
+                                (assessment.ai?.blockingReasons?.length ?? 0) > 0) && (
+                                <div className="flex flex-col gap-1 pt-1">
+                                    <span className="text-[10px] font-sans font-bold uppercase text-red-700 flex items-center gap-1">
+                                        <AlertTriangle className="w-3 h-3" />
+                                        {t("blockingReasons")}
+                                    </span>
+                                    <ul className="list-disc list-inside text-xs text-red-800 space-y-0.5">
+                                        {assessment.ai?.blockingReasonMessages &&
+                                        assessment.ai.blockingReasonMessages.length > 0
+                                            ? assessment.ai.blockingReasonMessages.map((m, i) => (
+                                                  <li key={i}>
+                                                      {formatLocalizedMessage(m, locale)}
+                                                  </li>
+                                              ))
+                                            : assessment.ai?.blockingReasons?.map((r, i) => (
+                                                  <li key={i}>
+                                                      {formatLocalizedMessage(
+                                                          { defaultMessage: r },
+                                                          locale
+                                                      )}
+                                                  </li>
+                                              ))}
+                                    </ul>
+                                </div>
+                            )}
 
-                            {assessment.ai?.conditions && assessment.ai.conditions.length > 0 && (
+                            {((assessment.ai?.conditionMessages?.length ?? 0) > 0 ||
+                                (assessment.ai?.conditions?.length ?? 0) > 0) && (
                                 <div className="flex flex-col gap-1 pt-1">
                                     <span className="text-[10px] font-sans font-bold uppercase text-amber-700 flex items-center gap-1">
                                         <CheckCircle2 className="w-3 h-3" />
                                         {t("operatingConditions")}
                                     </span>
                                     <ul className="list-disc list-inside text-xs text-slate-700 space-y-0.5">
-                                        {assessment.ai.conditions.map((c, i) => (
-                                            <li key={i}>{localizeServerText(c, locale)}</li>
-                                        ))}
+                                        {assessment.ai?.conditionMessages &&
+                                        assessment.ai.conditionMessages.length > 0
+                                            ? assessment.ai.conditionMessages.map((m, i) => (
+                                                  <li key={i}>
+                                                      {formatLocalizedMessage(m, locale)}
+                                                  </li>
+                                              ))
+                                            : assessment.ai?.conditions?.map((c, i) => (
+                                                  <li key={i}>
+                                                      {formatLocalizedMessage(
+                                                          { defaultMessage: c },
+                                                          locale
+                                                      )}
+                                                  </li>
+                                              ))}
                                     </ul>
                                 </div>
                             )}

@@ -1,5 +1,6 @@
 package com.utm.flight.viewmodel.feasibility;
 
+import com.utm.commonlibrary.viewmodel.common.LocalizedMessageVm;
 import com.utm.flight.model.enumeration.Verdict;
 import io.swagger.v3.oas.annotations.media.Schema;
 
@@ -45,7 +46,32 @@ public record FeasibilityResultVm(
         String explanationSource,
 
         @Schema(description = "Timestamp when evaluation was executed", example = "2026-10-30T10:00:00Z")
-        ZonedDateTime evaluatedAt
-) {
-}
+        ZonedDateTime evaluatedAt,
 
+        @Schema(description = "Structured localization descriptors for deterministic explanation segments")
+        List<LocalizedMessageVm> explanationMessages
+) {
+    public FeasibilityResultVm {
+        explanationMessages = explanationMessages != null ? List.copyOf(explanationMessages) : List.of();
+    }
+
+    public FeasibilityResultVm(
+            String flightId,
+            String droneId,
+            Verdict verdict,
+            Double marginPct,
+            Double usableWh,
+            Double requiredWh,
+            EnergyBreakdownVm breakdown,
+            WindUsedVm windUsed,
+            String confidence,
+            List<FeasibilitySolutionVm> solutions,
+            String explanation,
+            String explanationSource,
+            ZonedDateTime evaluatedAt
+    ) {
+        this(flightId, droneId, verdict, marginPct, usableWh, requiredWh, breakdown,
+                windUsed, confidence, solutions, explanation, explanationSource,
+                evaluatedAt, List.of());
+    }
+}

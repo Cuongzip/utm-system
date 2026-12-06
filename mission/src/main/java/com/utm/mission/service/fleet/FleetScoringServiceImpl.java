@@ -3,6 +3,7 @@ package com.utm.mission.service.fleet;
 import com.utm.commonlibrary.constants.MessageCode;
 import com.utm.commonlibrary.exception.BadRequestException;
 import com.utm.commonlibrary.exception.NotFoundException;
+import com.utm.commonlibrary.viewmodel.common.LocalizedMessageVm;
 import com.utm.mission.model.Mission;
 import com.utm.mission.model.Waypoint;
 import com.utm.mission.repository.MissionRepository;
@@ -166,11 +167,19 @@ public class FleetScoringServiceImpl implements FleetScoringService {
 
         boolean eligible = true;
         String ineligibilityReason = null;
+        LocalizedMessageVm ineligibilityMessage = null;
 
         if (maxPayload < requiredPayloadKg) {
             eligible = false;
-            ineligibilityReason = String.format("Insufficient payload capacity (%.1f kg < %.1f kg required)",
+            ineligibilityReason = String.format(Locale.ROOT,
+                    "Insufficient payload capacity (%.1f kg < %.1f kg required)",
                     maxPayload, requiredPayloadKg);
+            ineligibilityMessage = new LocalizedMessageVm(
+                    "MISSION_INELIGIBLE_PAYLOAD",
+                    Map.of(
+                            "maxPayloadKg", fmt1(maxPayload),
+                            "requiredPayloadKg", fmt1(requiredPayloadKg)),
+                    ineligibilityReason);
         }
 
         if (eligible && requiredCapabilities != null && !requiredCapabilities.isEmpty()) {
@@ -186,7 +195,12 @@ public class FleetScoringServiceImpl implements FleetScoringService {
                     .toList();
             if (!missingCaps.isEmpty()) {
                 eligible = false;
-                ineligibilityReason = "Missing required capabilities: " + String.join(", ", missingCaps);
+                String joinedCaps = String.join(", ", missingCaps);
+                ineligibilityReason = "Missing required capabilities: " + joinedCaps;
+                ineligibilityMessage = new LocalizedMessageVm(
+                        "MISSION_INELIGIBLE_CAPABILITIES",
+                        Map.of("capabilities", joinedCaps),
+                        ineligibilityReason);
             }
         }
 
@@ -201,13 +215,25 @@ public class FleetScoringServiceImpl implements FleetScoringService {
             }
             if (eligible && segmentUsableWh < segEnergy) {
                 eligible = false;
-                ineligibilityReason = String.format(
+                int segNum = segment.segmentIndex() + 1;
+                int startLeg = segment.startLegIndex() + 1;
+                int endLeg = segment.endLegIndex() + 1;
+                ineligibilityReason = String.format(Locale.ROOT,
                         "Insufficient battery range on battery segment %d (legs %d-%d: cumulative %.1f Wh > usable %.1f Wh with 20%% reserve)",
-                        segment.segmentIndex() + 1,
-                        segment.startLegIndex() + 1,
-                        segment.endLegIndex() + 1,
+                        segNum,
+                        startLeg,
+                        endLeg,
                         segEnergy,
                         segmentUsableWh);
+                ineligibilityMessage = new LocalizedMessageVm(
+                        "MISSION_INELIGIBLE_BATTERY",
+                        Map.of(
+                                "segment", segNum,
+                                "startLeg", startLeg,
+                                "endLeg", endLeg,
+                                "cumulativeWh", fmt1(segEnergy),
+                                "usableWh", fmt1(segmentUsableWh)),
+                        ineligibilityReason);
             }
             double segMargin = segmentUsableWh > 0
                     ? Math.max(0.0, Math.min(100.0, ((segmentUsableWh - segEnergy) / segmentUsableWh) * 100.0))
@@ -267,7 +293,12 @@ public class FleetScoringServiceImpl implements FleetScoringService {
                 batteryMarginPct,
                 eligible,
                 ineligibilityReason,
-                finalScore
+                finalScore,
+                ineligibilityMessage
         );
+    }
+
+    private static String fmt1(double value) {
+        return String.format(Locale.ROOT, "%.1f", value);
     }
 }

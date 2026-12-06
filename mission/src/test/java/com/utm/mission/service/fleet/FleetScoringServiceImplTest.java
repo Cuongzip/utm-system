@@ -15,8 +15,10 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.i18n.LocaleContextHolder;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -70,13 +72,23 @@ class FleetScoringServiceImplTest {
         when(waypointRepository.findByMissionIdOrderBySequenceAsc(MISSION_ID)).thenReturn(waypoints);
         when(droneClientService.getAvailableDronesAtHub(DEP_HUB_ID)).thenReturn(List.of(underpoweredDrone));
 
-        List<ScoredDroneCandidateVm> candidates = fleetScoringService.scoreCandidateDrones(MISSION_ID);
+        LocaleContextHolder.setLocale(Locale.forLanguageTag("vi"));
+        try {
+            List<ScoredDroneCandidateVm> candidates = fleetScoringService.scoreCandidateDrones(MISSION_ID);
 
-        assertThat(candidates).hasSize(1);
-        ScoredDroneCandidateVm candidate = candidates.get(0);
-        assertThat(candidate.eligible()).isFalse();
-        assertThat(candidate.ineligibilityReason()).contains("Insufficient payload capacity");
-        assertThat(candidate.finalScore()).isEqualTo(0.0);
+            assertThat(candidates).hasSize(1);
+            ScoredDroneCandidateVm candidate = candidates.get(0);
+            assertThat(candidate.eligible()).isFalse();
+            assertThat(candidate.ineligibilityReason()).contains("Insufficient payload capacity");
+            assertThat(candidate.ineligibilityMessage()).isNotNull();
+            assertThat(candidate.ineligibilityMessage().code()).isEqualTo("MISSION_INELIGIBLE_PAYLOAD");
+            assertThat(candidate.ineligibilityMessage().params())
+                    .containsEntry("maxPayloadKg", "1.0")
+                    .containsEntry("requiredPayloadKg", "2.5");
+            assertThat(candidate.finalScore()).isEqualTo(0.0);
+        } finally {
+            LocaleContextHolder.resetLocaleContext();
+        }
     }
 
     @Test
@@ -89,13 +101,22 @@ class FleetScoringServiceImplTest {
         when(waypointRepository.findByMissionIdOrderBySequenceAsc(MISSION_ID)).thenReturn(waypoints);
         when(droneClientService.getAvailableDronesAtHub(DEP_HUB_ID)).thenReturn(List.of(lowBatteryDrone));
 
-        List<ScoredDroneCandidateVm> candidates = fleetScoringService.scoreCandidateDrones(MISSION_ID);
+        LocaleContextHolder.setLocale(Locale.forLanguageTag("vi"));
+        try {
+            List<ScoredDroneCandidateVm> candidates = fleetScoringService.scoreCandidateDrones(MISSION_ID);
 
-        assertThat(candidates).hasSize(1);
-        ScoredDroneCandidateVm candidate = candidates.get(0);
-        assertThat(candidate.eligible()).isFalse();
-        assertThat(candidate.ineligibilityReason()).contains("Insufficient battery range");
-        assertThat(candidate.finalScore()).isEqualTo(0.0);
+            assertThat(candidates).hasSize(1);
+            ScoredDroneCandidateVm candidate = candidates.get(0);
+            assertThat(candidate.eligible()).isFalse();
+            assertThat(candidate.ineligibilityReason()).contains("Insufficient battery range");
+            assertThat(candidate.ineligibilityMessage()).isNotNull();
+            assertThat(candidate.ineligibilityMessage().code()).isEqualTo("MISSION_INELIGIBLE_BATTERY");
+            assertThat(candidate.ineligibilityMessage().params())
+                    .containsKeys("segment", "startLeg", "endLeg", "cumulativeWh", "usableWh");
+            assertThat(candidate.finalScore()).isEqualTo(0.0);
+        } finally {
+            LocaleContextHolder.resetLocaleContext();
+        }
     }
 
     @Test

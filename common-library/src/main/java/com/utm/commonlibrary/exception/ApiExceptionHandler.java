@@ -1,11 +1,16 @@
 package com.utm.commonlibrary.exception;
 
 import com.utm.commonlibrary.viewmodel.error.ErrorVm;
+import com.utm.commonlibrary.viewmodel.error.FieldErrorVm;
+import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
 import java.io.IOException;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -28,6 +33,8 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 public class ApiExceptionHandler {
     private static final String ERROR_LOG_FORMAT = "Error: URI: {}, ErrorCode: {}, Message: {}";
     private static final String INVALID_REQUEST_INFORMATION_MESSAGE = "Request information is not valid";
+    private static final Set<String> IGNORED_CONSTRAINT_ATTRIBUTES =
+            Set.of("message", "groups", "payload", "flags", "inclusive");
 
     @ExceptionHandler(NotFoundException.class)
     public ResponseEntity<ErrorVm> handleNotFoundException(NotFoundException ex, WebRequest request) {
@@ -49,10 +56,10 @@ public class ApiExceptionHandler {
             WebRequest request) {
         HttpStatus status = HttpStatus.BAD_REQUEST;
 
-        List<String> errors = ex.getBindingResult()
+        List<FieldErrorVm> errors = ex.getBindingResult()
                 .getFieldErrors()
                 .stream()
-                .map(error -> error.getField() + " " + error.getDefaultMessage())
+                .map(this::toFieldErrorVm)
                 .toList();
 
         return buildStandardResponse(status, "VALIDATION_FAILED", INVALID_REQUEST_INFORMATION_MESSAGE,
@@ -63,12 +70,14 @@ public class ApiExceptionHandler {
     protected ResponseEntity<ErrorVm> handleHandlerMethodValidationException(HandlerMethodValidationException ex) {
         HttpStatus status = HttpStatus.BAD_REQUEST;
 
-        List<String> errors = ex.getAllErrors().stream()
+        List<FieldErrorVm> errors = ex.getAllErrors().stream()
                 .map(error -> {
                     if (error instanceof FieldError fieldError) {
-                        return fieldError.getField() + " " + fieldError.getDefaultMessage();
+                        return toFieldErrorVm(fieldError);
                     }
-                    return error.getDefaultMessage();
+                    String[] codes = error.getCodes();
+                    String code = (codes != null && codes.length > 0) ? toUpperSnakeCase(codes[0]) : "INVALID_VALUE";
+                    return new FieldErrorVm("object", code, Collections.emptyMap(), error.getDefaultMessage());
                 }).toList();
 
         return buildStandardResponse(status, "VALIDATION_FAILED", INVALID_REQUEST_INFORMATION_MESSAGE,
@@ -79,10 +88,8 @@ public class ApiExceptionHandler {
     public ResponseEntity<ErrorVm> handleConstraintViolation(ConstraintViolationException ex) {
         HttpStatus status = HttpStatus.BAD_REQUEST;
 
-        List<String> errors = ex.getConstraintViolations().stream()
-                .map(violation -> String.format("%s: %s",
-                        violation.getPropertyPath(),
-                        violation.getMessage()))
+        List<FieldErrorVm> errors = ex.getConstraintViolations().stream()
+                .map(this::toFieldErrorVm)
                 .toList();
 
         return buildStandardResponse(status, "VALIDATION_FAILED", INVALID_REQUEST_INFORMATION_MESSAGE,
@@ -176,6 +183,76 @@ public class ApiExceptionHandler {
         return ResponseEntity.status(status).body(errorVm);
     }
 
+    private FieldErrorVm toFieldErrorVm(FieldError fieldError) {
+        String code = toUpperSnakeCase(fieldError.getCode());
+        Map<String, Object> params = Collections.emptyMap();
+
+        try {
+            if (fieldError.contains(ConstraintViolation.class)) {
+                ConstraintViolation<?> violation = fieldError.unwrap(ConstraintViolation.class);
+                if (violation != null && violation.getConstraintDescriptor() != null) {
+                    params = extractConstraintParams(violation);
+                    if ("INVALID_VALUE".equals(code)) {
+                        String annotationName = violation.getConstraintDescriptor()
+                                .getAnnotation()
+                                .annotationType()
+                                .getSimpleName();
+                        code = toUpperSnakeCase(annotationName);
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+
+        return new FieldErrorVm(fieldError.getField(), code, params, fieldError.getDefaultMessage());
+    }
+
+    private FieldErrorVm toFieldErrorVm(ConstraintViolation<?> violation) {
+        String field = violation.getPropertyPath() != null ? violation.getPropertyPath().toString() : "unknown";
+        String code = "INVALID_VALUE";
+        if (violation.getConstraintDescriptor() != null
+                && violation.getConstraintDescriptor().getAnnotation() != null) {
+            code = toUpperSnakeCase(
+                    violation.getConstraintDescriptor().getAnnotation().annotationType().getSimpleName());
+        }
+        Map<String, Object> params = extractConstraintParams(violation);
+        return new FieldErrorVm(field, code, params, violation.getMessage());
+    }
+
+    private Map<String, Object> extractConstraintParams(ConstraintViolation<?> violation) {
+        if (violation.getConstraintDescriptor() == null
+                || violation.getConstraintDescriptor().getAttributes() == null) {
+            return Collections.emptyMap();
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        for (Map.Entry<String, Object> entry : violation.getConstraintDescriptor().getAttributes().entrySet()) {
+            String key = entry.getKey();
+            Object value = entry.getValue();
+            if (IGNORED_CONSTRAINT_ATTRIBUTES.contains(key)) {
+                continue;
+            }
+            if (value instanceof String || value instanceof Number || value instanceof Boolean) {
+                result.put(key, value);
+            }
+        }
+        return result.isEmpty() ? Collections.emptyMap() : result;
+    }
+
+    private static String toUpperSnakeCase(String rawCode) {
+        if (rawCode == null || rawCode.isBlank()) {
+            return "INVALID_VALUE";
+        }
+        String trimmed = rawCode.trim();
+        if (trimmed.contains("_") && trimmed.equals(trimmed.toUpperCase(Locale.ROOT))) {
+            return trimmed;
+        }
+        return trimmed
+                .replaceAll("([a-z0-9])([A-Z])", "$1_$2")
+                .replaceAll("[^A-Za-z0-9]+", "_")
+                .replaceAll("^_+|_+$", "")
+                .toUpperCase(Locale.ROOT);
+    }
+
     private boolean isClientDisconnect(Throwable ex) {
         Throwable current = ex;
         while (current != null) {
@@ -224,7 +301,7 @@ public class ApiExceptionHandler {
     }
 
     private ResponseEntity<ErrorVm> buildStandardResponse(HttpStatus status, String errorCode, String detail,
-            Map<String, Object> params, List<String> errors,
+            Map<String, Object> params, List<FieldErrorVm> errors,
             WebRequest request, int statusCode) {
         ErrorVm errorVm = new ErrorVm(
                 status.toString(),

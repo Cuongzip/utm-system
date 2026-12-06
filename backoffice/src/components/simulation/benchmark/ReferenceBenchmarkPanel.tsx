@@ -375,8 +375,8 @@ export function ReferenceBenchmarkPanel() {
                     <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
                         {REFERENCE_FIGURES.map((fig) => {
                             const src = `/benchmarks/${activeFigLang}/${fig.filename}`;
-                            const title = locale === "vi" ? fig.titleVi : fig.titleEn;
-                            const caption = locale === "vi" ? fig.captionVi : fig.captionEn;
+                            const title = t(`figures.${fig.id}.title`);
+                            const caption = t(`figures.${fig.id}.caption`);
                             return (
                                 <div
                                     key={fig.id}
@@ -431,27 +431,21 @@ export function ReferenceBenchmarkPanel() {
             <Modal
                 isOpen={Boolean(zoomedFigure)}
                 onClose={() => setZoomedFigure(null)}
-                title={
-                    zoomedFigure
-                        ? locale === "vi"
-                            ? zoomedFigure.titleVi
-                            : zoomedFigure.titleEn
-                        : ""
-                }
+                title={zoomedFigure ? t(`figures.${zoomedFigure.id}.title`) : ""}
                 maxWidth="1040px"
             >
                 {zoomedFigure && (
                     <div className="flex flex-col gap-3">
                         <Image
                             src={`/benchmarks/${activeFigLang}/${zoomedFigure.filename}`}
-                            alt={locale === "vi" ? zoomedFigure.titleVi : zoomedFigure.titleEn}
+                            alt={t(`figures.${zoomedFigure.id}.title`)}
                             width={1800}
                             height={840}
                             unoptimized
                             className="w-full h-auto object-contain bg-white rounded border border-slate-200 p-2"
                         />
                         <p className="text-xs text-slate-600">
-                            {locale === "vi" ? zoomedFigure.captionVi : zoomedFigure.captionEn}
+                            {t(`figures.${zoomedFigure.id}.caption`)}
                         </p>
                     </div>
                 )}

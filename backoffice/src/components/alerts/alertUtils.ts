@@ -1,4 +1,4 @@
-import type { AppLocale } from "@/i18n";
+import { MESSAGES, type AppLocale } from "@/i18n";
 import { localizeAlertTypeTitle, localizeServerText } from "@/utils/format";
 import {
     INCIDENT_STATUS,
@@ -82,34 +82,21 @@ export function formatAlertTypeLabel(rawTitle: string, locale: AppLocale): strin
     const trimmed = rawTitle.trim();
     if (!trimmed) return "";
 
+    const alertTitles = MESSAGES[locale].domainLabels.alertTypeTitles as Record<string, string>;
     const confirmMatch = /^(CONFIRMATION REQUIRED|YÊU CẦU XÁC NHẬN):\s*(.+)$/i.exec(trimmed);
     if (confirmMatch) {
         const rawProto = confirmMatch[2].trim();
         const protoKey = rawProto.toUpperCase().replace(/[\s-]+/g, "_");
-        let localizedProto: string;
-        if (locale === "vi") {
-            const mappedProto = localizeAlertTypeTitle(protoKey, "vi");
-            localizedProto =
-                mappedProto !== protoKey
-                    ? mappedProto
-                    : localizeServerText(rawProto.replace(/_/g, " "), "vi").toUpperCase();
-        } else {
-            localizedProto = rawProto.replace(/_/g, " ").toUpperCase();
-        }
-        const prefix = locale === "vi" ? "YÊU CẦU XÁC NHẬN" : "CONFIRMATION REQUIRED";
+        const localizedProto = alertTitles[protoKey] ?? localizeAlertTypeTitle(protoKey, locale);
+        const prefix = MESSAGES[locale].domainLabels.confirmationRequiredPrefix;
         return `${prefix}: ${localizedProto}`;
     }
 
     const normalizedKey = trimmed.toUpperCase().replace(/[\s-]+/g, "_");
-    if (locale === "vi") {
-        const mapped = localizeAlertTypeTitle(normalizedKey, "vi");
-        if (mapped !== normalizedKey) {
-            return mapped;
-        }
-        return localizeServerText(trimmed.replace(/_/g, " "), "vi").toUpperCase();
-    }
-
-    return trimmed.replace(/_/g, " ").toUpperCase();
+    return (
+        alertTitles[normalizedKey] ??
+        localizeServerText(trimmed.replace(/_/g, " "), locale).toUpperCase()
+    );
 }
 
 export function resolveAlertEntities(

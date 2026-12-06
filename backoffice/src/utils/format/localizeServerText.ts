@@ -1,14 +1,7 @@
 import { createTranslator } from "next-intl";
 import { getCurrentLocale, MESSAGES, type AppLocale } from "@/i18n/locale";
 import { resolveEntityReferences, type EntityLookupSource } from "./resolveEntityReferences";
-import {
-    EN_RESPONSE_ACTION_LABELS,
-    FLIGHT_LIFECYCLE_EVENT_LABELS,
-    getViServerTextRules,
-    ONBOARD_DIAGNOSTIC_LABELS,
-    TIMELINE_EVENT_LABELS,
-    VI_RESPONSE_ACTION_LABELS,
-} from "./serverText";
+import { getViServerTextRules } from "./serverText";
 
 type ServerEventsMessages = {
     serverEvents: (typeof MESSAGES)["en"]["serverEvents"];
@@ -56,7 +49,7 @@ function tryFormatStructuredServerEvent(
             : {};
 
     const params: Record<string, string | number> = {};
-    const actionLabels = locale === "vi" ? VI_RESPONSE_ACTION_LABELS : EN_RESPONSE_ACTION_LABELS;
+    const actionLabels = MESSAGES[locale].domainLabels.responseActions as Record<string, string>;
 
     for (const [k, val] of Object.entries(rawParams)) {
         if (val === undefined || val === null) continue;
@@ -124,19 +117,25 @@ export function localizeServerText(
     const trimmed = raw.trim();
     if (!trimmed) return "";
 
-    const timelineMatch = TIMELINE_EVENT_LABELS[trimmed.toLowerCase()];
+    const labels = MESSAGES[locale].domainLabels;
+
+    const timelineMatch = (labels.timelineEvents as Record<string, string>)[trimmed.toLowerCase()];
     if (timelineMatch) {
-        return timelineMatch[locale];
+        return timelineMatch;
     }
 
-    const diagMatch = ONBOARD_DIAGNOSTIC_LABELS[trimmed.toUpperCase()];
+    const diagMatch = (labels.onboardDiagnostics as Record<string, string>)[trimmed.toUpperCase()];
     if (diagMatch) {
-        return diagMatch[locale];
+        return diagMatch;
     }
 
     let result = resolveEntityReferences(trimmed, options?.entityMap);
 
     if (locale !== "vi") {
+        const enLifecycle = MESSAGES.en.domainLabels.flightLifecycleEvents as Record<
+            string,
+            string
+        >;
         return result
             .replace(
                 /^AUTO FAILSAFE:\s*([A-Z0-9_-]+)\s+executing for\s+[a-z0-9_]+\.\s*/i,
@@ -144,7 +143,7 @@ export function localizeServerText(
             )
             .replace(
                 /\b(FLIGHT_[A-Z0-9_]+)\b/g,
-                (token) => FLIGHT_LIFECYCLE_EVENT_LABELS[token]?.en ?? token.replace(/_/g, " ")
+                (token) => enLifecycle[token] ?? token.replace(/_/g, " ")
             )
             .replace(/\b([a-z]+)_([a-z0-9_]+)\b/g, (match) => match.replace(/_/g, " "));
     }

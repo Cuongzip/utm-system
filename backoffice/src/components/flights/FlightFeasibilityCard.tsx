@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 import { StatusBadge } from "@/components/ui";
 import { useFlightFeasibility } from "@/hooks";
 import { useAppLocale } from "@/i18n";
-import { formatDistance, localizeServerText } from "@/utils";
+import { formatDistance, formatLocalizedMessage } from "@/utils";
 import { FEASIBILITY_VERDICT, type Drone, type FeasibilityVerdict } from "@/types";
 import { estimateRouteFeasibility } from "./flightUtils";
 
@@ -126,9 +126,16 @@ export function FlightFeasibilityCard({
                     {solutions.slice(0, 2).map((sol, idx) => (
                         <li key={idx}>
                             <span className="font-semibold text-slate-800">
-                                {localizeServerText(sol.label, locale)}:{" "}
+                                {formatLocalizedMessage(sol.labelMessage, locale, {
+                                    fallbackText: sol.label,
+                                })}
+                                :{" "}
                             </span>
-                            <span>{localizeServerText(sol.detail, locale)}</span>
+                            <span>
+                                {formatLocalizedMessage(sol.detailMessage, locale, {
+                                    fallbackText: sol.detail,
+                                })}
+                            </span>
                         </li>
                     ))}
                 </ul>

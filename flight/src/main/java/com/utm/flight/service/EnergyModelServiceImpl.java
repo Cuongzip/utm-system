@@ -1,6 +1,6 @@
 package com.utm.flight.service;
 
-import com.utm.commonlibrary.utils.LocaleUtils;
+import com.utm.commonlibrary.viewmodel.common.LocalizedMessageVm;
 import com.utm.flight.config.FeasibilityConfig;
 import com.utm.flight.model.enumeration.SolutionKind;
 import com.utm.flight.model.enumeration.Verdict;
@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 @Service
 @Slf4j
@@ -125,79 +126,100 @@ public class EnergyModelServiceImpl implements EnergyModelService {
                         confidence = "HIGH";
                 }
 
-                boolean vi = LocaleUtils.isVietnamese();
                 List<FeasibilitySolutionVm> solutions = new ArrayList<>();
                 if (verdict != Verdict.GO) {
                         if (payloadKg > 0) {
+                                double targetPayloadKg = Math.max(0.0, payloadKg * 0.7);
+                                String detail = String.format(Locale.ROOT,
+                                                "Reduce payload from %.1f kg to below %.1f kg to meet energy margin threshold",
+                                                payloadKg,
+                                                targetPayloadKg);
                                 solutions.add(new FeasibilitySolutionVm(
                                                 SolutionKind.REDUCE_PAYLOAD,
-                                                vi ? "Giảm tải trọng mang theo" : "Reduce Payload",
-                                                vi
-                                                                ? String.format(Locale.ROOT,
-                                                                                "Giảm tải trọng từ %.1f kg xuống dưới %.1f kg để đạt ngưỡng dự phòng năng lượng",
-                                                                                payloadKg,
-                                                                                Math.max(0.0, payloadKg * 0.7))
-                                                                : String.format(Locale.ROOT,
-                                                                                "Reduce payload from %.1f kg to below %.1f kg to meet energy margin threshold",
-                                                                                payloadKg,
-                                                                                Math.max(0.0, payloadKg * 0.7))));
+                                                "Reduce Payload",
+                                                detail,
+                                                new LocalizedMessageVm("ENERGY_SOLUTION_REDUCE_PAYLOAD_LABEL", "Reduce Payload"),
+                                                new LocalizedMessageVm(
+                                                                "ENERGY_SOLUTION_REDUCE_PAYLOAD_DETAIL",
+                                                                Map.of(
+                                                                                "currentKg", fmt1(payloadKg),
+                                                                                "targetKg", fmt1(targetPayloadKg)),
+                                                                detail)));
                         }
                         if (distanceM > 3000.0) {
+                                String label = "Plan Intermediate Charging Stop";
+                                String detail = "Insert an intermediate vertiport waypoint for mid-mission battery recharging";
                                 solutions.add(new FeasibilitySolutionVm(
                                                 SolutionKind.CHARGING_STOP,
-                                                vi ? "Bổ sung điểm dừng sạc trung gian"
-                                                                : "Plan Intermediate Charging Stop",
-                                                vi
-                                                                ? "Chèn thêm điểm hành trình tại Hub/Vertiport trung gian để sạc pin giữa chặng"
-                                                                : "Insert an intermediate vertiport waypoint for mid-mission battery recharging"));
+                                                label,
+                                                detail,
+                                                new LocalizedMessageVm("ENERGY_SOLUTION_CHARGING_STOP_LABEL", label),
+                                                new LocalizedMessageVm("ENERGY_SOLUTION_CHARGING_STOP_DETAIL", detail)));
                         }
+                        String otherLabel = "Assign Higher-Capacity Drone";
+                        String otherDetail = "Switch to an airframe model with larger battery capacity or greater wind tolerance";
                         solutions.add(new FeasibilitySolutionVm(
                                         SolutionKind.OTHER_DRONE,
-                                        vi ? "Phân công Drone dung lượng cao hơn" : "Assign Higher-Capacity Drone",
-                                        vi
-                                                        ? "Chuyển sang mẫu Drone có dung lượng pin lớn hơn hoặc khả năng chịu gió cao hơn"
-                                                        : "Switch to an airframe model with larger battery capacity or greater wind tolerance"));
+                                        otherLabel,
+                                        otherDetail,
+                                        new LocalizedMessageVm("ENERGY_SOLUTION_OTHER_DRONE_LABEL", otherLabel),
+                                        new LocalizedMessageVm("ENERGY_SOLUTION_OTHER_DRONE_DETAIL", otherDetail)));
                         if (windSpeedMs != null && windSpeedMs > (windToleranceMs * 0.7)) {
+                                double targetWindMs = windToleranceMs * 0.7;
+                                String detail = String.format(Locale.ROOT,
+                                                "Postpone mission until sustained wind drops below %.1f m/s (currently %.1f m/s)",
+                                                targetWindMs, windSpeedMs);
                                 solutions.add(new FeasibilitySolutionVm(
                                                 SolutionKind.AWAIT_WIND,
-                                                vi ? "Chờ điều kiện gió thuận lợi" : "Await Favorable Wind Conditions",
-                                                vi
-                                                                ? String.format(Locale.ROOT,
-                                                                                "Hoãn nhiệm vụ cho đến khi gió duy trì giảm xuống dưới %.1f m/s (hiện tại %.1f m/s)",
-                                                                                windToleranceMs * 0.7, windSpeedMs)
-                                                                : String.format(Locale.ROOT,
-                                                                                "Postpone mission until sustained wind drops below %.1f m/s (currently %.1f m/s)",
-                                                                                windToleranceMs * 0.7, windSpeedMs)));
+                                                "Await Favorable Wind Conditions",
+                                                detail,
+                                                new LocalizedMessageVm("ENERGY_SOLUTION_AWAIT_WIND_LABEL", "Await Favorable Wind Conditions"),
+                                                new LocalizedMessageVm(
+                                                                "ENERGY_SOLUTION_AWAIT_WIND_DETAIL",
+                                                                Map.of(
+                                                                                "targetMs", fmt1(targetWindMs),
+                                                                                "currentMs", fmt1(windSpeedMs)),
+                                                                detail)));
                         }
                 }
 
-                StringBuilder explanation = new StringBuilder(vi
-                                ? String.format(Locale.ROOT,
-                                                "Pin khả dụng: %.1f Wh (dự phòng 20%%), Cần thiết: %.1f Wh (bay bằng: %.1f Wh, treo tại chỗ: %.1f Wh, lấy độ cao: %.1f Wh). Biên độ ròng: %.1f%%. Kết luận: %s.",
-                                                usableWh, requiredWh, cruiseWh, hoverWh, climbWh, marginPct,
-                                                verdict.name())
-                                : String.format(Locale.ROOT,
-                                                "Usable battery: %.1f Wh (reserve 20%%), Required: %.1f Wh (cruise: %.1f Wh, hover: %.1f Wh, climb: %.1f Wh). Net margin: %.1f%%. Verdict: %s.",
-                                                usableWh, requiredWh, cruiseWh, hoverWh, climbWh, marginPct,
-                                                verdict.name()));
+                String baseSummary = String.format(Locale.ROOT,
+                                "Usable battery: %.1f Wh (reserve 20%%), Required: %.1f Wh (cruise: %.1f Wh, hover: %.1f Wh, climb: %.1f Wh). Net margin: %.1f%%. Verdict: %s.",
+                                usableWh, requiredWh, cruiseWh, hoverWh, climbWh, marginPct, verdict.name());
+                List<LocalizedMessageVm> explanationMessages = new ArrayList<>();
+                explanationMessages.add(new LocalizedMessageVm(
+                                "ENERGY_EXPLANATION_SUMMARY",
+                                Map.of(
+                                                "usableWh", fmt1(usableWh),
+                                                "requiredWh", fmt1(requiredWh),
+                                                "cruiseWh", fmt1(cruiseWh),
+                                                "hoverWh", fmt1(hoverWh),
+                                                "climbWh", fmt1(climbWh),
+                                                "marginPct", fmt1(marginPct),
+                                                "verdict", verdict.name()),
+                                baseSummary));
+
+                StringBuilder explanation = new StringBuilder(baseSummary);
 
                 if (windExceeded) {
-                        explanation.append(vi
-                                        ? String.format(Locale.ROOT,
-                                                        " Tốc độ gió duy trì %.1f m/s vượt giới hạn chịu gió của khung thân (%.1f m/s).",
-                                                        windSpeedMs, windToleranceMs)
-                                        : String.format(Locale.ROOT,
-                                                        " Sustained wind speed of %.1f m/s exceeds airframe limit (%.1f m/s).",
-                                                        windSpeedMs, windToleranceMs));
+                        String windText = String.format(Locale.ROOT,
+                                        "Sustained wind speed of %.1f m/s exceeds airframe limit (%.1f m/s).",
+                                        windSpeedMs, windToleranceMs);
+                        explanation.append(" ").append(windText);
+                        explanationMessages.add(new LocalizedMessageVm(
+                                        "ENERGY_EXPLANATION_WIND_EXCEEDED",
+                                        Map.of("windMs", fmt1(windSpeedMs), "limitMs", fmt1(windToleranceMs)),
+                                        windText));
                 }
                 if (payloadExceeded) {
-                        explanation.append(vi
-                                        ? String.format(Locale.ROOT,
-                                                        " Khối lượng tải trọng %.1f kg vượt tải trọng tối đa của Drone (%.1f kg).",
-                                                        payloadKg, maxPayloadKg)
-                                        : String.format(Locale.ROOT,
-                                                        " Payload weight %.1f kg exceeds max airframe payload (%.1f kg).",
-                                                        payloadKg, maxPayloadKg));
+                        String payloadText = String.format(Locale.ROOT,
+                                        "Payload weight %.1f kg exceeds max airframe payload (%.1f kg).",
+                                        payloadKg, maxPayloadKg);
+                        explanation.append(" ").append(payloadText);
+                        explanationMessages.add(new LocalizedMessageVm(
+                                        "ENERGY_EXPLANATION_PAYLOAD_EXCEEDED",
+                                        Map.of("payloadKg", fmt1(payloadKg), "maxPayloadKg", fmt1(maxPayloadKg)),
+                                        payloadText));
                 }
 
                 return new EnergyCalculationResultVm(
@@ -214,6 +236,11 @@ public class EnergyModelServiceImpl implements EnergyModelService {
                                 windExceeded,
                                 solutions,
                                 explanation.toString(),
-                                "deterministic");
+                                "deterministic",
+                                explanationMessages);
+        }
+
+        private static String fmt1(double value) {
+                return String.format(Locale.ROOT, "%.1f", value);
         }
 }

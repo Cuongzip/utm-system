@@ -1,10 +1,6 @@
 import { enUS, vi as viDateFnsLocale, type Locale as DateFnsLocale } from "date-fns/locale";
-import enBase from "@/messages/en.json";
-import viBase from "@/messages/vi.json";
-import { enCore, viCore } from "./dictionaries/core";
-import { enPlanning, viPlanning } from "./dictionaries/planning";
-import { enAssets, viAssets } from "./dictionaries/assets";
-import { enSafety, viSafety } from "./dictionaries/safety";
+import { enMessages } from "./messages/en";
+import { viMessages } from "./messages/vi";
 
 export type AppLocale = "en" | "vi";
 
@@ -15,20 +11,8 @@ export const LOCALE_CHANGE_EVENT = "utm:locale-change";
 let isLocaleHydrated = false;
 
 export const MESSAGES = {
-    en: {
-        ...enBase,
-        ...enCore,
-        ...enPlanning,
-        ...enAssets,
-        ...enSafety,
-    },
-    vi: {
-        ...viBase,
-        ...viCore,
-        ...viPlanning,
-        ...viAssets,
-        ...viSafety,
-    },
+    en: enMessages,
+    vi: viMessages,
 } as const;
 
 export type AppMessages = (typeof MESSAGES)["en"];
@@ -120,8 +104,8 @@ export function translateRoleLabel(
     rawRole?: string | null,
     locale: AppLocale = getCurrentLocale()
 ): string {
-    if (!rawRole) return locale === "vi" ? "Vận hành" : "Operator";
-    const key = rawRole.trim().toUpperCase();
     const map = MESSAGES[locale].enums.roles as Record<string, string>;
+    if (!rawRole) return map.OPERATOR;
+    const key = rawRole.trim().toUpperCase();
     return map[key] ?? rawRole;
 }

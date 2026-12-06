@@ -19,7 +19,12 @@ import {
 } from "@/components/ui";
 import { useHubCurrentWeather, useHubWeatherForecast, useHubWeatherAlerts } from "@/hooks";
 import type { AppLocale } from "@/i18n";
-import { formatDateTime, localizeAlertTypeTitle, localizeServerText } from "@/utils";
+import {
+    formatDateTime,
+    formatLocalizedMessage,
+    localizeAlertTypeTitle,
+    localizeWmoCode,
+} from "@/utils";
 import type { Hub } from "@/types";
 
 interface HubWeatherDetailCardProps {
@@ -59,7 +64,9 @@ export function HubWeatherDetailCard({ hub }: HubWeatherDetailCardProps) {
 
     const hourlyRows = (forecast?.hourly ?? []).slice(0, 24);
     const subtitleParts = [
-        current?.conditionSummary,
+        current
+            ? localizeWmoCode(current.weatherCode, current.conditionSummary, locale)
+            : undefined,
         current?.observedAt
             ? t("hubDetail.observedAt", { time: formatDateTime(current.observedAt) })
             : undefined,
@@ -215,14 +222,16 @@ export function HubWeatherDetailCard({ hub }: HubWeatherDetailCardProps) {
                                             tone={isCrit ? "critical" : "warning"}
                                             icon={AlertTriangle}
                                             title={
-                                                alert.title
-                                                    ? localizeServerText(alert.title, locale)
-                                                    : localizeAlertTypeTitle(alert.type, locale)
+                                                formatLocalizedMessage(alert.titleMessage, locale, {
+                                                    fallbackText: alert.title,
+                                                }) || localizeAlertTypeTitle(alert.type, locale)
                                             }
                                             description={
-                                                alert.message
-                                                    ? localizeServerText(alert.message, locale)
-                                                    : undefined
+                                                formatLocalizedMessage(
+                                                    alert.detailMessage,
+                                                    locale,
+                                                    { fallbackText: alert.message }
+                                                ) || undefined
                                             }
                                             rightSlot={
                                                 <div className="flex items-center gap-2.5">
@@ -294,7 +303,11 @@ export function HubWeatherDetailCard({ hub }: HubWeatherDetailCardProps) {
                                             />
                                         </div>
                                         <div className="text-slate-700">
-                                            {slot.conditionSummary || "--"}
+                                            {localizeWmoCode(
+                                                slot.weatherCode,
+                                                slot.conditionSummary,
+                                                locale
+                                            )}
                                         </div>
                                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono text-[var(--color-text-muted)] tabular-nums">
                                             <span>
@@ -363,7 +376,11 @@ export function HubWeatherDetailCard({ hub }: HubWeatherDetailCardProps) {
                                                         : "--"}
                                                 </TableCell>
                                                 <TableCell>
-                                                    {slot.conditionSummary || "--"}
+                                                    {localizeWmoCode(
+                                                        slot.weatherCode,
+                                                        slot.conditionSummary,
+                                                        locale
+                                                    )}
                                                 </TableCell>
                                                 <TableCell mono className="text-right tabular-nums">
                                                     {slot.temperatureC != null

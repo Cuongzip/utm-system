@@ -715,7 +715,7 @@ export const applyResolutionResponse = zod.object({
 });
 
 /**
- * @summary Air Traffic Director: 3 ranked resolution options (hold / altitude / lateral)
+ * @summary Air Traffic Director: 4 ranked resolution options (speed / hold / altitude / lateral)
  */
 export const adviseBody = zod.object({
     conflict: zod
@@ -747,6 +747,22 @@ export const adviseBody = zod.object({
         .optional(),
 });
 
+export const adviseResponseOptionsItemLabelMessageCodeMin = 3;
+export const adviseResponseOptionsItemLabelMessageCodeMax = 50;
+export const adviseResponseOptionsItemLabelMessageCodeRegExp = new RegExp("^[A-Za-z0-9_-]+$");
+export const adviseResponseOptionsItemRationaleMessageCodeMin = 3;
+export const adviseResponseOptionsItemRationaleMessageCodeMax = 50;
+export const adviseResponseOptionsItemRationaleMessageCodeRegExp = new RegExp("^[A-Za-z0-9_-]+$");
+export const adviseResponseOptionsItemSideEffectsMessageCodeMin = 3;
+export const adviseResponseOptionsItemSideEffectsMessageCodeMax = 50;
+export const adviseResponseOptionsItemSideEffectsMessageCodeRegExp = new RegExp("^[A-Za-z0-9_-]+$");
+export const adviseResponseSummaryMessageCodeMin = 3;
+export const adviseResponseSummaryMessageCodeMax = 50;
+export const adviseResponseSummaryMessageCodeRegExp = new RegExp("^[A-Za-z0-9_-]+$");
+export const adviseResponseCauseMessageCodeMin = 3;
+export const adviseResponseCauseMessageCodeMax = 50;
+export const adviseResponseCauseMessageCodeRegExp = new RegExp("^[A-Za-z0-9_-]+$");
+
 export const adviseResponse = zod.object({
     summary: zod.string().optional(),
     cause: zod.string().optional(),
@@ -762,11 +778,71 @@ export const adviseResponse = zod.object({
                 rationale: zod.string().optional(),
                 sideEffects: zod.string().optional(),
                 targetSpeedMps: zod.number().optional(),
+                labelMessage: zod
+                    .object({
+                        code: zod
+                            .string()
+                            .min(adviseResponseOptionsItemLabelMessageCodeMin)
+                            .max(adviseResponseOptionsItemLabelMessageCodeMax)
+                            .regex(adviseResponseOptionsItemLabelMessageCodeRegExp)
+                            .optional(),
+                        params: zod.record(zod.string(), zod.any()).optional(),
+                        defaultMessage: zod.string().optional(),
+                    })
+                    .optional(),
+                rationaleMessage: zod
+                    .object({
+                        code: zod
+                            .string()
+                            .min(adviseResponseOptionsItemRationaleMessageCodeMin)
+                            .max(adviseResponseOptionsItemRationaleMessageCodeMax)
+                            .regex(adviseResponseOptionsItemRationaleMessageCodeRegExp)
+                            .optional(),
+                        params: zod.record(zod.string(), zod.any()).optional(),
+                        defaultMessage: zod.string().optional(),
+                    })
+                    .optional(),
+                sideEffectsMessage: zod
+                    .object({
+                        code: zod
+                            .string()
+                            .min(adviseResponseOptionsItemSideEffectsMessageCodeMin)
+                            .max(adviseResponseOptionsItemSideEffectsMessageCodeMax)
+                            .regex(adviseResponseOptionsItemSideEffectsMessageCodeRegExp)
+                            .optional(),
+                        params: zod.record(zod.string(), zod.any()).optional(),
+                        defaultMessage: zod.string().optional(),
+                    })
+                    .optional(),
             })
         )
         .optional(),
     recommendedIndex: zod.number().optional(),
     source: zod.string().optional(),
+    summaryMessage: zod
+        .object({
+            code: zod
+                .string()
+                .min(adviseResponseSummaryMessageCodeMin)
+                .max(adviseResponseSummaryMessageCodeMax)
+                .regex(adviseResponseSummaryMessageCodeRegExp)
+                .optional(),
+            params: zod.record(zod.string(), zod.any()).optional(),
+            defaultMessage: zod.string().optional(),
+        })
+        .optional(),
+    causeMessage: zod
+        .object({
+            code: zod
+                .string()
+                .min(adviseResponseCauseMessageCodeMin)
+                .max(adviseResponseCauseMessageCodeMax)
+                .regex(adviseResponseCauseMessageCodeRegExp)
+                .optional(),
+            params: zod.record(zod.string(), zod.any()).optional(),
+            defaultMessage: zod.string().optional(),
+        })
+        .optional(),
 });
 
 /**
@@ -1094,6 +1170,18 @@ export const assessFlightParams = zod.object({
     id: zod.string(),
 });
 
+export const assessFlightResponseAiBlockingReasonMessagesItemCodeMin = 3;
+export const assessFlightResponseAiBlockingReasonMessagesItemCodeMax = 50;
+export const assessFlightResponseAiBlockingReasonMessagesItemCodeRegExp = new RegExp(
+    "^[A-Za-z0-9_-]+$"
+);
+export const assessFlightResponseAiConditionMessagesItemCodeMin = 3;
+export const assessFlightResponseAiConditionMessagesItemCodeMax = 50;
+export const assessFlightResponseAiConditionMessagesItemCodeRegExp = new RegExp("^[A-Za-z0-9_-]+$");
+export const assessFlightResponseAiHumanSummaryMessageCodeMin = 3;
+export const assessFlightResponseAiHumanSummaryMessageCodeMax = 50;
+export const assessFlightResponseAiHumanSummaryMessageCodeRegExp = new RegExp("^[A-Za-z0-9_-]+$");
+
 export const assessFlightResponse = zod.object({
     flightId: zod.string().optional(),
     flightNumber: zod.string().optional(),
@@ -1107,6 +1195,46 @@ export const assessFlightResponse = zod.object({
             blockingReasons: zod.array(zod.string()).optional(),
             conditions: zod.array(zod.string()).optional(),
             humanSummary: zod.string().optional(),
+            blockingReasonMessages: zod
+                .array(
+                    zod.object({
+                        code: zod
+                            .string()
+                            .min(assessFlightResponseAiBlockingReasonMessagesItemCodeMin)
+                            .max(assessFlightResponseAiBlockingReasonMessagesItemCodeMax)
+                            .regex(assessFlightResponseAiBlockingReasonMessagesItemCodeRegExp)
+                            .optional(),
+                        params: zod.record(zod.string(), zod.any()).optional(),
+                        defaultMessage: zod.string().optional(),
+                    })
+                )
+                .optional(),
+            conditionMessages: zod
+                .array(
+                    zod.object({
+                        code: zod
+                            .string()
+                            .min(assessFlightResponseAiConditionMessagesItemCodeMin)
+                            .max(assessFlightResponseAiConditionMessagesItemCodeMax)
+                            .regex(assessFlightResponseAiConditionMessagesItemCodeRegExp)
+                            .optional(),
+                        params: zod.record(zod.string(), zod.any()).optional(),
+                        defaultMessage: zod.string().optional(),
+                    })
+                )
+                .optional(),
+            humanSummaryMessage: zod
+                .object({
+                    code: zod
+                        .string()
+                        .min(assessFlightResponseAiHumanSummaryMessageCodeMin)
+                        .max(assessFlightResponseAiHumanSummaryMessageCodeMax)
+                        .regex(assessFlightResponseAiHumanSummaryMessageCodeRegExp)
+                        .optional(),
+                    params: zod.record(zod.string(), zod.any()).optional(),
+                    defaultMessage: zod.string().optional(),
+                })
+                .optional(),
         })
         .optional(),
     briefing: zod

@@ -1,6 +1,7 @@
 package com.utm.weatherais.service;
 
 import com.utm.commonlibrary.exception.NotFoundException;
+import com.utm.commonlibrary.viewmodel.common.LocalizedMessageVm;
 import com.utm.weatherais.service.client.HubClientService;
 import com.utm.weatherais.viewmodel.adsb.AdsbFeedVm;
 import com.utm.weatherais.viewmodel.client.HubBriefVm;
@@ -17,8 +18,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.i18n.LocaleContextHolder;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -164,12 +167,20 @@ class WeatherAisServicesTest {
                             [{"isigmetId":"SIG-1","firId":"VVHM","firName":"Ho Chi Minh FIR","hazard":"TS"}]
                             """));
 
-            WeatherGoNoGoVm result = weatherService.getGoNoGo("hub-sgn-01");
+            LocaleContextHolder.setLocale(Locale.forLanguageTag("vi"));
+            try {
+                WeatherGoNoGoVm result = weatherService.getGoNoGo("hub-sgn-01");
 
-            assertThat(result.verdict()).isEqualTo("NO_GO");
-            assertThat(result.activeSigmetsCount()).isEqualTo(1);
-            assertThat(result.reasons()).anyMatch(r -> r.contains("Sustained wind"));
-            assertThat(result.reasons()).anyMatch(r -> r.contains("Thunderstorm"));
+                assertThat(result.verdict()).isEqualTo("NO_GO");
+                assertThat(result.activeSigmetsCount()).isEqualTo(1);
+                assertThat(result.reasons()).anyMatch(r -> r.contains("Sustained wind"));
+                assertThat(result.reasons()).anyMatch(r -> r.contains("Thunderstorm"));
+                assertThat(result.reasonMessages())
+                        .extracting(LocalizedMessageVm::code)
+                        .contains("WEATHER_NOGO_WIND", "WEATHER_NOGO_THUNDERSTORM", "WEATHER_NOGO_SIGMET");
+            } finally {
+                LocaleContextHolder.resetLocaleContext();
+            }
         }
 
         @Test
@@ -194,10 +205,25 @@ class WeatherAisServicesTest {
                              "visibility":1100,"cloud_cover":90,"weather_code":95}}
                             """));
 
-            List<WeatherAlertVm> alerts = weatherService.getAlerts("hub-sgn-01");
+            LocaleContextHolder.setLocale(Locale.forLanguageTag("vi"));
+            try {
+                List<WeatherAlertVm> alerts = weatherService.getAlerts("hub-sgn-01");
 
-            assertThat(alerts).extracting(WeatherAlertVm::type)
-                    .contains("HIGH_WIND", "WIND_GUST", "LOW_VISIBILITY", "THUNDERSTORM");
+                assertThat(alerts).extracting(WeatherAlertVm::type)
+                        .contains("HIGH_WIND", "WIND_GUST", "LOW_VISIBILITY", "THUNDERSTORM");
+                assertThat(alerts)
+                        .extracting(a -> a.titleMessage().code())
+                        .contains(
+                                "WEATHER_ALERT_WIND_CRITICAL_TITLE",
+                                "WEATHER_ALERT_GUST_CRITICAL_TITLE",
+                                "WEATHER_ALERT_VISIBILITY_CRITICAL_TITLE",
+                                "WEATHER_ALERT_THUNDERSTORM_TITLE");
+                assertThat(alerts)
+                        .extracting(WeatherAlertVm::title)
+                        .contains("Excessive Wind Speed", "Thunderstorm Activity");
+            } finally {
+                LocaleContextHolder.resetLocaleContext();
+            }
         }
     }
 

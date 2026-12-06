@@ -1,6 +1,6 @@
 import type { useTranslations } from "next-intl";
 import type { AppLocale } from "@/i18n";
-import { localizeServerText } from "@/utils";
+import { formatLocalizedMessage, localizeServerText } from "@/utils";
 import type { MissionExecutionPlan, ScoredDroneCandidate } from "@/types";
 
 type MissionTranslator = ReturnType<typeof useTranslations<"missions">>;
@@ -22,9 +22,15 @@ export function formatCandidateLabel(
             : "";
     const meta = [score, margin].filter(Boolean).join(" · ");
     if (c.eligible === false) {
-        const ineligibleText = c.ineligibilityReason
+        const reasonText =
+            c.ineligibilityMessage || c.ineligibilityReason
+                ? formatLocalizedMessage(c.ineligibilityMessage, locale, {
+                      fallbackText: c.ineligibilityReason,
+                  })
+                : "";
+        const ineligibleText = reasonText
             ? t("executeModal.ineligibleReason", {
-                  reason: localizeServerText(c.ineligibilityReason, locale),
+                  reason: reasonText,
               })
             : t("executeModal.ineligible");
         return `${name} (${ineligibleText})`;

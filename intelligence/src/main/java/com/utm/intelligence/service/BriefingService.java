@@ -4,6 +4,7 @@ import com.utm.commonlibrary.ai.LlmReasoningClient;
 import com.utm.commonlibrary.constants.MessageCode;
 import com.utm.commonlibrary.exception.NotFoundException;
 import com.utm.commonlibrary.utils.LocaleUtils;
+import com.utm.commonlibrary.viewmodel.common.LocalizedMessageVm;
 import com.utm.intelligence.service.client.IntelligenceInteropClientService;
 import com.utm.intelligence.viewmodel.client.AdsbAircraftClientVm;
 import com.utm.intelligence.viewmodel.briefing.AiAssessmentDecisionVm;
@@ -140,75 +141,112 @@ public class BriefingService {
     }
 
     private AiAssessmentDecisionVm buildDeterministicAssessment(FlightBriefingVm briefing) {
-        boolean vi = LocaleUtils.isVietnamese();
         List<String> blocking = new ArrayList<>();
+        List<LocalizedMessageVm> blockingMessages = new ArrayList<>();
         List<String> conditions = new ArrayList<>();
+        List<LocalizedMessageVm> conditionMessages = new ArrayList<>();
 
         Map<String, Object> wx = briefing.sections().weather();
         if ("NO_GO".equalsIgnoreCase(String.valueOf(wx.get("verdict")))) {
-            blocking.add(vi
-                    ? "Kết luận thời tiết tại trạm " + wx.get("icao") + " là NO_GO (gió " + wx.get("windMs") + " m/s)."
-                    : "Weather verdict at station " + wx.get("icao") + " is NO_GO (wind " + wx.get("windMs") + " m/s).");
+            String icao = String.valueOf(wx.get("icao"));
+            String windMs = String.valueOf(wx.get("windMs"));
+            String msg = "Weather verdict at station " + icao + " is NO_GO (wind " + windMs + " m/s).";
+            blocking.add(msg);
+            blockingMessages.add(new LocalizedMessageVm(
+                    "BRIEFING_BLOCK_WEATHER",
+                    Map.of("icao", icao, "windMs", windMs),
+                    msg));
         } else if ("CAUTION".equalsIgnoreCase(String.valueOf(wx.get("verdict"))) || !"ok".equals(wx.get("status"))) {
-            conditions.add(vi
-                    ? "Theo dõi chặt chẽ tốc độ gió bề mặt và cập nhật tầm nhìn dọc hành lang khởi hành."
-                    : "Monitor local surface winds and visibility updates along departure corridor.");
+            String msg = "Monitor local surface winds and visibility updates along departure corridor.";
+            conditions.add(msg);
+            conditionMessages.add(new LocalizedMessageVm("BRIEFING_COND_WEATHER", msg));
         }
 
         Map<String, Object> air = briefing.sections().airspace();
         int breachCount = air.get("breachCount") instanceof Number n ? n.intValue() : 0;
         String worst = String.valueOf(air.get("worstSeverity"));
         if ("critical".equalsIgnoreCase(worst)) {
-            blocking.add(vi
-                    ? "Lộ trình bay cắt qua " + breachCount + " vùng không phận cấm/hạn chế bay nghiêm trọng."
-                    : "Flight path intersects " + breachCount + " critical prohibited/no-fly airspace zone(s).");
+            String msg = "Flight path intersects " + breachCount + " critical prohibited/no-fly airspace zone(s).";
+            blocking.add(msg);
+            blockingMessages.add(new LocalizedMessageVm(
+                    "BRIEFING_BLOCK_AIRSPACE",
+                    Map.of("count", breachCount),
+                    msg));
         } else if (breachCount > 0) {
-            conditions.add(vi
-                    ? "Phối hợp huấn lệnh ATC khi bay qua " + breachCount + " vùng không phận hạn chế/khuyến cáo."
-                    : "Coordinate ATC clearance through " + breachCount + " restricted/advisory zone(s).");
+            String msg = "Coordinate ATC clearance through " + breachCount + " restricted/advisory zone(s).";
+            conditions.add(msg);
+            conditionMessages.add(new LocalizedMessageVm(
+                    "BRIEFING_COND_AIRSPACE",
+                    Map.of("count", breachCount),
+                    msg));
         }
 
         Map<String, Object> traffic = briefing.sections().traffic();
         int warnTraffic = traffic.get("warningCount") instanceof Number n ? n.intValue() : 0;
         int cautTraffic = traffic.get("cautionCount") instanceof Number n ? n.intValue() : 0;
         if (warnTraffic > 0) {
-            blocking.add(vi
-                    ? "Có " + warnTraffic + " tàu bay có người lái tầm thấp trong phạm vi 1.5 NM quanh lộ trình dự kiến."
-                    : warnTraffic + " low-altitude manned aircraft within 1.5 NM of planned route.");
+            String msg = warnTraffic + " low-altitude manned aircraft within 1.5 NM of planned route.";
+            blocking.add(msg);
+            blockingMessages.add(new LocalizedMessageVm(
+                    "BRIEFING_BLOCK_TRAFFIC",
+                    Map.of("count", warnTraffic),
+                    msg));
         } else if (cautTraffic > 0) {
-            conditions.add(vi
-                    ? "Có " + cautTraffic + " tàu bay có người lái trong phạm vi 3.0 NM; duy trì giám sát ADS-B liên tục."
-                    : cautTraffic + " manned aircraft within 3.0 NM; maintain active ADS-B monitoring.");
+            String msg = cautTraffic + " manned aircraft within 3.0 NM; maintain active ADS-B monitoring.";
+            conditions.add(msg);
+            conditionMessages.add(new LocalizedMessageVm(
+                    "BRIEFING_COND_TRAFFIC",
+                    Map.of("count", cautTraffic),
+                    msg));
         }
 
         if ("RED".equals(briefing.verdict()) || !blocking.isEmpty()) {
+            String summary = "Pre-flight safety gates blocked authorization for " + briefing.flightNumber() + ": " + String.join(" ", blocking);
             return new AiAssessmentDecisionVm(
                     "NO_GO",
                     "high",
                     blocking,
                     conditions,
-                    vi
-                            ? "Chốt chặn an toàn trước chuyến bay từ chối cấp phép cho " + briefing.flightNumber() + ": " + String.join(" ", blocking)
-                            : "Pre-flight safety gates blocked authorization for " + briefing.flightNumber() + ": " + String.join(" ", blocking));
+                    summary,
+                    blockingMessages,
+                    conditionMessages,
+                    new LocalizedMessageVm(
+                            "BRIEFING_SUMMARY_BLOCKED",
+                            Map.of(
+                                    "flightNumber", briefing.flightNumber(),
+                                    "items", blockingMessages),
+                            summary));
         }
         if ("AMBER".equals(briefing.verdict()) || !conditions.isEmpty()) {
+            String summary = "Flight " + briefing.flightNumber() + " may proceed with operational mitigations: " + String.join(" ", conditions);
             return new AiAssessmentDecisionVm(
                     "GO_WITH_CONDITIONS",
                     "high",
                     List.of(),
                     conditions,
-                    vi
-                            ? "Chuyến bay " + briefing.flightNumber() + " có thể thực hiện kèm biện pháp giảm thiểu rủi ro vận hành: " + String.join(" ", conditions)
-                            : "Flight " + briefing.flightNumber() + " may proceed with operational mitigations: " + String.join(" ", conditions));
+                    summary,
+                    List.of(),
+                    conditionMessages,
+                    new LocalizedMessageVm(
+                            "BRIEFING_SUMMARY_CONDITIONS",
+                            Map.of(
+                                    "flightNumber", briefing.flightNumber(),
+                                    "items", conditionMessages),
+                            summary));
         }
+        String summary = "All weather, airspace geofence, ADS-B traffic, and NOTAM checks are clear for flight " + briefing.flightNumber() + ".";
         return new AiAssessmentDecisionVm(
                 "GO",
                 "high",
                 List.of(),
                 List.of(),
-                vi
-                        ? "Tất cả kiểm tra thời tiết, hàng rào địa lý không phận, lưu lượng ADS-B và NOTAM đều an toàn cho chuyến bay " + briefing.flightNumber() + "."
-                        : "All weather, airspace geofence, ADS-B traffic, and NOTAM checks are clear for flight " + briefing.flightNumber() + ".");
+                summary,
+                List.of(),
+                List.of(),
+                new LocalizedMessageVm(
+                        "BRIEFING_SUMMARY_CLEAR",
+                        Map.of("flightNumber", briefing.flightNumber()),
+                        summary));
     }
 
     private List<RoutePointVm> extractRoutePoints(FlightClientVm flight, HubClientVm dep, HubClientVm arr, double altM) {
@@ -375,7 +413,6 @@ public class BriefingService {
             return m;
         }).toList();
 
-        boolean vi = LocaleUtils.isVietnamese();
         Map<String, Object> section = new LinkedHashMap<>();
         section.put("status", "ok");
         section.put("total", notams.size());
@@ -383,16 +420,18 @@ public class BriefingService {
         section.put("criticalCount", criticalCount);
         section.put("warningCount", warningCount);
         section.put("items", items);
-        if (vi) {
-            section.put("message", relevant.isEmpty()
-                    ? "Không có NOTAM hiệu lực ảnh hưởng đến lộ trình này"
-                    : "Có " + relevant.size() + " NOTAM hiệu lực trên lộ trình"
-                            + (criticalCount > 0 ? ", " + criticalCount + " khu vực cấm/nguy hiểm" : ""));
+        if (relevant.isEmpty()) {
+            section.put("message", "No active NOTAMs affecting this route");
+            section.put("messageKey", "BRIEFING_NOTAM_NONE");
+            section.put("messageParams", Map.of());
+        } else if (criticalCount > 0) {
+            section.put("message", relevant.size() + " active NOTAM(s) on route, " + criticalCount + " restricted/danger area");
+            section.put("messageKey", "BRIEFING_NOTAM_ACTIVE_CRITICAL");
+            section.put("messageParams", Map.of("count", relevant.size(), "criticalCount", criticalCount));
         } else {
-            section.put("message", relevant.isEmpty()
-                    ? "No active NOTAMs affecting this route"
-                    : relevant.size() + " active NOTAM(s) on route"
-                            + (criticalCount > 0 ? ", " + criticalCount + " restricted/danger area" : ""));
+            section.put("message", relevant.size() + " active NOTAM(s) on route");
+            section.put("messageKey", "BRIEFING_NOTAM_ACTIVE");
+            section.put("messageParams", Map.of("count", relevant.size()));
         }
         return section;
     }

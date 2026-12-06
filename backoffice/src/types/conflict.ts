@@ -1,4 +1,5 @@
 import type zod from "zod";
+import type { LocalizedMessageLike } from "@/utils";
 import {
     getAllConflictsQueryParams,
     getConflictByIdResponse,
@@ -60,6 +61,7 @@ export interface ResolutionAdviceOption {
     expectedSeparationGainM: number;
     estimatedDelaySeconds: number;
     rationale: string;
+    rationaleMessage?: LocalizedMessageLike;
 }
 
 export interface ConflictResolutionAdvice {
@@ -72,4 +74,5 @@ export interface ConflictResolutionAdvice {
     generatedAt: string;
     source?: string | null;
     summary?: string | null;
+    summaryMessage?: LocalizedMessageLike | null;
 }

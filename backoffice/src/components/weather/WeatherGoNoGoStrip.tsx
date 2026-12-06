@@ -6,7 +6,7 @@ import { CloudSun } from "lucide-react";
 import { ChamferCard, EmptyState, Skeleton, StatusBadge } from "@/components/ui";
 import { useHubsWeatherGoNoGo } from "@/hooks";
 import type { AppLocale } from "@/i18n";
-import { localizeServerText } from "@/utils";
+import { formatLocalizedMessage } from "@/utils";
 import { HUB_STATUS, type Hub, type HubGoNoGo } from "@/types";
 
 interface WeatherGoNoGoStripProps {
@@ -42,7 +42,7 @@ export function WeatherGoNoGoStrip({
         return selectedInInactive ? [...activeHubs, selectedInInactive] : activeHubs;
     }, [hubs, activeHubs, showInactive, selectedHubId]);
 
-    const results = useHubsWeatherGoNoGo(visibleHubs, locale);
+    const results = useHubsWeatherGoNoGo(visibleHubs);
 
     if (loadingHubs) {
         return (
@@ -106,18 +106,32 @@ export function WeatherGoNoGoStrip({
                             ? (data.visibilityM / 1000).toFixed(1)
                             : undefined;
                     const alertReason =
-                        verdict !== "GO" && data?.reasons && data.reasons.length > 0
-                            ? data.reasons
-                                  .map((r) => ({
-                                      raw: r.trim(),
-                                      localized: localizeServerText(r, locale).trim(),
-                                  }))
-                                  .find(
-                                      ({ raw, localized }) =>
-                                          raw.length > 0 &&
-                                          !REDUNDANT_FLIGHT_CATEGORY_RE.test(raw) &&
-                                          !REDUNDANT_FLIGHT_CATEGORY_RE.test(localized)
-                                  )?.localized
+                        verdict !== "GO"
+                            ? data?.reasonMessages && data.reasonMessages.length > 0
+                                ? data.reasonMessages
+                                      .filter(
+                                          (m) =>
+                                              m.code !== "WEATHER_NOGO_FLIGHT_CATEGORY" &&
+                                              m.code !== "WEATHER_CAUTION_MVFR"
+                                      )
+                                      .map((m) => formatLocalizedMessage(m, locale).trim())
+                                      .find((text) => text.length > 0)
+                                : data?.reasons && data.reasons.length > 0
+                                  ? data.reasons
+                                        .map((r) => ({
+                                            raw: r.trim(),
+                                            localized: formatLocalizedMessage(
+                                                { defaultMessage: r },
+                                                locale
+                                            ).trim(),
+                                        }))
+                                        .find(
+                                            ({ raw, localized }) =>
+                                                raw.length > 0 &&
+                                                !REDUNDANT_FLIGHT_CATEGORY_RE.test(raw) &&
+                                                !REDUNDANT_FLIGHT_CATEGORY_RE.test(localized)
+                                        )?.localized
+                                  : undefined
                             : undefined;
 
                     return (

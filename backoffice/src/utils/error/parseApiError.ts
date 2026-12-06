@@ -1,4 +1,8 @@
 import { translateError } from "./errorTranslator";
+import {
+    humanizeValidationMessage,
+    translateFieldValidationError,
+} from "../validation/humanizeValidationMessage";
 
 export interface ParsedApiError {
     message: string;
@@ -25,6 +29,17 @@ const ERROR_CODE_FIELD_MAP: Record<string, string | string[]> = {
     INCIDENT_NUMBER_ALREADY_EXISTED: "incidentNumber",
 };
 
+type ApiFieldErrorEntry =
+    | string
+    | {
+          field?: string;
+          name?: string;
+          code?: string;
+          params?: Record<string, unknown>;
+          defaultMessage?: string;
+          message?: string;
+      };
+
 interface ApiErrorResponse {
     status?: number;
     statusCode?: number | string;
@@ -33,19 +48,9 @@ interface ApiErrorResponse {
     detail?: string;
     message?: string;
     params?: Record<string, unknown>;
-    fieldErrors?: Array<{
-        field?: string;
-        name?: string;
-        message?: string;
-        defaultMessage?: string;
-    }>;
-    errors?: Array<{ field?: string; name?: string; message?: string; defaultMessage?: string }>;
-    validationErrors?: Array<{
-        field?: string;
-        name?: string;
-        message?: string;
-        defaultMessage?: string;
-    }>;
+    fieldErrors?: ApiFieldErrorEntry[];
+    errors?: ApiFieldErrorEntry[];
+    validationErrors?: ApiFieldErrorEntry[];
 }
 
 export function parseApiError(err: unknown, defaultMessage = "An error occurred"): ParsedApiError {
@@ -100,19 +105,32 @@ export function parseApiError(err: unknown, defaultMessage = "An error occurred"
             : {};
 
     const fieldErrors: Record<string, string> = {};
+    const assignFieldError = (field: string, msg: string) => {
+        if (!field || !msg) return;
+        fieldErrors[field] = msg;
+        if (field.includes(".")) {
+            const leaf = field.split(".").pop();
+            if (leaf && !fieldErrors[leaf]) fieldErrors[leaf] = msg;
+        }
+    };
+
     const rawList = body?.fieldErrors || body?.errors || body?.validationErrors;
     if (Array.isArray(rawList)) {
         for (const item of rawList) {
-            if (item && typeof item === "object") {
-                const field = String(item.field || item.name || "");
-                const msg = String(item.message || item.defaultMessage || "");
-                if (field && msg) {
-                    fieldErrors[field] = msg;
-                    if (field.includes(".")) {
-                        const leaf = field.split(".").pop();
-                        if (leaf && !fieldErrors[leaf]) fieldErrors[leaf] = msg;
-                    }
+            if (typeof item === "string") {
+                const match = /^([a-zA-Z0-9_.\[\]]+)(?::\s*|\s+)(.+)$/.exec(item.trim());
+                if (match) {
+                    assignFieldError(match[1], humanizeValidationMessage(match[2]));
                 }
+            } else if (item && typeof item === "object") {
+                const field = String(item.field || item.name || "").trim();
+                const rawMsg = String(item.defaultMessage || item.message || "");
+                const msg = item.code
+                    ? translateFieldValidationError(item.code, item.params, rawMsg)
+                    : rawMsg
+                      ? humanizeValidationMessage(rawMsg)
+                      : "";
+                assignFieldError(field, msg);
             }
         }
     }

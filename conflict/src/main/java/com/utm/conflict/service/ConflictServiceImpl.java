@@ -7,6 +7,7 @@ import com.utm.commonlibrary.constants.MessageCode;
 import com.utm.commonlibrary.exception.BadRequestException;
 import com.utm.commonlibrary.exception.NotFoundException;
 import com.utm.commonlibrary.utils.LocaleUtils;
+import com.utm.commonlibrary.viewmodel.common.LocalizedMessageVm;
 import com.utm.conflict.config.ServiceUrlConfig;
 import com.utm.conflict.mapper.ConflictMapper;
 import com.utm.conflict.model.Conflict;
@@ -419,11 +420,15 @@ public class ConflictServiceImpl implements ConflictService {
         LateralBypassPlan bypass = computeOptimalLateralBypass(
                 conflict, baseLat, baseLon, currentAlt, headingDeg, speedMps, secondaryTel, isAirspaceOrGeofence);
 
-        String dirLabel = vi ? (bypass.rightTurn() ? "bên phải" : "bên trái")
-                : (bypass.rightTurn() ? "right" : "left");
+        String dirKey = bypass.rightTurn() ? "right" : "left";
+        String offsetStr = String.format(Locale.US, "%.0f", bypass.offsetMeters());
+        String headingStr = String.format(Locale.US, "%.0f", headingDeg);
 
         List<ResolutionAdviceOptionVm> options = new ArrayList<>();
         if (isAirspaceOrGeofence) {
+            String bypassText = String.format(Locale.US,
+                    "Lateral bypass %.0fm %s perpendicular to track (%.0f°) to clear restricted boundary.",
+                    bypass.offsetMeters(), dirKey, headingDeg);
             options.add(new ResolutionAdviceOptionVm(
                     "reroute",
                     1,
@@ -435,13 +440,14 @@ public class ConflictServiceImpl implements ConflictService {
                             "offsetMeters", bypass.offsetMeters()),
                     bypass.expectedGainM(),
                     bypass.delaySeconds(),
-                    vi
-                            ? String.format(Locale.US,
-                                    "Dịch chuyển vuông góc %.0fm sang %s theo hướng bay (%.0f°) để thoát vùng không phận hạn chế.",
-                                    bypass.offsetMeters(), dirLabel, headingDeg)
-                            : String.format(Locale.US,
-                                    "Lateral bypass %.0fm %s perpendicular to track (%.0f°) to clear restricted boundary.",
-                                    bypass.offsetMeters(), dirLabel, headingDeg)));
+                    bypassText,
+                    new LocalizedMessageVm(
+                            "CONFLICT_OPT_AIRSPACE_BYPASS",
+                            Map.of("offsetM", offsetStr, "direction", dirKey, "headingDeg", headingStr),
+                            bypassText)));
+            String holdText = String.format(Locale.US,
+                    "Hold position in hover for %ds while ATC issues updated corridor clearance.",
+                    holdDurationSec);
             options.add(new ResolutionAdviceOptionVm(
                     "hold",
                     2,
@@ -449,13 +455,12 @@ public class ConflictServiceImpl implements ConflictService {
                     Map.of("durationSeconds", holdDurationSec),
                     holdGainM,
                     holdDurationSec,
-                    vi
-                            ? String.format(Locale.US,
-                                    "Giữ bay lơ lửng tại chỗ %ds trong khi kiểm soát viên cấp tuyến tránh mới.",
-                                    holdDurationSec)
-                            : String.format(Locale.US,
-                                    "Hold position in hover for %ds while ATC issues updated corridor clearance.",
-                                    holdDurationSec)));
+                    holdText,
+                    new LocalizedMessageVm(
+                            "CONFLICT_OPT_AIRSPACE_HOLD",
+                            Map.of("durationSec", holdDurationSec),
+                            holdText)));
+            String rtlText = "Abort active segment and return directly to departure hub (RTL).";
             options.add(new ResolutionAdviceOptionVm(
                     "return_to_base",
                     3,
@@ -463,10 +468,15 @@ public class ConflictServiceImpl implements ConflictService {
                     Map.of("reason", "AIRSPACE_CONFLICT_RTL"),
                     500.0,
                     Math.max(90, holdDurationSec + 30),
-                    vi
-                            ? "Hủy chặng hiện tại và kích hoạt quay về trạm xuất phát (RTL) an toàn."
-                            : "Abort active segment and return directly to departure hub (RTL)."));
+                    rtlText,
+                    new LocalizedMessageVm("CONFLICT_OPT_AIRSPACE_RTL", rtlText)));
         } else {
+            String curAltStr = String.format(Locale.US, "%.0f", currentAlt);
+            String targetAltStr = String.format(Locale.US, "%.0f", recommendedAlt);
+            String deltaStr = String.format(Locale.US, "%.0f", Math.abs(altDelta));
+            String altText = String.format(Locale.US,
+                    "Adjust cruise altitude from %.0fm to %.0fm for %.0fm vertical separation (>30m buffer) with zero route detour.",
+                    currentAlt, recommendedAlt, Math.abs(altDelta));
             options.add(new ResolutionAdviceOptionVm(
                     "altitude_change",
                     1,
@@ -477,13 +487,15 @@ public class ConflictServiceImpl implements ConflictService {
                             "deltaM", altDelta),
                     Math.abs(altDelta),
                     vertDelaySec,
-                    vi
-                            ? String.format(Locale.US,
-                                    "Chuyển mực bay từ %.0fm sang %.0fm để tách phân cách đứng %.0fm (>30m an toàn) mà không trễ hành trình.",
-                                    currentAlt, recommendedAlt, Math.abs(altDelta))
-                            : String.format(Locale.US,
-                                    "Adjust cruise altitude from %.0fm to %.0fm for %.0fm vertical separation (>30m buffer) with zero route detour.",
-                                    currentAlt, recommendedAlt, Math.abs(altDelta))));
+                    altText,
+                    new LocalizedMessageVm(
+                            "CONFLICT_OPT_ALTITUDE_CHANGE",
+                            Map.of("currentAltM", curAltStr, "targetAltM", targetAltStr, "deltaM", deltaStr),
+                            altText)));
+            String holdGainStr = String.format(Locale.US, "%.0f", holdGainM);
+            String holdText = String.format(Locale.US,
+                    "Hold primary flight in hover for %ds until conflicting traffic clears CPA (~%.0fm separation).",
+                    holdDurationSec, holdGainM);
             options.add(new ResolutionAdviceOptionVm(
                     "hold",
                     2,
@@ -491,13 +503,16 @@ public class ConflictServiceImpl implements ConflictService {
                     Map.of("durationSeconds", holdDurationSec),
                     holdGainM,
                     holdDurationSec,
-                    vi
-                            ? String.format(Locale.US,
-                                    "Bay chờ tại chỗ %ds để tàu còn lại vượt qua điểm cắt an toàn (tách ~%.0fm).",
-                                    holdDurationSec, holdGainM)
-                            : String.format(Locale.US,
-                                    "Hold primary flight in hover for %ds until conflicting traffic clears CPA (~%.0fm separation).",
-                                    holdDurationSec, holdGainM)));
+                    holdText,
+                    new LocalizedMessageVm(
+                            "CONFLICT_OPT_TRAFFIC_HOLD",
+                            Map.of("durationSec", holdDurationSec, "gainM", holdGainStr),
+                            holdText)));
+            String bypassGainStr = String.format(Locale.US, "%.0f", bypass.expectedGainM());
+            String bypassText = String.format(Locale.US,
+                    "Apply %.0fm %s perpendicular offset along track %.0f° for ~%.0fm horizontal clearance%s.",
+                    bypass.offsetMeters(), dirKey, headingDeg, bypass.expectedGainM(),
+                    bypass.airspaceSafe() ? "" : " (verify airspace zone)");
             options.add(new ResolutionAdviceOptionVm(
                     "reroute",
                     3,
@@ -509,21 +524,22 @@ public class ConflictServiceImpl implements ConflictService {
                             "offsetMeters", bypass.offsetMeters()),
                     bypass.expectedGainM(),
                     bypass.delaySeconds(),
-                    vi
-                            ? String.format(Locale.US,
-                                    "Bay vòng lệch %.0fm sang %s hướng %.0f° để mở rộng giãn cách ngang đạt ~%.0fm%s.",
-                                    bypass.offsetMeters(), dirLabel, headingDeg, bypass.expectedGainM(),
-                                    bypass.airspaceSafe() ? "" : " (lưu ý ranh giới vùng cấm)")
-                            : String.format(Locale.US,
-                                    "Apply %.0fm %s perpendicular offset along track %.0f° for ~%.0fm horizontal clearance%s.",
-                                    bypass.offsetMeters(), dirLabel, headingDeg, bypass.expectedGainM(),
-                                    bypass.airspaceSafe() ? "" : " (verify airspace zone)")));
+                    bypassText,
+                    new LocalizedMessageVm(
+                            bypass.airspaceSafe() ? "CONFLICT_OPT_TRAFFIC_BYPASS" : "CONFLICT_OPT_TRAFFIC_BYPASS_CAUTION",
+                            Map.of(
+                                    "offsetM", offsetStr,
+                                    "direction", dirKey,
+                                    "headingDeg", headingStr,
+                                    "gainM", bypassGainStr),
+                            bypassText)));
         }
 
-        String defaultSummary = buildGeometrySummary(conflict, currentAlt, headingDeg, speedMps, tcpa, vi);
-        LlmAdviceEnrichment aiEnrichment = refineConflictAdviceWithLlm(conflict, options, defaultSummary, vi);
+        LocalizedMessageVm defaultSummaryMsg = buildGeometrySummary(conflict, currentAlt, headingDeg, speedMps, tcpa);
+        LlmAdviceEnrichment aiEnrichment = refineConflictAdviceWithLlm(conflict, options, defaultSummaryMsg, vi);
         List<ResolutionAdviceOptionVm> finalOptions = aiEnrichment != null ? aiEnrichment.options() : options;
-        String finalSummary = aiEnrichment != null ? aiEnrichment.summary() : defaultSummary;
+        String finalSummary = aiEnrichment != null ? aiEnrichment.summary() : defaultSummaryMsg.defaultMessage();
+        LocalizedMessageVm finalSummaryMessage = aiEnrichment != null ? aiEnrichment.summaryMessage() : defaultSummaryMsg;
         String source = aiEnrichment != null ? "ai" : "deterministic";
 
         return new ConflictResolutionAdviceVm(
@@ -535,7 +551,8 @@ public class ConflictServiceImpl implements ConflictService {
                 finalOptions,
                 ZonedDateTime.now(),
                 source,
-                finalSummary);
+                finalSummary,
+                finalSummaryMessage);
     }
 
     private FlightBriefVm fetchFlightBrief(String flightId) {
@@ -660,7 +677,7 @@ public class ConflictServiceImpl implements ConflictService {
     private LlmAdviceEnrichment refineConflictAdviceWithLlm(
             Conflict conflict,
             List<ResolutionAdviceOptionVm> verifiedOptions,
-            String fallbackSummary,
+            LocalizedMessageVm fallbackSummary,
             boolean vi) {
         if (llmReasoningClient == null || !llmReasoningClient.isEnabled()) {
             return null;
@@ -676,7 +693,7 @@ public class ConflictServiceImpl implements ConflictService {
                 "Conflict %s, severity=%s, summary=%s.%nVerified options:%n",
                 conflict.getConflictType() != null ? conflict.getConflictType().getValue() : "conflict",
                 conflict.getSeverity() != null ? conflict.getSeverity().getValue() : "high",
-                fallbackSummary));
+                fallbackSummary.defaultMessage()));
         for (ResolutionAdviceOptionVm opt : verifiedOptions) {
             prompt.append(String.format(Locale.US, "rank=%d strategy=%s gain=%.0fm delay=%ds rationale=%s%n",
                     opt.rank(), opt.strategy(), opt.expectedSeparationGainM(), opt.estimatedDelaySeconds(), opt.rationale()));
@@ -697,37 +714,51 @@ public class ConflictServiceImpl implements ConflictService {
             }
         }
         List<ResolutionAdviceOptionVm> refined = verifiedOptions.stream()
-                .map(opt -> new ResolutionAdviceOptionVm(
-                        opt.strategy(),
-                        opt.rank(),
-                        opt.commandType(),
-                        opt.recommendedActions(),
-                        opt.expectedSeparationGainM(),
-                        opt.estimatedDelaySeconds(),
-                        rationaleByRank.getOrDefault(opt.rank(), opt.rationale())))
+                .map(opt -> {
+                    String llmRationale = rationaleByRank.get(opt.rank());
+                    if (llmRationale != null) {
+                        return new ResolutionAdviceOptionVm(
+                                opt.strategy(),
+                                opt.rank(),
+                                opt.commandType(),
+                                opt.recommendedActions(),
+                                opt.expectedSeparationGainM(),
+                                opt.estimatedDelaySeconds(),
+                                llmRationale,
+                                null);
+                    }
+                    return opt;
+                })
                 .toList();
-        String summary = (overlay.summary() != null && !overlay.summary().isBlank())
-                ? overlay.summary().trim()
-                : fallbackSummary;
-        return new LlmAdviceEnrichment(summary, refined);
+        boolean hasLlmSummary = overlay.summary() != null && !overlay.summary().isBlank();
+        String summary = hasLlmSummary ? overlay.summary().trim() : fallbackSummary.defaultMessage();
+        LocalizedMessageVm summaryMessage = hasLlmSummary ? null : fallbackSummary;
+        return new LlmAdviceEnrichment(summary, summaryMessage, refined);
     }
 
-    private String buildGeometrySummary(
+    private LocalizedMessageVm buildGeometrySummary(
             Conflict conflict,
             double currentAlt,
             double headingDeg,
             double speedMps,
-            int tcpa,
-            boolean vi) {
+            int tcpa) {
         double sepM = conflict.getSeparationDistance() != null ? conflict.getSeparationDistance() : 100.0;
-        if (vi) {
-            return String.format(Locale.US,
-                    "Giãn cách %.0fm ở cao độ %.0fm · Hướng %.0f° · Vận tốc %.0fm/s · CPA ~%ds.",
-                    sepM, currentAlt, headingDeg, speedMps, tcpa);
-        }
-        return String.format(Locale.US,
+        String sepStr = String.format(Locale.US, "%.0f", sepM);
+        String altStr = String.format(Locale.US, "%.0f", currentAlt);
+        String headingStr = String.format(Locale.US, "%.0f", headingDeg);
+        String speedStr = String.format(Locale.US, "%.0f", speedMps);
+        String text = String.format(Locale.US,
                 "Separation %.0fm at %.0fm alt · Track %.0f° · Speed %.0fm/s · CPA ~%ds.",
                 sepM, currentAlt, headingDeg, speedMps, tcpa);
+        return new LocalizedMessageVm(
+                "CONFLICT_GEOMETRY_SUMMARY",
+                Map.of(
+                        "sepM", sepStr,
+                        "currentAltM", altStr,
+                        "headingDeg", headingStr,
+                        "speedMps", speedStr,
+                        "tcpaSec", tcpa),
+                text);
     }
 
     private double extractRouteHeadingDeg(FlightBriefVm flight, double fallbackHeadingDeg) {
@@ -811,7 +842,10 @@ public class ConflictServiceImpl implements ConflictService {
     private record LlmConflictOverlay(String summary, List<LlmConflictOptionText> options) {
     }
 
-    private record LlmAdviceEnrichment(String summary, List<ResolutionAdviceOptionVm> options) {
+    private record LlmAdviceEnrichment(
+            String summary,
+            LocalizedMessageVm summaryMessage,
+            List<ResolutionAdviceOptionVm> options) {
     }
 
     private record DispatchedCommandContext(String droneId, String arrivalHubId) {

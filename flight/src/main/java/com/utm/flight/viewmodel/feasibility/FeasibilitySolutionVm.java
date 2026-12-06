@@ -1,5 +1,6 @@
 package com.utm.flight.viewmodel.feasibility;
 
+import com.utm.commonlibrary.viewmodel.common.LocalizedMessageVm;
 import com.utm.flight.model.enumeration.SolutionKind;
 import io.swagger.v3.oas.annotations.media.Schema;
 
@@ -12,10 +13,29 @@ public record FeasibilitySolutionVm(
         String label,
 
         @Schema(description = "Detailed actionable recommendation", example = "Reduce payload from 3.5 kg to 2.5 kg to meet the 15% energy margin requirement")
-        String detail
+        String detail,
+
+        @Schema(description = "Structured localization descriptor for solution title")
+        LocalizedMessageVm labelMessage,
+
+        @Schema(description = "Structured localization descriptor for solution detail")
+        LocalizedMessageVm detailMessage
 ) {
+    public FeasibilitySolutionVm(String kind, String label, String detail) {
+        this(kind, label, detail, null, null);
+    }
+
     public FeasibilitySolutionVm(SolutionKind kind, String label, String detail) {
-        this(kind != null ? kind.getValue() : null, label, detail);
+        this(kind != null ? kind.getValue() : null, label, detail, null, null);
+    }
+
+    public FeasibilitySolutionVm(
+            SolutionKind kind,
+            String label,
+            String detail,
+            LocalizedMessageVm labelMessage,
+            LocalizedMessageVm detailMessage
+    ) {
+        this(kind != null ? kind.getValue() : null, label, detail, labelMessage, detailMessage);
     }
 }
-

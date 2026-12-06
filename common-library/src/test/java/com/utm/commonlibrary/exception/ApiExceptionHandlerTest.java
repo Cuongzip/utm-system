@@ -2,20 +2,35 @@ package com.utm.commonlibrary.exception;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.utm.commonlibrary.constants.MessageCode;
+import com.utm.commonlibrary.viewmodel.common.LocalizedMessageVm;
 import com.utm.commonlibrary.viewmodel.error.ErrorVm;
+import com.utm.commonlibrary.viewmodel.error.FieldErrorVm;
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.ConstraintViolationException;
+import jakarta.validation.Path;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Size;
+import jakarta.validation.metadata.ConstraintDescriptor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
+import org.springframework.core.MethodParameter;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.validation.BeanPropertyBindingResult;
+import org.springframework.validation.FieldError;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.context.request.WebRequest;
 
+import java.lang.annotation.Annotation;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -192,12 +207,12 @@ class ApiExceptionHandlerTest {
         }
 
         @Test
-        @DisplayName("Legacy ErrorVm 4-arg constructor preserves backward compatibility")
+        @DisplayName("Legacy ErrorVm 4-arg constructor preserves backward compatibility with FieldErrorVm")
         void legacyErrorVm_4ArgConstructor_worksAsExpected() {
-            List<String> fieldErrors = List.of("name is required");
+            List<FieldErrorVm> fieldErrors = List.of(new FieldErrorVm("name", "name is required"));
             ErrorVm vm = new ErrorVm("400 BAD_REQUEST", "Bad Request", "Validation failed", fieldErrors);
 
-            assertThat(vm.fieldErrors()).containsExactly("name is required");
+            assertThat(vm.fieldErrors()).containsExactly(new FieldErrorVm("name", "name is required"));
             assertThat(vm.params()).isEmpty();
         }
     }
@@ -280,6 +295,112 @@ class ApiExceptionHandlerTest {
             assertThat(json).contains("\"params\":{\"id\":\"HUB-1\"}");
             assertThat(json).contains("\"fieldErrors\":[]");
             assertThat(json).doesNotContain("\"identifier\"");
+        }
+
+        @Test
+        @DisplayName("LocalizedMessageVm defaults null params cleanly and serializes JSON fields")
+        void localizedMessageVm_nullSafeAndSerializable() throws Exception {
+            LocalizedMessageVm emptyParams = new LocalizedMessageVm("WEATHER_OK", null, "Weather conditions are nominal");
+            assertThat(emptyParams.params()).isNotNull().isEmpty();
+
+            LocalizedMessageVm withParams = new LocalizedMessageVm(
+                    "WEATHER_WIND_EXCEEDED",
+                    Map.of("windMs", 14.5, "limitMs", 12.0),
+                    "Sustained wind 14.5 m/s exceeds 12.0 m/s limit");
+            String json = objectMapper.writeValueAsString(withParams);
+
+            assertThat(json).contains("\"code\":\"WEATHER_WIND_EXCEEDED\"");
+            assertThat(json).contains("\"windMs\":14.5");
+            assertThat(json).contains("\"defaultMessage\":\"Sustained wind 14.5 m/s exceeds 12.0 m/s limit\"");
+        }
+    }
+
+    @Nested
+    @DisplayName("5. Structured Field Validation Error Tests")
+    class StructuredValidationTests {
+
+        @SuppressWarnings("unused")
+        void dummyEndpoint(String payload) {
+        }
+
+        @Test
+        @DisplayName("MethodArgumentNotValidException extracts code, params, and defaultMessage into FieldErrorVm")
+        void handleMethodArgumentNotValid_extractsStructuredFieldErrors() throws Exception {
+            BeanPropertyBindingResult bindingResult = new BeanPropertyBindingResult(new Object(), "airspaceZonePostVm");
+
+            FieldError sizeError = new FieldError(
+                    "airspaceZonePostVm", "name", "", false,
+                    new String[]{"Size"}, null, "Name must be between 1 and 255 characters");
+            ConstraintViolation<?> sizeViolation = mockViolation("name", Size.class, Map.of(
+                    "min", 1,
+                    "max", 255,
+                    "message", "Name must be between 1 and 255 characters",
+                    "groups", new Class<?>[0],
+                    "payload", new Class<?>[0]));
+            sizeError.wrap(sizeViolation);
+
+            FieldError decimalMinError = new FieldError(
+                    "airspaceZonePostVm", "lat", -95.0, false,
+                    new String[]{"DecimalMin"}, null, "Latitude must be between -90 and 90");
+            ConstraintViolation<?> latViolation = mockViolation("lat", DecimalMin.class, Map.of(
+                    "value", "-90.0",
+                    "inclusive", true,
+                    "message", "Latitude must be between -90 and 90"));
+            decimalMinError.wrap(latViolation);
+
+            bindingResult.addError(sizeError);
+            bindingResult.addError(decimalMinError);
+
+            MethodParameter param = new MethodParameter(
+                    StructuredValidationTests.class.getDeclaredMethod("dummyEndpoint", String.class), 0);
+            MethodArgumentNotValidException ex = new MethodArgumentNotValidException(param, bindingResult);
+
+            ResponseEntity<ErrorVm> response = handler.handleMethodArgumentNotValid(ex, webRequest);
+
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+            ErrorVm body = response.getBody();
+            assertThat(body).isNotNull();
+            assertThat(body.errorCode()).isEqualTo("VALIDATION_FAILED");
+            assertThat(body.fieldErrors()).containsExactly(
+                    new FieldErrorVm("name", "SIZE", Map.of("min", 1, "max", 255), "Name must be between 1 and 255 characters"),
+                    new FieldErrorVm("lat", "DECIMAL_MIN", Map.of("value", "-90.0"), "Latitude must be between -90 and 90"));
+        }
+
+        @Test
+        @DisplayName("ConstraintViolationException builds FieldErrorVm list with UPPER_SNAKE_CASE constraint codes")
+        void handleConstraintViolation_extractsStructuredFieldErrors() {
+            ConstraintViolation<?> violation = mockViolation("altitudeFloor", DecimalMin.class, Map.of(
+                    "value", "0.0",
+                    "inclusive", true,
+                    "message", "Altitude must be >= 0"));
+            Mockito.when(violation.getMessage()).thenReturn("Altitude must be >= 0");
+
+            ConstraintViolationException ex = new ConstraintViolationException(Set.of(violation));
+            ResponseEntity<ErrorVm> response = handler.handleConstraintViolation(ex);
+
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+            ErrorVm body = response.getBody();
+            assertThat(body).isNotNull();
+            assertThat(body.errorCode()).isEqualTo("VALIDATION_FAILED");
+            assertThat(body.fieldErrors()).containsExactly(
+                    new FieldErrorVm("altitudeFloor", "DECIMAL_MIN", Map.of("value", "0.0"), "Altitude must be >= 0"));
+        }
+
+        @SuppressWarnings({"unchecked", "rawtypes"})
+        private ConstraintViolation<?> mockViolation(
+                String property, Class<? extends Annotation> annotationType, Map<String, Object> attributes) {
+            ConstraintViolation<?> violation = Mockito.mock(ConstraintViolation.class);
+            Path path = Mockito.mock(Path.class);
+            Mockito.when(path.toString()).thenReturn(property);
+            Mockito.when(violation.getPropertyPath()).thenReturn(path);
+
+            ConstraintDescriptor descriptor = Mockito.mock(ConstraintDescriptor.class);
+            Annotation annotation = Mockito.mock(annotationType);
+            Mockito.doReturn(annotationType).when(annotation).annotationType();
+            Mockito.when(descriptor.getAnnotation()).thenReturn(annotation);
+            Mockito.when(descriptor.getAttributes()).thenReturn(attributes);
+            Mockito.when(violation.getConstraintDescriptor()).thenReturn(descriptor);
+            return violation;
         }
     }
 }

@@ -10,7 +10,7 @@ public record ErrorVm(
         String title,
         String detail,
         Map<String, Object> params,
-        List<String> fieldErrors) {
+        List<FieldErrorVm> fieldErrors) {
     public ErrorVm {
         params = (params != null) ? Collections.unmodifiableMap(params) : Collections.emptyMap();
         fieldErrors = (fieldErrors != null) ? Collections.unmodifiableList(fieldErrors) : Collections.emptyList();
@@ -20,7 +20,7 @@ public record ErrorVm(
         this(statusCode, null, title, detail, Collections.emptyMap(), Collections.emptyList());
     }
 
-    public ErrorVm(String statusCode, String title, String detail, List<String> fieldErrors) {
+    public ErrorVm(String statusCode, String title, String detail, List<FieldErrorVm> fieldErrors) {
         this(statusCode, null, title, detail, Collections.emptyMap(), fieldErrors);
     }
 

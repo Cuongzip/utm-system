@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useCallback, useMemo, useDeferredValue } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import {
     ChamferButton,
     PageHeader,
@@ -14,6 +14,7 @@ import { toast } from "sonner";
 import { DronesTable, AddDroneModal } from "@/components/drones";
 import { droneService } from "@/services/droneService";
 import { useCrudList, usePermissions, QUERY_KEYS } from "@/hooks";
+import type { AppLocale } from "@/i18n";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { createStatusOptions, compareCreatedDesc } from "@/utils";
 import {
@@ -25,12 +26,16 @@ import {
 
 export default function DronesPage() {
     const t = useTranslations("drones");
+    const locale = useLocale() as AppLocale;
     const queryClient = useQueryClient();
     const { canCreateDrone, canEditDrone, canDeleteDrone } = usePermissions();
     const fetchDrones = useCallback(() => droneService.getDrones(), []);
     const deleteDrone = useCallback((id: string) => droneService.deleteDrone(id), []);
 
-    const statusOptions: SelectOption[] = createStatusOptions(DRONE_STATUSES);
+    const statusOptions: SelectOption[] = useMemo(
+        () => createStatusOptions(DRONE_STATUSES, undefined, undefined, locale),
+        [locale]
+    );
 
     const {
         items: drones,

@@ -117,6 +117,10 @@ export const getGoNoGoParams = zod.object({
     hubId: zod.string(),
 });
 
+export const getGoNoGoResponseReasonMessagesItemCodeMin = 3;
+export const getGoNoGoResponseReasonMessagesItemCodeMax = 50;
+export const getGoNoGoResponseReasonMessagesItemCodeRegExp = new RegExp("^[A-Za-z0-9_-]+$");
+
 export const getGoNoGoResponse = zod.object({
     hubId: zod.string().optional(),
     hubName: zod.string().optional(),
@@ -176,6 +180,20 @@ export const getGoNoGoResponse = zod.object({
         })
         .optional(),
     evaluatedAt: zod.iso.datetime({}).optional(),
+    reasonMessages: zod
+        .array(
+            zod.object({
+                code: zod
+                    .string()
+                    .min(getGoNoGoResponseReasonMessagesItemCodeMin)
+                    .max(getGoNoGoResponseReasonMessagesItemCodeMax)
+                    .regex(getGoNoGoResponseReasonMessagesItemCodeRegExp)
+                    .optional(),
+                params: zod.record(zod.string(), zod.any()).optional(),
+                defaultMessage: zod.string().optional(),
+            })
+        )
+        .optional(),
 });
 
 /**
@@ -248,6 +266,13 @@ export const getAlertsParams = zod.object({
     hubId: zod.string(),
 });
 
+export const getAlertsResponseTitleMessageCodeMin = 3;
+export const getAlertsResponseTitleMessageCodeMax = 50;
+export const getAlertsResponseTitleMessageCodeRegExp = new RegExp("^[A-Za-z0-9_-]+$");
+export const getAlertsResponseDetailMessageCodeMin = 3;
+export const getAlertsResponseDetailMessageCodeMax = 50;
+export const getAlertsResponseDetailMessageCodeRegExp = new RegExp("^[A-Za-z0-9_-]+$");
+
 export const getAlertsResponseItem = zod.object({
     type: zod.string().optional(),
     severity: zod.string().optional(),
@@ -257,6 +282,30 @@ export const getAlertsResponseItem = zod.object({
     thresholdValue: zod.number().optional(),
     unit: zod.string().optional(),
     issuedAt: zod.iso.datetime({}).optional(),
+    titleMessage: zod
+        .object({
+            code: zod
+                .string()
+                .min(getAlertsResponseTitleMessageCodeMin)
+                .max(getAlertsResponseTitleMessageCodeMax)
+                .regex(getAlertsResponseTitleMessageCodeRegExp)
+                .optional(),
+            params: zod.record(zod.string(), zod.any()).optional(),
+            defaultMessage: zod.string().optional(),
+        })
+        .optional(),
+    detailMessage: zod
+        .object({
+            code: zod
+                .string()
+                .min(getAlertsResponseDetailMessageCodeMin)
+                .max(getAlertsResponseDetailMessageCodeMax)
+                .regex(getAlertsResponseDetailMessageCodeRegExp)
+                .optional(),
+            params: zod.record(zod.string(), zod.any()).optional(),
+            defaultMessage: zod.string().optional(),
+        })
+        .optional(),
 });
 export const getAlertsResponse = zod.array(getAlertsResponseItem);
 

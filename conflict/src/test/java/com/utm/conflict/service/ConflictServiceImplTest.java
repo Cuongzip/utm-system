@@ -28,12 +28,14 @@ import org.mockito.ArgumentMatchers;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 
 import java.time.ZonedDateTime;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
@@ -580,16 +582,29 @@ class ConflictServiceImplTest {
             testConflict.setAltitude(60.0);
             when(conflictRepository.findById(CONFLICT_ID)).thenReturn(Optional.of(testConflict));
 
-            var advice = conflictService.getResolutionAdvice(CONFLICT_ID);
+            LocaleContextHolder.setLocale(Locale.forLanguageTag("vi"));
+            try {
+                var advice = conflictService.getResolutionAdvice(CONFLICT_ID);
 
-            assertThat(advice).isNotNull();
-            assertThat(advice.conflictId()).isEqualTo(CONFLICT_ID);
-            assertThat(advice.options()).hasSize(3);
-            assertThat(advice.options().get(0).rank()).isEqualTo(1);
-            assertThat(advice.options().get(0).strategy()).isEqualTo("altitude_change");
-            assertThat(advice.options().get(0).commandType()).isEqualTo("SET_ALTITUDE");
-            assertThat(advice.options().get(1).strategy()).isEqualTo("hold");
-            assertThat(advice.options().get(2).strategy()).isEqualTo("reroute");
+                assertThat(advice).isNotNull();
+                assertThat(advice.conflictId()).isEqualTo(CONFLICT_ID);
+                assertThat(advice.summaryMessage()).isNotNull();
+                assertThat(advice.summaryMessage().code()).isEqualTo("CONFLICT_GEOMETRY_SUMMARY");
+                assertThat(advice.summary()).contains("Separation");
+                assertThat(advice.options()).hasSize(3);
+                assertThat(advice.options().get(0).rank()).isEqualTo(1);
+                assertThat(advice.options().get(0).strategy()).isEqualTo("altitude_change");
+                assertThat(advice.options().get(0).commandType()).isEqualTo("SET_ALTITUDE");
+                assertThat(advice.options().get(0).rationaleMessage().code()).isEqualTo("CONFLICT_OPT_ALTITUDE_CHANGE");
+                assertThat(advice.options().get(0).rationale()).contains("Adjust cruise altitude");
+                assertThat(advice.options().get(1).strategy()).isEqualTo("hold");
+                assertThat(advice.options().get(1).rationaleMessage().code()).isEqualTo("CONFLICT_OPT_TRAFFIC_HOLD");
+                assertThat(advice.options().get(2).strategy()).isEqualTo("reroute");
+                assertThat(advice.options().get(2).rationaleMessage().code())
+                        .isIn("CONFLICT_OPT_TRAFFIC_BYPASS", "CONFLICT_OPT_TRAFFIC_BYPASS_CAUTION");
+            } finally {
+                LocaleContextHolder.resetLocaleContext();
+            }
         }
 
         @Test
@@ -598,11 +613,18 @@ class ConflictServiceImplTest {
             testConflict.setConflictType(ConflictType.AIRSPACE_BREACH);
             when(conflictRepository.findById(CONFLICT_ID)).thenReturn(Optional.of(testConflict));
 
-            var advice = conflictService.getResolutionAdvice(CONFLICT_ID);
+            LocaleContextHolder.setLocale(Locale.forLanguageTag("vi"));
+            try {
+                var advice = conflictService.getResolutionAdvice(CONFLICT_ID);
 
-            assertThat(advice.options()).hasSize(3);
-            assertThat(advice.options().getFirst().strategy()).isEqualTo("reroute");
-            assertThat(advice.options().getFirst().commandType()).isEqualTo("GOTO");
+                assertThat(advice.options()).hasSize(3);
+                assertThat(advice.options().getFirst().strategy()).isEqualTo("reroute");
+                assertThat(advice.options().getFirst().commandType()).isEqualTo("GOTO");
+                assertThat(advice.options().getFirst().rationaleMessage().code())
+                        .isEqualTo("CONFLICT_OPT_AIRSPACE_BYPASS");
+            } finally {
+                LocaleContextHolder.resetLocaleContext();
+            }
         }
 
         @Test

@@ -1,4 +1,5 @@
 import type zod from "zod";
+import type { LocalizedMessageLike } from "@/utils";
 import { startRunBody, getRunResponse } from "@/generated/intelligence";
 import type {
     predictResponse,
@@ -31,10 +32,20 @@ export interface ForesightAutoConfig {
     hardTcpaFloorSec: number;
 }
 export type ForesightAdvisePayload = zod.infer<typeof adviseBody>;
-export type ForesightAdvice = NonNullable<zod.infer<typeof adviseResponse>>;
-export type ForesightResolutionOption = NonNullable<
-    NonNullable<ForesightAdvice["options"]>[number]
+type GeneratedForesightAdvice = NonNullable<zod.infer<typeof adviseResponse>>;
+type GeneratedForesightOption = NonNullable<
+    NonNullable<GeneratedForesightAdvice["options"]>[number]
 >;
+export type ForesightResolutionOption = GeneratedForesightOption & {
+    labelMessage?: LocalizedMessageLike;
+    rationaleMessage?: LocalizedMessageLike;
+    sideEffectsMessage?: LocalizedMessageLike;
+};
+export type ForesightAdvice = Omit<GeneratedForesightAdvice, "options"> & {
+    summaryMessage?: LocalizedMessageLike;
+    causeMessage?: LocalizedMessageLike;
+    options?: ForesightResolutionOption[];
+};
 export type SimulateResolutionPayload = zod.infer<typeof simulateResolutionBody>;
 
 export interface ForesightResolutionManeuver {
@@ -69,7 +80,14 @@ export type CopilotProposedAction = NonNullable<
 >;
 
 export type FlightBriefing = NonNullable<zod.infer<typeof getFlightBriefingResponse>>;
-export type FlightAssessment = NonNullable<zod.infer<typeof assessFlightResponse>>;
+type GeneratedFlightAssessment = NonNullable<zod.infer<typeof assessFlightResponse>>;
+export type FlightAssessment = Omit<GeneratedFlightAssessment, "ai"> & {
+    ai?: NonNullable<GeneratedFlightAssessment["ai"]> & {
+        blockingReasonMessages?: LocalizedMessageLike[];
+        conditionMessages?: LocalizedMessageLike[];
+        humanSummaryMessage?: LocalizedMessageLike;
+    };
+};
 
 export const BENCHMARK_MODES = startRunBody.shape.modes.element.options;
 export type BenchmarkMode = (typeof BENCHMARK_MODES)[number];

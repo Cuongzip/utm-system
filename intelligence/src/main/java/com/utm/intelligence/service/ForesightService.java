@@ -2,6 +2,7 @@ package com.utm.intelligence.service;
 
 import com.utm.commonlibrary.ai.LlmReasoningClient;
 import com.utm.commonlibrary.utils.LocaleUtils;
+import com.utm.commonlibrary.viewmodel.common.LocalizedMessageVm;
 import com.utm.intelligence.service.client.IntelligenceInteropClientService;
 import com.utm.intelligence.service.foresight.DynamicUncertaintyModel;
 import com.utm.intelligence.service.foresight.LocalAStarPathfinder;
@@ -1352,13 +1353,16 @@ public class ForesightService {
         boolean vi = LocaleUtils.isVietnamese();
         if (conflict == null || conflict.location() == null
                 || conflict.primary() == null || conflict.secondary() == null) {
+            String summary = "No valid predicted conflict was provided.";
+            String cause = "The request did not include a conflict to assess.";
             return new DirectorAdviceVm(
-                    vi ? "Không có dữ liệu xung đột dự báo hợp lệ." : "No valid predicted conflict was provided.",
-                    vi ? "Yêu cầu không bao gồm thông tin xung đột cần đánh giá."
-                            : "The request did not include a conflict to assess.",
+                    summary,
+                    cause,
                     List.of(),
                     0,
-                    "deterministic");
+                    "deterministic",
+                    new LocalizedMessageVm("FORESIGHT_NO_CONFLICT_SUMMARY", summary),
+                    new LocalizedMessageVm("FORESIGHT_NO_CONFLICT_CAUSE", cause));
         }
 
         Set<String> locked = lockedObjectIds != null ? lockedObjectIds : Set.of();
@@ -1416,13 +1420,13 @@ public class ForesightService {
 
         VerifiedCandidate holdCandidate = buildVerifiedHoldCandidate(
                 conflict, liveStates, hasLiveStates, yieldTargetState,
-                primaryId, secondaryId, yieldTargetId, horizThresholdM, vertThresholdM, yieldProfile, vi);
+                primaryId, secondaryId, yieldTargetId, horizThresholdM, vertThresholdM, yieldProfile);
         VerifiedCandidate altCandidate = buildVerifiedAltitudeCandidate(
                 conflict, liveStates, hasLiveStates, altTargetState, altPartnerState,
-                primaryId, secondaryId, altTargetId, horizThresholdM, vertThresholdM, altProfile, vi);
+                primaryId, secondaryId, altTargetId, horizThresholdM, vertThresholdM, altProfile);
         VerifiedCandidate latCandidate = buildVerifiedLateralCandidate(
                 conflict, liveStates, hasLiveStates, yieldTargetState,
-                primaryId, secondaryId, yieldTargetId, horizThresholdM, vertThresholdM, yieldProfile, vi);
+                primaryId, secondaryId, yieldTargetId, horizThresholdM, vertThresholdM, yieldProfile);
         String speedPartnerTargetId = null;
         if (yieldTargetId != null) {
             String otherPairId = yieldTargetId.equals(primaryId) ? secondaryId : primaryId;
@@ -1434,7 +1438,7 @@ public class ForesightService {
         VerifiedCandidate speedCandidate = buildVerifiedSpeedCandidate(
                 conflict, liveStates, hasLiveStates, yieldTargetState,
                 primaryId, secondaryId, yieldTargetId, speedPartnerTargetId,
-                horizThresholdM, vertThresholdM, yieldProfile, vi);
+                horizThresholdM, vertThresholdM, yieldProfile);
 
         List<VerifiedCandidate> candidates = List.of(holdCandidate, altCandidate, latCandidate, speedCandidate);
         List<DirectorOptionVm> verifiedOptions = candidates.stream()
@@ -1442,10 +1446,13 @@ public class ForesightService {
                 .toList();
 
         int defaultRecIdx = selectLowestCostCandidateIndex(candidates);
+        LocalizedMessageVm defaultSummaryMsg = buildDeterministicSummary(conflict, windMs, horizThresholdM);
+        LocalizedMessageVm defaultCauseMsg = describeConvergenceCause(altTargetState, altPartnerState);
 
         if (allowLlm && llmReasoningClient != null && llmReasoningClient.isEnabled()) {
             DirectorAdviceVm aiAdvice = refineAdviceWithLlm(
-                    conflict, candidates, verifiedOptions, defaultRecIdx, windMs, horizThresholdM, vi);
+                    conflict, candidates, verifiedOptions, defaultRecIdx, windMs, horizThresholdM,
+                    defaultSummaryMsg, defaultCauseMsg, vi);
             if (aiAdvice != null) {
                 if (conflict.id() != null && !conflict.id().isBlank()
                         && aiAdvice.recommendedIndex() >= 0
@@ -1466,15 +1473,14 @@ public class ForesightService {
                 ? defaultRecIdx
                 : resolveAutoRecommendedIndex(conflict.id(), candidates, defaultRecIdx);
 
-        String windNote = buildWindSummarySuffix(windMs, horizThresholdM, vi);
-        String summary = vi
-                ? String.format(Locale.US, "Mất phân cách dự báo (%dm) sau %ds tại cao độ %dm%s.",
-                        conflict.minSeparationM(), conflict.timeToConflictSec(), conflict.altitudeM(), windNote)
-                : String.format(Locale.US, "Predicted separation loss (%dm) in %ds at %dm altitude%s.",
-                        conflict.minSeparationM(), conflict.timeToConflictSec(), conflict.altitudeM(), windNote);
-        String cause = describeConvergenceCause(altTargetState, altPartnerState, vi);
-
-        return new DirectorAdviceVm(summary, cause, verifiedOptions, resolvedRecIdx, "deterministic");
+        return new DirectorAdviceVm(
+                defaultSummaryMsg.defaultMessage(),
+                defaultCauseMsg.defaultMessage(),
+                verifiedOptions,
+                resolvedRecIdx,
+                "deterministic",
+                defaultSummaryMsg,
+                defaultCauseMsg);
     }
 
     private int selectLowestCostCandidateIndex(List<VerifiedCandidate> candidates) {
@@ -1507,13 +1513,36 @@ public class ForesightService {
         return bestIdx;
     }
 
-    private String buildWindSummarySuffix(double windMs, double horizThresholdM, boolean vi) {
-        if (!uncertaintyModel.isEnabled() || windMs < 1.0) {
-            return "";
+    private LocalizedMessageVm buildDeterministicSummary(
+            PredictedConflictVm conflict,
+            double windMs,
+            double horizThresholdM) {
+        if (uncertaintyModel.isEnabled() && windMs >= 1.0) {
+            String windMsStr = String.format(Locale.US, "%.0f", windMs);
+            String threshStr = String.format(Locale.US, "%.0f", horizThresholdM);
+            String text = String.format(Locale.US,
+                    "Predicted separation loss (%dm) in %ds at %dm altitude (%sm/s wind uncertainty tube: %sm).",
+                    conflict.minSeparationM(), conflict.timeToConflictSec(), conflict.altitudeM(), windMsStr, threshStr);
+            return new LocalizedMessageVm(
+                    "FORESIGHT_ADVICE_SUMMARY_WIND",
+                    Map.of(
+                            "minSepM", conflict.minSeparationM(),
+                            "tcpaSec", conflict.timeToConflictSec(),
+                            "altM", conflict.altitudeM(),
+                            "windMs", windMsStr,
+                            "thresholdM", threshStr),
+                    text);
         }
-        return vi
-                ? String.format(Locale.US, " (ống bất định gió %.0fm/s: ngưỡng %.0fm)", windMs, horizThresholdM)
-                : String.format(Locale.US, " (%.0fm/s wind uncertainty tube: %.0fm)", windMs, horizThresholdM);
+        String text = String.format(Locale.US,
+                "Predicted separation loss (%dm) in %ds at %dm altitude.",
+                conflict.minSeparationM(), conflict.timeToConflictSec(), conflict.altitudeM());
+        return new LocalizedMessageVm(
+                "FORESIGHT_ADVICE_SUMMARY",
+                Map.of(
+                        "minSepM", conflict.minSeparationM(),
+                        "tcpaSec", conflict.timeToConflictSec(),
+                        "altM", conflict.altitudeM()),
+                text);
     }
 
     private int resolveAutoRecommendedIndex(
@@ -1550,8 +1579,7 @@ public class ForesightService {
             String targetId,
             double horizThresholdM,
             double vertThresholdM,
-            WeightProfile profile,
-            boolean vi) {
+            WeightProfile profile) {
         int chosenDelaySec = Math.max(60, Math.min(120,
                 conflict.timeToConflictSec() > 0 ? conflict.timeToConflictSec() + 30 : 90));
         boolean cleared = false;
@@ -1619,32 +1647,63 @@ public class ForesightService {
                         true),
                 profile);
 
-        String label = vi
-                ? "Giữ chờ tại chỗ " + chosenDelaySec + "s"
-                : "Hold position for " + chosenDelaySec + "s";
-        String dominoSuffixVi = secConflicts > 0
-                ? String.format(Locale.US, " Cảnh báo: phát sinh %d xung đột domino.", secConflicts)
-                : "";
-        String dominoSuffixEn = secConflicts > 0
+        String label = "Hold position for " + chosenDelaySec + "s";
+        LocalizedMessageVm labelMsg = new LocalizedMessageVm(
+                "FORESIGHT_OPT_HOLD_LABEL",
+                Map.of("delaySec", chosenDelaySec),
+                label);
+
+        String threshStr = String.format(Locale.US, "%.0f", horizThresholdM);
+        String dominoSuffix = secConflicts > 0
                 ? String.format(Locale.US, " Warning: triggers %d domino conflict(s).", secConflicts)
                 : "";
-        String rationale = vi
-                ? String.format(Locale.US,
-                        "Kiểm chứng 4D: dừng chờ %ds giúp giãn cách ngang tại điểm cắt đạt ~%dm (ngưỡng %.0fm).%s",
-                        chosenDelaySec, sepDisplayM, horizThresholdM, dominoSuffixVi)
-                : String.format(Locale.US,
-                        "4D-verified: %ds hold increases crossing clearance to ~%dm (threshold %.0fm).%s",
-                        chosenDelaySec, sepDisplayM, horizThresholdM, dominoSuffixEn);
-        String sideEffects = vi
-                ? String.format(Locale.US, "Trễ +%ds · ΔE +%.1fWh · J=%.2f (%s)%s",
-                        chosenDelaySec, cost.estimatedDeltaWh(), cost.totalCost(), cost.profile().name(),
-                        secConflicts > 0 ? " · ⚠ +" + secConflicts + " Domino" : "")
-                : String.format(Locale.US, "Delay +%ds · ΔE +%.1fWh · J=%.2f (%s)%s",
-                        chosenDelaySec, cost.estimatedDeltaWh(), cost.totalCost(), cost.profile().name(),
-                        secConflicts > 0 ? " · ⚠ +" + secConflicts + " Domino" : "");
+        String rationale = String.format(Locale.US,
+                "4D-verified: %ds hold increases crossing clearance to ~%dm (threshold %sm).%s",
+                chosenDelaySec, sepDisplayM, threshStr, dominoSuffix);
+        LocalizedMessageVm rationaleMsg = secConflicts > 0
+                ? new LocalizedMessageVm(
+                        "FORESIGHT_OPT_HOLD_RATIONALE_DOMINO",
+                        Map.of(
+                                "delaySec", chosenDelaySec,
+                                "sepM", sepDisplayM,
+                                "thresholdM", threshStr,
+                                "dominoCount", secConflicts),
+                        rationale)
+                : new LocalizedMessageVm(
+                        "FORESIGHT_OPT_HOLD_RATIONALE",
+                        Map.of(
+                                "delaySec", chosenDelaySec,
+                                "sepM", sepDisplayM,
+                                "thresholdM", threshStr),
+                        rationale);
+
+        String deltaWhStr = String.format(Locale.US, "%.1f", cost.estimatedDeltaWh());
+        String costStr = String.format(Locale.US, "%.2f", cost.totalCost());
+        String sideEffects = String.format(Locale.US, "Delay +%ds · ΔE +%sWh · J=%s (%s)%s",
+                chosenDelaySec, deltaWhStr, costStr, cost.profile().name(),
+                secConflicts > 0 ? " · +" + secConflicts + " Domino" : "");
+        LocalizedMessageVm sideEffectsMsg = secConflicts > 0
+                ? new LocalizedMessageVm(
+                        "FORESIGHT_OPT_HOLD_SIDE_EFFECTS_DOMINO",
+                        Map.of(
+                                "delaySec", chosenDelaySec,
+                                "deltaWh", deltaWhStr,
+                                "cost", costStr,
+                                "profile", cost.profile().name(),
+                                "dominoCount", secConflicts),
+                        sideEffects)
+                : new LocalizedMessageVm(
+                        "FORESIGHT_OPT_HOLD_SIDE_EFFECTS",
+                        Map.of(
+                                "delaySec", chosenDelaySec,
+                                "deltaWh", deltaWhStr,
+                                "cost", costStr,
+                                "profile", cost.profile().name()),
+                        sideEffects);
 
         DirectorOptionVm option = new DirectorOptionVm(
-                "hold", label, chosenDelaySec, null, null, targetId, rationale, sideEffects);
+                "hold", label, chosenDelaySec, null, null, targetId, rationale, sideEffects, null,
+                labelMsg, rationaleMsg, sideEffectsMsg);
         return new VerifiedCandidate(option, cleared, sepDisplayM, cost);
     }
 
@@ -1659,8 +1718,7 @@ public class ForesightService {
             String targetId,
             double horizThresholdM,
             double vertThresholdM,
-            WeightProfile profile,
-            boolean vi) {
+            WeightProfile profile) {
         double baseAlt = resolvePlannedCruiseAltitudeM(primaryState, conflict.altitudeM());
         double otherAlt = resolvePlannedCruiseAltitudeM(secondaryState, conflict.altitudeM());
 
@@ -1771,33 +1829,64 @@ public class ForesightService {
                 profile);
 
         String label = climbing
-                ? (vi ? "Tăng độ cao lên " + targetAltM + "m (+" + absDeltaM + "m)"
-                        : "Climb to " + targetAltM + "m (+" + absDeltaM + "m)")
-                : (vi ? "Hạ độ cao xuống " + targetAltM + "m (-" + absDeltaM + "m)"
-                        : "Descend to " + targetAltM + "m (-" + absDeltaM + "m)");
-        String dominoSuffixVi = secConflicts > 0
-                ? String.format(Locale.US, " Cảnh báo: phát sinh %d xung đột domino.", secConflicts)
-                : "";
-        String dominoSuffixEn = secConflicts > 0
+                ? "Climb to " + targetAltM + "m (+" + absDeltaM + "m)"
+                : "Descend to " + targetAltM + "m (-" + absDeltaM + "m)";
+        LocalizedMessageVm labelMsg = new LocalizedMessageVm(
+                climbing ? "FORESIGHT_OPT_CLIMB_LABEL" : "FORESIGHT_OPT_DESCEND_LABEL",
+                Map.of("targetAltM", targetAltM, "absDeltaM", absDeltaM),
+                label);
+
+        String threshStr = String.format(Locale.US, "%.0f", vertThresholdM);
+        String dominoSuffix = secConflicts > 0
                 ? String.format(Locale.US, " Warning: triggers %d domino conflict(s).", secConflicts)
                 : "";
-        String rationale = vi
-                ? String.format(Locale.US,
-                        "Kiểm chứng 4D: tách phân cách đứng %dm (>%.0fm ngưỡng) trong ~%ds chuyển tầng, không làm trễ giờ.%s",
-                        absDeltaM, vertThresholdM, transitionSec, dominoSuffixVi)
-                : String.format(Locale.US,
-                        "4D-verified: establishes %dm vertical separation (>%.0fm threshold) within ~%ds level change, zero delay.%s",
-                        absDeltaM, vertThresholdM, transitionSec, dominoSuffixEn);
-        String sideEffects = vi
-                ? String.format(Locale.US, "Không trễ giờ · ~%ds · ΔE +%.1fWh · J=%.2f (%s)%s",
-                        transitionSec, cost.estimatedDeltaWh(), cost.totalCost(), cost.profile().name(),
-                        secConflicts > 0 ? " · ⚠ +" + secConflicts + " Domino" : "")
-                : String.format(Locale.US, "Zero delay · ~%ds · ΔE +%.1fWh · J=%.2f (%s)%s",
-                        transitionSec, cost.estimatedDeltaWh(), cost.totalCost(), cost.profile().name(),
-                        secConflicts > 0 ? " · ⚠ +" + secConflicts + " Domino" : "");
+        String rationale = String.format(Locale.US,
+                "4D-verified: establishes %dm vertical separation (>%sm threshold) within ~%ds level change, zero delay.%s",
+                absDeltaM, threshStr, transitionSec, dominoSuffix);
+        LocalizedMessageVm rationaleMsg = secConflicts > 0
+                ? new LocalizedMessageVm(
+                        "FORESIGHT_OPT_ALT_RATIONALE_DOMINO",
+                        Map.of(
+                                "absDeltaM", absDeltaM,
+                                "thresholdM", threshStr,
+                                "transitionSec", transitionSec,
+                                "dominoCount", secConflicts),
+                        rationale)
+                : new LocalizedMessageVm(
+                        "FORESIGHT_OPT_ALT_RATIONALE",
+                        Map.of(
+                                "absDeltaM", absDeltaM,
+                                "thresholdM", threshStr,
+                                "transitionSec", transitionSec),
+                        rationale);
+
+        String deltaWhStr = String.format(Locale.US, "%.1f", cost.estimatedDeltaWh());
+        String costStr = String.format(Locale.US, "%.2f", cost.totalCost());
+        String sideEffects = String.format(Locale.US, "Zero delay · ~%ds · ΔE +%sWh · J=%s (%s)%s",
+                transitionSec, deltaWhStr, costStr, cost.profile().name(),
+                secConflicts > 0 ? " · +" + secConflicts + " Domino" : "");
+        LocalizedMessageVm sideEffectsMsg = secConflicts > 0
+                ? new LocalizedMessageVm(
+                        "FORESIGHT_OPT_ALT_SIDE_EFFECTS_DOMINO",
+                        Map.of(
+                                "transitionSec", transitionSec,
+                                "deltaWh", deltaWhStr,
+                                "cost", costStr,
+                                "profile", cost.profile().name(),
+                                "dominoCount", secConflicts),
+                        sideEffects)
+                : new LocalizedMessageVm(
+                        "FORESIGHT_OPT_ALT_SIDE_EFFECTS",
+                        Map.of(
+                                "transitionSec", transitionSec,
+                                "deltaWh", deltaWhStr,
+                                "cost", costStr,
+                                "profile", cost.profile().name()),
+                        sideEffects);
 
         DirectorOptionVm option = new DirectorOptionVm(
-                "altitude", label, null, altDelta, null, targetId, rationale, sideEffects);
+                "altitude", label, null, altDelta, null, targetId, rationale, sideEffects, null,
+                labelMsg, rationaleMsg, sideEffectsMsg);
         return new VerifiedCandidate(option, cleared, Math.max(absDeltaM, minHorizAfterM), cost);
     }
 
@@ -1821,8 +1910,7 @@ public class ForesightService {
             String targetId,
             double horizThresholdM,
             double vertThresholdM,
-            WeightProfile profile,
-            boolean vi) {
+            WeightProfile profile) {
         double chosenOffsetM = 400.0;
         boolean cleared = false;
         boolean clearedPrimary = false;
@@ -1923,42 +2011,95 @@ public class ForesightService {
                         airspaceSafe),
                 profile);
 
-        String label = vi
-                ? (usedAStar ? "Dịch ngang A* tránh NFZ (" + offsetInt + "m)"
-                        : "Dịch ngang lộ trình " + offsetInt + "m")
-                : (usedAStar ? "A* NFZ-safe lateral bypass (" + offsetInt + "m)"
-                        : "Lateral path offset " + offsetInt + "m");
-        String dominoSuffixVi = secConflicts > 0
-                ? String.format(Locale.US, " Cảnh báo: phát sinh %d xung đột domino.", secConflicts)
-                : "";
-        String dominoSuffixEn = secConflicts > 0
+        String label = usedAStar
+                ? "A* NFZ-safe lateral bypass (" + offsetInt + "m)"
+                : "Lateral path offset " + offsetInt + "m";
+        LocalizedMessageVm labelMsg = new LocalizedMessageVm(
+                usedAStar ? "FORESIGHT_OPT_LATERAL_ASTAR_LABEL" : "FORESIGHT_OPT_LATERAL_LABEL",
+                Map.of("offsetM", offsetInt),
+                label);
+
+        String threshStr = String.format(Locale.US, "%.0f", horizThresholdM);
+        String dominoSuffix = secConflicts > 0
                 ? String.format(Locale.US, " Warning: triggers %d domino conflict(s).", secConflicts)
                 : "";
-        String aStarNoteVi = usedAStar ? " (tối ưu A* né vùng cấm bay)" : "";
-        String aStarNoteEn = usedAStar ? " (local A* NFZ avoidance)" : "";
-        String rationale = vi
-                ? String.format(Locale.US,
-                        "Kiểm chứng 4D: bay vòng điểm tránh %dm%s, giãn cách ngang đạt ~%dm (ngưỡng %.0fm)%s.%s",
-                        offsetInt, aStarNoteVi, sepDisplayM, horizThresholdM,
-                        airspaceSafe ? "" : " (lưu ý vùng không phận)", dominoSuffixVi)
-                : String.format(Locale.US,
-                        "4D-verified: flies %dm bypass%s, opening horizontal clearance to ~%dm (threshold %.0fm)%s.%s",
-                        offsetInt, aStarNoteEn, sepDisplayM, horizThresholdM,
-                        airspaceSafe ? "" : " (check airspace boundary)", dominoSuffixEn);
-        String sideEffects = vi
-                ? String.format(Locale.US, "Quãng đường +%.1f km · Trễ +%ds · ΔE +%.1fWh · J=%.2f (%s)%s%s",
-                        formattedKm, cost.estimatedDelaySec(), cost.estimatedDeltaWh(), cost.totalCost(),
-                        cost.profile().name(),
-                        usedAStar ? " · A* né NFZ" : "",
-                        secConflicts > 0 ? " · ⚠ +" + secConflicts + " Domino" : "")
-                : String.format(Locale.US, "Path +%.1f km · Delay +%ds · ΔE +%.1fWh · J=%.2f (%s)%s%s",
-                        formattedKm, cost.estimatedDelaySec(), cost.estimatedDeltaWh(), cost.totalCost(),
-                        cost.profile().name(),
-                        usedAStar ? " · A* NFZ bypass" : "",
-                        secConflicts > 0 ? " · ⚠ +" + secConflicts + " Domino" : "");
+        String aStarNote = usedAStar ? " (local A* NFZ avoidance)" : "";
+        String rationale = String.format(Locale.US,
+                "4D-verified: flies %dm bypass%s, opening horizontal clearance to ~%dm (threshold %sm)%s.%s",
+                offsetInt, aStarNote, sepDisplayM, threshStr,
+                airspaceSafe ? "" : " (check airspace boundary)", dominoSuffix);
+        LocalizedMessageVm rationaleMsg;
+        if (secConflicts > 0) {
+            rationaleMsg = new LocalizedMessageVm(
+                    "FORESIGHT_OPT_LATERAL_RATIONALE_DOMINO",
+                    Map.of(
+                            "offsetM", offsetInt,
+                            "sepM", sepDisplayM,
+                            "thresholdM", threshStr,
+                            "dominoCount", secConflicts),
+                    rationale);
+        } else if (!airspaceSafe) {
+            rationaleMsg = new LocalizedMessageVm(
+                    "FORESIGHT_OPT_LATERAL_RATIONALE_CAUTION",
+                    Map.of("offsetM", offsetInt, "sepM", sepDisplayM, "thresholdM", threshStr),
+                    rationale);
+        } else if (usedAStar) {
+            rationaleMsg = new LocalizedMessageVm(
+                    "FORESIGHT_OPT_LATERAL_RATIONALE_ASTAR",
+                    Map.of("offsetM", offsetInt, "sepM", sepDisplayM, "thresholdM", threshStr),
+                    rationale);
+        } else {
+            rationaleMsg = new LocalizedMessageVm(
+                    "FORESIGHT_OPT_LATERAL_RATIONALE",
+                    Map.of("offsetM", offsetInt, "sepM", sepDisplayM, "thresholdM", threshStr),
+                    rationale);
+        }
+
+        String pathKmStr = String.format(Locale.US, "%.1f", formattedKm);
+        String deltaWhStr = String.format(Locale.US, "%.1f", cost.estimatedDeltaWh());
+        String costStr = String.format(Locale.US, "%.2f", cost.totalCost());
+        String sideEffects = String.format(Locale.US, "Path +%s km · Delay +%ds · ΔE +%sWh · J=%s (%s)%s%s",
+                pathKmStr, cost.estimatedDelaySec(), deltaWhStr, costStr,
+                cost.profile().name(),
+                usedAStar ? " · A* NFZ bypass" : "",
+                secConflicts > 0 ? " · +" + secConflicts + " Domino" : "");
+        LocalizedMessageVm sideEffectsMsg;
+        if (secConflicts > 0) {
+            sideEffectsMsg = new LocalizedMessageVm(
+                    "FORESIGHT_OPT_LATERAL_SIDE_EFFECTS_DOMINO",
+                    Map.of(
+                            "pathKm", pathKmStr,
+                            "delaySec", cost.estimatedDelaySec(),
+                            "deltaWh", deltaWhStr,
+                            "cost", costStr,
+                            "profile", cost.profile().name(),
+                            "dominoCount", secConflicts),
+                    sideEffects);
+        } else if (usedAStar) {
+            sideEffectsMsg = new LocalizedMessageVm(
+                    "FORESIGHT_OPT_LATERAL_SIDE_EFFECTS_ASTAR",
+                    Map.of(
+                            "pathKm", pathKmStr,
+                            "delaySec", cost.estimatedDelaySec(),
+                            "deltaWh", deltaWhStr,
+                            "cost", costStr,
+                            "profile", cost.profile().name()),
+                    sideEffects);
+        } else {
+            sideEffectsMsg = new LocalizedMessageVm(
+                    "FORESIGHT_OPT_LATERAL_SIDE_EFFECTS",
+                    Map.of(
+                            "pathKm", pathKmStr,
+                            "delaySec", cost.estimatedDelaySec(),
+                            "deltaWh", deltaWhStr,
+                            "cost", costStr,
+                            "profile", cost.profile().name()),
+                    sideEffects);
+        }
 
         DirectorOptionVm option = new DirectorOptionVm(
-                "lateral", label, null, null, chosenOffsetM, targetId, rationale, sideEffects);
+                "lateral", label, null, null, chosenOffsetM, targetId, rationale, sideEffects, null,
+                labelMsg, rationaleMsg, sideEffectsMsg);
         return new VerifiedCandidate(option, cleared, sepDisplayM, cost);
     }
 
@@ -1973,8 +2114,7 @@ public class ForesightService {
             String altPartnerTargetId,
             double horizThresholdM,
             double vertThresholdM,
-            WeightProfile profile,
-            boolean vi) {
+            WeightProfile profile) {
         String chosenTargetId = targetId;
         PredictedObjectState chosenTargetState = targetState;
         double baseSpeed = chosenTargetState != null && chosenTargetState.object() != null
@@ -2093,43 +2233,75 @@ public class ForesightService {
                         chosenSpeed),
                 effectiveProfile);
 
-        String label = vi
-                ? "Giảm tốc độ còn " + chosenSpeedInt + " m/s (-" + speedDeltaAbs + " m/s)"
-                : "Reduce speed to " + chosenSpeedInt + " m/s (-" + speedDeltaAbs + " m/s)";
-        String dominoSuffixVi = secConflicts > 0
-                ? String.format(Locale.US, " Cảnh báo: phát sinh %d xung đột domino.", secConflicts)
-                : "";
-        String dominoSuffixEn = secConflicts > 0
+        String label = "Reduce speed to " + chosenSpeedInt + " m/s (-" + speedDeltaAbs + " m/s)";
+        LocalizedMessageVm labelMsg = new LocalizedMessageVm(
+                "FORESIGHT_OPT_SPEED_LABEL",
+                Map.of("speedMps", chosenSpeedInt, "deltaMps", speedDeltaAbs),
+                label);
+
+        String threshStr = String.format(Locale.US, "%.0f", horizThresholdM);
+        String dominoSuffix = secConflicts > 0
                 ? String.format(Locale.US, " Warning: triggers %d domino conflict(s).", secConflicts)
                 : "";
         String rationale;
+        LocalizedMessageVm rationaleMsg;
         if (!earlyEnoughForSpeed) {
-            rationale = vi
-                    ? String.format(Locale.US,
-                            "Còn %ds tới CPA: không đủ hành trình giảm tốc an toàn, ưu tiên tách tầng độ cao.",
-                            conflict.timeToConflictSec())
-                    : String.format(Locale.US,
-                            "%ds to CPA is too close for speed-only spacing; prefer vertical/lateral separation.",
-                            conflict.timeToConflictSec());
+            rationale = String.format(Locale.US,
+                    "%ds to CPA is too close for speed-only spacing; prefer vertical/lateral separation.",
+                    conflict.timeToConflictSec());
+            rationaleMsg = new LocalizedMessageVm(
+                    "FORESIGHT_OPT_SPEED_TOO_CLOSE_RATIONALE",
+                    Map.of("tcpaSec", conflict.timeToConflictSec()),
+                    rationale);
         } else {
-            rationale = vi
-                    ? String.format(Locale.US,
-                            "Kiểm chứng 4D: giảm tốc xuống %d m/s giữ nguyên độ cao & hành lang, giãn cách đạt ~%dm (>%.0fm).%s",
-                            chosenSpeedInt, sepDisplayM, horizThresholdM, dominoSuffixVi)
-                    : String.format(Locale.US,
-                            "4D-verified: reducing speed to %d m/s keeps altitude and corridor unchanged with ~%dm separation (>%.0fm).%s",
-                            chosenSpeedInt, sepDisplayM, horizThresholdM, dominoSuffixEn);
+            rationale = String.format(Locale.US,
+                    "4D-verified: reducing speed to %d m/s keeps altitude and corridor unchanged with ~%dm separation (>%sm).%s",
+                    chosenSpeedInt, sepDisplayM, threshStr, dominoSuffix);
+            rationaleMsg = secConflicts > 0
+                    ? new LocalizedMessageVm(
+                            "FORESIGHT_OPT_SPEED_RATIONALE_DOMINO",
+                            Map.of(
+                                    "speedMps", chosenSpeedInt,
+                                    "sepM", sepDisplayM,
+                                    "thresholdM", threshStr,
+                                    "dominoCount", secConflicts),
+                            rationale)
+                    : new LocalizedMessageVm(
+                            "FORESIGHT_OPT_SPEED_RATIONALE",
+                            Map.of(
+                                    "speedMps", chosenSpeedInt,
+                                    "sepM", sepDisplayM,
+                                    "thresholdM", threshStr),
+                            rationale);
         }
-        String sideEffects = vi
-                ? String.format(Locale.US, "Trễ +%ds · Giữ nguyên độ cao · ΔE +%.1fWh · J=%.2f (%s)%s",
-                        estDelaySec, cost.estimatedDeltaWh(), cost.totalCost(), cost.profile().name(),
-                        secConflicts > 0 ? " · ⚠ +" + secConflicts + " Domino" : "")
-                : String.format(Locale.US, "Delay +%ds · Keeps altitude · ΔE +%.1fWh · J=%.2f (%s)%s",
-                        estDelaySec, cost.estimatedDeltaWh(), cost.totalCost(), cost.profile().name(),
-                        secConflicts > 0 ? " · ⚠ +" + secConflicts + " Domino" : "");
+
+        String deltaWhStr = String.format(Locale.US, "%.1f", cost.estimatedDeltaWh());
+        String costStr = String.format(Locale.US, "%.2f", cost.totalCost());
+        String sideEffects = String.format(Locale.US, "Delay +%ds · Keeps altitude · ΔE +%sWh · J=%s (%s)%s",
+                estDelaySec, deltaWhStr, costStr, cost.profile().name(),
+                secConflicts > 0 ? " · +" + secConflicts + " Domino" : "");
+        LocalizedMessageVm sideEffectsMsg = secConflicts > 0
+                ? new LocalizedMessageVm(
+                        "FORESIGHT_OPT_SPEED_SIDE_EFFECTS_DOMINO",
+                        Map.of(
+                                "delaySec", estDelaySec,
+                                "deltaWh", deltaWhStr,
+                                "cost", costStr,
+                                "profile", cost.profile().name(),
+                                "dominoCount", secConflicts),
+                        sideEffects)
+                : new LocalizedMessageVm(
+                        "FORESIGHT_OPT_SPEED_SIDE_EFFECTS",
+                        Map.of(
+                                "delaySec", estDelaySec,
+                                "deltaWh", deltaWhStr,
+                                "cost", costStr,
+                                "profile", cost.profile().name()),
+                        sideEffects);
 
         DirectorOptionVm option = new DirectorOptionVm(
-                "speed", label, estDelaySec, null, null, chosenTargetId, rationale, sideEffects, chosenSpeed);
+                "speed", label, estDelaySec, null, null, chosenTargetId, rationale, sideEffects, chosenSpeed,
+                labelMsg, rationaleMsg, sideEffectsMsg);
         return new VerifiedCandidate(option, earlyEnoughForSpeed && cleared, sepDisplayM, cost);
     }
 
@@ -2165,6 +2337,8 @@ public class ForesightService {
             int fallbackRecIdx,
             double windMs,
             double horizThresholdM,
+            LocalizedMessageVm defaultSummaryMsg,
+            LocalizedMessageVm defaultCauseMsg,
             boolean vi) {
         int optionCount = candidates.size();
         String system = "You are the Air Traffic Director for DROPS-UTM Vietnam. "
@@ -2218,16 +2392,22 @@ public class ForesightService {
                 mergedOptions.add(base);
                 continue;
             }
+            boolean hasLabel = txt.label() != null && !txt.label().isBlank();
+            boolean hasRationale = txt.rationale() != null && !txt.rationale().isBlank();
+            boolean hasSideEffects = txt.sideEffects() != null && !txt.sideEffects().isBlank();
             mergedOptions.add(new DirectorOptionVm(
                     base.kind(),
-                    nonBlankOr(txt.label(), base.label()),
+                    hasLabel ? txt.label().trim() : base.label(),
                     base.delaySec(),
                     base.altitudeDeltaM(),
                     base.lateralOffsetM(),
                     base.objectId(),
-                    nonBlankOr(txt.rationale(), base.rationale()),
-                    nonBlankOr(txt.sideEffects(), base.sideEffects()),
-                    base.targetSpeedMps()));
+                    hasRationale ? txt.rationale().trim() : base.rationale(),
+                    hasSideEffects ? txt.sideEffects().trim() : base.sideEffects(),
+                    base.targetSpeedMps(),
+                    hasLabel ? null : base.labelMessage(),
+                    hasRationale ? null : base.rationaleMessage(),
+                    hasSideEffects ? null : base.sideEffectsMessage()));
         }
 
         int llmRecIdx = overlay.recommendedIndex();
@@ -2236,21 +2416,17 @@ public class ForesightService {
                         ? llmRecIdx
                         : fallbackRecIdx;
 
-        String defaultSummary = vi
-                ? String.format(Locale.US, "Mất phân cách dự báo (%dm) sau %ds tại cao độ %dm.",
-                        conflict.minSeparationM(), conflict.timeToConflictSec(), conflict.altitudeM())
-                : String.format(Locale.US, "Predicted separation loss (%dm) in %ds at %dm altitude.",
-                        conflict.minSeparationM(), conflict.timeToConflictSec(), conflict.altitudeM());
-        String defaultCause = vi
-                ? "Giao cắt quỹ đạo đồng cao độ tại điểm hội tụ hành lang."
-                : "Co-altitude trajectory convergence at corridor intersection.";
+        boolean hasSummary = overlay.summary() != null && !overlay.summary().isBlank();
+        boolean hasCause = overlay.cause() != null && !overlay.cause().isBlank();
 
         return new DirectorAdviceVm(
-                nonBlankOr(overlay.summary(), defaultSummary),
-                nonBlankOr(overlay.cause(), defaultCause),
+                hasSummary ? overlay.summary().trim() : defaultSummaryMsg.defaultMessage(),
+                hasCause ? overlay.cause().trim() : defaultCauseMsg.defaultMessage(),
                 List.copyOf(mergedOptions),
                 finalRecIdx,
-                "ai");
+                "ai",
+                hasSummary ? null : defaultSummaryMsg,
+                hasCause ? null : defaultCauseMsg);
     }
 
     private double computeAddedBypassKm(
@@ -2355,24 +2531,23 @@ public class ForesightService {
         return objectId;
     }
 
-    private String describeConvergenceCause(
+    private LocalizedMessageVm describeConvergenceCause(
             PredictedObjectState a,
-            PredictedObjectState b,
-            boolean vi) {
+            PredictedObjectState b) {
         if (a != null && b != null) {
             double hdgDiff = Math.abs(a.object().headingDeg() - b.object().headingDeg());
             if (hdgDiff > 180.0) {
                 hdgDiff = 360.0 - hdgDiff;
             }
             if (hdgDiff >= 140.0) {
-                return vi
-                        ? "Đối đầu trực diện đồng cao độ trên hành lang."
-                        : "Co-altitude head-on corridor convergence.";
+                return new LocalizedMessageVm(
+                        "FORESIGHT_CAUSE_HEAD_ON",
+                        "Co-altitude head-on corridor convergence.");
             }
         }
-        return vi
-                ? "Giao cắt quỹ đạo đồng cao độ tại điểm hội tụ hành lang."
-                : "Co-altitude trajectory convergence at corridor intersection.";
+        return new LocalizedMessageVm(
+                "FORESIGHT_CAUSE_INTERSECTION",
+                "Co-altitude trajectory convergence at corridor intersection.");
     }
 
     private PredictedObjectState findStateById(List<PredictedObjectState> states, String objectId) {

@@ -1,8 +1,7 @@
-import { getCurrentLocale, type AppLocale } from "@/i18n";
+import { getCurrentLocale, MESSAGES, type AppLocale } from "@/i18n";
 import { localizeResponseAction } from "./localizeDomainLabels";
 import { localizeServerText, type LocalizeServerTextOptions } from "./localizeServerText";
 import { resolveEntityReferences } from "./resolveEntityReferences";
-import { FLIGHT_LIFECYCLE_EVENT_LABELS, TIMELINE_DATA_KEY_LABELS } from "./serverText";
 
 export function formatTimelineEntryData(
     data?: Record<string, unknown> | null,
@@ -11,20 +10,21 @@ export function formatTimelineEntryData(
 ): string {
     if (!data) return "";
     const parts: string[] = [];
+    const labels = MESSAGES[locale].domainLabels;
 
     for (const [rawKey, rawVal] of Object.entries(data)) {
         if (rawVal == null || rawVal === "") continue;
         const strVal = String(rawVal).trim();
         if (!strVal) continue;
 
-        const keyLabel = TIMELINE_DATA_KEY_LABELS[rawKey]?.[locale] ?? rawKey;
+        const keyLabel = (labels.timelineDataKeys as Record<string, string>)[rawKey] ?? rawKey;
         let displayVal: string;
 
         if (rawKey === "action" || rawKey === "commandType") {
             displayVal = localizeResponseAction(strVal, locale);
         } else if (rawKey === "flightEvent") {
             displayVal =
-                FLIGHT_LIFECYCLE_EVENT_LABELS[strVal.toUpperCase()]?.[locale] ??
+                (labels.flightLifecycleEvents as Record<string, string>)[strVal.toUpperCase()] ??
                 strVal.replace(/_/g, " ");
         } else if (rawKey === "timeoutSeconds") {
             displayVal = `${strVal}s`;
@@ -32,13 +32,7 @@ export function formatTimelineEntryData(
             displayVal = `${strVal}m`;
         } else if (rawKey === "autoExecuted") {
             const isTrue = rawVal === true || strVal.toLowerCase() === "true";
-            displayVal = isTrue
-                ? locale === "vi"
-                    ? "Có"
-                    : "Yes"
-                : locale === "vi"
-                  ? "Không"
-                  : "No";
+            displayVal = isTrue ? labels.timelineValues.yes : labels.timelineValues.no;
         } else if (
             rawKey === "resolvedBy" ||
             rawKey === "confirmedBy" ||
@@ -46,9 +40,9 @@ export function formatTimelineEntryData(
             rawKey === "operator"
         ) {
             if (strVal.toLowerCase() === "system") {
-                displayVal = locale === "vi" ? "Hệ thống" : "System";
+                displayVal = labels.timelineValues.system;
             } else if (strVal.toLowerCase() === "operator") {
-                displayVal = locale === "vi" ? "Trực ban" : "Operator";
+                displayVal = labels.timelineValues.operator;
             } else {
                 displayVal = resolveEntityReferences(strVal, options?.entityMap);
             }

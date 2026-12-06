@@ -6,7 +6,7 @@ import com.utm.commonlibrary.exception.NotFoundException;
 import com.utm.commonlibrary.generator.BusinessCodeGenerator;
 import com.utm.commonlibrary.generator.CodePatternRule;
 import com.utm.commonlibrary.kafka.event.FlightLifecycleEvent;
-import com.utm.commonlibrary.utils.LocaleUtils;
+import com.utm.commonlibrary.viewmodel.common.LocalizedMessageVm;
 import com.utm.mission.mapper.MissionExecutionMapper;
 import com.utm.mission.model.Mission;
 import com.utm.mission.model.MissionExecution;
@@ -137,9 +137,9 @@ public class MissionExecutionServiceImpl implements MissionExecutionService {
         }
         List<MissionLegUtils.PlannedLegSpec> legSpecs = MissionLegUtils.decomposeIntoLegs(mission, waypoints, hubMap);
 
-        boolean vi = LocaleUtils.isVietnamese();
         List<PlannedLegVm> plannedLegs = new ArrayList<>();
         List<String> globalWarnings = new ArrayList<>();
+        List<LocalizedMessageVm> warningMessages = new ArrayList<>();
         double totalDistance = 0.0;
         long totalDurationSec = 0L;
         double totalEnergyWh = 0.0;
@@ -150,13 +150,20 @@ public class MissionExecutionServiceImpl implements MissionExecutionService {
                 MissionLegUtils.calculateCumulativeBatterySegments(legSpecs, null, 1.0);
         for (MissionLegUtils.BatteryCycleSegment seg : batterySegments) {
             if (seg.legIndices().size() > 1 && seg.cumulativeEnergyWh() > DEFAULT_USABLE_WH) {
-                globalWarnings.add(vi
-                        ? String.format(Locale.US,
-                                "Các chặng liên tiếp không sạc %d-%d cần tích lũy %.1f Wh (> %.1f Wh khả dụng mặc định); hãy thêm điểm dừng Hub RECHARGE/BATTERY_SWAP hoặc gọi /waypoints/auto-plan-hubs",
-                                seg.startLegIndex() + 1, seg.endLegIndex() + 1, seg.cumulativeEnergyWh(), DEFAULT_USABLE_WH)
-                        : String.format(
-                                "Consecutive non-charging legs %d-%d require %.1f Wh cumulative (> %.1f Wh default usable); add a RECHARGE/BATTERY_SWAP hub stopover or call /waypoints/auto-plan-hubs",
-                                seg.startLegIndex() + 1, seg.endLegIndex() + 1, seg.cumulativeEnergyWh(), DEFAULT_USABLE_WH));
+                int startLeg = seg.startLegIndex() + 1;
+                int endLeg = seg.endLegIndex() + 1;
+                String msg = String.format(Locale.US,
+                        "Consecutive non-charging legs %d-%d require %.1f Wh cumulative (> %.1f Wh default usable); add a RECHARGE/BATTERY_SWAP hub stopover or call /waypoints/auto-plan-hubs",
+                        startLeg, endLeg, seg.cumulativeEnergyWh(), DEFAULT_USABLE_WH);
+                globalWarnings.add(msg);
+                warningMessages.add(new LocalizedMessageVm(
+                        "MISSION_WARN_CUMULATIVE_ENERGY",
+                        Map.of(
+                                "startLeg", startLeg,
+                                "endLeg", endLeg,
+                                "cumulativeWh", String.format(Locale.US, "%.1f", seg.cumulativeEnergyWh()),
+                                "usableWh", String.format(Locale.US, "%.1f", DEFAULT_USABLE_WH)),
+                        msg));
             }
         }
 
@@ -174,9 +181,13 @@ public class MissionExecutionServiceImpl implements MissionExecutionService {
             boolean airspaceSafe = airspaceWarnings.isEmpty();
             if (!airspaceSafe) {
                 allFeasible = false;
-                globalWarnings.add(vi
-                        ? "Chặng " + (leg.legIndex() + 1) + " vi phạm vùng không phận hạn chế"
-                        : "Leg " + (leg.legIndex() + 1) + " has restricted airspace violations");
+                int legNum = leg.legIndex() + 1;
+                String msg = "Leg " + legNum + " has restricted airspace violations";
+                globalWarnings.add(msg);
+                warningMessages.add(new LocalizedMessageVm(
+                        "MISSION_WARN_LEG_AIRSPACE",
+                        Map.of("leg", legNum),
+                        msg));
             }
 
             List<ScoredDroneCandidateVm> candidates = (mission.getRequiredCapabilities() != null
@@ -197,11 +208,14 @@ public class MissionExecutionServiceImpl implements MissionExecutionService {
                     recommendedChargingHubs = MissionLegUtils.findRecommendedChargingHubs(
                             depHub, arrHub, leg.payloadWeightKg(), DEFAULT_USABLE_WH, activeHubs);
                 }
-                globalWarnings.add(vi
-                        ? "Chặng " + (leg.legIndex() + 1)
-                                + " vượt quá tầm bay một lần sạc; hãy gọi POST /waypoints/auto-plan-hubs hoặc bật autoSplitByRange"
-                        : "Leg " + (leg.legIndex() + 1)
-                                + " exceeds single-charge battery range; call POST /waypoints/auto-plan-hubs or enable autoSplitByRange");
+                int legNum = leg.legIndex() + 1;
+                String msg = "Leg " + legNum
+                        + " exceeds single-charge battery range; call POST /waypoints/auto-plan-hubs or enable autoSplitByRange";
+                globalWarnings.add(msg);
+                warningMessages.add(new LocalizedMessageVm(
+                        "MISSION_WARN_LEG_RANGE",
+                        Map.of("leg", legNum),
+                        msg));
             }
             if (!hasEligibleDrone) {
                 allFeasible = false;
@@ -244,7 +258,8 @@ public class MissionExecutionServiceImpl implements MissionExecutionService {
                 Math.round(totalEnergyWh * 10.0) / 10.0,
                 allFeasible,
                 globalWarnings,
-                plannedLegs);
+                plannedLegs,
+                warningMessages);
     }
 
     @Override

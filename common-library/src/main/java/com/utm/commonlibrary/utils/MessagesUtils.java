@@ -14,7 +14,7 @@ import java.util.ResourceBundle;
 
 public class MessagesUtils {
     private static final String BUNDLE_NAME = "messages.messages";
-    private static final Locale VI_LOCALE = Locale.forLanguageTag("vi");
+    private static final String DEFAULT_ERROR_MESSAGE = "An unexpected error occurred";
 
     private static final ResourceBundle.Control UTF8_NO_FALLBACK_CONTROL = new ResourceBundle.Control() {
         @Override
@@ -56,19 +56,12 @@ public class MessagesUtils {
         if (classLoader == null) {
             classLoader = MessagesUtils.class.getClassLoader();
         }
-        Locale targetLocale = LocaleUtils.isVietnamese() ? VI_LOCALE : Locale.ROOT;
-        try {
-            return ResourceBundle.getBundle(BUNDLE_NAME, targetLocale, classLoader, UTF8_NO_FALLBACK_CONTROL);
-        } catch (MissingResourceException e) {
-            return ResourceBundle.getBundle(BUNDLE_NAME, Locale.ROOT, classLoader, UTF8_NO_FALLBACK_CONTROL);
-        }
+        return ResourceBundle.getBundle(BUNDLE_NAME, Locale.ROOT, classLoader, UTF8_NO_FALLBACK_CONTROL);
     }
 
     public static String getCleanMessage(String errorCode) {
         if (errorCode == null || errorCode.isBlank()) {
-            return LocaleUtils.isVietnamese()
-                    ? "Đã xảy ra lỗi không mong muốn"
-                    : "An unexpected error occurred";
+            return DEFAULT_ERROR_MESSAGE;
         }
         try {
             ResourceBundle bundle = getResourceBundle();

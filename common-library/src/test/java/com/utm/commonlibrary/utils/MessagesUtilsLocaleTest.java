@@ -46,22 +46,22 @@ class MessagesUtilsLocaleTest {
     }
 
     @Test
-    @DisplayName("Should return UTF-8 Vietnamese messages when LocaleContext is vi or vi-VN")
-    void getCleanMessage_vietnameseLocale_returnsUtf8VietnameseMessages() {
+    @DisplayName("Should always return English default messages even when LocaleContext is vi or vi-VN")
+    void getCleanMessage_vietnameseLocale_returnsEnglishDefaultMessages() {
         LocaleContextHolder.setLocale(Locale.forLanguageTag("vi"));
 
         assertThat(LocaleUtils.isVietnamese()).isTrue();
         assertThat(LocaleUtils.currentLanguageTag()).isEqualTo("vi");
         assertThat(MessagesUtils.getCleanMessage(MessageCode.HUB_NOT_FOUND))
-                .isEqualTo("Kh\u00f4ng t\u00ecm th\u1ea5y Hub / Vertiport");
+                .isEqualTo("Hub / Vertiport is not found");
         assertThat(MessagesUtils.getCleanMessage(MessageCode.FLIGHT_REJECTED))
-                .isEqualTo("Chuy\u1ebfn bay \u0111\u00e3 b\u1ecb ATC t\u1eeb ch\u1ed1i c\u1ea5p ph\u00e9p");
+                .isEqualTo("Flight was rejected by ATC");
         assertThat(MessagesUtils.getCleanMessage(MessageCode.API_KEY_INVALID_OR_REVOKED))
-                .isEqualTo("X-API-Key kh\u00f4ng h\u1ee3p l\u1ec7, \u0111\u00e3 h\u1ebft h\u1ea1n ho\u1eb7c \u0111\u00e3 b\u1ecb thu h\u1ed3i");
+                .isEqualTo("Invalid, expired, or revoked X-API-Key");
 
         LocaleContextHolder.setLocale(Locale.of("vi", "VN"));
         NotFoundException ex = new NotFoundException(MessageCode.DRONE_NOT_FOUND, "id", "drn-01");
-        assertThat(ex.getMessage()).isEqualTo("Kh\u00f4ng t\u00ecm th\u1ea5y Drone");
+        assertThat(ex.getMessage()).isEqualTo("Drone is not found");
     }
 
     @Test
@@ -69,19 +69,19 @@ class MessagesUtilsLocaleTest {
     void withLocale_completableFuture_propagatesAndRestoresLocaleContext() {
         Locale viLocale = Locale.forLanguageTag("vi");
 
-        String asyncMessage = CompletableFuture.supplyAsync(
-                LocaleUtils.withLocale(viLocale, () -> MessagesUtils.getCleanMessage(MessageCode.HUB_NOT_FOUND))
+        String asyncLangTag = CompletableFuture.supplyAsync(
+                LocaleUtils.withLocale(viLocale, LocaleUtils::currentLanguageTag)
         ).join();
 
-        assertThat(asyncMessage).isEqualTo("Kh\u00f4ng t\u00ecm th\u1ea5y Hub / Vertiport");
+        assertThat(asyncLangTag).isEqualTo("vi");
         assertThat(LocaleUtils.isVietnamese()).isFalse();
         assertThat(MessagesUtils.getCleanMessage(MessageCode.HUB_NOT_FOUND))
                 .isEqualTo("Hub / Vertiport is not found");
     }
 
     @Test
-    @DisplayName("Should resolve every MessageCode constant to a translated Vietnamese message")
-    void getCleanMessage_allMessageCodes_haveVietnameseTranslation() {
+    @DisplayName("Should resolve every MessageCode constant to an English message in messages.properties")
+    void getCleanMessage_allMessageCodes_haveEnglishMessage() {
         List<String> codes = Arrays.stream(MessageCode.class.getDeclaredFields())
                 .filter(f -> Modifier.isPublic(f.getModifiers())
                         && Modifier.isStatic(f.getModifiers())
@@ -98,7 +98,7 @@ class MessagesUtilsLocaleTest {
         LocaleContextHolder.setLocale(Locale.forLanguageTag("vi"));
         assertThat(codes).isNotEmpty().allSatisfy(code ->
                 assertThat(MessagesUtils.getCleanMessage(code))
-                        .as("Vietnamese translation for %s", code)
+                        .as("English message for %s", code)
                         .isNotBlank()
                         .isNotEqualTo(code));
     }

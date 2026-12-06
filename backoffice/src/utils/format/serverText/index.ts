@@ -1,9 +1,6 @@
 import { buildAirspaceRules, buildConformanceRules } from "./conformanceAirspaceRules";
 import { buildConflictRules, buildEmergencyRules } from "./emergencyConflictRules";
-import {
-    buildFeasibilityAndMissionRules,
-    buildSimulationRules,
-} from "./feasibilitySimulationRules";
+import { buildSimulationRules } from "./feasibilitySimulationRules";
 import { buildSeedAndCommandRules } from "./seedCommandRules";
 import type { PhraseRule } from "./types";
 
@@ -18,7 +15,6 @@ export function getViServerTextRules(): readonly PhraseRule[] {
             ...buildEmergencyRules(),
             ...buildConflictRules(),
             ...buildAirspaceRules(),
-            ...buildFeasibilityAndMissionRules(),
             ...buildSimulationRules(),
             ...buildSeedAndCommandRules(),
         ];

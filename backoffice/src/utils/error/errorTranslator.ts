@@ -1,31 +1,35 @@
 import { createTranslator } from "next-intl";
-import enMessages from "@/messages/en.json";
-import viMessages from "@/messages/vi.json";
+import { enErrors } from "@/i18n/messages/en/errors";
+import { viErrors } from "@/i18n/messages/vi/errors";
 import { getCurrentLocale, type AppLocale } from "@/i18n";
 
-const translators: Record<AppLocale, ReturnType<typeof createTranslator<typeof enMessages>>> = {
+type ErrorMessages = {
+    errors: typeof enErrors.errors;
+};
+
+const translators: Record<AppLocale, ReturnType<typeof createTranslator<ErrorMessages>>> = {
     en: createTranslator({
         locale: "en",
-        messages: enMessages,
+        messages: { errors: enErrors.errors },
     }),
     vi: createTranslator({
         locale: "vi",
-        messages: viMessages,
+        messages: { errors: viErrors.errors },
     }),
 };
 
-type ErrorKey = `errors.${keyof typeof enMessages.errors}`;
+type ErrorKey = `errors.${keyof ErrorMessages["errors"]}`;
 
 export function translateError(
     errorCode: string,
     params: Record<string, unknown> = {},
     locale: AppLocale = getCurrentLocale()
 ): string | undefined {
-    if (!(errorCode in enMessages.errors)) {
+    if (!(errorCode in enErrors.errors)) {
         return undefined;
     }
 
-    const key = `errors.${errorCode as keyof typeof enMessages.errors}` as ErrorKey;
+    const key = `errors.${errorCode as keyof ErrorMessages["errors"]}` as ErrorKey;
 
     const sanitizedParams: Record<string, string | number | Date> = {};
     for (const [k, v] of Object.entries(params)) {

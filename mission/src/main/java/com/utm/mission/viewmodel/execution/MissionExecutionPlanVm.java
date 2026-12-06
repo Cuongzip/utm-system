@@ -1,5 +1,6 @@
 package com.utm.mission.viewmodel.execution;
 
+import com.utm.commonlibrary.viewmodel.common.LocalizedMessageVm;
 import com.utm.mission.model.enumeration.ExecutionMode;
 import io.swagger.v3.oas.annotations.media.Schema;
 
@@ -16,6 +17,26 @@ public record MissionExecutionPlanVm(
         double totalEnergyWh,
         boolean feasible,
         List<String> warnings,
-        List<PlannedLegVm> legs
+        List<PlannedLegVm> legs,
+        List<LocalizedMessageVm> warningMessages
 ) {
+    public MissionExecutionPlanVm {
+        warningMessages = warningMessages != null ? List.copyOf(warningMessages) : List.of();
+    }
+
+    public MissionExecutionPlanVm(
+            String missionId,
+            String missionName,
+            ExecutionMode recommendedMode,
+            int totalLegs,
+            double totalDistanceMeters,
+            long totalDurationSeconds,
+            double totalEnergyWh,
+            boolean feasible,
+            List<String> warnings,
+            List<PlannedLegVm> legs
+    ) {
+        this(missionId, missionName, recommendedMode, totalLegs, totalDistanceMeters,
+                totalDurationSeconds, totalEnergyWh, feasible, warnings, legs, List.of());
+    }
 }
