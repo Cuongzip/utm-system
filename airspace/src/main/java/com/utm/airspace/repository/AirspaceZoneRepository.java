@@ -1,6 +1,8 @@
 package com.utm.airspace.repository;
 
 import com.utm.airspace.model.AirspaceZone;
+import com.utm.airspace.model.enumeration.AirspaceReason;
+import com.utm.airspace.model.enumeration.AirspaceRestriction;
 import com.utm.airspace.model.enumeration.AirspaceZoneStatus;
 import com.utm.airspace.model.enumeration.AirspaceZoneType;
 import org.springframework.data.jpa.domain.Specification;
@@ -25,6 +27,16 @@ public interface AirspaceZoneRepository extends JpaRepository<AirspaceZone, Stri
     List<AirspaceZone> findByStatus(AirspaceZoneStatus status);
 
     static Specification<AirspaceZone> filterBy(String hubId, String zoneTypeStr, String statusStr) {
+        return filterBy(hubId, zoneTypeStr, statusStr, null, null);
+    }
+
+    static Specification<AirspaceZone> filterBy(
+            String hubId,
+            String zoneTypeStr,
+            String statusStr,
+            String restrictionStr,
+            String reasonStr
+    ) {
         return (root, query, cb) -> {
             var predicates = cb.conjunction();
             if (hubId != null && !hubId.isBlank()) {
@@ -42,6 +54,22 @@ public interface AirspaceZoneRepository extends JpaRepository<AirspaceZone, Stri
                 try {
                     AirspaceZoneStatus status = AirspaceZoneStatus.fromValue(statusStr);
                     predicates = cb.and(predicates, cb.equal(root.get("status"), status));
+                } catch (IllegalArgumentException ignored) {
+                    predicates = cb.and(predicates, cb.disjunction());
+                }
+            }
+            if (restrictionStr != null && !restrictionStr.isBlank()) {
+                try {
+                    AirspaceRestriction restriction = AirspaceRestriction.fromValue(restrictionStr);
+                    predicates = cb.and(predicates, cb.equal(root.get("restriction"), restriction));
+                } catch (IllegalArgumentException ignored) {
+                    predicates = cb.and(predicates, cb.disjunction());
+                }
+            }
+            if (reasonStr != null && !reasonStr.isBlank()) {
+                try {
+                    AirspaceReason reason = AirspaceReason.fromValue(reasonStr);
+                    predicates = cb.and(predicates, cb.equal(root.get("reason"), reason));
                 } catch (IllegalArgumentException ignored) {
                     predicates = cb.and(predicates, cb.disjunction());
                 }

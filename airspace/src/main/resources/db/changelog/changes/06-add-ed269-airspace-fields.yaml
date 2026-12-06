@@ -1,0 +1,94 @@
+databaseChangeLog:
+  - changeSet:
+      id: 06-add-ed269-airspace-fields
+      author: utm-system
+      changes:
+        - addColumn:
+            tableName: airspace_zone
+            columns:
+              - column:
+                  name: restriction
+                  type: varchar(30)
+              - column:
+                  name: reason
+                  type: varchar(30)
+              - column:
+                  name: vertical_reference
+                  type: varchar(10)
+                  defaultValue: AGL
+                  constraints:
+                    nullable: false
+              - column:
+                  name: authority
+                  type: jsonb
+              - column:
+                  name: condition_expression
+                  type: text
+        - sql:
+            splitStatements: false
+            sql: |
+              UPDATE airspace_zone
+              SET restriction = CASE
+                  WHEN COALESCE(rules->>'prohibited', '') ILIKE 'true'
+                    OR COALESCE(rules->>'noFly', '') ILIKE 'true'
+                    OR zone_type IN ('NO_FLY_ZONE', 'PROHIBITED', 'EMERGENCY_EXCLUSION') THEN 'PROHIBITED'
+                  WHEN COALESCE(rules->>'authorizationRequired', '') ILIKE 'true'
+                    OR COALESCE(rules->>'requiresAuthorization', '') ILIKE 'true'
+                    OR zone_type IN ('RESTRICTED', 'TEMPORARY_RESTRICTION') THEN 'REQ_AUTHORISATION'
+                  ELSE 'NO_RESTRICTION'
+              END
+              WHERE restriction IS NULL;
+
+              UPDATE airspace_zone
+              SET reason = CASE zone_type
+                  WHEN 'NO_FLY_ZONE' THEN 'SENSITIVE'
+                  WHEN 'PROHIBITED' THEN 'SENSITIVE'
+                  WHEN 'EMERGENCY_EXCLUSION' THEN 'EMERGENCY'
+                  WHEN 'CONTROLLED' THEN 'AIR_TRAFFIC'
+                  WHEN 'HUB_CORRIDOR' THEN 'AIR_TRAFFIC'
+                  WHEN 'HUB_ZONE' THEN 'AIR_TRAFFIC'
+                  ELSE 'OTHER'
+              END
+              WHERE reason IS NULL;
+
+              ALTER TABLE airspace_zone ALTER COLUMN restriction SET DEFAULT 'NO_RESTRICTION';
+              ALTER TABLE airspace_zone ALTER COLUMN restriction SET NOT NULL;
+              ALTER TABLE airspace_zone ALTER COLUMN reason SET DEFAULT 'OTHER';
+              ALTER TABLE airspace_zone ALTER COLUMN reason SET NOT NULL;
+
+              ALTER TABLE airspace_zone DROP CONSTRAINT IF EXISTS chk_airspace_restriction;
+              ALTER TABLE airspace_zone ADD CONSTRAINT chk_airspace_restriction
+                CHECK (restriction IN ('PROHIBITED', 'REQ_AUTHORISATION', 'CONDITIONAL', 'NO_RESTRICTION'));
+
+              ALTER TABLE airspace_zone DROP CONSTRAINT IF EXISTS chk_airspace_reason;
+              ALTER TABLE airspace_zone ADD CONSTRAINT chk_airspace_reason
+                CHECK (reason IN ('AIR_TRAFFIC', 'SENSITIVE', 'PRIVACY', 'POPULATION', 'NATURE', 'NOISE', 'FOREIGN_TERRITORY', 'EMERGENCY', 'OTHER'));
+
+              ALTER TABLE airspace_zone DROP CONSTRAINT IF EXISTS chk_airspace_vertical_reference;
+              ALTER TABLE airspace_zone ADD CONSTRAINT chk_airspace_vertical_reference
+                CHECK (vertical_reference IN ('AGL', 'AMSL'));
+
+              CREATE INDEX IF NOT EXISTS idx_airspace_zone_restriction_reason ON airspace_zone (restriction, reason);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              DROP INDEX IF EXISTS idx_airspace_zone_restriction_reason;
+              ALTER TABLE airspace_zone DROP CONSTRAINT IF EXISTS chk_airspace_vertical_reference;
+              ALTER TABLE airspace_zone DROP CONSTRAINT IF EXISTS chk_airspace_reason;
+              ALTER TABLE airspace_zone DROP CONSTRAINT IF EXISTS chk_airspace_restriction;
+        - dropColumn:
+            tableName: airspace_zone
+            columnName: condition_expression
+        - dropColumn:
+            tableName: airspace_zone
+            columnName: authority
+        - dropColumn:
+            tableName: airspace_zone
+            columnName: vertical_reference
+        - dropColumn:
+            tableName: airspace_zone
+            columnName: reason
+        - dropColumn:
+            tableName: airspace_zone
+            columnName: restriction

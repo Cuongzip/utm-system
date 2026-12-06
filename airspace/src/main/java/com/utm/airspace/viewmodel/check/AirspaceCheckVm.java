@@ -5,7 +5,9 @@ import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotNull;
 
-@Schema(description = "Payload for 3D point airspace compliance check")
+import java.time.ZonedDateTime;
+
+@Schema(description = "Payload for 3D/4D point airspace compliance check")
 public record AirspaceCheckVm(
         @Schema(description = "Latitude coordinate (WGS84)", example = "10.778")
         @NotNull(message = "Latitude is required")
@@ -20,8 +22,15 @@ public record AirspaceCheckVm(
         Double lon,
 
         @Schema(description = "Altitude in meters above ground/sea level (m)", example = "85.0", defaultValue = "0.0")
-        Double alt
+        Double alt,
+
+        @Schema(description = "Optional timestamp for 4D effective-window check (defaults to now if omitted)")
+        ZonedDateTime checkTime
 ) {
+    public AirspaceCheckVm(Double lat, Double lon, Double alt) {
+        this(lat, lon, alt, null);
+    }
+
     public Double alt() {
         return alt != null ? alt : 0.0;
     }

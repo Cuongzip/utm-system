@@ -7,7 +7,7 @@ import {
     buildClosedRingCartesian,
     getAirspaceZoneColor,
 } from "@/components/map";
-import type { AirspaceZoneType } from "@/types";
+import type { AirspaceRestriction, AirspaceZoneType } from "@/types";
 import { GeometryMode, GeoPoint, generateCircleCoordinates } from "../useAirspaceGeometry";
 
 interface ActiveAirspaceGraphicProps {
@@ -17,6 +17,7 @@ interface ActiveAirspaceGraphicProps {
     polygonPoints: GeoPoint[];
     hoverPoint?: GeoPoint | null;
     zoneType: AirspaceZoneType;
+    restriction?: AirspaceRestriction;
     altitudeFloor: number;
     altitudeCeiling: number;
 }
@@ -28,6 +29,7 @@ export function ActiveAirspaceGraphic({
     polygonPoints,
     hoverPoint = null,
     zoneType,
+    restriction,
     altitudeFloor,
     altitudeCeiling,
 }: ActiveAirspaceGraphicProps) {
@@ -63,7 +65,7 @@ export function ActiveAirspaceGraphic({
 
             const is3D = viewer.scene.mode === Cesium.SceneMode.SCENE3D;
             const newEntityIds: string[] = [];
-            const hexColor = getAirspaceZoneColor(zoneType);
+            const hexColor = getAirspaceZoneColor(zoneType, restriction);
             const baseColor = Cesium.Color.fromCssColorString(hexColor);
             const fillColor = Cesium.Color.fromAlpha(baseColor, 0.32);
             const outlineColor = Cesium.Color.fromAlpha(baseColor, 0.95);
@@ -241,6 +243,7 @@ export function ActiveAirspaceGraphic({
         radiusMeters,
         polygonPoints,
         zoneType,
+        restriction,
         altitudeFloor,
         altitudeCeiling,
         sceneRevision,
@@ -267,7 +270,7 @@ export function ActiveAirspaceGraphic({
             }
 
             const lineH = 2;
-            const hexColor = getAirspaceZoneColor(zoneType);
+            const hexColor = getAirspaceZoneColor(zoneType, restriction);
 
             const lastPt = polygonPoints[polygonPoints.length - 1];
             const flatHeights = [
@@ -309,7 +312,16 @@ export function ActiveAirspaceGraphic({
                 viewer.scene.requestRender();
             }
         };
-    }, [viewer, isLoaded, geometryMode, polygonPoints, hoverPoint, zoneType, sceneRevision]);
+    }, [
+        viewer,
+        isLoaded,
+        geometryMode,
+        polygonPoints,
+        hoverPoint,
+        zoneType,
+        restriction,
+        sceneRevision,
+    ]);
 
     return null;
 }

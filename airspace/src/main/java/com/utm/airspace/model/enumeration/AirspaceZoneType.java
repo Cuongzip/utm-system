@@ -25,6 +25,23 @@ public enum AirspaceZoneType {
         return value;
     }
 
+    public AirspaceRestriction defaultRestriction() {
+        return switch (this) {
+            case NO_FLY_ZONE, PROHIBITED, EMERGENCY_EXCLUSION -> AirspaceRestriction.PROHIBITED;
+            case RESTRICTED, TEMPORARY_RESTRICTION -> AirspaceRestriction.REQ_AUTHORISATION;
+            case CONTROLLED, HUB_CORRIDOR, HUB_ZONE, WARNING -> AirspaceRestriction.NO_RESTRICTION;
+        };
+    }
+
+    public AirspaceReason defaultReason() {
+        return switch (this) {
+            case NO_FLY_ZONE, PROHIBITED -> AirspaceReason.SENSITIVE;
+            case EMERGENCY_EXCLUSION -> AirspaceReason.EMERGENCY;
+            case CONTROLLED, HUB_CORRIDOR, HUB_ZONE -> AirspaceReason.AIR_TRAFFIC;
+            case RESTRICTED, TEMPORARY_RESTRICTION, WARNING -> AirspaceReason.OTHER;
+        };
+    }
+
     @JsonCreator
     public static AirspaceZoneType fromValue(String value) {
         if (value == null) {

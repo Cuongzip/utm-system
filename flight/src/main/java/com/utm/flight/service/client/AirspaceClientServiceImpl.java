@@ -8,7 +8,9 @@ import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 
+import java.time.ZonedDateTime;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -22,6 +24,16 @@ public class AirspaceClientServiceImpl implements AirspaceClientService {
 
     @Override
     public AirspacePathCheckResultVm checkPath(List<List<Double>> routeCoordinates, Double defaultAltitude) {
+        return checkPath(routeCoordinates, defaultAltitude, null, null);
+    }
+
+    @Override
+    public AirspacePathCheckResultVm checkPath(
+            List<List<Double>> routeCoordinates,
+            Double defaultAltitude,
+            ZonedDateTime windowStart,
+            ZonedDateTime windowEnd
+    ) {
         if (routeCoordinates == null || routeCoordinates.size() < 2) {
             return new AirspacePathCheckResultVm(true, List.of());
         }
@@ -40,12 +52,22 @@ public class AirspaceClientServiceImpl implements AirspaceClientService {
             return new AirspacePathCheckResultVm(true, List.of());
         }
 
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("points", points);
+        body.put("spacingM", 50.0);
+        if (windowStart != null) {
+            body.put("windowStart", windowStart);
+        }
+        if (windowEnd != null) {
+            body.put("windowEnd", windowEnd);
+        }
+
         String endpoint = serviceUrlConfig.getAirspaceUrl() + "/api/v1/airspace/check-path";
         try {
             AirspacePathCheckResultVm result = restClient.post()
                     .uri(endpoint)
                     .contentType(MediaType.APPLICATION_JSON)
-                    .body(Map.of("points", points, "spacingM", 50.0))
+                    .body(body)
                     .retrieve()
                     .body(AirspacePathCheckResultVm.class);
             return result != null ? result : new AirspacePathCheckResultVm(true, List.of());

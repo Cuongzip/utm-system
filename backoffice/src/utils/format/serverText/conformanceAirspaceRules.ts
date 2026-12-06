@@ -90,6 +90,14 @@ export function buildAirspaceRules(): readonly PhraseRule[] {
             "Quỹ đạo cắt qua vùng không phận hạn chế '$1'",
         ],
         [
+            /Point falls inside conditional airspace requiring verified operational criteria/gi,
+            "Vị trí nằm trong vùng không phận có điều kiện (chặn an toàn đến khi xác minh đủ điều kiện khai thác)",
+        ],
+        [
+            /Trajectory(?: segment)? intersects conditional airspace '([^']+)' requiring verified operational criteria/gi,
+            "Quỹ đạo cắt qua vùng không phận có điều kiện '$1' (yêu cầu xác minh điều kiện khai thác)",
+        ],
+        [
             /(?:Point|Trajectory) intersects openAIP (\S+) airspace '([^']+)'/gi,
             "Quỹ đạo cắt qua vùng không phận openAIP $1 '$2'",
         ],

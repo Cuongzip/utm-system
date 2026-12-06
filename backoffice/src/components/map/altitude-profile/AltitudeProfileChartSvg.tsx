@@ -2,7 +2,7 @@
 
 import { type MouseEvent, useRef } from "react";
 import { useTranslations } from "next-intl";
-import type { Hub, ProfilePoint } from "@/types";
+import { DEFAULT_VERTICAL_REFERENCE, type Hub, type ProfilePoint } from "@/types";
 import { formatAltitude } from "@/utils";
 import type { computeAirspaceCrossings } from "@/utils/geo";
 import { cn } from "@/lib";
@@ -150,12 +150,12 @@ export function AltitudeProfileChartSvg<T extends BaseAltitudeWaypoint = BaseAlt
                     const yTop = getY(band.ceilingM);
                     const yBottom = getY(band.floorM);
                     const rectH = Math.max(2, yBottom - yTop);
-                    const color = getAirspaceZoneColor(band.zoneType);
+                    const color = getAirspaceZoneColor(band.zoneType, band.restriction);
 
                     return (
                         <g key={`${band.zoneId}-${idx}`}>
                             <title>
-                                {`${band.zoneName} (${band.floorM}–${band.ceilingM}m)${
+                                {`${band.zoneName} (${band.floorM}-${band.ceilingM}m ${band.verticalReference ?? DEFAULT_VERTICAL_REFERENCE})${
                                     band.isPenetrated ? t("verticalPenetration") : ""
                                 }`}
                             </title>

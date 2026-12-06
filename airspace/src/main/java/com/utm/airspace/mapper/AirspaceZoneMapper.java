@@ -1,7 +1,9 @@
 package com.utm.airspace.mapper;
 
 import com.utm.airspace.model.AirspaceZone;
+import com.utm.airspace.model.AirspaceZoneAuthority;
 import com.utm.airspace.model.GeoJsonPolygon;
+import com.utm.airspace.viewmodel.zone.AirspaceZoneAuthorityVm;
 import com.utm.airspace.viewmodel.zone.AirspaceZonePostVm;
 import com.utm.airspace.viewmodel.zone.AirspaceZonePutVm;
 import com.utm.airspace.viewmodel.zone.AirspaceZoneVm;
@@ -26,7 +28,9 @@ public interface AirspaceZoneMapper {
     @Mapping(target = "altitudeFloor", defaultValue = "0.0")
     @Mapping(target = "altitudeCeiling", defaultValue = "120.0")
     @Mapping(target = "priority", defaultValue = "0")
+    @Mapping(target = "verticalReference", defaultValue = "AGL")
     @Mapping(target = "geometry", source = "geometry", qualifiedByName = "toPolygonModel")
+    @Mapping(target = "authority", source = "authority", qualifiedByName = "toAuthorityModel")
     @Mapping(target = "createdOn", ignore = true)
     @Mapping(target = "createdBy", ignore = true)
     @Mapping(target = "lastModifiedOn", ignore = true)
@@ -34,6 +38,7 @@ public interface AirspaceZoneMapper {
     AirspaceZone toEntity(AirspaceZonePostVm postVm);
 
     @Mapping(target = "geometry", source = "geometry", qualifiedByName = "toPolygonVm")
+    @Mapping(target = "authority", source = "authority", qualifiedByName = "toAuthorityVm")
     AirspaceZoneVm toVm(AirspaceZone entity);
 
     List<AirspaceZoneVm> toVmList(List<AirspaceZone> entities);
@@ -43,6 +48,7 @@ public interface AirspaceZoneMapper {
     @Mapping(target = "code", ignore = true)
     @Mapping(target = "hubId", qualifiedByName = "trimToNull")
     @Mapping(target = "geometry", source = "geometry", qualifiedByName = "toPolygonModel")
+    @Mapping(target = "authority", source = "authority", qualifiedByName = "toAuthorityModel")
     @Mapping(target = "createdOn", ignore = true)
     @Mapping(target = "createdBy", ignore = true)
     @Mapping(target = "lastModifiedOn", ignore = true)
@@ -63,6 +69,38 @@ public interface AirspaceZoneMapper {
             return null;
         }
         return new GeoJsonPolygonVm(polygon.type(), polygon.coordinates());
+    }
+
+    @Named("toAuthorityModel")
+    default AirspaceZoneAuthority toAuthorityModel(AirspaceZoneAuthorityVm authorityVm) {
+        if (authorityVm == null) {
+            return null;
+        }
+        return new AirspaceZoneAuthority(
+                trimToNull(authorityVm.name()),
+                trimToNull(authorityVm.service()),
+                trimToNull(authorityVm.email()),
+                trimToNull(authorityVm.contactName()),
+                trimToNull(authorityVm.siteUrl()),
+                trimToNull(authorityVm.phone()),
+                authorityVm.purpose(),
+                trimToNull(authorityVm.intervalBefore()));
+    }
+
+    @Named("toAuthorityVm")
+    default AirspaceZoneAuthorityVm toAuthorityVm(AirspaceZoneAuthority authority) {
+        if (authority == null) {
+            return null;
+        }
+        return new AirspaceZoneAuthorityVm(
+                authority.name(),
+                authority.service(),
+                authority.email(),
+                authority.contactName(),
+                authority.siteUrl(),
+                authority.phone(),
+                authority.purpose(),
+                authority.intervalBefore());
     }
 
     @Named("trimToNull")

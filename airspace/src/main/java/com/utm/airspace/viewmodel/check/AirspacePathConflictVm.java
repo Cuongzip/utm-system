@@ -14,7 +14,10 @@ public record AirspacePathConflictVm(
         AirspaceCheckPointVm conflictPoint,
         Integer segmentIndex,
         Double distanceFromStartM,
-        String reason
+        String reason,
+        String restriction,
+        String zoneReason,
+        String verticalReference
 ) {
     public AirspacePathConflictVm(
             String zoneId,
@@ -26,7 +29,8 @@ public record AirspacePathConflictVm(
             Double distanceFromStartM,
             String reason
     ) {
-        this(zoneId, name, zoneType, 0.0, altitudeCeiling, "local", "critical", conflictPoint, segmentIndex, distanceFromStartM, reason);
+        this(zoneId, name, zoneType, 0.0, altitudeCeiling, "local", "critical", conflictPoint, segmentIndex, distanceFromStartM,
+                reason, null, null, "AGL");
     }
 
     public AirspacePathConflictVm(
@@ -40,6 +44,24 @@ public record AirspacePathConflictVm(
             Double distanceFromStartM,
             String reason
     ) {
-        this(zoneId, name, zoneType, altitudeFloor, altitudeCeiling, "local", "critical", conflictPoint, segmentIndex, distanceFromStartM, reason);
+        this(zoneId, name, zoneType, altitudeFloor, altitudeCeiling, "local", "critical", conflictPoint, segmentIndex, distanceFromStartM,
+                reason, null, null, "AGL");
+    }
+
+    public AirspacePathConflictVm(
+            String zoneId,
+            String name,
+            String zoneType,
+            Double altitudeFloor,
+            Double altitudeCeiling,
+            String source,
+            String severity,
+            AirspaceCheckPointVm conflictPoint,
+            Integer segmentIndex,
+            Double distanceFromStartM,
+            String reason
+    ) {
+        this(zoneId, name, zoneType, altitudeFloor, altitudeCeiling, source, severity, conflictPoint, segmentIndex, distanceFromStartM,
+                reason, null, null, "AGL");
     }
 }

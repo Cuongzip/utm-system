@@ -24,11 +24,14 @@ import { usePagination } from "@/hooks";
 import { translateStatusLabel, type AppLocale } from "@/i18n";
 import { formatNullable, formatHubName } from "@/utils";
 import {
-    type AirspaceZone,
-    type AirspaceZoneType,
+    AIRSPACE_RESTRICTION,
     AIRSPACE_ZONE_TYPE,
     DEFAULT_AIRSPACE_ZONE_STATUS,
     DEFAULT_AIRSPACE_ZONE_TYPE,
+    DEFAULT_VERTICAL_REFERENCE,
+    type AirspaceRestriction,
+    type AirspaceZone,
+    type AirspaceZoneType,
 } from "@/types";
 
 const DANGER_ZONE_TYPES = new Set<AirspaceZoneType>([
@@ -84,16 +87,38 @@ export function AirspaceTable({
         return effective.replace(/_/g, " ").toUpperCase();
     };
 
-    const getZoneTypeTagClass = (zoneType?: AirspaceZoneType | null) => {
-        const effective = zoneType ?? DEFAULT_AIRSPACE_ZONE_TYPE;
-        if (DANGER_ZONE_TYPES.has(effective)) {
+    const getRestrictionTagClass = (
+        restriction?: AirspaceRestriction | null,
+        zoneType?: AirspaceZoneType | null
+    ) => {
+        if (
+            restriction === AIRSPACE_RESTRICTION.PROHIBITED ||
+            (!restriction && DANGER_ZONE_TYPES.has(zoneType ?? DEFAULT_AIRSPACE_ZONE_TYPE))
+        ) {
             return "bg-[var(--color-status-alert-bg)] border-[var(--color-status-alert-border)] text-[var(--color-status-alert-text)]";
         }
-        if (CAUTION_ZONE_TYPES.has(effective)) {
+        if (
+            restriction === AIRSPACE_RESTRICTION.REQ_AUTHORISATION ||
+            restriction === AIRSPACE_RESTRICTION.CONDITIONAL ||
+            (!restriction && CAUTION_ZONE_TYPES.has(zoneType ?? DEFAULT_AIRSPACE_ZONE_TYPE))
+        ) {
             return "bg-[var(--color-status-connecting-bg)] border-[var(--color-status-connecting-border)] text-[var(--color-status-connecting-text)]";
         }
         return "bg-[var(--color-surface-card)] border-[var(--color-border-default)] text-[var(--color-text-secondary)]";
     };
+
+    const resolveRestrictionLabel = (
+        restriction?: AirspaceRestriction | null,
+        zoneType?: AirspaceZoneType | null
+    ) => {
+        if (restriction) {
+            return t(`restrictions.${restriction}`);
+        }
+        return resolveZoneTypeLabel(zoneType);
+    };
+
+    const formatEnvelopeLabel = (zone: AirspaceZone) =>
+        `${zone.altitudeFloor ?? 0}-${zone.altitudeCeiling ?? 120}m ${zone.verticalReference ?? DEFAULT_VERTICAL_REFERENCE}`;
 
     const getActions = (zone: AirspaceZone): ActionMenuItem[] => {
         const items: ActionMenuItem[] = [
@@ -123,8 +148,8 @@ export function AirspaceTable({
                             <TableRow>
                                 <TableHead>{t("table.code")}</TableHead>
                                 <TableHead>{t("table.zoneName")}</TableHead>
-                                <TableHead>{t("table.type")}</TableHead>
-                                <TableHead>{t("table.associatedHub")}</TableHead>
+                                <TableHead>{t("table.restriction")}</TableHead>
+                                <TableHead>{t("table.envelope")}</TableHead>
                                 <TableHead>{t("table.status")}</TableHead>
                                 <TableHead align="right">{t("table.actions")}</TableHead>
                             </TableRow>
@@ -194,27 +219,43 @@ export function AirspaceTable({
                                             <TableCell
                                                 truncate
                                                 bold
-                                                className="max-w-[340px]"
+                                                className="max-w-[320px]"
                                                 tooltip={zoneName}
                                             >
-                                                <span className="font-semibold text-[var(--color-text-primary)]">
-                                                    {zoneName}
-                                                </span>
+                                                <div className="min-w-0">
+                                                    <span className="font-semibold text-[var(--color-text-primary)] block truncate">
+                                                        {zoneName}
+                                                    </span>
+                                                    {zone.authority?.name && (
+                                                        <span className="text-[11px] font-normal text-[var(--color-text-muted)] block truncate mt-0.5">
+                                                            {zone.authority.name}
+                                                        </span>
+                                                    )}
+                                                </div>
                                             </TableCell>
                                             <TableCell>
                                                 <span
-                                                    className={`inline-flex items-center px-2 py-0.5 rounded border font-mono text-[10px] font-bold uppercase tracking-wider whitespace-nowrap ${getZoneTypeTagClass(zone.zoneType)}`}
+                                                    className={`inline-flex items-center px-2 py-0.5 rounded border font-sans text-[10px] font-bold uppercase tracking-wider whitespace-nowrap ${getRestrictionTagClass(zone.restriction, zone.zoneType)}`}
                                                 >
-                                                    {resolveZoneTypeLabel(zone.zoneType)}
+                                                    {resolveRestrictionLabel(
+                                                        zone.restriction,
+                                                        zone.zoneType
+                                                    )}
                                                 </span>
                                             </TableCell>
                                             <TableCell
                                                 truncate
-                                                muted
                                                 className="max-w-[240px]"
-                                                tooltip={hubName}
+                                                tooltip={`${formatEnvelopeLabel(zone)} · ${hubName}`}
                                             >
-                                                {hubName}
+                                                <div className="min-w-0 space-y-0.5">
+                                                    <span className="block font-mono text-xs font-medium tabular-nums text-[var(--color-text-primary)] truncate">
+                                                        {formatEnvelopeLabel(zone)}
+                                                    </span>
+                                                    <span className="block text-[11px] text-[var(--color-text-muted)] truncate">
+                                                        {hubName}
+                                                    </span>
+                                                </div>
                                             </TableCell>
                                             <TableCell>
                                                 <StatusBadge
@@ -288,11 +329,17 @@ export function AirspaceTable({
                                             </div>
                                             <div className="flex flex-wrap items-center gap-2">
                                                 <span
-                                                    className={`inline-flex items-center px-2 py-0.5 rounded border font-mono text-[10px] font-bold uppercase tracking-wider ${getZoneTypeTagClass(zone.zoneType)}`}
+                                                    className={`inline-flex items-center px-2 py-0.5 rounded border font-sans text-[10px] font-bold uppercase tracking-wider ${getRestrictionTagClass(zone.restriction, zone.zoneType)}`}
                                                 >
-                                                    {resolveZoneTypeLabel(zone.zoneType)}
+                                                    {resolveRestrictionLabel(
+                                                        zone.restriction,
+                                                        zone.zoneType
+                                                    )}
                                                 </span>
-                                                <span className="text-[11px] font-mono text-[var(--color-text-muted)] truncate">
+                                                <span className="text-[11px] font-mono tabular-nums text-[var(--color-text-secondary)] truncate">
+                                                    {formatEnvelopeLabel(zone)}
+                                                </span>
+                                                <span className="text-[11px] font-sans text-[var(--color-text-muted)] truncate">
                                                     {hubName}
                                                 </span>
                                             </div>

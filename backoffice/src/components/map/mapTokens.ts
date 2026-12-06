@@ -119,8 +119,30 @@ export const ROUTE_STYLE_TOKENS = {
     },
 } as const;
 
-export function getAirspaceZoneColor(zoneType?: string | null): string {
-    if (!zoneType) return MAP_TOKENS.colors.airspace.warning;
-    const normalized = zoneType.trim().toLowerCase() as keyof typeof MAP_TOKENS.colors.airspace;
+const HAZARD_PERMISSIVE_ZONE_TYPES = new Set(["controlled", "hub_corridor", "hub_zone"]);
+
+export function getAirspaceZoneColor(
+    zoneType?: string | null,
+    restriction?: string | null
+): string {
+    const normalizedRestriction = restriction?.trim().toLowerCase();
+    const normalizedZoneType = zoneType?.trim().toLowerCase();
+
+    if (normalizedRestriction === "prohibited") {
+        return MAP_TOKENS.colors.airspace.prohibited;
+    }
+    if (normalizedRestriction === "conditional") {
+        return "#d97706";
+    }
+    if (
+        normalizedRestriction === "req_authorisation" &&
+        normalizedZoneType &&
+        HAZARD_PERMISSIVE_ZONE_TYPES.has(normalizedZoneType)
+    ) {
+        return MAP_TOKENS.colors.airspace.restricted;
+    }
+
+    if (!normalizedZoneType) return MAP_TOKENS.colors.airspace.warning;
+    const normalized = normalizedZoneType as keyof typeof MAP_TOKENS.colors.airspace;
     return MAP_TOKENS.colors.airspace[normalized] ?? "#64748b";
 }

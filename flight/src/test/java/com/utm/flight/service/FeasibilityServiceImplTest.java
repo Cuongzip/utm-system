@@ -1,5 +1,6 @@
 package com.utm.flight.service;
 
+import com.utm.commonlibrary.constants.MessageCode;
 import com.utm.commonlibrary.exception.BadRequestException;
 import com.utm.commonlibrary.exception.NotFoundException;
 import com.utm.flight.mapper.FeasibilityMapper;
@@ -12,7 +13,12 @@ import com.utm.flight.model.enumeration.FlightStatus;
 import com.utm.flight.model.enumeration.Verdict;
 import com.utm.flight.repository.FeasibilityEvaluationRepository;
 import com.utm.flight.repository.FlightRepository;
+import com.utm.flight.service.client.AirspaceClientService;
+import com.utm.flight.service.client.ConflictClientService;
 import com.utm.flight.service.client.DroneClientService;
+import com.utm.flight.viewmodel.client.AirspacePathCheckResultVm;
+import com.utm.flight.viewmodel.client.AirspacePathCheckResultVm.AirspacePathViolationVm;
+import com.utm.flight.viewmodel.client.TrajectoryConflictCheckResultClientVm;
 import com.utm.flight.viewmodel.feasibility.DroneEnergySpecVm;
 import com.utm.flight.viewmodel.feasibility.EnergyBreakdownVm;
 import com.utm.flight.viewmodel.feasibility.EnergyCalculationResultVm;
@@ -71,6 +77,12 @@ class FeasibilityServiceImplTest {
 
     @Mock
     private FlightMapper flightMapper;
+
+    @Mock
+    private AirspaceClientService airspaceClientService;
+
+    @Mock
+    private ConflictClientService conflictClientService;
 
     @InjectMocks
     private FeasibilityServiceImpl feasibilityService;
@@ -286,6 +298,54 @@ class FeasibilityServiceImplTest {
             FeasibilityOverridePostVm request = new FeasibilityOverridePostVm("Reason", "Admin");
             assertThatThrownBy(() -> feasibilityService.overrideFeasibility(FLIGHT_ID, request))
                     .isInstanceOf(BadRequestException.class);
+        }
+
+        @Test
+        @DisplayName("Should block auto-authorization and reject override when pending flight intersects PROHIBITED or CONDITIONAL airspace")
+        void overrideFeasibility_pendingWithProhibitedAirspace_throwsAirspaceViolationAndDoesNotSave() {
+            when(flightRepository.findById(FLIGHT_ID)).thenReturn(Optional.of(testFlight));
+            when(airspaceClientService.checkPath(testFlight.getPlannedRoute().coordinates(), null))
+                    .thenReturn(new AirspacePathCheckResultVm(
+                            false,
+                            List.of(new AirspacePathViolationVm(
+                                    "zone-vnp1",
+                                    "Independence Palace NFZ",
+                                    "prohibited",
+                                    "Trajectory intersects strictly forbidden airspace",
+                                    "prohibited",
+                                    "sensitive",
+                                    "AGL",
+                                    "critical"))));
+
+            FeasibilityOverridePostVm request = new FeasibilityOverridePostVm("Medical transport urgent", "ATC Officer Smith");
+            assertThatThrownBy(() -> feasibilityService.overrideFeasibility(FLIGHT_ID, request))
+                    .isInstanceOf(BadRequestException.class)
+                    .satisfies(ex -> assertThat(((BadRequestException) ex).getErrorCode())
+                            .isEqualTo(MessageCode.AIRSPACE_VIOLATION));
+
+            assertThat(testFlight.getAuthorizationStatus()).isEqualTo(FlightAuthorizationStatus.PENDING);
+            assertThat(testFlight.getStatus()).isEqualTo(FlightStatus.SCHEDULED);
+            verify(flightRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("Should block auto-authorization and reject override when pending flight has 4D trajectory conflict")
+        void overrideFeasibility_pendingWith4DTrajectoryConflict_throwsConflictAndDoesNotSave() {
+            when(flightRepository.findById(FLIGHT_ID)).thenReturn(Optional.of(testFlight));
+            when(airspaceClientService.checkPath(testFlight.getPlannedRoute().coordinates(), null))
+                    .thenReturn(new AirspacePathCheckResultVm(true, List.of()));
+            when(conflictClientService.checkTrajectory4D(testFlight)).thenReturn(Optional.of(
+                    new TrajectoryConflictCheckResultClientVm(false, 1, List.of(), "Hold 5 minutes")));
+
+            FeasibilityOverridePostVm request = new FeasibilityOverridePostVm("Medical transport urgent", "ATC Officer Smith");
+            assertThatThrownBy(() -> feasibilityService.overrideFeasibility(FLIGHT_ID, request))
+                    .isInstanceOf(BadRequestException.class)
+                    .satisfies(ex -> assertThat(((BadRequestException) ex).getErrorCode())
+                            .isEqualTo(MessageCode.TRAJECTORY_CONFLICT_DETECTED));
+
+            assertThat(testFlight.getAuthorizationStatus()).isEqualTo(FlightAuthorizationStatus.PENDING);
+            assertThat(testFlight.getStatus()).isEqualTo(FlightStatus.SCHEDULED);
+            verify(flightRepository, never()).save(any());
         }
     }
 

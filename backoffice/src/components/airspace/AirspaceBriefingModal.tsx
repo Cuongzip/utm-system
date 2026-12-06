@@ -4,7 +4,7 @@ import { useState, useMemo } from "react";
 import { useTranslations } from "next-intl";
 import { useMutation } from "@tanstack/react-query";
 import { Loader2, Play, ChevronDown, ChevronRight, SlidersHorizontal } from "lucide-react";
-import { Modal, ChamferButton, FormInput, CustomSelect } from "@/components/ui";
+import { Modal, ChamferButton, FormInput, CustomSelect, DateTimePicker } from "@/components/ui";
 import { useHubsAll } from "@/hooks";
 import { formatCoordinates, formatAltitude, validateSchema } from "@/utils";
 import { airspaceService } from "@/services/airspaceService";
@@ -32,6 +32,8 @@ export function AirspaceBriefingModal({ isOpen, onClose }: AirspaceBriefingModal
     const [coordVersion, setCoordVersion] = useState(0);
     const [spacingM, setSpacingM] = useState<number>(200);
     const [spacingStr, setSpacingStr] = useState<string>("200");
+    const [windowStart, setWindowStart] = useState<string>("");
+    const [windowEnd, setWindowEnd] = useState<string>("");
     const [validationError, setValidationError] = useState<string | null>(null);
     const [checkResult, setCheckResult] = useState<CheckPathResult | null>(null);
 
@@ -102,9 +104,18 @@ export function AirspaceBriefingModal({ isOpen, onClose }: AirspaceBriefingModal
     };
 
     const handleRunCheck = () => {
+        const toIsoOrUndefined = (val: string) => {
+            const trimmed = val.trim();
+            if (!trimmed) return undefined;
+            const d = new Date(trimmed);
+            return Number.isNaN(d.getTime()) ? trimmed : d.toISOString();
+        };
+
         const validation = validateSchema<CheckPathPayload>(checkPathBody, {
             points: [start, end],
             spacingM: spacingM ?? 200,
+            windowStart: toIsoOrUndefined(windowStart),
+            windowEnd: toIsoOrUndefined(windowEnd),
         });
         if (!validation.success) {
             const firstMsg = Object.values(validation.errors)[0] || t("briefing.invalidCoords");
@@ -118,6 +129,8 @@ export function AirspaceBriefingModal({ isOpen, onClose }: AirspaceBriefingModal
     const handleClose = () => {
         setCheckResult(null);
         setValidationError(null);
+        setWindowStart("");
+        setWindowEnd("");
         onClose();
     };
 
@@ -272,6 +285,32 @@ export function AirspaceBriefingModal({ isOpen, onClose }: AirspaceBriefingModal
                             point={end}
                             onChange={updateWaypoint(setEnd)}
                         />
+
+                        <div className="form-row-2">
+                            <div className="form-group">
+                                <label className="form-label">{t("briefing.windowStart")}</label>
+                                <DateTimePicker
+                                    value={windowStart}
+                                    onChange={(val) => {
+                                        setWindowStart(val);
+                                        setValidationError(null);
+                                    }}
+                                    placeholder={t("briefing.windowStartPlaceholder")}
+                                />
+                            </div>
+
+                            <div className="form-group">
+                                <label className="form-label">{t("briefing.windowEnd")}</label>
+                                <DateTimePicker
+                                    value={windowEnd}
+                                    onChange={(val) => {
+                                        setWindowEnd(val);
+                                        setValidationError(null);
+                                    }}
+                                    placeholder={t("briefing.windowEndPlaceholder")}
+                                />
+                            </div>
+                        </div>
 
                         <div className="w-48">
                             <FormInput

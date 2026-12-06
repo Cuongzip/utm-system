@@ -18,6 +18,13 @@ export const getZoneByIdParams = zod.object({
 export const getZoneByIdResponseCodeMin = 3;
 export const getZoneByIdResponseCodeMax = 50;
 export const getZoneByIdResponseCodeRegExp = new RegExp("^[A-Za-z0-9_-]+$");
+export const getZoneByIdResponseAuthorityNameMax = 200;
+export const getZoneByIdResponseAuthorityServiceMin = 0;
+export const getZoneByIdResponseAuthorityServiceMax = 200;
+export const getZoneByIdResponseAuthorityContactNameMin = 0;
+export const getZoneByIdResponseAuthorityContactNameMax = 200;
+export const getZoneByIdResponseAuthorityPhoneMin = 0;
+export const getZoneByIdResponseAuthorityPhoneMax = 200;
 
 export const getZoneByIdResponse = zod
     .object({
@@ -68,6 +75,69 @@ export const getZoneByIdResponse = zod
         createdBy: zod.string().optional(),
         lastModifiedOn: zod.iso.datetime({}).optional(),
         lastModifiedBy: zod.string().optional(),
+        restriction: zod
+            .enum(["prohibited", "req_authorisation", "conditional", "no_restriction"])
+            .optional(),
+        reason: zod
+            .enum([
+                "air_traffic",
+                "sensitive",
+                "privacy",
+                "population",
+                "nature",
+                "noise",
+                "foreign_territory",
+                "emergency",
+                "other",
+            ])
+            .optional(),
+        verticalReference: zod.enum(["AGL", "AMSL"]).optional(),
+        authority: zod
+            .object({
+                name: zod
+                    .string()
+                    .min(1)
+                    .max(getZoneByIdResponseAuthorityNameMax)
+                    .optional()
+                    .describe("Authority name"),
+                service: zod
+                    .string()
+                    .min(getZoneByIdResponseAuthorityServiceMin)
+                    .max(getZoneByIdResponseAuthorityServiceMax)
+                    .optional()
+                    .describe("Responsible service or unit"),
+                email: zod.string().optional().describe("Contact email"),
+                contactName: zod
+                    .string()
+                    .min(getZoneByIdResponseAuthorityContactNameMin)
+                    .max(getZoneByIdResponseAuthorityContactNameMax)
+                    .optional()
+                    .describe("Primary contact person or desk"),
+                siteUrl: zod.string().optional().describe("Official portal or guidance URL"),
+                phone: zod
+                    .string()
+                    .min(getZoneByIdResponseAuthorityPhoneMin)
+                    .max(getZoneByIdResponseAuthorityPhoneMax)
+                    .optional()
+                    .describe("Contact phone number"),
+                purpose: zod
+                    .enum(["authorization", "notification", "information"])
+                    .optional()
+                    .describe(
+                        "Authority contact purpose: authorization | notification | information"
+                    ),
+                intervalBefore: zod
+                    .string()
+                    .optional()
+                    .describe(
+                        "Minimum advance notice or lead interval (ISO-8601 duration, e.g. PT24H or P7D)"
+                    ),
+            })
+            .optional()
+            .describe(
+                "Competent authority metadata for authorization, notification, or information (EUROCAE ED-269 UASZoneAuthority)"
+            ),
+        conditionExpression: zod.string().optional(),
     })
     .describe("Detailed profile and spatial parameters of an Airspace Zone / Geofence");
 
@@ -80,6 +150,15 @@ export const updateZoneParams = zod.object({
 });
 
 export const updateZoneBodyNameMax = 255;
+export const updateZoneBodyAuthorityNameMax = 200;
+export const updateZoneBodyAuthorityServiceMin = 0;
+export const updateZoneBodyAuthorityServiceMax = 200;
+export const updateZoneBodyAuthorityContactNameMin = 0;
+export const updateZoneBodyAuthorityContactNameMax = 200;
+export const updateZoneBodyAuthorityPhoneMin = 0;
+export const updateZoneBodyAuthorityPhoneMax = 200;
+export const updateZoneBodyConditionExpressionMin = 0;
+export const updateZoneBodyConditionExpressionMax = 10000;
 
 export const updateZoneBody = zod
     .object({
@@ -119,12 +198,86 @@ export const updateZoneBody = zod
             .describe("GeoJSON Polygon representation for 2D/3D airspace spatial boundary"),
         status: zod.enum(["active", "inactive"]).optional(),
         description: zod.string().optional(),
+        restriction: zod
+            .enum(["prohibited", "req_authorisation", "conditional", "no_restriction"])
+            .optional(),
+        reason: zod
+            .enum([
+                "air_traffic",
+                "sensitive",
+                "privacy",
+                "population",
+                "nature",
+                "noise",
+                "foreign_territory",
+                "emergency",
+                "other",
+            ])
+            .optional(),
+        verticalReference: zod.enum(["AGL", "AMSL"]).optional(),
+        authority: zod
+            .object({
+                name: zod
+                    .string()
+                    .min(1)
+                    .max(updateZoneBodyAuthorityNameMax)
+                    .optional()
+                    .describe("Authority name"),
+                service: zod
+                    .string()
+                    .min(updateZoneBodyAuthorityServiceMin)
+                    .max(updateZoneBodyAuthorityServiceMax)
+                    .optional()
+                    .describe("Responsible service or unit"),
+                email: zod.string().optional().describe("Contact email"),
+                contactName: zod
+                    .string()
+                    .min(updateZoneBodyAuthorityContactNameMin)
+                    .max(updateZoneBodyAuthorityContactNameMax)
+                    .optional()
+                    .describe("Primary contact person or desk"),
+                siteUrl: zod.string().optional().describe("Official portal or guidance URL"),
+                phone: zod
+                    .string()
+                    .min(updateZoneBodyAuthorityPhoneMin)
+                    .max(updateZoneBodyAuthorityPhoneMax)
+                    .optional()
+                    .describe("Contact phone number"),
+                purpose: zod
+                    .enum(["authorization", "notification", "information"])
+                    .optional()
+                    .describe(
+                        "Authority contact purpose: authorization | notification | information"
+                    ),
+                intervalBefore: zod
+                    .string()
+                    .optional()
+                    .describe(
+                        "Minimum advance notice or lead interval (ISO-8601 duration, e.g. PT24H or P7D)"
+                    ),
+            })
+            .optional()
+            .describe(
+                "Competent authority metadata for authorization, notification, or information (EUROCAE ED-269 UASZoneAuthority)"
+            ),
+        conditionExpression: zod
+            .string()
+            .min(updateZoneBodyConditionExpressionMin)
+            .max(updateZoneBodyConditionExpressionMax)
+            .optional(),
     })
     .describe("Request payload for updating an existing Airspace Zone / Geofence");
 
 export const updateZoneResponseCodeMin = 3;
 export const updateZoneResponseCodeMax = 50;
 export const updateZoneResponseCodeRegExp = new RegExp("^[A-Za-z0-9_-]+$");
+export const updateZoneResponseAuthorityNameMax = 200;
+export const updateZoneResponseAuthorityServiceMin = 0;
+export const updateZoneResponseAuthorityServiceMax = 200;
+export const updateZoneResponseAuthorityContactNameMin = 0;
+export const updateZoneResponseAuthorityContactNameMax = 200;
+export const updateZoneResponseAuthorityPhoneMin = 0;
+export const updateZoneResponseAuthorityPhoneMax = 200;
 
 export const updateZoneResponse = zod
     .object({
@@ -175,6 +328,69 @@ export const updateZoneResponse = zod
         createdBy: zod.string().optional(),
         lastModifiedOn: zod.iso.datetime({}).optional(),
         lastModifiedBy: zod.string().optional(),
+        restriction: zod
+            .enum(["prohibited", "req_authorisation", "conditional", "no_restriction"])
+            .optional(),
+        reason: zod
+            .enum([
+                "air_traffic",
+                "sensitive",
+                "privacy",
+                "population",
+                "nature",
+                "noise",
+                "foreign_territory",
+                "emergency",
+                "other",
+            ])
+            .optional(),
+        verticalReference: zod.enum(["AGL", "AMSL"]).optional(),
+        authority: zod
+            .object({
+                name: zod
+                    .string()
+                    .min(1)
+                    .max(updateZoneResponseAuthorityNameMax)
+                    .optional()
+                    .describe("Authority name"),
+                service: zod
+                    .string()
+                    .min(updateZoneResponseAuthorityServiceMin)
+                    .max(updateZoneResponseAuthorityServiceMax)
+                    .optional()
+                    .describe("Responsible service or unit"),
+                email: zod.string().optional().describe("Contact email"),
+                contactName: zod
+                    .string()
+                    .min(updateZoneResponseAuthorityContactNameMin)
+                    .max(updateZoneResponseAuthorityContactNameMax)
+                    .optional()
+                    .describe("Primary contact person or desk"),
+                siteUrl: zod.string().optional().describe("Official portal or guidance URL"),
+                phone: zod
+                    .string()
+                    .min(updateZoneResponseAuthorityPhoneMin)
+                    .max(updateZoneResponseAuthorityPhoneMax)
+                    .optional()
+                    .describe("Contact phone number"),
+                purpose: zod
+                    .enum(["authorization", "notification", "information"])
+                    .optional()
+                    .describe(
+                        "Authority contact purpose: authorization | notification | information"
+                    ),
+                intervalBefore: zod
+                    .string()
+                    .optional()
+                    .describe(
+                        "Minimum advance notice or lead interval (ISO-8601 duration, e.g. PT24H or P7D)"
+                    ),
+            })
+            .optional()
+            .describe(
+                "Competent authority metadata for authorization, notification, or information (EUROCAE ED-269 UASZoneAuthority)"
+            ),
+        conditionExpression: zod.string().optional(),
     })
     .describe("Detailed profile and spatial parameters of an Airspace Zone / Geofence");
 
@@ -200,6 +416,18 @@ export const getAllZonesQueryParams = zod.object({
         .optional()
         .describe("Filter by zone classification (no_fly_zone, restricted, hub_corridor, warning)"),
     status: zod.string().optional().describe("Filter by operational status (active, inactive)"),
+    restriction: zod
+        .string()
+        .optional()
+        .describe(
+            "Filter by EUROCAE ED-269 restriction (prohibited, req_authorisation, conditional, no_restriction)"
+        ),
+    reason: zod
+        .string()
+        .optional()
+        .describe(
+            "Filter by EUROCAE ED-269 reason (air_traffic, sensitive, privacy, population, nature, noise, foreign_territory, emergency, other)"
+        ),
     limit: zod
         .number()
         .default(getAllZonesQueryLimitDefault)
@@ -210,6 +438,13 @@ export const getAllZonesQueryParams = zod.object({
 export const getAllZonesResponseItemsItemCodeMin = 3;
 export const getAllZonesResponseItemsItemCodeMax = 50;
 export const getAllZonesResponseItemsItemCodeRegExp = new RegExp("^[A-Za-z0-9_-]+$");
+export const getAllZonesResponseItemsItemAuthorityNameMax = 200;
+export const getAllZonesResponseItemsItemAuthorityServiceMin = 0;
+export const getAllZonesResponseItemsItemAuthorityServiceMax = 200;
+export const getAllZonesResponseItemsItemAuthorityContactNameMin = 0;
+export const getAllZonesResponseItemsItemAuthorityContactNameMax = 200;
+export const getAllZonesResponseItemsItemAuthorityPhoneMin = 0;
+export const getAllZonesResponseItemsItemAuthorityPhoneMax = 200;
 
 export const getAllZonesResponse = zod
     .object({
@@ -266,6 +501,77 @@ export const getAllZonesResponse = zod
                         createdBy: zod.string().optional(),
                         lastModifiedOn: zod.iso.datetime({}).optional(),
                         lastModifiedBy: zod.string().optional(),
+                        restriction: zod
+                            .enum([
+                                "prohibited",
+                                "req_authorisation",
+                                "conditional",
+                                "no_restriction",
+                            ])
+                            .optional(),
+                        reason: zod
+                            .enum([
+                                "air_traffic",
+                                "sensitive",
+                                "privacy",
+                                "population",
+                                "nature",
+                                "noise",
+                                "foreign_territory",
+                                "emergency",
+                                "other",
+                            ])
+                            .optional(),
+                        verticalReference: zod.enum(["AGL", "AMSL"]).optional(),
+                        authority: zod
+                            .object({
+                                name: zod
+                                    .string()
+                                    .min(1)
+                                    .max(getAllZonesResponseItemsItemAuthorityNameMax)
+                                    .optional()
+                                    .describe("Authority name"),
+                                service: zod
+                                    .string()
+                                    .min(getAllZonesResponseItemsItemAuthorityServiceMin)
+                                    .max(getAllZonesResponseItemsItemAuthorityServiceMax)
+                                    .optional()
+                                    .describe("Responsible service or unit"),
+                                email: zod.string().optional().describe("Contact email"),
+                                contactName: zod
+                                    .string()
+                                    .min(getAllZonesResponseItemsItemAuthorityContactNameMin)
+                                    .max(getAllZonesResponseItemsItemAuthorityContactNameMax)
+                                    .optional()
+                                    .describe("Primary contact person or desk"),
+                                siteUrl: zod
+                                    .string()
+                                    .optional()
+                                    .describe("Official portal or guidance URL"),
+                                phone: zod
+                                    .string()
+                                    .min(getAllZonesResponseItemsItemAuthorityPhoneMin)
+                                    .max(getAllZonesResponseItemsItemAuthorityPhoneMax)
+                                    .optional()
+                                    .describe("Contact phone number"),
+                                purpose: zod
+                                    .enum(["authorization", "notification", "information"])
+                                    .optional()
+                                    .describe(
+                                        "Authority contact purpose: authorization | notification | information"
+                                    ),
+                                intervalBefore: zod
+                                    .string()
+                                    .optional()
+                                    .describe(
+                                        "Minimum advance notice or lead interval (ISO-8601 duration, e.g. PT24H or P7D)"
+                                    ),
+                            })
+                            .optional()
+                            .describe(
+                                "Competent authority metadata for authorization, notification, or information (EUROCAE ED-269 UASZoneAuthority)"
+                            ),
+                        conditionExpression: zod.string().optional(),
                     })
                     .describe(
                         "Detailed profile and spatial parameters of an Airspace Zone / Geofence"
@@ -289,6 +595,16 @@ export const createZoneBodyAltitudeCeilingDefault = 120.0;
 export const createZoneBodyAltitudeFloorDefault = 0.0;
 export const createZoneBodyPriorityDefault = 0;
 export const createZoneBodyStatusDefault = "active";
+export const createZoneBodyVerticalReferenceDefault = "AGL";
+export const createZoneBodyAuthorityNameMax = 200;
+export const createZoneBodyAuthorityServiceMin = 0;
+export const createZoneBodyAuthorityServiceMax = 200;
+export const createZoneBodyAuthorityContactNameMin = 0;
+export const createZoneBodyAuthorityContactNameMax = 200;
+export const createZoneBodyAuthorityPhoneMin = 0;
+export const createZoneBodyAuthorityPhoneMax = 200;
+export const createZoneBodyConditionExpressionMin = 0;
+export const createZoneBodyConditionExpressionMax = 10000;
 
 export const createZoneBody = zod
     .object({
@@ -363,6 +679,79 @@ export const createZoneBody = zod
             .string()
             .optional()
             .describe("Detailed description or operational constraints"),
+        restriction: zod
+            .enum(["prohibited", "req_authorisation", "conditional", "no_restriction"])
+            .optional()
+            .describe("EUROCAE ED-269 access restriction level (derived from zoneType if omitted)"),
+        reason: zod
+            .enum([
+                "air_traffic",
+                "sensitive",
+                "privacy",
+                "population",
+                "nature",
+                "noise",
+                "foreign_territory",
+                "emergency",
+                "other",
+            ])
+            .optional()
+            .describe("EUROCAE ED-269 justification reason (derived from zoneType if omitted)"),
+        verticalReference: zod
+            .enum(["AGL", "AMSL"])
+            .default(createZoneBodyVerticalReferenceDefault)
+            .describe("Vertical reference datum for floor/ceiling bounds: AGL | AMSL"),
+        authority: zod
+            .object({
+                name: zod
+                    .string()
+                    .min(1)
+                    .max(createZoneBodyAuthorityNameMax)
+                    .optional()
+                    .describe("Authority name"),
+                service: zod
+                    .string()
+                    .min(createZoneBodyAuthorityServiceMin)
+                    .max(createZoneBodyAuthorityServiceMax)
+                    .optional()
+                    .describe("Responsible service or unit"),
+                email: zod.string().optional().describe("Contact email"),
+                contactName: zod
+                    .string()
+                    .min(createZoneBodyAuthorityContactNameMin)
+                    .max(createZoneBodyAuthorityContactNameMax)
+                    .optional()
+                    .describe("Primary contact person or desk"),
+                siteUrl: zod.string().optional().describe("Official portal or guidance URL"),
+                phone: zod
+                    .string()
+                    .min(createZoneBodyAuthorityPhoneMin)
+                    .max(createZoneBodyAuthorityPhoneMax)
+                    .optional()
+                    .describe("Contact phone number"),
+                purpose: zod
+                    .enum(["authorization", "notification", "information"])
+                    .optional()
+                    .describe(
+                        "Authority contact purpose: authorization | notification | information"
+                    ),
+                intervalBefore: zod
+                    .string()
+                    .optional()
+                    .describe(
+                        "Minimum advance notice or lead interval (ISO-8601 duration, e.g. PT24H or P7D)"
+                    ),
+            })
+            .optional()
+            .describe(
+                "Competent authority metadata for authorization, notification, or information (EUROCAE ED-269 UASZoneAuthority)"
+            ),
+        conditionExpression: zod
+            .string()
+            .min(createZoneBodyConditionExpressionMin)
+            .max(createZoneBodyConditionExpressionMax)
+            .optional()
+            .describe("Conditional access rule expression (max 10,000 characters)"),
     })
     .describe("Request payload for creating a new Airspace Zone / Geofence");
 
@@ -392,8 +781,14 @@ export const checkPointBody = zod
             .number()
             .default(checkPointBodyAltDefault)
             .describe("Altitude in meters above ground/sea level (m)"),
+        checkTime: zod.iso
+            .datetime({})
+            .optional()
+            .describe(
+                "Optional timestamp for 4D effective-window check (defaults to now if omitted)"
+            ),
     })
-    .describe("Payload for 3D point airspace compliance check");
+    .describe("Payload for 3D/4D point airspace compliance check");
 
 export const checkPointResponse = zod
     .object({
@@ -415,6 +810,9 @@ export const checkPointResponse = zod
                         source: zod.string().optional(),
                         severity: zod.string().optional(),
                         reason: zod.string().optional(),
+                        restriction: zod.string().optional(),
+                        zoneReason: zod.string().optional(),
+                        verticalReference: zod.string().optional(),
                     })
                     .describe("Airspace zone violation details")
             )
@@ -466,6 +864,14 @@ export const checkPathBody = zod
             .number()
             .default(checkPathBodySpacingMDefault)
             .describe("Sampling interval step in meters (m) along polyline segments"),
+        windowStart: zod.iso
+            .datetime({})
+            .optional()
+            .describe("Optional start of flight time window for 4D effective-window checks"),
+        windowEnd: zod.iso
+            .datetime({})
+            .optional()
+            .describe("Optional end of flight time window for 4D effective-window checks"),
     })
     .describe("Payload for multi-waypoint flight path airspace conflict check");
 
@@ -516,6 +922,9 @@ export const checkPathResponse = zod
                         segmentIndex: zod.number().optional(),
                         distanceFromStartM: zod.number().optional(),
                         reason: zod.string().optional(),
+                        restriction: zod.string().optional(),
+                        zoneReason: zod.string().optional(),
+                        verticalReference: zod.string().optional(),
                     })
                     .describe("Conflict detail along a sampled flight trajectory")
             )

@@ -75,9 +75,11 @@ public class AirspaceController {
                         @Parameter(description = "Filter by associated Vertiport Hub ID") @RequestParam(required = false) String hubId,
                         @Parameter(description = "Filter by zone classification (no_fly_zone, restricted, hub_corridor, warning)") @RequestParam(required = false) String zoneType,
                         @Parameter(description = "Filter by operational status (active, inactive)") @RequestParam(required = false) String status,
+                        @Parameter(description = "Filter by EUROCAE ED-269 restriction (prohibited, req_authorisation, conditional, no_restriction)") @RequestParam(required = false) String restriction,
+                        @Parameter(description = "Filter by EUROCAE ED-269 reason (air_traffic, sensitive, privacy, population, nature, noise, foreign_territory, emergency, other)") @RequestParam(required = false) String reason,
                         @Parameter(description = "Page size limit (default: 20, 0 or negative for unpaged)") @RequestParam(defaultValue = "20") int limit,
                         @Parameter(description = "Offset index (default: 0)") @RequestParam(defaultValue = "0") int offset) {
-                return ResponseEntity.ok(airspaceService.getAllZones(hubId, zoneType, status, limit, offset));
+                return ResponseEntity.ok(airspaceService.getAllZones(hubId, zoneType, status, restriction, reason, limit, offset));
         }
 
         @PostMapping("/zones")

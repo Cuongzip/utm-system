@@ -1,7 +1,10 @@
 package com.utm.airspace.model;
 
+import com.utm.airspace.model.enumeration.AirspaceReason;
+import com.utm.airspace.model.enumeration.AirspaceRestriction;
 import com.utm.airspace.model.enumeration.AirspaceZoneStatus;
 import com.utm.airspace.model.enumeration.AirspaceZoneType;
+import com.utm.airspace.model.enumeration.VerticalReferenceType;
 import com.utm.commonlibrary.model.AbstractAuditEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -48,6 +51,26 @@ public class AirspaceZone extends AbstractAuditEntity {
     @Enumerated(EnumType.STRING)
     @Column(name = "zone_type", length = 50, nullable = false)
     private AirspaceZoneType zoneType;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "restriction", length = 30, nullable = false)
+    private AirspaceRestriction restriction;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "reason", length = 30, nullable = false)
+    private AirspaceReason reason;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "vertical_reference", length = 10, nullable = false)
+    @Builder.Default
+    private VerticalReferenceType verticalReference = VerticalReferenceType.AGL;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "authority", columnDefinition = "jsonb")
+    private AirspaceZoneAuthority authority;
+
+    @Column(name = "condition_expression", columnDefinition = "TEXT")
+    private String conditionExpression;
 
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "geometry", columnDefinition = "jsonb", nullable = false)

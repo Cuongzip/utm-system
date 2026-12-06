@@ -14,9 +14,22 @@ export type UpdateAirspaceZonePayload = zod.infer<typeof updateZoneBody>;
 export type AirspaceQueryParams = zod.infer<typeof getAllZonesQueryParams>;
 export type AirspaceZoneType = NonNullable<zod.infer<typeof createZoneBody>["zoneType"]>;
 export type AirspaceZoneStatus = NonNullable<zod.infer<typeof createZoneBody>["status"]>;
+export type AirspaceRestriction = NonNullable<zod.infer<typeof updateZoneBody>["restriction"]>;
+export type AirspaceReason = NonNullable<zod.infer<typeof updateZoneBody>["reason"]>;
+export type VerticalReferenceType = NonNullable<
+    zod.infer<typeof updateZoneBody>["verticalReference"]
+>;
+export type AirspaceZoneAuthority = NonNullable<zod.infer<typeof updateZoneBody>["authority"]>;
+export type AirspaceAuthorityPurpose = NonNullable<AirspaceZoneAuthority["purpose"]>;
 
 export const AIRSPACE_ZONE_TYPES = updateZoneBody.shape.zoneType.unwrap().options;
 export const AIRSPACE_ZONE_STATUSES = updateZoneBody.shape.status.unwrap().options;
+export const AIRSPACE_RESTRICTIONS = updateZoneBody.shape.restriction.unwrap().options;
+export const AIRSPACE_REASONS = updateZoneBody.shape.reason.unwrap().options;
+export const VERTICAL_REFERENCE_TYPES = updateZoneBody.shape.verticalReference.unwrap().options;
+export const AIRSPACE_AUTHORITY_PURPOSES = updateZoneBody.shape.authority
+    .unwrap()
+    .shape.purpose.unwrap().options;
 
 export const AIRSPACE_ZONE_TYPE = {
     NO_FLY_ZONE: "no_fly_zone",
@@ -38,6 +51,87 @@ export const AIRSPACE_ZONE_STATUS = {
 } as const satisfies Record<string, AirspaceZoneStatus>;
 
 export const DEFAULT_AIRSPACE_ZONE_STATUS: AirspaceZoneStatus = AIRSPACE_ZONE_STATUS.ACTIVE;
+
+export const AIRSPACE_RESTRICTION = {
+    PROHIBITED: "prohibited",
+    REQ_AUTHORISATION: "req_authorisation",
+    CONDITIONAL: "conditional",
+    NO_RESTRICTION: "no_restriction",
+} as const satisfies Record<string, AirspaceRestriction>;
+
+export const AIRSPACE_REASON = {
+    AIR_TRAFFIC: "air_traffic",
+    SENSITIVE: "sensitive",
+    PRIVACY: "privacy",
+    POPULATION: "population",
+    NATURE: "nature",
+    NOISE: "noise",
+    FOREIGN_TERRITORY: "foreign_territory",
+    EMERGENCY: "emergency",
+    OTHER: "other",
+} as const satisfies Record<string, AirspaceReason>;
+
+export const VERTICAL_REFERENCE_TYPE = {
+    AGL: "AGL",
+    AMSL: "AMSL",
+} as const satisfies Record<string, VerticalReferenceType>;
+
+export const DEFAULT_VERTICAL_REFERENCE: VerticalReferenceType = VERTICAL_REFERENCE_TYPE.AGL;
+
+export const AIRSPACE_AUTHORITY_PURPOSE = {
+    AUTHORIZATION: "authorization",
+    NOTIFICATION: "notification",
+    INFORMATION: "information",
+} as const satisfies Record<string, AirspaceAuthorityPurpose>;
+
+const DEFAULT_ED269_BY_ZONE_TYPE: Record<
+    AirspaceZoneType,
+    { restriction: AirspaceRestriction; reason: AirspaceReason }
+> = {
+    [AIRSPACE_ZONE_TYPE.NO_FLY_ZONE]: {
+        restriction: AIRSPACE_RESTRICTION.PROHIBITED,
+        reason: AIRSPACE_REASON.SENSITIVE,
+    },
+    [AIRSPACE_ZONE_TYPE.PROHIBITED]: {
+        restriction: AIRSPACE_RESTRICTION.PROHIBITED,
+        reason: AIRSPACE_REASON.SENSITIVE,
+    },
+    [AIRSPACE_ZONE_TYPE.EMERGENCY_EXCLUSION]: {
+        restriction: AIRSPACE_RESTRICTION.PROHIBITED,
+        reason: AIRSPACE_REASON.EMERGENCY,
+    },
+    [AIRSPACE_ZONE_TYPE.RESTRICTED]: {
+        restriction: AIRSPACE_RESTRICTION.REQ_AUTHORISATION,
+        reason: AIRSPACE_REASON.OTHER,
+    },
+    [AIRSPACE_ZONE_TYPE.TEMPORARY_RESTRICTION]: {
+        restriction: AIRSPACE_RESTRICTION.REQ_AUTHORISATION,
+        reason: AIRSPACE_REASON.OTHER,
+    },
+    [AIRSPACE_ZONE_TYPE.CONTROLLED]: {
+        restriction: AIRSPACE_RESTRICTION.NO_RESTRICTION,
+        reason: AIRSPACE_REASON.AIR_TRAFFIC,
+    },
+    [AIRSPACE_ZONE_TYPE.HUB_CORRIDOR]: {
+        restriction: AIRSPACE_RESTRICTION.NO_RESTRICTION,
+        reason: AIRSPACE_REASON.AIR_TRAFFIC,
+    },
+    [AIRSPACE_ZONE_TYPE.HUB_ZONE]: {
+        restriction: AIRSPACE_RESTRICTION.NO_RESTRICTION,
+        reason: AIRSPACE_REASON.AIR_TRAFFIC,
+    },
+    [AIRSPACE_ZONE_TYPE.WARNING]: {
+        restriction: AIRSPACE_RESTRICTION.NO_RESTRICTION,
+        reason: AIRSPACE_REASON.OTHER,
+    },
+};
+
+export function getDefaultEd269ForZoneType(zoneType: AirspaceZoneType): {
+    restriction: AirspaceRestriction;
+    reason: AirspaceReason;
+} {
+    return DEFAULT_ED269_BY_ZONE_TYPE[zoneType];
+}
 
 export const AIRSPACE_ZONE_TYPE_LABELS: Record<AirspaceZoneType, string> = {
     [AIRSPACE_ZONE_TYPE.NO_FLY_ZONE]: "No-Fly Zone (NFZ)",
@@ -61,10 +155,29 @@ export type AirspaceZoneFormPayload = Omit<CreateAirspaceZonePayload, "geometry"
 export function getInitialAirspaceFormPayload(
     initialData?: AirspaceZone | null
 ): AirspaceZoneFormPayload {
+    const zoneType = initialData?.zoneType ?? AIRSPACE_ZONE_TYPES[0];
+    const defaults = getDefaultEd269ForZoneType(zoneType);
+    const rawAuth = initialData?.authority;
+    const authority: AirspaceZoneAuthority | undefined = rawAuth
+        ? {
+              name: rawAuth.name ?? undefined,
+              service: rawAuth.service ?? undefined,
+              email: rawAuth.email ?? undefined,
+              contactName: rawAuth.contactName ?? undefined,
+              siteUrl: rawAuth.siteUrl ?? undefined,
+              phone: rawAuth.phone ?? undefined,
+              purpose: rawAuth.purpose ?? undefined,
+              intervalBefore: rawAuth.intervalBefore ?? undefined,
+          }
+        : undefined;
+
     return {
         code: initialData?.code || undefined,
         name: initialData?.name || "",
-        zoneType: initialData?.zoneType || AIRSPACE_ZONE_TYPES[0],
+        zoneType,
+        restriction: initialData?.restriction ?? defaults.restriction,
+        reason: initialData?.reason ?? defaults.reason,
+        verticalReference: initialData?.verticalReference ?? DEFAULT_VERTICAL_REFERENCE,
         status: initialData?.status || AIRSPACE_ZONE_STATUSES[0],
         altitudeFloor: initialData?.altitudeFloor ?? 0,
         altitudeCeiling: initialData?.altitudeCeiling ?? 120,
@@ -72,6 +185,8 @@ export function getInitialAirspaceFormPayload(
         effectiveEnd: initialData?.effectiveEnd ? initialData.effectiveEnd.slice(0, 16) : "",
         hubId: initialData?.hubId || "",
         description: initialData?.description || "",
+        conditionExpression: initialData?.conditionExpression ?? "",
+        authority,
     };
 }
 

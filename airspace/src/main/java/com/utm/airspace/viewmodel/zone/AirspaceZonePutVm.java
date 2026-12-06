@@ -1,7 +1,10 @@
 package com.utm.airspace.viewmodel.zone;
 
+import com.utm.airspace.model.enumeration.AirspaceReason;
+import com.utm.airspace.model.enumeration.AirspaceRestriction;
 import com.utm.airspace.model.enumeration.AirspaceZoneStatus;
 import com.utm.airspace.model.enumeration.AirspaceZoneType;
+import com.utm.airspace.model.enumeration.VerticalReferenceType;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.PositiveOrZero;
@@ -28,7 +31,14 @@ public record AirspaceZonePutVm(
         @Valid
         GeoJsonPolygonVm geometry,
         AirspaceZoneStatus status,
-        String description
+        String description,
+        AirspaceRestriction restriction,
+        AirspaceReason reason,
+        VerticalReferenceType verticalReference,
+        @Valid
+        AirspaceZoneAuthorityVm authority,
+        @Size(max = 10000, message = "Condition expression must not exceed 10000 characters")
+        String conditionExpression
 ) {
     public AirspaceZonePutVm(
             String name,
@@ -39,7 +49,8 @@ public record AirspaceZonePutVm(
             AirspaceZoneStatus status,
             String description
     ) {
-        this(name, hubId, zoneType, altitudeCeiling, null, null, null, null, null, null, geometry, status, description);
+        this(name, hubId, zoneType, altitudeCeiling, null, null, null, null, null, null, geometry, status, description,
+                null, null, null, null, null);
     }
 
     public AirspaceZonePutVm(
@@ -54,6 +65,26 @@ public record AirspaceZonePutVm(
             AirspaceZoneStatus status,
             String description
     ) {
-        this(name, hubId, zoneType, altitudeCeiling, altitudeFloor, effectiveStart, effectiveEnd, null, null, null, geometry, status, description);
+        this(name, hubId, zoneType, altitudeCeiling, altitudeFloor, effectiveStart, effectiveEnd, null, null, null, geometry, status, description,
+                null, null, null, null, null);
+    }
+
+    public AirspaceZonePutVm(
+            String name,
+            String hubId,
+            AirspaceZoneType zoneType,
+            Double altitudeCeiling,
+            Double altitudeFloor,
+            ZonedDateTime effectiveStart,
+            ZonedDateTime effectiveEnd,
+            Integer priority,
+            Map<String, Object> rules,
+            Map<String, Object> schedule,
+            GeoJsonPolygonVm geometry,
+            AirspaceZoneStatus status,
+            String description
+    ) {
+        this(name, hubId, zoneType, altitudeCeiling, altitudeFloor, effectiveStart, effectiveEnd,
+                priority, rules, schedule, geometry, status, description, null, null, null, null, null);
     }
 }

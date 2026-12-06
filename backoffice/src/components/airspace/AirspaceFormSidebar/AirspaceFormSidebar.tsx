@@ -60,11 +60,16 @@ export function AirspaceFormSidebar({
         fieldErrors.code ||
         fieldErrors.name ||
         fieldErrors.zoneType ||
+        fieldErrors.restriction ||
+        fieldErrors.reason ||
+        fieldErrors.verticalReference ||
+        fieldErrors.conditionExpression ||
         fieldErrors.altitudeFloor ||
         fieldErrors.altitudeCeiling ||
         fieldErrors.effectiveStart ||
         fieldErrors.effectiveEnd ||
-        fieldErrors.status
+        fieldErrors.status ||
+        Object.keys(fieldErrors).some((k) => k.startsWith("authority"))
     );
 
     return (

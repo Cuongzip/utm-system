@@ -19,6 +19,7 @@ interface TableFilterBarProps {
     filteredCount?: number;
     itemLabel?: string;
     extraSlot?: React.ReactNode;
+    hasExtraFilters?: boolean;
 }
 
 export function TableFilterBar({
@@ -34,6 +35,7 @@ export function TableFilterBar({
     filteredCount,
     itemLabel,
     extraSlot,
+    hasExtraFilters = false,
 }: TableFilterBarProps) {
     const t = useTranslations("common");
     const resolvedStatusPlaceholder = statusPlaceholder ?? t("allStatuses");
@@ -41,7 +43,8 @@ export function TableFilterBar({
 
     const hasActiveFilters =
         Boolean(searchQuery.trim()) ||
-        (statusFilter !== "all" && statusFilter !== "__all__" && statusFilter !== "");
+        (statusFilter !== "all" && statusFilter !== "__all__" && statusFilter !== "") ||
+        hasExtraFilters;
 
     const handleClear = () => {
         if (onClearFilters) {

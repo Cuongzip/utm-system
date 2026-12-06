@@ -1,4 +1,9 @@
-import { AIRSPACE_ZONE_TYPE, type AirspaceZone } from "@/types";
+import {
+    AIRSPACE_RESTRICTION,
+    AIRSPACE_ZONE_TYPE,
+    DEFAULT_VERTICAL_REFERENCE,
+    type AirspaceZone,
+} from "@/types";
 
 interface RouteDistanceSegment {
     point: {
@@ -13,6 +18,8 @@ interface AirspaceCrossingBand {
     zoneId: string;
     zoneName: string;
     zoneType: string;
+    restriction?: string;
+    verticalReference?: string;
     startDistanceM: number;
     endDistanceM: number;
     floorM: number;
@@ -131,6 +138,8 @@ export function computeAirspaceCrossings(
                 ? zone.altitudeCeiling
                 : floorM + 150;
         const zoneType = zone.zoneType ?? AIRSPACE_ZONE_TYPE.WARNING;
+        const restriction = zone.restriction;
+        const verticalReference = zone.verticalReference ?? DEFAULT_VERTICAL_REFERENCE;
         const zoneName = (zone.name || zone.code || "Airspace Zone").trim();
 
         let openBand: AirspaceCrossingBand | null = null;
@@ -174,10 +183,11 @@ export function computeAirspaceCrossings(
                     const alt0 = prev.alt + (curr.alt - prev.alt) * t0;
                     const alt1 = prev.alt + (curr.alt - prev.alt) * t1;
                     const normalizedType = zoneType.toLowerCase();
-                    const isPermissiveZone =
-                        normalizedType === AIRSPACE_ZONE_TYPE.HUB_CORRIDOR ||
-                        normalizedType === AIRSPACE_ZONE_TYPE.HUB_ZONE ||
-                        normalizedType === AIRSPACE_ZONE_TYPE.CONTROLLED;
+                    const isPermissiveZone = restriction
+                        ? restriction === AIRSPACE_RESTRICTION.NO_RESTRICTION
+                        : normalizedType === AIRSPACE_ZONE_TYPE.HUB_CORRIDOR ||
+                          normalizedType === AIRSPACE_ZONE_TYPE.HUB_ZONE ||
+                          normalizedType === AIRSPACE_ZONE_TYPE.CONTROLLED;
                     const maxSegAlt = Math.max(alt0, alt1);
                     const minSegAlt = Math.min(alt0, alt1);
                     const isMidCorridorBelowFloor =
@@ -199,6 +209,8 @@ export function computeAirspaceCrossings(
                             zoneId: zone.id,
                             zoneName,
                             zoneType,
+                            restriction,
+                            verticalReference,
                             startDistanceM: startD,
                             endDistanceM: endD,
                             floorM,

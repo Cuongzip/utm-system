@@ -6,7 +6,7 @@ import { Circle, Pentagon } from "lucide-react";
 import { TacticalMapContainer, MapUndoClear, MapZoneAction, AirspaceLayer } from "@/components/map";
 import { cn } from "@/lib";
 import { calculatePolygonArea, formatArea, formatCoordinates } from "@/utils";
-import type { AirspaceZone, AirspaceZoneType } from "@/types";
+import type { AirspaceRestriction, AirspaceZone, AirspaceZoneType } from "@/types";
 import type { GeometryMode, GeoPoint } from "../useAirspaceGeometry";
 import { AirspaceCameraController } from "./AirspaceCameraController";
 import { AirspaceInteractionController } from "./AirspaceInteractionController";
@@ -24,6 +24,7 @@ interface AirspaceMapEditorProps {
     onUndoPolygonPoint: () => void;
     onClearPolygonPoints: () => void;
     zoneType: AirspaceZoneType;
+    restriction?: AirspaceRestriction;
     altitudeFloor: number;
     altitudeCeiling: number;
     existingZones: AirspaceZone[];
@@ -43,6 +44,7 @@ export function AirspaceMapEditor({
     onUndoPolygonPoint,
     onClearPolygonPoints,
     zoneType,
+    restriction,
     altitudeFloor,
     altitudeCeiling,
     existingZones,
@@ -185,6 +187,7 @@ export function AirspaceMapEditor({
                 polygonPoints={polygonPoints}
                 hoverPoint={geometryMode === "polygon" ? hoverPoint : null}
                 zoneType={zoneType}
+                restriction={restriction}
                 altitudeFloor={altitudeFloor}
                 altitudeCeiling={altitudeCeiling}
             />

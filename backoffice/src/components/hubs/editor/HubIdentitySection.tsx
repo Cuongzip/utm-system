@@ -4,7 +4,7 @@ import type { MutableRefObject } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Controller, type Control, type FieldErrors, type UseFormRegister } from "react-hook-form";
 import { CustomSelect, FormInput, AutoGenInput } from "@/components/ui";
-import { translateStatusLabel, type AppLocale } from "@/i18n";
+import { formatStatusFallback, translateStatusLabel, type AppLocale } from "@/i18n";
 import { ACTIVE_HUB_STATUS, HUB_STATUSES, type HubFormPayload } from "@/types";
 
 interface HubIdentitySectionProps {
@@ -82,7 +82,9 @@ export function HubIdentitySection({
                                 onValueChange={field.onChange}
                                 options={HUB_STATUSES.map((opt) => ({
                                     value: opt,
-                                    label: translateStatusLabel(opt, locale) ?? opt.toUpperCase(),
+                                    label:
+                                        translateStatusLabel(opt, locale) ??
+                                        formatStatusFallback(opt),
                                 }))}
                                 error={Boolean(errors.status)}
                             />

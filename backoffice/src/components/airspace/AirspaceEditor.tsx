@@ -7,14 +7,17 @@ import { Save, Trash2, Loader2 } from "lucide-react";
 import { SplitMapLayout, ChamferButton, StatusBadge, ConfirmDialog } from "@/components/ui";
 import { validateSchema, clearFieldError as clearFields, parseApiError } from "@/utils";
 import { createZoneBody, updateZoneBody } from "@/generated/airspace";
-import type {
-    AirspaceZone,
-    CreateAirspaceZonePayload,
-    UpdateAirspaceZonePayload,
-    AirspaceZoneFormPayload,
-    Hub,
+import {
+    AIRSPACE_RESTRICTION,
+    DEFAULT_AIRSPACE_ZONE_STATUS,
+    getInitialAirspaceFormPayload,
+    type AirspaceZone,
+    type AirspaceZoneAuthority,
+    type AirspaceZoneFormPayload,
+    type CreateAirspaceZonePayload,
+    type Hub,
+    type UpdateAirspaceZonePayload,
 } from "@/types";
-import { getInitialAirspaceFormPayload, DEFAULT_AIRSPACE_ZONE_STATUS } from "@/types";
 import { useAirspaceGeometry } from "./useAirspaceGeometry";
 import { AirspaceMapEditor } from "./AirspaceMapEditor";
 import { AirspaceFormSidebar } from "./AirspaceFormSidebar";
@@ -94,12 +97,36 @@ export function AirspaceEditor({
             return Number.isNaN(d.getTime()) ? val.trim() : d.toISOString();
         };
 
+        const normalizeAuthority = (
+            raw?: AirspaceZoneAuthority
+        ): AirspaceZoneAuthority | undefined => {
+            if (!raw) return undefined;
+            const trimOpt = (v?: string) => {
+                const trimmed = v?.trim();
+                return trimmed ? trimmed : undefined;
+            };
+            const normalized: AirspaceZoneAuthority = {
+                name: trimOpt(raw.name),
+                service: trimOpt(raw.service),
+                email: trimOpt(raw.email),
+                contactName: trimOpt(raw.contactName),
+                siteUrl: trimOpt(raw.siteUrl),
+                phone: trimOpt(raw.phone),
+                purpose: raw.purpose || undefined,
+                intervalBefore: trimOpt(raw.intervalBefore),
+            };
+            return Object.values(normalized).some((v) => v !== undefined) ? normalized : undefined;
+        };
+
         const payload = {
             ...(mode === "create" && formData.code?.trim()
                 ? { code: formData.code.trim().toUpperCase() }
                 : {}),
             name: (formData.name ?? "").trim(),
             zoneType: formData.zoneType,
+            restriction: formData.restriction,
+            reason: formData.reason,
+            verticalReference: formData.verticalReference,
             status: formData.status,
             altitudeFloor: Number(formData.altitudeFloor ?? 0),
             altitudeCeiling: Number(formData.altitudeCeiling),
@@ -107,6 +134,11 @@ export function AirspaceEditor({
             effectiveEnd: toIsoOrUndefined(formData.effectiveEnd),
             hubId: formData.hubId || undefined,
             description: formData.description?.trim() || undefined,
+            conditionExpression:
+                formData.restriction === AIRSPACE_RESTRICTION.CONDITIONAL
+                    ? formData.conditionExpression?.trim() || undefined
+                    : undefined,
+            authority: normalizeAuthority(formData.authority),
             geometry: computedGeoJson ?? undefined,
         };
 
@@ -229,6 +261,7 @@ export function AirspaceEditor({
                         onUndoPolygonPoint={undoPolygonPoint}
                         onClearPolygonPoints={clearPolygonPoints}
                         zoneType={formData.zoneType}
+                        restriction={formData.restriction}
                         altitudeFloor={formData.altitudeFloor ?? 0}
                         altitudeCeiling={formData.altitudeCeiling}
                         existingZones={existingZones}

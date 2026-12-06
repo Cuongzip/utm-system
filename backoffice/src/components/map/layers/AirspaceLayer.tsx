@@ -4,7 +4,7 @@ import { memo, useEffect, useRef } from "react";
 import { useCesium } from "../CesiumContext";
 import { getCesium } from "../cesiumLoader";
 import { useSceneMorphRevision } from "../useSceneMorphRevision";
-import type { AirspaceZone } from "@/types";
+import { AIRSPACE_RESTRICTION, DEFAULT_VERTICAL_REFERENCE, type AirspaceZone } from "@/types";
 import { getAirspaceZoneColor } from "../mapTokens";
 import { createTacticalLabel } from "../mapLabels";
 import { addCrispBoundaryPolyline, buildClosedRingCartesian } from "../cesiumOutlineUtils";
@@ -80,7 +80,7 @@ export const AirspaceLayer = memo(function AirspaceLayer({
                 const centerLng = sumLng / validCount;
                 const centerLat = sumLat / validCount;
 
-                const baseColor = getAirspaceZoneColor(zone.zoneType);
+                const baseColor = getAirspaceZoneColor(zone.zoneType, zone.restriction);
 
                 const floor = zone.altitudeFloor ?? 0;
                 const ceiling =
@@ -91,11 +91,16 @@ export const AirspaceLayer = memo(function AirspaceLayer({
                 const ringHeight = is3D ? ceiling : 2;
                 const topRingPositions = buildClosedRingCartesian(Cesium, degreeArray, ringHeight);
                 const normalizedZoneType = (zone.zoneType ?? "").trim().toLowerCase();
+                const hasElevatedRestriction =
+                    zone.restriction === AIRSPACE_RESTRICTION.PROHIBITED ||
+                    zone.restriction === AIRSPACE_RESTRICTION.REQ_AUTHORISATION ||
+                    zone.restriction === AIRSPACE_RESTRICTION.CONDITIONAL;
                 const shouldShowLabel =
                     labelFilter === "all"
                         ? true
                         : labelFilter === "hazards"
-                          ? !HUB_CONTEXT_ZONE_TYPES.has(normalizedZoneType)
+                          ? !HUB_CONTEXT_ZONE_TYPES.has(normalizedZoneType) ||
+                            hasElevatedRestriction
                           : false;
 
                 const entity = viewer.entities.add({
@@ -135,7 +140,7 @@ export const AirspaceLayer = memo(function AirspaceLayer({
                     ),
                     label: shouldShowLabel
                         ? createTacticalLabel(Cesium, {
-                              text: `${formatCompactZoneName(zone)} · ${floor}–${ceiling}m`,
+                              text: `${formatCompactZoneName(zone)} · ${floor}-${ceiling}m ${zone.verticalReference ?? DEFAULT_VERTICAL_REFERENCE}`,
                               isSelected: false,
                               variant: "zone",
                               accentColor: baseColor,

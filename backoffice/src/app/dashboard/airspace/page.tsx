@@ -7,6 +7,7 @@ import type { AppLocale } from "@/i18n";
 import { Plus, RotateCw, ShieldCheck } from "lucide-react";
 import {
     ChamferButton,
+    CustomSelect,
     PageHeader,
     TableFilterBar,
     ErrorState,
@@ -16,7 +17,7 @@ import { AirspaceTable, AirspaceBriefingModal } from "@/components/airspace";
 import { airspaceService } from "@/services/airspaceService";
 import { useCrudList, useHubsAll, usePermissions, QUERY_KEYS } from "@/hooks";
 import { createStatusOptions, compareCreatedDesc } from "@/utils";
-import { AIRSPACE_ZONE_STATUSES, type AirspaceZone } from "@/types";
+import { AIRSPACE_RESTRICTIONS, AIRSPACE_ZONE_STATUSES, type AirspaceZone } from "@/types";
 
 export default function AirspacePage() {
     const router = useRouter();
@@ -31,6 +32,22 @@ export default function AirspacePage() {
         () =>
             createStatusOptions(AIRSPACE_ZONE_STATUSES, undefined, undefined, locale as AppLocale),
         [locale]
+    );
+
+    const restrictionOptions: SelectOption[] = useMemo(
+        () =>
+            createStatusOptions(
+                AIRSPACE_RESTRICTIONS,
+                {
+                    prohibited: t("restrictions.prohibited"),
+                    req_authorisation: t("restrictions.req_authorisation"),
+                    conditional: t("restrictions.conditional"),
+                    no_restriction: t("restrictions.no_restriction"),
+                },
+                t("allRestrictions"),
+                locale as AppLocale
+            ),
+        [t, locale]
     );
 
     const fetchZones = useCallback(() => airspaceService.getZones({ limit: 0 }), []);
@@ -62,17 +79,21 @@ export default function AirspacePage() {
     const [searchQuery, setSearchQuery] = useState("");
     const deferredSearch = useDeferredValue(searchQuery);
     const [statusFilter, setStatusFilter] = useState("all");
+    const [restrictionFilter, setRestrictionFilter] = useState("all");
 
-    const hasFilters = Boolean(searchQuery.trim()) || statusFilter !== "all";
+    const hasFilters =
+        Boolean(searchQuery.trim()) || statusFilter !== "all" || restrictionFilter !== "all";
 
     const clearFilters = useCallback(() => {
         setSearchQuery("");
         setStatusFilter("all");
+        setRestrictionFilter("all");
     }, []);
 
     const filteredZones = useMemo(() => {
         const query = deferredSearch.toLowerCase().trim();
         const status = statusFilter.toLowerCase();
+        const restriction = restrictionFilter.toLowerCase();
         return [...zones]
             .filter((z) => {
                 const hubName = (z.hubId ? hubMap.get(z.hubId) : "") || "";
@@ -81,15 +102,20 @@ export default function AirspacePage() {
                     (z.code || "").toLowerCase().includes(query) ||
                     (z.name || "").toLowerCase().includes(query) ||
                     (z.zoneType || "").toLowerCase().includes(query) ||
+                    (z.restriction || "").toLowerCase().includes(query) ||
+                    (z.reason || "").toLowerCase().includes(query) ||
+                    (z.authority?.name || "").toLowerCase().includes(query) ||
                     (z.description || "").toLowerCase().includes(query) ||
                     hubName.toLowerCase().includes(query);
 
                 const matchesStatus = status === "all" || (z.status || "").toLowerCase() === status;
+                const matchesRestriction =
+                    restriction === "all" || (z.restriction || "").toLowerCase() === restriction;
 
-                return matchesSearch && matchesStatus;
+                return matchesSearch && matchesStatus && matchesRestriction;
             })
             .sort(compareCreatedDesc);
-    }, [zones, deferredSearch, statusFilter, hubMap]);
+    }, [zones, deferredSearch, statusFilter, restrictionFilter, hubMap]);
 
     const handleSelectZone = (zone: AirspaceZone) => {
         router.push(`/dashboard/airspace/${zone.id}`);
@@ -135,6 +161,19 @@ export default function AirspacePage() {
                 onClearFilters={clearFilters}
                 totalCount={zones.length}
                 filteredCount={filteredZones.length}
+                hasExtraFilters={restrictionFilter !== "all"}
+                extraSlot={
+                    <div className="w-full sm:w-48">
+                        <CustomSelect
+                            value={restrictionFilter}
+                            onValueChange={(val) => setRestrictionFilter(val || "all")}
+                            options={restrictionOptions}
+                            placeholder={t("allRestrictions")}
+                            ariaLabel={t("allRestrictions")}
+                            className="lg:h-[34px] text-xs font-medium border-[var(--color-border-control)] bg-[var(--color-surface-panel)] rounded-md"
+                        />
+                    </div>
+                }
             />
 
             {isError && zones.length === 0 ? (

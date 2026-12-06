@@ -708,4 +708,145 @@ class FlightMultiLegAndSafetyTest {
         flightService.startFlight("flt-sim-1");
         assertThat(simFlight.getStatus()).isEqualTo(FlightStatus.ACTIVE);
     }
+
+    @Test
+    @DisplayName("authorizeFlight with NO_GO and feasibilityOverride still blocks PROHIBITED or CONDITIONAL airspace violations across flight window")
+    void authorizeFlight_withNoGoAndFeasibilityOverride_stillBlocksProhibitedOrConditionalAirspace() {
+        ZonedDateTime dep = ZonedDateTime.parse("2026-12-10T09:00:00Z");
+        ZonedDateTime arr = dep.plusMinutes(45);
+        List<List<Double>> coords = List.of(
+                List.of(106.7000, 10.7700, 50.0),
+                List.of(106.7100, 10.7800, 50.0));
+        Flight flight = Flight.builder()
+                .id("flt-ovr-nfz")
+                .departureHubId("hub-a")
+                .arrivalHubId("hub-b")
+                .scheduledDeparture(dep)
+                .scheduledArrival(arr)
+                .cruisingAltitudeM(50.0)
+                .status(FlightStatus.SCHEDULED)
+                .authorizationStatus(FlightAuthorizationStatus.PENDING)
+                .feasibilityVerdict(Verdict.NO_GO)
+                .feasibilityOverride("Override by ATC Officer: Urgent medical transport")
+                .plannedRoute(GeoJsonLineString.of(coords))
+                .build();
+
+        com.utm.flight.viewmodel.client.AirspacePathCheckResultVm conditionalResult = new com.utm.flight.viewmodel.client.AirspacePathCheckResultVm(
+                false,
+                List.of(new com.utm.flight.viewmodel.client.AirspacePathCheckResultVm.AirspacePathViolationVm(
+                        "zone-cond-1",
+                        "Reserve Conditional Sector",
+                        "restricted",
+                        "Trajectory intersects conditional airspace",
+                        "conditional",
+                        "nature",
+                        "AGL",
+                        "warning")));
+
+        when(flightRepository.findById("flt-ovr-nfz")).thenReturn(Optional.of(flight));
+        when(airspaceClientService.checkPath(coords, 50.0, dep, arr)).thenReturn(conditionalResult);
+
+        assertThatThrownBy(() -> flightService.authorizeFlight("flt-ovr-nfz"))
+                .isInstanceOf(BadRequestException.class)
+                .satisfies(ex -> assertThat(((BadRequestException) ex).getErrorCode())
+                        .isEqualTo(MessageCode.AIRSPACE_VIOLATION));
+
+        verify(airspaceClientService).checkPath(coords, 50.0, dep, arr);
+        assertThat(flight.getStatus()).isEqualTo(FlightStatus.SCHEDULED);
+    }
+
+    @Test
+    @DisplayName("authorizeFlight with NO_GO and feasibilityOverride still rejects 4D strategic trajectory conflicts")
+    void authorizeFlight_withNoGoAndFeasibilityOverride_stillBlocks4DTrajectoryConflict() {
+        com.utm.flight.service.client.ConflictClientService conflictClient = mock(com.utm.flight.service.client.ConflictClientService.class);
+        FlightServiceImpl serviceWithConflict = new FlightServiceImpl(
+                flightRepository, flightMapper, droneClientService, hubClientService,
+                airspaceClientService, telemetryClientService, null, feasibilityService,
+                flightEventPublisher, null, conflictClient, null);
+
+        ZonedDateTime dep = ZonedDateTime.parse("2026-12-10T10:00:00Z");
+        ZonedDateTime arr = dep.plusMinutes(30);
+        List<List<Double>> coords = List.of(
+                List.of(106.7000, 10.7700, 50.0),
+                List.of(106.7200, 10.7900, 50.0));
+        Flight flight = Flight.builder()
+                .id("flt-ovr-4d")
+                .departureHubId("hub-a")
+                .arrivalHubId("hub-b")
+                .scheduledDeparture(dep)
+                .scheduledArrival(arr)
+                .cruisingAltitudeM(50.0)
+                .status(FlightStatus.SCHEDULED)
+                .authorizationStatus(FlightAuthorizationStatus.PENDING)
+                .feasibilityVerdict(Verdict.NO_GO)
+                .feasibilityOverride("Override by ATC Officer: Urgent medical transport")
+                .plannedRoute(GeoJsonLineString.of(coords))
+                .build();
+
+        when(flightRepository.findById("flt-ovr-4d")).thenReturn(Optional.of(flight));
+        when(airspaceClientService.checkPath(coords, 50.0, dep, arr))
+                .thenReturn(new com.utm.flight.viewmodel.client.AirspacePathCheckResultVm(true, List.of()));
+        when(conflictClient.checkTrajectory4D(flight)).thenReturn(Optional.of(
+                new com.utm.flight.viewmodel.client.TrajectoryConflictCheckResultClientVm(
+                        false, 1, List.of(), "Delay takeoff by 5 minutes")));
+
+        assertThatThrownBy(() -> serviceWithConflict.authorizeFlight("flt-ovr-4d"))
+                .isInstanceOf(BadRequestException.class)
+                .satisfies(ex -> assertThat(((BadRequestException) ex).getErrorCode())
+                        .isEqualTo(MessageCode.TRAJECTORY_CONFLICT_DETECTED));
+    }
+
+    @Test
+    @DisplayName("authorizeFlight with NO_GO and feasibilityOverride succeeds when airspace only flags REQ_AUTHORISATION and 4D is clear")
+    void authorizeFlight_withNoGoAndFeasibilityOverride_allowsAtcClearanceOfReqAuthorisationZone() {
+        com.utm.flight.service.client.ConflictClientService conflictClient = mock(com.utm.flight.service.client.ConflictClientService.class);
+        FlightServiceImpl serviceWithConflict = new FlightServiceImpl(
+                flightRepository, flightMapper, droneClientService, hubClientService,
+                airspaceClientService, telemetryClientService, null, feasibilityService,
+                flightEventPublisher, null, conflictClient, null);
+
+        ZonedDateTime dep = ZonedDateTime.parse("2026-12-10T11:00:00Z");
+        ZonedDateTime arr = dep.plusMinutes(30);
+        List<List<Double>> coords = List.of(
+                List.of(106.7000, 10.7700, 50.0),
+                List.of(106.7200, 10.7900, 50.0));
+        Flight flight = Flight.builder()
+                .id("flt-ovr-ok")
+                .departureHubId("hub-a")
+                .arrivalHubId("hub-b")
+                .scheduledDeparture(dep)
+                .scheduledArrival(arr)
+                .cruisingAltitudeM(50.0)
+                .status(FlightStatus.SCHEDULED)
+                .authorizationStatus(FlightAuthorizationStatus.PENDING)
+                .feasibilityVerdict(Verdict.NO_GO)
+                .feasibilityOverride("Override by ATC Officer: Urgent medical transport")
+                .plannedRoute(GeoJsonLineString.of(coords))
+                .build();
+
+        com.utm.flight.viewmodel.client.AirspacePathCheckResultVm reqAuthOnly = new com.utm.flight.viewmodel.client.AirspacePathCheckResultVm(
+                false,
+                List.of(new com.utm.flight.viewmodel.client.AirspacePathCheckResultVm.AirspacePathViolationVm(
+                        "zone-tsn",
+                        "Tan Son Nhat Approach Buffer",
+                        "restricted",
+                        "Trajectory intersects restricted zone",
+                        "req_authorisation",
+                        "air_traffic",
+                        "AGL",
+                        "warning")));
+
+        when(flightRepository.findById("flt-ovr-ok")).thenReturn(Optional.of(flight));
+        when(airspaceClientService.checkPath(coords, 50.0, dep, arr)).thenReturn(reqAuthOnly);
+        when(conflictClient.checkTrajectory4D(flight)).thenReturn(Optional.of(
+                new com.utm.flight.viewmodel.client.TrajectoryConflictCheckResultClientVm(true, 0, List.of(), "Clear")));
+        when(flightRepository.saveAndFlush(flight)).thenReturn(flight);
+        when(flightMapper.toVm(flight)).thenReturn(mock(FlightVm.class));
+
+        serviceWithConflict.authorizeFlight("flt-ovr-ok");
+
+        assertThat(flight.getStatus()).isEqualTo(FlightStatus.AUTHORIZED);
+        assertThat(flight.getAuthorizationStatus()).isEqualTo(FlightAuthorizationStatus.APPROVED);
+        verify(flightRepository).saveAndFlush(flight);
+    }
 }

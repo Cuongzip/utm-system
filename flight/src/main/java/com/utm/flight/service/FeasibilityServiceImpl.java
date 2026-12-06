@@ -20,6 +20,8 @@ import com.utm.flight.model.enumeration.FlightAuthorizationStatus;
 import com.utm.flight.model.enumeration.FlightStatus;
 import com.utm.flight.repository.FeasibilityEvaluationRepository;
 import com.utm.flight.repository.FlightRepository;
+import com.utm.flight.service.client.AirspaceClientService;
+import com.utm.flight.service.client.ConflictClientService;
 import com.utm.flight.service.client.DroneClientService;
 import com.utm.flight.service.client.MissionClientService;
 import com.utm.flight.service.client.WeatherAisClientService;
@@ -70,6 +72,25 @@ public class FeasibilityServiceImpl implements FeasibilityService {
     private final MissionClientService missionClientService;
     private final LlmReasoningClient llmReasoningClient;
     private final TransactionTemplate transactionTemplate;
+    private final AirspaceClientService airspaceClientService;
+    private final ConflictClientService conflictClientService;
+
+    public FeasibilityServiceImpl(
+            FlightRepository flightRepository,
+            FeasibilityEvaluationRepository evaluationRepository,
+            EnergyModelService energyModelService,
+            DroneClientService droneClientService,
+            FeasibilityMapper feasibilityMapper,
+            FlightMapper flightMapper,
+            FlightEventPublisher flightEventPublisher,
+            WeatherAisClientService weatherAisClientService,
+            MissionClientService missionClientService,
+            LlmReasoningClient llmReasoningClient,
+            TransactionTemplate transactionTemplate) {
+        this(flightRepository, evaluationRepository, energyModelService, droneClientService,
+                feasibilityMapper, flightMapper, flightEventPublisher, weatherAisClientService,
+                missionClientService, llmReasoningClient, transactionTemplate, null, null);
+    }
 
     @Autowired
     public FeasibilityServiceImpl(
@@ -83,7 +104,9 @@ public class FeasibilityServiceImpl implements FeasibilityService {
             @Autowired(required = false) WeatherAisClientService weatherAisClientService,
             @Autowired(required = false) MissionClientService missionClientService,
             @Autowired(required = false) LlmReasoningClient llmReasoningClient,
-            @Autowired(required = false) TransactionTemplate transactionTemplate) {
+            @Autowired(required = false) TransactionTemplate transactionTemplate,
+            @Autowired(required = false) AirspaceClientService airspaceClientService,
+            @Autowired(required = false) ConflictClientService conflictClientService) {
         this.flightRepository = flightRepository;
         this.evaluationRepository = evaluationRepository;
         this.energyModelService = energyModelService;
@@ -95,6 +118,8 @@ public class FeasibilityServiceImpl implements FeasibilityService {
         this.missionClientService = missionClientService;
         this.llmReasoningClient = llmReasoningClient;
         this.transactionTemplate = transactionTemplate;
+        this.airspaceClientService = airspaceClientService;
+        this.conflictClientService = conflictClientService;
     }
 
     @Override
@@ -340,13 +365,19 @@ public class FeasibilityServiceImpl implements FeasibilityService {
                     "Cannot override feasibility for an active, completed, cancelled, diverted, or emergency landing flight");
         }
 
+        boolean pendingAuthorization = flight.getAuthorizationStatus() == FlightAuthorizationStatus.PENDING;
+        if (pendingAuthorization) {
+            FlightAuthorizationSafetyGuard.validateAirspaceCompliance(airspaceClientService, flight);
+            FlightAuthorizationSafetyGuard.validateStrategicTrajectoryDeconfliction(conflictClientService, flight);
+        }
+
         String approver = resolveApprover(request.approvedBy());
         String justification = String.format("Override by %s: %s", approver,
                 request.reason().trim());
         flight.setFeasibilityOverride(justification);
 
         boolean newlyAuthorized = false;
-        if (flight.getAuthorizationStatus() == FlightAuthorizationStatus.PENDING) {
+        if (pendingAuthorization) {
             flight.setAuthorizationStatus(FlightAuthorizationStatus.APPROVED);
             flight.setStatus(FlightStatus.AUTHORIZED);
             if (flight.getAuthorizationNumber() == null || flight.getAuthorizationNumber().isBlank()) {

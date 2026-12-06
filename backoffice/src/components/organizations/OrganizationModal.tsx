@@ -6,7 +6,7 @@ import { useForm, Controller, type Resolver, type Path } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Modal, CustomSelect, FormInput, AutoGenInput } from "@/components/ui";
 import { parseApiError } from "@/utils";
-import { translateStatusLabel, type AppLocale } from "@/i18n";
+import { formatStatusFallback, translateStatusLabel, type AppLocale } from "@/i18n";
 import { createOrganizationBody, updateOrganizationBody } from "@/generated/organization";
 import {
     ORGANIZATION_TYPES,
@@ -63,7 +63,7 @@ export function OrganizationModal({
         label:
             s === ORGANIZATION_STATUS.PENDING_VERIFICATION
                 ? tOrg("statusPendingVerification")
-                : (translateStatusLabel(s, locale) ?? s.replace(/_/g, " ").toUpperCase()),
+                : (translateStatusLabel(s, locale) ?? formatStatusFallback(s)),
     }));
 
     const {

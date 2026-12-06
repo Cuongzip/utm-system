@@ -2,9 +2,14 @@ package com.utm.airspace.service;
 
 import com.utm.airspace.mapper.AirspaceZoneMapper;
 import com.utm.airspace.model.AirspaceZone;
+import com.utm.airspace.model.AirspaceZoneAuthority;
 import com.utm.airspace.model.GeoJsonPolygon;
+import com.utm.airspace.model.enumeration.AirspaceAuthorityPurpose;
+import com.utm.airspace.model.enumeration.AirspaceReason;
+import com.utm.airspace.model.enumeration.AirspaceRestriction;
 import com.utm.airspace.model.enumeration.AirspaceZoneStatus;
 import com.utm.airspace.model.enumeration.AirspaceZoneType;
+import com.utm.airspace.model.enumeration.VerticalReferenceType;
 import com.utm.airspace.repository.AirspaceZoneRepository;
 import com.utm.airspace.service.client.HubClientService;
 import com.utm.airspace.service.client.WeatherAisClientService;
@@ -14,6 +19,7 @@ import com.utm.airspace.viewmodel.check.AirspaceCheckPathVm;
 import com.utm.airspace.viewmodel.check.AirspaceCheckPointVm;
 import com.utm.airspace.viewmodel.check.AirspaceCheckResultVm;
 import com.utm.airspace.viewmodel.check.AirspaceCheckVm;
+import com.utm.airspace.viewmodel.zone.AirspaceZoneAuthorityVm;
 import com.utm.airspace.viewmodel.zone.AirspaceZoneListVm;
 import com.utm.airspace.viewmodel.zone.AirspaceZonePostVm;
 import com.utm.airspace.viewmodel.zone.AirspaceZonePutVm;
@@ -716,6 +722,94 @@ class AirspaceServiceImplTest {
             verify(airspaceZoneRepository).findById("non-existent-id");
             verify(airspaceZoneRepository, never()).saveAndFlush(any());
         }
+
+        @Test
+        @DisplayName("updateZone re-derives restriction and reason when zoneType changes without explicit ED-269 values")
+        void updateZone_zoneTypeChangedWithoutExplicitEd269Fields_rederivesDefaultRestrictionAndReason() {
+            testZone.setZoneType(AirspaceZoneType.PROHIBITED);
+            testZone.setRestriction(AirspaceRestriction.PROHIBITED);
+            testZone.setReason(AirspaceReason.SENSITIVE);
+            testZone.setVerticalReference(VerticalReferenceType.AGL);
+
+            AirspaceZonePutVm changeTypeVm = new AirspaceZonePutVm(
+                    null,
+                    null,
+                    AirspaceZoneType.HUB_CORRIDOR,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null);
+
+            when(airspaceZoneRepository.findById(testZone.getId())).thenReturn(Optional.of(testZone));
+            doAnswer(invocation -> {
+                testZone.setZoneType(AirspaceZoneType.HUB_CORRIDOR);
+                return null;
+            }).when(airspaceZoneMapper).updateEntityFromPutVm(changeTypeVm, testZone);
+            when(airspaceZoneRepository.saveAndFlush(testZone)).thenAnswer(invocation -> invocation.getArgument(0));
+            when(airspaceZoneMapper.toVm(testZone)).thenReturn(testZoneVm);
+
+            airspaceService.updateZone(testZone.getId(), changeTypeVm);
+
+            assertThat(testZone.getZoneType()).isEqualTo(AirspaceZoneType.HUB_CORRIDOR);
+            assertThat(testZone.getRestriction()).isEqualTo(AirspaceRestriction.NO_RESTRICTION);
+            assertThat(testZone.getReason()).isEqualTo(AirspaceReason.AIR_TRAFFIC);
+        }
+
+        @Test
+        @DisplayName("updateZone preserves explicit ED-269 restriction and reason when zoneType changes")
+        void updateZone_zoneTypeChangedWithExplicitEd269Fields_preservesExplicitValues() {
+            testZone.setZoneType(AirspaceZoneType.PROHIBITED);
+            testZone.setRestriction(AirspaceRestriction.PROHIBITED);
+            testZone.setReason(AirspaceReason.SENSITIVE);
+            testZone.setVerticalReference(VerticalReferenceType.AGL);
+
+            AirspaceZonePutVm explicitPutVm = new AirspaceZonePutVm(
+                    null,
+                    null,
+                    AirspaceZoneType.CONTROLLED,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    AirspaceRestriction.CONDITIONAL,
+                    AirspaceReason.POPULATION,
+                    null,
+                    null,
+                    null);
+
+            when(airspaceZoneRepository.findById(testZone.getId())).thenReturn(Optional.of(testZone));
+            doAnswer(invocation -> {
+                testZone.setZoneType(AirspaceZoneType.CONTROLLED);
+                testZone.setRestriction(AirspaceRestriction.CONDITIONAL);
+                testZone.setReason(AirspaceReason.POPULATION);
+                return null;
+            }).when(airspaceZoneMapper).updateEntityFromPutVm(explicitPutVm, testZone);
+            when(airspaceZoneRepository.saveAndFlush(testZone)).thenAnswer(invocation -> invocation.getArgument(0));
+            when(airspaceZoneMapper.toVm(testZone)).thenReturn(testZoneVm);
+
+            airspaceService.updateZone(testZone.getId(), explicitPutVm);
+
+            assertThat(testZone.getZoneType()).isEqualTo(AirspaceZoneType.CONTROLLED);
+            assertThat(testZone.getRestriction()).isEqualTo(AirspaceRestriction.CONDITIONAL);
+            assertThat(testZone.getReason()).isEqualTo(AirspaceReason.POPULATION);
+        }
     }
 
     @Nested
@@ -908,6 +1002,264 @@ class AirspaceServiceImplTest {
             assertThat(result.violations()).isEmpty();
             verify(spatialCalculationService, never()).doesSegmentIntersectPolygon(
                     anyDouble(), anyDouble(), anyDouble(), anyDouble(), any());
+        }
+    }
+
+    @Nested
+    @DisplayName("EUROCAE ED-269 Two-Axis Model & 4D Window Tests")
+    class Ed269TwoAxisAnd4DTests {
+
+        @Test
+        @DisplayName("createZone preserves explicit ED-269 restriction, reason, AMSL reference, authority, and conditionExpression")
+        void createZone_withEd269Fields_preservesAuthorityAndDefaults() {
+            AirspaceZoneAuthorityVm authVm = new AirspaceZoneAuthorityVm(
+                    "Southern Regional Flight Center",
+                    "Nature Reserve Management",
+                    "permits@utm-reserve.example",
+                    "Duty Coordinator",
+                    "https://utm-reserve.example/auth",
+                    "+84-28-5550-0199",
+                    AirspaceAuthorityPurpose.AUTHORIZATION,
+                    "P7D");
+            AirspaceZonePostVm edPostVm = new AirspaceZonePostVm(
+                    "Can Gio Biosphere Conditional Sector",
+                    "ASZ-CG-COND",
+                    null,
+                    AirspaceZoneType.RESTRICTED,
+                    testPolygon,
+                    120.0,
+                    0.0,
+                    null,
+                    null,
+                    70,
+                    null,
+                    null,
+                    AirspaceZoneStatus.ACTIVE,
+                    "Conditional entry during migratory nesting period",
+                    AirspaceRestriction.CONDITIONAL,
+                    AirspaceReason.NATURE,
+                    VerticalReferenceType.AMSL,
+                    authVm,
+                    "UAS.MTOW_KG <= 25 && ALT_AMSL <= 120");
+
+            AirspaceZone mappedEntity = AirspaceZone.builder()
+                    .id("zone-cond-1")
+                    .code("ASZ-CG-COND")
+                    .name("Can Gio Biosphere Conditional Sector")
+                    .zoneType(AirspaceZoneType.RESTRICTED)
+                    .restriction(AirspaceRestriction.CONDITIONAL)
+                    .reason(AirspaceReason.NATURE)
+                    .verticalReference(VerticalReferenceType.AMSL)
+                    .authority(new AirspaceZoneAuthority(
+                            "Southern Regional Flight Center",
+                            "Nature Reserve Management",
+                            "permits@utm-reserve.example",
+                            "Duty Coordinator",
+                            "https://utm-reserve.example/auth",
+                            "+84-28-5550-0199",
+                            AirspaceAuthorityPurpose.AUTHORIZATION,
+                            "P7D"))
+                    .conditionExpression("UAS.MTOW_KG <= 25 && ALT_AMSL <= 120")
+                    .geometry(new GeoJsonPolygon("Polygon", testPolygon.coordinates()))
+                    .altitudeFloor(0.0)
+                    .altitudeCeiling(120.0)
+                    .status(AirspaceZoneStatus.ACTIVE)
+                    .build();
+
+            AirspaceZoneVm expectedVm = new AirspaceZoneVm(
+                    "zone-cond-1",
+                    "ASZ-CG-COND",
+                    null,
+                    "Can Gio Biosphere Conditional Sector",
+                    AirspaceZoneType.RESTRICTED,
+                    120.0,
+                    0.0,
+                    null,
+                    null,
+                    70,
+                    null,
+                    null,
+                    testPolygon,
+                    AirspaceZoneStatus.ACTIVE,
+                    "Conditional entry during migratory nesting period",
+                    ZonedDateTime.now(),
+                    "admin",
+                    ZonedDateTime.now(),
+                    "admin",
+                    AirspaceRestriction.CONDITIONAL,
+                    AirspaceReason.NATURE,
+                    VerticalReferenceType.AMSL,
+                    authVm,
+                    "UAS.MTOW_KG <= 25 && ALT_AMSL <= 120");
+
+            when(airspaceZoneRepository.existsByName("Can Gio Biosphere Conditional Sector")).thenReturn(false);
+            when(airspaceZoneRepository.existsByCode("ASZ-CG-COND")).thenReturn(false);
+            when(airspaceZoneMapper.toEntity(edPostVm)).thenReturn(mappedEntity);
+            when(airspaceZoneRepository.saveAndFlush(mappedEntity)).thenReturn(mappedEntity);
+            when(airspaceZoneMapper.toVm(mappedEntity)).thenReturn(expectedVm);
+
+            AirspaceZoneVm result = airspaceService.createZone(edPostVm);
+
+            assertThat(result.restriction()).isEqualTo(AirspaceRestriction.CONDITIONAL);
+            assertThat(result.reason()).isEqualTo(AirspaceReason.NATURE);
+            assertThat(result.verticalReference()).isEqualTo(VerticalReferenceType.AMSL);
+            assertThat(result.authority()).isNotNull();
+            assertThat(result.authority().purpose()).isEqualTo(AirspaceAuthorityPurpose.AUTHORIZATION);
+            assertThat(result.conditionExpression()).isEqualTo("UAS.MTOW_KG <= 25 && ALT_AMSL <= 120");
+        }
+
+        @Test
+        @DisplayName("createZone derives ED-269 restriction, reason, and default AGL reference when omitted")
+        void createZone_omittedEd269Fields_derivesFromZoneTypeAndDefaultsAgl() {
+            AirspaceZone mappedWithNulls = AirspaceZone.builder()
+                    .id("zone-derived-1")
+                    .name("Independence Palace No-Fly Zone")
+                    .zoneType(AirspaceZoneType.NO_FLY_ZONE)
+                    .altitudeFloor(0.0)
+                    .altitudeCeiling(120.0)
+                    .geometry(new GeoJsonPolygon("Polygon", testPolygon.coordinates()))
+                    .status(AirspaceZoneStatus.ACTIVE)
+                    .build();
+            mappedWithNulls.setVerticalReference(null);
+
+            when(airspaceZoneRepository.existsByName("Independence Palace No-Fly Zone")).thenReturn(false);
+            when(airspaceZoneRepository.existsByCode("ASZ-X1Y2")).thenReturn(false);
+            when(hubClientService.existsById("h1b2c3d4-e5f6-7890-abcd-ef1234567890")).thenReturn(true);
+            when(airspaceZoneMapper.toEntity(testPostVm)).thenReturn(mappedWithNulls);
+            when(airspaceZoneRepository.saveAndFlush(mappedWithNulls)).thenReturn(mappedWithNulls);
+            when(airspaceZoneMapper.toVm(mappedWithNulls)).thenReturn(testZoneVm);
+
+            AirspaceZoneVm result = airspaceService.createZone(testPostVm);
+
+            assertThat(mappedWithNulls.getRestriction()).isEqualTo(AirspaceRestriction.PROHIBITED);
+            assertThat(mappedWithNulls.getReason()).isEqualTo(AirspaceReason.SENSITIVE);
+            assertThat(mappedWithNulls.getVerticalReference()).isEqualTo(VerticalReferenceType.AGL);
+            assertThat(result.restriction()).isEqualTo(AirspaceRestriction.PROHIBITED);
+            assertThat(result.reason()).isEqualTo(AirspaceReason.SENSITIVE);
+            assertThat(result.verticalReference()).isEqualTo(VerticalReferenceType.AGL);
+        }
+
+        @Test
+        @DisplayName("createZone rejects conditionExpression exceeding 10000 characters")
+        void createZone_oversizedConditionExpression_throwsBadRequestException() {
+            String oversizedExpr = "A".repeat(10_001);
+            AirspaceZonePostVm invalidExpr = new AirspaceZonePostVm(
+                    "Oversized Condition Zone",
+                    "ASZ-COND-BIG",
+                    null,
+                    AirspaceZoneType.RESTRICTED,
+                    testPolygon,
+                    120.0,
+                    0.0,
+                    null,
+                    null,
+                    50,
+                    null,
+                    null,
+                    AirspaceZoneStatus.ACTIVE,
+                    null,
+                    AirspaceRestriction.CONDITIONAL,
+                    AirspaceReason.OTHER,
+                    VerticalReferenceType.AGL,
+                    null,
+                    oversizedExpr);
+
+            when(airspaceZoneRepository.existsByName("Oversized Condition Zone")).thenReturn(false);
+            when(airspaceZoneRepository.existsByCode("ASZ-COND-BIG")).thenReturn(false);
+
+            assertThatThrownBy(() -> airspaceService.createZone(invalidExpr))
+                    .isInstanceOf(BadRequestException.class);
+            verify(airspaceZoneRepository, never()).saveAndFlush(any());
+        }
+
+        @Test
+        @DisplayName("checkPoint enforces fail-closed blocking for CONDITIONAL zone and returns ED-269 metadata")
+        void checkPoint_conditionalZoneFailClosed_returnsWarningAndSafeFalseWithEd269Fields() {
+            testZone.setZoneType(AirspaceZoneType.RESTRICTED);
+            testZone.setRestriction(AirspaceRestriction.CONDITIONAL);
+            testZone.setReason(AirspaceReason.POPULATION);
+            testZone.setVerticalReference(VerticalReferenceType.AMSL);
+            testZone.setConditionExpression("UAS.CLASS == 'C2'");
+
+            when(airspaceZoneRepository.findByStatus(AirspaceZoneStatus.ACTIVE)).thenReturn(List.of(testZone));
+            when(airspaceZoneMapper.toVmList(List.of(testZone))).thenReturn(List.of(testZoneVm));
+            when(spatialCalculationService.isPointInPolygon(10.775, 106.700, testPolygon)).thenReturn(true);
+
+            AirspaceCheckResultVm result = airspaceService.checkPoint(new AirspaceCheckVm(10.775, 106.700, 60.0));
+
+            assertThat(result.safe()).isFalse();
+            assertThat(result.violations()).hasSize(1);
+            assertThat(result.violations().getFirst().severity()).isEqualTo("warning");
+            assertThat(result.violations().getFirst().restriction()).isEqualTo("conditional");
+            assertThat(result.violations().getFirst().zoneReason()).isEqualTo("population");
+            assertThat(result.violations().getFirst().verticalReference()).isEqualTo("AMSL");
+            assertThat(result.violations().getFirst().reason()).contains("conditional airspace");
+        }
+
+        @Test
+        @DisplayName("checkPath throws BadRequestException when windowStart is not before windowEnd")
+        void checkPath_invalidWindowRange_throwsBadRequestException() {
+            ZonedDateTime start = ZonedDateTime.parse("2026-12-06T10:00:00Z");
+            AirspaceCheckPathVm invalidWindowPath = new AirspaceCheckPathVm(
+                    List.of(
+                            new AirspaceCheckPointVm(10.770, 106.690, 50.0),
+                            new AirspaceCheckPointVm(10.780, 106.710, 50.0)),
+                    200.0,
+                    start,
+                    start.minusMinutes(15));
+
+            assertThatThrownBy(() -> airspaceService.checkPath(invalidWindowPath))
+                    .isInstanceOf(BadRequestException.class);
+        }
+
+        @Test
+        @DisplayName("checkPath evaluates 4D [windowStart, windowEnd] overlap against future TFR window")
+        void checkPath_window4DOverlappingFutureTfr_flagsConflictOnlyWhenOverlapping() {
+            ZonedDateTime tfrStart = ZonedDateTime.now().plusHours(2);
+            ZonedDateTime tfrEnd = tfrStart.plusHours(2);
+            testZone.setZoneType(AirspaceZoneType.TEMPORARY_RESTRICTION);
+            testZone.setRestriction(AirspaceRestriction.REQ_AUTHORISATION);
+            testZone.setReason(AirspaceReason.POPULATION);
+            testZone.setEffectiveStart(tfrStart);
+            testZone.setEffectiveEnd(tfrEnd);
+
+            List<AirspaceCheckPointVm> pts = List.of(
+                    new AirspaceCheckPointVm(10.770, 106.690, 50.0),
+                    new AirspaceCheckPointVm(10.780, 106.710, 50.0));
+            SpatialCalculationService.SampledPoint sample = new SpatialCalculationService.SampledPoint(
+                    10.775, 106.700, 50.0, 0, 200.0);
+
+            when(airspaceZoneRepository.findByStatus(AirspaceZoneStatus.ACTIVE)).thenReturn(List.of(testZone));
+            when(airspaceZoneMapper.toVmList(List.of(testZone))).thenReturn(List.of(testZoneVm));
+            when(spatialCalculationService.samplePolyline(pts, 200.0)).thenReturn(List.of(sample));
+            when(spatialCalculationService.isPointInPolygon(10.775, 106.700, testPolygon)).thenReturn(true);
+
+            AirspaceCheckPathResultVm overlappingResult = airspaceService.checkPath(
+                    new AirspaceCheckPathVm(pts, 200.0, tfrStart.plusMinutes(30), tfrEnd.minusMinutes(30)));
+            assertThat(overlappingResult.safe()).isFalse();
+            assertThat(overlappingResult.violations()).hasSize(1);
+            assertThat(overlappingResult.violations().getFirst().restriction()).isEqualTo("req_authorisation");
+            assertThat(overlappingResult.violations().getFirst().zoneReason()).isEqualTo("population");
+
+            AirspaceCheckPathResultVm nonOverlappingResult = airspaceService.checkPath(
+                    new AirspaceCheckPathVm(pts, 200.0, tfrStart.minusHours(1), tfrStart.minusMinutes(5)));
+            assertThat(nonOverlappingResult.safe()).isTrue();
+            assertThat(nonOverlappingResult.violations()).isEmpty();
+        }
+
+        @Test
+        @DisplayName("getAllZones supports filtering by ED-269 restriction and reason")
+        void getAllZones_withRestrictionAndReasonFilters_returnsMatchingZones() {
+            Page<AirspaceZone> mockPage = new PageImpl<>(List.of(testZone));
+            when(airspaceZoneRepository.findAll(any(Specification.class), any(Pageable.class))).thenReturn(mockPage);
+            when(airspaceZoneMapper.toVmList(List.of(testZone))).thenReturn(List.of(testZoneVm));
+
+            AirspaceZoneListVm result = airspaceService.getAllZones(
+                    null, null, "active", "prohibited", "sensitive", 20, 0);
+
+            assertThat(result.total()).isEqualTo(1L);
+            assertThat(result.items()).hasSize(1);
+            verify(airspaceZoneRepository).findAll(any(Specification.class), any(Pageable.class));
         }
     }
 }

@@ -93,6 +93,8 @@ const DOT_COLOR_MAP: Record<string, string> = {
     caution: "bg-amber-600",
     go_with_conditions: "bg-amber-600",
     approve_with_conditions: "bg-amber-600",
+    req_authorisation: "bg-amber-600",
+    conditional: "bg-amber-600",
     mvfr: "bg-amber-600",
     moderate: "bg-amber-600",
     suspended: "bg-amber-600",
@@ -127,6 +129,7 @@ const DOT_COLOR_MAP: Record<string, string> = {
     corridor_transit: "bg-slate-600",
     acknowledged: "bg-slate-600",
     hub_corridor: "bg-slate-600",
+    no_restriction: "bg-slate-600",
 
     offline: "bg-slate-500",
     inactive: "bg-slate-500",

@@ -8,7 +8,7 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import { Modal, CustomSelect, FormInput, AutoGenInput } from "@/components/ui";
 import { useHubsAll, useOrganizationsAll } from "@/hooks";
 import { parseApiError } from "@/utils";
-import { translateStatusLabel, type AppLocale } from "@/i18n";
+import { formatStatusFallback, translateStatusLabel, type AppLocale } from "@/i18n";
 import { createDroneBody, updateDroneBody } from "@/generated/drone";
 import {
     DRONE_PHYSICS_DEFAULTS,
@@ -236,7 +236,7 @@ export function AddDroneModal({ isOpen, droneToEdit, onClose, onSubmit }: AddDro
                                         value: s,
                                         label:
                                             translateStatusLabel(s, locale) ??
-                                            s.replace(/_/g, " ").toUpperCase(),
+                                            formatStatusFallback(s),
                                     }))}
                                     error={Boolean(errors.status)}
                                 />

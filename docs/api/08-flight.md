@@ -236,6 +236,7 @@ Không lưu ATC phê duyệt cấp phép bay.
 - **Ràng buộc an toàn bay (Safety Guard)**:
   - Chỉ cho phép duyệt chuyến bay đang ở trạng thái `PLANNED` hoặc `SCHEDULED` và có `authorizationStatus == PENDING`.
   - Nếu chuyến bay có kết quả thẩm định năng lượng là `NO_GO` và chưa có ghi chú ngoại lệ (`feasibilityOverride`) $\rightarrow$ Nghiêm cấm ATC phê duyệt bay $\rightarrow$ Ném `400 Bad Request`.
+  - **Không được bỏ qua kiểm tra không phận & 4D khi có `feasibilityOverride`** (`EU 2021/664` Art. 10(7), `SERA.3145`): `feasibilityOverride` chỉ miễn trừ phán quyết năng lượng/thời tiết `NO_GO`. Hệ thống luôn phải kiểm tra tuyến đường trong cửa sổ `[scheduledDeparture, scheduledArrival]` qua `airspace-service` (chặn vùng `PROHIBITED`, `NO_FLY_ZONE`, `EMERGENCY_EXCLUSION`, mức `critical`, hoặc vùng `CONDITIONAL` fail-closed -> `AIRSPACE_VIOLATION`) và kiểm tra xung đột quỹ đạo 4D qua `conflict-service` (`TRAJECTORY_CONFLICT_DETECTED`) trước khi cấp phép.
 - **Side-effects**: Cập nhật `authorizationStatus = APPROVED`, `status = AUTHORIZED`.
 - **Phản hồi thành công**: `200 OK` - Model: `FlightVm`.
 
@@ -381,7 +382,7 @@ Cấp quyền ngoại lệ bay khi kết quả thẩm định năng lượng là
 - **Ràng buộc & Side-effects**:
   - Không cho phép cấp ngoại lệ khi chuyến bay đã cất cánh hoặc hoàn tất (`ACTIVE`, `COMPLETED`, `CANCELLED`, `EMERGENCY_LANDING`, `DIVERTED`).
   - Ghi nhận `flight.feasibilityOverride = "Override by {approvedBy}: {reason}"`.
-  - Nếu chuyến bay đang ở trạng thái `authorizationStatus == PENDING`, tự động chuyển sang `status = AUTHORIZED` và `authorizationStatus = APPROVED`.
+  - Nếu chuyến bay đang ở trạng thái `authorizationStatus == PENDING`, **bắt buộc phải vượt qua chốt chặn kiểm tra không phận (chặn `PROHIBITED` / `CONDITIONAL` / `critical` trong cửa sổ `[scheduledDeparture, scheduledArrival]`) và kiểm tra xung đột quỹ đạo 4D** trước khi tự động chuyển sang `status = AUTHORIZED` và `authorizationStatus = APPROVED`. Nếu vi phạm, ném `400 Bad Request` (`AIRSPACE_VIOLATION` hoặc `TRAJECTORY_CONFLICT_DETECTED`) và không lưu trạng thái cấp phép.
 - **Phản hồi thành công**: `200 OK` - Model: `FlightVm`.
 
 ---

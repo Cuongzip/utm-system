@@ -15,7 +15,26 @@ public record AirspacePathCheckResultVm(
             String zoneId,
             @JsonAlias("name") String zoneName,
             String zoneType,
-            String reason
+            String reason,
+            String restriction,
+            String zoneReason,
+            String verticalReference,
+            String severity
     ) {
+        public AirspacePathViolationVm(String zoneId, String zoneName, String zoneType, String reason) {
+            this(zoneId, zoneName, zoneType, reason, null, null, null, null);
+        }
+
+        public boolean isBlockingAuthorization() {
+            if ("prohibited".equalsIgnoreCase(restriction) || "conditional".equalsIgnoreCase(restriction)) {
+                return true;
+            }
+            if ("critical".equalsIgnoreCase(severity)) {
+                return true;
+            }
+            return zoneType != null && ("no_fly_zone".equalsIgnoreCase(zoneType)
+                    || "prohibited".equalsIgnoreCase(zoneType)
+                    || "emergency_exclusion".equalsIgnoreCase(zoneType));
+        }
     }
 }

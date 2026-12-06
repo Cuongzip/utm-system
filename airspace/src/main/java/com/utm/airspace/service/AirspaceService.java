@@ -15,7 +15,12 @@ public interface AirspaceService {
 
     AirspaceCheckPathResultVm checkPath(AirspaceCheckPathVm checkPathVm);
 
-    AirspaceZoneListVm getAllZones(String hubId, String zoneType, String status, int limit, int offset);
+    default AirspaceZoneListVm getAllZones(String hubId, String zoneType, String status, int limit, int offset) {
+        return getAllZones(hubId, zoneType, status, null, null, limit, offset);
+    }
+
+    AirspaceZoneListVm getAllZones(String hubId, String zoneType, String status, String restriction, String reason,
+            int limit, int offset);
 
     AirspaceZoneVm getZoneById(String id);
 
@@ -25,4 +30,3 @@ public interface AirspaceService {
 
     void deleteZone(String id);
 }
-

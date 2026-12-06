@@ -110,6 +110,12 @@ export function translateStatusLabel(
     return map[normalized];
 }
 
+export function formatStatusFallback(rawStatus?: string | null): string {
+    if (!rawStatus) return "";
+    const normalized = rawStatus.trim().replace(/[_-]+/g, " ").toLowerCase();
+    return normalized ? normalized.charAt(0).toUpperCase() + normalized.slice(1) : "";
+}
+
 export function translateRoleLabel(
     rawRole?: string | null,
     locale: AppLocale = getCurrentLocale()

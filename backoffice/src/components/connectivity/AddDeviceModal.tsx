@@ -7,7 +7,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Modal, CustomSelect, FormInput, AutoGenInput, type SelectOption } from "@/components/ui";
 import { useDronesAll } from "@/hooks";
 import { parseApiError } from "@/utils";
-import { translateStatusLabel, type AppLocale } from "@/i18n";
+import { formatStatusFallback, translateStatusLabel, type AppLocale } from "@/i18n";
 import { registerDeviceBody } from "@/generated";
 import type { DeviceRegistrationPayload } from "@/types";
 
@@ -57,7 +57,7 @@ export function AddDeviceModal({ isOpen, onClose, onSubmit }: AddDeviceModalProp
                 ? `${drone.registrationNumber}${drone.model ? ` (${drone.model})` : ""}`
                 : `${drone.model || t("droneFallback")} (${drone.id.substring(0, 8)})`,
             description: drone.status
-                ? (translateStatusLabel(drone.status, locale) ?? drone.status.toUpperCase())
+                ? (translateStatusLabel(drone.status, locale) ?? formatStatusFallback(drone.status))
                 : undefined,
         }));
     }, [drones, locale, t]);

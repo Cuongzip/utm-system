@@ -2,8 +2,11 @@ package com.utm.airspace.service;
 
 import com.utm.airspace.mapper.AirspaceZoneMapper;
 import com.utm.airspace.model.AirspaceZone;
+import com.utm.airspace.model.enumeration.AirspaceReason;
+import com.utm.airspace.model.enumeration.AirspaceRestriction;
 import com.utm.airspace.model.enumeration.AirspaceZoneStatus;
 import com.utm.airspace.model.enumeration.AirspaceZoneType;
+import com.utm.airspace.model.enumeration.VerticalReferenceType;
 import com.utm.airspace.repository.AirspaceZoneRepository;
 import com.utm.airspace.service.client.HubClientService;
 import com.utm.airspace.service.client.WeatherAisClientService;
@@ -36,6 +39,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.DayOfWeek;
+import java.time.Duration;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
@@ -46,11 +50,15 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 @Slf4j
 @Service
 public class AirspaceServiceImpl implements AirspaceService {
+
+    private static final int MAX_CONDITION_EXPRESSION_LENGTH = 10_000;
+    private static final int MAX_WINDOW_SCHEDULE_SAMPLES = 96;
 
     private final AirspaceZoneRepository airspaceZoneRepository;
     private final AirspaceZoneMapper airspaceZoneMapper;
@@ -83,85 +91,34 @@ public class AirspaceServiceImpl implements AirspaceService {
         List<AirspaceViolationVm> violations = new ArrayList<>();
         boolean safe = true;
 
-        ZonedDateTime now = ZonedDateTime.now();
+        ZonedDateTime checkTime = checkVm.checkTime() != null ? checkVm.checkTime() : ZonedDateTime.now();
         boolean insideActiveHubZone = isPointInsidePermissiveHubZone(
-                checkVm.lat(), checkVm.lon(), checkVm.alt(), activeZones, activeZoneVms, now);
+                checkVm.lat(), checkVm.lon(), checkVm.alt(), activeZones, activeZoneVms, checkTime);
 
         for (int i = 0; i < activeZones.size(); i++) {
             AirspaceZone zone = activeZones.get(i);
-            if (!isZoneEffective(zone, now)) {
+            if (!isZoneEffective(zone, checkTime)) {
                 continue;
             }
             AirspaceZoneVm zoneVm = activeZoneVms.get(i);
-            boolean inside = spatialCalculationService.isPointInPolygon(
-                    checkVm.lat(),
-                    checkVm.lon(),
-                    zoneVm.geometry());
-
-            if (inside) {
-                Double effectiveFloor = resolveEffectiveFloor(zone);
-                Double effectiveCeiling = resolveEffectiveCeiling(zone);
-                boolean belowFloor = effectiveFloor != null && effectiveFloor > 0.0
-                        && checkVm.alt() != null && checkVm.alt() < effectiveFloor;
-                boolean aboveCeiling = effectiveCeiling != null && effectiveCeiling > 0.0
-                        && checkVm.alt() != null && checkVm.alt() > effectiveCeiling;
-                boolean ruleProhibited = isRuleFlagTrue(zone.getRules(), "prohibited")
-                        || isRuleFlagTrue(zone.getRules(), "noFly");
-                boolean ruleRequiresAuth = isRuleFlagTrue(zone.getRules(), "authorizationRequired")
-                        || isRuleFlagTrue(zone.getRules(), "requiresAuthorization");
-                if (isForbiddenType(zone.getZoneType()) || ruleProhibited) {
-                    if (!belowFloor && !aboveCeiling) {
-                        safe = false;
-                        violations.add(new AirspaceViolationVm(
-                                zone.getId(),
-                                zone.getName(),
-                                zone.getZoneType().getValue(),
-                                effectiveFloor,
-                                effectiveCeiling,
-                                "local",
-                                "critical",
-                                "Point falls inside strictly forbidden airspace"));
-                    }
-                } else if (isRestrictedType(zone.getZoneType()) || ruleRequiresAuth) {
-                    if (!belowFloor && !aboveCeiling) {
-                        safe = false;
-                        violations.add(new AirspaceViolationVm(
-                                zone.getId(),
-                                zone.getName(),
-                                zone.getZoneType().getValue(),
-                                effectiveFloor,
-                                effectiveCeiling,
-                                "local",
-                                "warning",
-                                "Point falls inside restricted airspace requiring special ATC clearance"));
-                    }
-                } else if (checkVm.alt() != null && effectiveCeiling != null
-                        && checkVm.alt() > effectiveCeiling) {
+            if (spatialCalculationService.isPointInPolygon(checkVm.lat(), checkVm.lon(), zoneVm.geometry())) {
+                Optional<EvaluatedViolation> violationOpt = evaluateZonePoint(
+                        zone, checkVm.alt(), insideActiveHubZone, false, false);
+                if (violationOpt.isPresent()) {
+                    EvaluatedViolation v = violationOpt.get();
                     safe = false;
                     violations.add(new AirspaceViolationVm(
                             zone.getId(),
                             zone.getName(),
                             zone.getZoneType().getValue(),
-                            effectiveFloor,
-                            effectiveCeiling,
+                            v.floor(),
+                            v.ceiling(),
                             "local",
-                            "warning",
-                            String.format("Point altitude (%.1fm) exceeds ceiling limit (%.1fm) of zone '%s'",
-                                    checkVm.alt(), effectiveCeiling, zone.getName())));
-                } else if (belowFloor
-                        && zone.getZoneType() == AirspaceZoneType.HUB_CORRIDOR
-                        && !insideActiveHubZone) {
-                    safe = false;
-                    violations.add(new AirspaceViolationVm(
-                            zone.getId(),
-                            zone.getName(),
-                            zone.getZoneType().getValue(),
-                            effectiveFloor,
-                            effectiveCeiling,
-                            "local",
-                            "warning",
-                            String.format("Point altitude (%.1fm) falls below floor limit (%.1fm) of zone '%s'",
-                                    checkVm.alt(), effectiveFloor, zone.getName())));
+                            v.severity(),
+                            v.reason(),
+                            v.restriction().getValue(),
+                            v.zoneReason().getValue(),
+                            v.verticalReference().getValue()));
                 }
             }
         }
@@ -189,7 +146,10 @@ public class AirspaceServiceImpl implements AirspaceService {
                         ceiling,
                         "openaip",
                         sev,
-                        String.format("Point intersects openAIP %s airspace '%s'", ext.type(), ext.name())));
+                        String.format("Point intersects openAIP %s airspace '%s'", ext.type(), ext.name()),
+                        mapExternalRestriction(sev).getValue(),
+                        AirspaceReason.AIR_TRAFFIC.getValue(),
+                        VerticalReferenceType.AMSL.getValue()));
             }
         }
 
@@ -198,13 +158,27 @@ public class AirspaceServiceImpl implements AirspaceService {
 
     @Override
     public AirspaceCheckPathResultVm checkPath(AirspaceCheckPathVm checkPathVm) {
+        if (checkPathVm.windowStart() != null && checkPathVm.windowEnd() != null
+                && !checkPathVm.windowStart().isBefore(checkPathVm.windowEnd())) {
+            throw new BadRequestException(MessageCode.INVALID_EFFECTIVE_WINDOW);
+        }
+
         List<AirspaceZone> activeZones = new ArrayList<>(airspaceZoneRepository.findByStatus(AirspaceZoneStatus.ACTIVE));
         activeZones.sort(Comparator.comparingInt((AirspaceZone z) -> z.getPriority() != null ? z.getPriority() : 0).reversed());
         List<AirspaceZoneVm> activeZoneVms = airspaceZoneMapper.toVmList(activeZones);
         List<OpenaipAirspaceItemVm> externalZones = fetchExternalAirspacesSafe();
         List<AirspacePathConflictVm> violations = new ArrayList<>();
-        ZonedDateTime now = ZonedDateTime.now();
         Set<String> reportedSegmentZonePairs = new HashSet<>();
+
+        List<AirspaceZone> effectiveZones = new ArrayList<>();
+        List<AirspaceZoneVm> effectiveZoneVms = new ArrayList<>();
+        for (int i = 0; i < activeZones.size(); i++) {
+            AirspaceZone z = activeZones.get(i);
+            if (isZoneEffectiveInWindow(z, checkPathVm.windowStart(), checkPathVm.windowEnd())) {
+                effectiveZones.add(z);
+                effectiveZoneVms.add(activeZoneVms.get(i));
+            }
+        }
 
         List<SpatialCalculationService.SampledPoint> sampledPoints = spatialCalculationService
                 .samplePolyline(checkPathVm.points(), checkPathVm.spacingM());
@@ -212,101 +186,36 @@ public class AirspaceServiceImpl implements AirspaceService {
 
         for (SpatialCalculationService.SampledPoint pt : sampledPoints) {
             boolean insideActiveHubZone = isPointInsidePermissiveHubZone(
-                    pt.lat(), pt.lon(), pt.alt(), activeZones, activeZoneVms, now);
+                    pt.lat(), pt.lon(), pt.alt(), effectiveZones, effectiveZoneVms, null);
             boolean nearGroundTerminal = isNearGroundTerminalEndpoint(pt.lat(), pt.lon(), terminalPoints);
 
-            for (int i = 0; i < activeZones.size(); i++) {
-                AirspaceZone zone = activeZones.get(i);
-                if (!isZoneEffective(zone, now)) {
-                    continue;
-                }
+            for (int i = 0; i < effectiveZones.size(); i++) {
+                AirspaceZone zone = effectiveZones.get(i);
                 if (reportedSegmentZonePairs.contains(pt.segmentIndex() + ":" + zone.getId())) {
                     continue;
                 }
-                AirspaceZoneVm zoneVm = activeZoneVms.get(i);
-                boolean inside = spatialCalculationService.isPointInPolygon(
-                        pt.lat(),
-                        pt.lon(),
-                        zoneVm.geometry());
-
-                if (inside) {
-                    Double effectiveFloor = resolveEffectiveFloor(zone);
-                    Double effectiveCeiling = resolveEffectiveCeiling(zone);
-                    boolean belowFloor = effectiveFloor != null && effectiveFloor > 0.0
-                            && pt.alt() < effectiveFloor;
-                    boolean aboveCeiling = effectiveCeiling != null && effectiveCeiling > 0.0
-                            && pt.alt() > effectiveCeiling;
-                    boolean ruleProhibited = isRuleFlagTrue(zone.getRules(), "prohibited")
-                            || isRuleFlagTrue(zone.getRules(), "noFly");
-                    boolean ruleRequiresAuth = isRuleFlagTrue(zone.getRules(), "authorizationRequired")
-                            || isRuleFlagTrue(zone.getRules(), "requiresAuthorization");
-                    if (isForbiddenType(zone.getZoneType()) || ruleProhibited) {
-                        if (!belowFloor && !aboveCeiling) {
-                            reportedSegmentZonePairs.add(pt.segmentIndex() + ":" + zone.getId());
-                            violations.add(new AirspacePathConflictVm(
-                                    zone.getId(),
-                                    zone.getName(),
-                                    zone.getZoneType().getValue(),
-                                    effectiveFloor,
-                                    effectiveCeiling,
-                                    "local",
-                                    "critical",
-                                    new AirspaceCheckPointVm(pt.lat(), pt.lon(), pt.alt()),
-                                    pt.segmentIndex(),
-                                    Math.round(pt.distanceFromStartM() * 100.0) / 100.0,
-                                    String.format("Trajectory intersects strictly forbidden airspace '%s'",
-                                            zone.getName())));
-                        }
-                    } else if (isRestrictedType(zone.getZoneType()) || ruleRequiresAuth) {
-                        if (!belowFloor && !aboveCeiling) {
-                            reportedSegmentZonePairs.add(pt.segmentIndex() + ":" + zone.getId());
-                            violations.add(new AirspacePathConflictVm(
-                                    zone.getId(),
-                                    zone.getName(),
-                                    zone.getZoneType().getValue(),
-                                    effectiveFloor,
-                                    effectiveCeiling,
-                                    "local",
-                                    "warning",
-                                    new AirspaceCheckPointVm(pt.lat(), pt.lon(), pt.alt()),
-                                    pt.segmentIndex(),
-                                    Math.round(pt.distanceFromStartM() * 100.0) / 100.0,
-                                    String.format("Trajectory intersects restricted zone '%s'", zone.getName())));
-                        }
-                    } else if (effectiveCeiling != null && pt.alt() > effectiveCeiling) {
+                AirspaceZoneVm zoneVm = effectiveZoneVms.get(i);
+                if (spatialCalculationService.isPointInPolygon(pt.lat(), pt.lon(), zoneVm.geometry())) {
+                    Optional<EvaluatedViolation> violationOpt = evaluateZonePoint(
+                            zone, pt.alt(), insideActiveHubZone, nearGroundTerminal, true);
+                    if (violationOpt.isPresent()) {
+                        EvaluatedViolation v = violationOpt.get();
                         reportedSegmentZonePairs.add(pt.segmentIndex() + ":" + zone.getId());
                         violations.add(new AirspacePathConflictVm(
                                 zone.getId(),
                                 zone.getName(),
                                 zone.getZoneType().getValue(),
-                                effectiveFloor,
-                                effectiveCeiling,
+                                v.floor(),
+                                v.ceiling(),
                                 "local",
-                                "warning",
+                                v.severity(),
                                 new AirspaceCheckPointVm(pt.lat(), pt.lon(), pt.alt()),
                                 pt.segmentIndex(),
                                 Math.round(pt.distanceFromStartM() * 100.0) / 100.0,
-                                String.format("Trajectory altitude (%.1fm) exceeds ceiling limit (%.1fm) in zone '%s'",
-                                        pt.alt(), effectiveCeiling, zone.getName())));
-                    } else if (belowFloor
-                            && zone.getZoneType() == AirspaceZoneType.HUB_CORRIDOR
-                            && !insideActiveHubZone
-                            && !nearGroundTerminal) {
-                        reportedSegmentZonePairs.add(pt.segmentIndex() + ":" + zone.getId());
-                        violations.add(new AirspacePathConflictVm(
-                                zone.getId(),
-                                zone.getName(),
-                                zone.getZoneType().getValue(),
-                                effectiveFloor,
-                                effectiveCeiling,
-                                "local",
-                                "warning",
-                                new AirspaceCheckPointVm(pt.lat(), pt.lon(), pt.alt()),
-                                pt.segmentIndex(),
-                                Math.round(pt.distanceFromStartM() * 100.0) / 100.0,
-                                String.format(
-                                        "Trajectory altitude (%.1fm) falls below floor limit (%.1fm) in zone '%s'",
-                                        pt.alt(), effectiveFloor, zone.getName())));
+                                v.reason(),
+                                v.restriction().getValue(),
+                                v.zoneReason().getValue(),
+                                v.verticalReference().getValue()));
                     }
                 }
             }
@@ -326,6 +235,7 @@ public class AirspaceServiceImpl implements AirspaceService {
                 }
                 if (spatialCalculationService.isPointInPolygon(pt.lat(), pt.lon(), ext.geometry())) {
                     reportedSegmentZonePairs.add(pairKey);
+                    String sev = ext.severity() != null ? ext.severity() : "warning";
                     violations.add(new AirspacePathConflictVm(
                             ext.id(),
                             ext.name(),
@@ -333,11 +243,14 @@ public class AirspaceServiceImpl implements AirspaceService {
                             floor,
                             ceiling,
                             "openaip",
-                            ext.severity() != null ? ext.severity() : "warning",
+                            sev,
                             new AirspaceCheckPointVm(pt.lat(), pt.lon(), pt.alt()),
                             pt.segmentIndex(),
                             Math.round(pt.distanceFromStartM() * 100.0) / 100.0,
-                            String.format("Trajectory intersects openAIP %s airspace '%s'", ext.type(), ext.name())));
+                            String.format("Trajectory intersects openAIP %s airspace '%s'", ext.type(), ext.name()),
+                            mapExternalRestriction(sev).getValue(),
+                            AirspaceReason.AIR_TRAFFIC.getValue(),
+                            VerticalReferenceType.AMSL.getValue()));
                 }
             }
         }
@@ -348,24 +261,15 @@ public class AirspaceServiceImpl implements AirspaceService {
             for (int seg = 0; seg < rawPoints.size() - 1; seg++) {
                 AirspaceCheckPointVm p1 = rawPoints.get(seg);
                 AirspaceCheckPointVm p2 = rawPoints.get(seg + 1);
-                double segLen = spatialCalculationService.calculateDistanceMeters(p1.lat(), p1.lon(), p2.lat(),
-                        p2.lon());
+                double segLen = spatialCalculationService.calculateDistanceMeters(p1.lat(), p1.lon(), p2.lat(), p2.lon());
                 double midLat = (p1.lat() + p2.lat()) / 2.0;
                 double midLon = (p1.lon() + p2.lon()) / 2.0;
                 double midAlt = (p1.alt() + p2.alt()) / 2.0;
 
-                for (int i = 0; i < activeZones.size(); i++) {
-                    AirspaceZone zone = activeZones.get(i);
-                    if (!isZoneEffective(zone, now)) {
-                        continue;
-                    }
-                    boolean ruleProhibited = isRuleFlagTrue(zone.getRules(), "prohibited")
-                            || isRuleFlagTrue(zone.getRules(), "noFly");
-                    boolean ruleRequiresAuth = isRuleFlagTrue(zone.getRules(), "authorizationRequired")
-                            || isRuleFlagTrue(zone.getRules(), "requiresAuthorization");
-                    boolean forbidden = isForbiddenType(zone.getZoneType()) || ruleProhibited;
-                    boolean restricted = isRestrictedType(zone.getZoneType()) || ruleRequiresAuth;
-                    if (!forbidden && !restricted) {
+                for (int i = 0; i < effectiveZones.size(); i++) {
+                    AirspaceZone zone = effectiveZones.get(i);
+                    AirspaceRestriction restriction = resolveEffectiveRestriction(zone);
+                    if (restriction == AirspaceRestriction.NO_RESTRICTION) {
                         continue;
                     }
                     if (reportedSegmentZonePairs.contains(seg + ":" + zone.getId())) {
@@ -380,14 +284,21 @@ public class AirspaceServiceImpl implements AirspaceService {
                     if (belowFloor || aboveCeiling) {
                         continue;
                     }
-                    AirspaceZoneVm zoneVm = activeZoneVms.get(i);
+                    AirspaceZoneVm zoneVm = effectiveZoneVms.get(i);
                     if (spatialCalculationService.doesSegmentIntersectPolygon(
                             p1.lat(), p1.lon(), p2.lat(), p2.lon(), zoneVm.geometry())) {
                         reportedSegmentZonePairs.add(seg + ":" + zone.getId());
-                        String reason = forbidden
-                                ? String.format("Trajectory segment intersects strictly forbidden airspace '%s'",
-                                        zone.getName())
-                                : String.format("Trajectory segment intersects restricted zone '%s'", zone.getName());
+                        String severity = restriction == AirspaceRestriction.PROHIBITED ? "critical" : "warning";
+                        String reason = switch (restriction) {
+                            case PROHIBITED -> String.format("Trajectory segment intersects strictly forbidden airspace '%s'",
+                                    zone.getName());
+                            case CONDITIONAL -> String.format(
+                                    "Trajectory segment intersects conditional airspace '%s' requiring verified operational criteria",
+                                    zone.getName());
+                            case REQ_AUTHORISATION -> String.format("Trajectory segment intersects restricted zone '%s'",
+                                    zone.getName());
+                            case NO_RESTRICTION -> "";
+                        };
                         violations.add(new AirspacePathConflictVm(
                                 zone.getId(),
                                 zone.getName(),
@@ -395,19 +306,112 @@ public class AirspaceServiceImpl implements AirspaceService {
                                 effectiveFloor,
                                 effectiveCeiling,
                                 "local",
-                                forbidden ? "critical" : "warning",
+                                severity,
                                 new AirspaceCheckPointVm(midLat, midLon, midAlt),
                                 seg,
                                 Math.round((cumulativeDistance + segLen / 2.0) * 100.0) / 100.0,
-                                reason));
+                                reason,
+                                restriction.getValue(),
+                                resolveEffectiveReason(zone).getValue(),
+                                resolveVerticalReference(zone).getValue()));
                     }
                 }
                 cumulativeDistance += segLen;
             }
         }
 
-        boolean safe = violations.stream().noneMatch(v -> "critical".equalsIgnoreCase(v.severity()) || "warning".equalsIgnoreCase(v.severity()));
+        boolean safe = violations.stream()
+                .noneMatch(v -> "critical".equalsIgnoreCase(v.severity()) || "warning".equalsIgnoreCase(v.severity()));
         return new AirspaceCheckPathResultVm(safe, violations);
+    }
+
+    private Optional<EvaluatedViolation> evaluateZonePoint(
+            AirspaceZone zone,
+            Double alt,
+            boolean insideActiveHubZone,
+            boolean nearGroundTerminal,
+            boolean pathMode
+    ) {
+        AirspaceRestriction restriction = resolveEffectiveRestriction(zone);
+        AirspaceReason zoneReason = resolveEffectiveReason(zone);
+        VerticalReferenceType verticalRef = resolveVerticalReference(zone);
+        Double effectiveFloor = resolveEffectiveFloor(zone);
+        Double effectiveCeiling = resolveEffectiveCeiling(zone);
+
+        boolean belowFloor = effectiveFloor != null && effectiveFloor > 0.0
+                && alt != null && alt < effectiveFloor;
+        boolean aboveCeiling = effectiveCeiling != null && effectiveCeiling > 0.0
+                && alt != null && alt > effectiveCeiling;
+
+        if (restriction == AirspaceRestriction.PROHIBITED) {
+            if (!belowFloor && !aboveCeiling) {
+                String msg = pathMode
+                        ? String.format("Trajectory intersects strictly forbidden airspace '%s'", zone.getName())
+                        : "Point falls inside strictly forbidden airspace";
+                return Optional.of(new EvaluatedViolation(
+                        "critical", msg, effectiveFloor, effectiveCeiling, restriction, zoneReason, verticalRef));
+            }
+            return Optional.empty();
+        }
+
+        if (restriction == AirspaceRestriction.REQ_AUTHORISATION) {
+            if (!belowFloor && !aboveCeiling) {
+                String msg = pathMode
+                        ? String.format("Trajectory intersects restricted zone '%s'", zone.getName())
+                        : "Point falls inside restricted airspace requiring special ATC clearance";
+                return Optional.of(new EvaluatedViolation(
+                        "warning", msg, effectiveFloor, effectiveCeiling, restriction, zoneReason, verticalRef));
+            }
+            return Optional.empty();
+        }
+
+        if (restriction == AirspaceRestriction.CONDITIONAL) {
+            if (!belowFloor && !aboveCeiling) {
+                String msg = pathMode
+                        ? String.format("Trajectory intersects conditional airspace '%s' requiring verified operational criteria",
+                                zone.getName())
+                        : "Point falls inside conditional airspace requiring verified operational criteria";
+                return Optional.of(new EvaluatedViolation(
+                        "warning", msg, effectiveFloor, effectiveCeiling, restriction, zoneReason, verticalRef));
+            }
+            return Optional.empty();
+        }
+
+        if (alt != null && effectiveCeiling != null && alt > effectiveCeiling) {
+            String msg = pathMode
+                    ? String.format("Trajectory altitude (%.1fm) exceeds ceiling limit (%.1fm) in zone '%s'",
+                            alt, effectiveCeiling, zone.getName())
+                    : String.format("Point altitude (%.1fm) exceeds ceiling limit (%.1fm) of zone '%s'",
+                            alt, effectiveCeiling, zone.getName());
+            return Optional.of(new EvaluatedViolation(
+                    "warning", msg, effectiveFloor, effectiveCeiling, restriction, zoneReason, verticalRef));
+        }
+
+        if (belowFloor
+                && zone.getZoneType() == AirspaceZoneType.HUB_CORRIDOR
+                && !insideActiveHubZone
+                && !nearGroundTerminal) {
+            String msg = pathMode
+                    ? String.format("Trajectory altitude (%.1fm) falls below floor limit (%.1fm) in zone '%s'",
+                            alt, effectiveFloor, zone.getName())
+                    : String.format("Point altitude (%.1fm) falls below floor limit (%.1fm) of zone '%s'",
+                            alt, effectiveFloor, zone.getName());
+            return Optional.of(new EvaluatedViolation(
+                    "warning", msg, effectiveFloor, effectiveCeiling, restriction, zoneReason, verticalRef));
+        }
+
+        return Optional.empty();
+    }
+
+    private record EvaluatedViolation(
+            String severity,
+            String reason,
+            Double floor,
+            Double ceiling,
+            AirspaceRestriction restriction,
+            AirspaceReason zoneReason,
+            VerticalReferenceType verticalReference
+    ) {
     }
 
     private List<OpenaipAirspaceItemVm> fetchExternalAirspacesSafe() {
@@ -424,14 +428,17 @@ public class AirspaceServiceImpl implements AirspaceService {
             Double alt,
             List<AirspaceZone> activeZones,
             List<AirspaceZoneVm> activeZoneVms,
-            ZonedDateTime now) {
+            ZonedDateTime checkTime) {
         if (lat == null || lon == null) {
             return false;
         }
         double effectiveAlt = alt != null ? alt : 0.0;
         for (int i = 0; i < activeZones.size(); i++) {
             AirspaceZone zone = activeZones.get(i);
-            if (zone.getZoneType() != AirspaceZoneType.HUB_ZONE || !isZoneEffective(zone, now)) {
+            if (zone.getZoneType() != AirspaceZoneType.HUB_ZONE) {
+                continue;
+            }
+            if (checkTime != null && !isZoneEffective(zone, checkTime)) {
                 continue;
             }
             Double floor = resolveEffectiveFloor(zone);
@@ -466,15 +473,40 @@ public class AirspaceServiceImpl implements AirspaceService {
                 && spatialCalculationService.calculateDistanceMeters(lat, lon, end.lat(), end.lon()) <= 120.0;
     }
 
-    private static boolean isForbiddenType(AirspaceZoneType type) {
-        return type == AirspaceZoneType.NO_FLY_ZONE
-                || type == AirspaceZoneType.PROHIBITED
-                || type == AirspaceZoneType.EMERGENCY_EXCLUSION;
+    private static AirspaceRestriction resolveEffectiveRestriction(AirspaceZone zone) {
+        if (isRuleFlagTrue(zone.getRules(), "prohibited") || isRuleFlagTrue(zone.getRules(), "noFly")) {
+            return AirspaceRestriction.PROHIBITED;
+        }
+        AirspaceRestriction explicit = zone.getRestriction();
+        if (explicit == null && zone.getZoneType() != null) {
+            explicit = zone.getZoneType().defaultRestriction();
+        }
+        if (explicit == null) {
+            explicit = AirspaceRestriction.NO_RESTRICTION;
+        }
+        if ((isRuleFlagTrue(zone.getRules(), "authorizationRequired")
+                || isRuleFlagTrue(zone.getRules(), "requiresAuthorization"))
+                && explicit == AirspaceRestriction.NO_RESTRICTION) {
+            return AirspaceRestriction.REQ_AUTHORISATION;
+        }
+        return explicit;
     }
 
-    private static boolean isRestrictedType(AirspaceZoneType type) {
-        return type == AirspaceZoneType.RESTRICTED
-                || type == AirspaceZoneType.TEMPORARY_RESTRICTION;
+    private static AirspaceReason resolveEffectiveReason(AirspaceZone zone) {
+        if (zone.getReason() != null) {
+            return zone.getReason();
+        }
+        return zone.getZoneType() != null ? zone.getZoneType().defaultReason() : AirspaceReason.OTHER;
+    }
+
+    private static VerticalReferenceType resolveVerticalReference(AirspaceZone zone) {
+        return zone.getVerticalReference() != null ? zone.getVerticalReference() : VerticalReferenceType.AGL;
+    }
+
+    private static AirspaceRestriction mapExternalRestriction(String severity) {
+        return "critical".equalsIgnoreCase(severity)
+                ? AirspaceRestriction.PROHIBITED
+                : AirspaceRestriction.REQ_AUTHORISATION;
     }
 
     boolean isZoneEffective(AirspaceZone zone, ZonedDateTime now) {
@@ -485,6 +517,49 @@ public class AirspaceServiceImpl implements AirspaceService {
             return false;
         }
         return isWithinSchedule(zone.getSchedule(), now);
+    }
+
+    boolean isZoneEffectiveInWindow(AirspaceZone zone, ZonedDateTime windowStart, ZonedDateTime windowEnd) {
+        if (windowStart == null && windowEnd == null) {
+            return isZoneEffective(zone, ZonedDateTime.now());
+        }
+        if (windowEnd == null) {
+            return isZoneEffective(zone, windowStart);
+        }
+        if (windowStart == null || !windowEnd.isAfter(windowStart)) {
+            return isZoneEffective(zone, windowEnd);
+        }
+
+        if (zone.getEffectiveStart() != null && !windowEnd.isAfter(zone.getEffectiveStart())) {
+            return false;
+        }
+        if (zone.getEffectiveEnd() != null && !windowStart.isBefore(zone.getEffectiveEnd())) {
+            return false;
+        }
+
+        Map<String, Object> schedule = zone.getSchedule();
+        if (schedule == null || schedule.isEmpty()) {
+            return true;
+        }
+
+        ZonedDateTime overlapStart = (zone.getEffectiveStart() != null && zone.getEffectiveStart().isAfter(windowStart))
+                ? zone.getEffectiveStart()
+                : windowStart;
+        ZonedDateTime overlapEnd = (zone.getEffectiveEnd() != null && zone.getEffectiveEnd().isBefore(windowEnd))
+                ? zone.getEffectiveEnd()
+                : windowEnd;
+        if (!overlapStart.isBefore(overlapEnd)) {
+            return isWithinSchedule(schedule, overlapStart);
+        }
+
+        long totalMinutes = Math.max(1L, Duration.between(overlapStart, overlapEnd).toMinutes());
+        long stepMinutes = Math.max(15L, (totalMinutes + MAX_WINDOW_SCHEDULE_SAMPLES - 1) / MAX_WINDOW_SCHEDULE_SAMPLES);
+        for (ZonedDateTime probe = overlapStart; !probe.isAfter(overlapEnd); probe = probe.plusMinutes(stepMinutes)) {
+            if (isWithinSchedule(schedule, probe)) {
+                return true;
+            }
+        }
+        return isWithinSchedule(schedule, overlapEnd);
     }
 
     private static boolean isWithinSchedule(Map<String, Object> schedule, ZonedDateTime now) {
@@ -537,8 +612,8 @@ public class AirspaceServiceImpl implements AirspaceService {
     private static boolean matchesDay(Object token, DayOfWeek today) {
         if (token instanceof Number num) {
             int n = num.intValue();
-            int isoDay = today.getValue(); // 1=Mon..7=Sun
-            int jsDay = isoDay % 7;        // 0=Sun, 1=Mon..6=Sat
+            int isoDay = today.getValue();
+            int jsDay = isoDay % 7;
             return n == isoDay || n == jsDay;
         }
         if (token instanceof String raw && !raw.isBlank()) {
@@ -610,8 +685,16 @@ public class AirspaceServiceImpl implements AirspaceService {
 
     @Override
     @Transactional(readOnly = true)
-    public AirspaceZoneListVm getAllZones(String hubId, String zoneType, String status, int limit, int offset) {
-        var spec = AirspaceZoneRepository.filterBy(hubId, zoneType, status);
+    public AirspaceZoneListVm getAllZones(
+            String hubId,
+            String zoneType,
+            String status,
+            String restriction,
+            String reason,
+            int limit,
+            int offset
+    ) {
+        var spec = AirspaceZoneRepository.filterBy(hubId, zoneType, status, restriction, reason);
 
         if (limit <= 0) {
             List<AirspaceZone> all = airspaceZoneRepository.findAll(spec, Sort.by(Sort.Direction.DESC, "createdOn"));
@@ -664,26 +747,19 @@ public class AirspaceServiceImpl implements AirspaceService {
 
         validateAltitudeBounds(postVm.altitudeFloor(), postVm.altitudeCeiling());
         validateEffectiveWindow(postVm.effectiveStart(), postVm.effectiveEnd());
+        validateConditionExpression(postVm.conditionExpression());
         spatialCalculationService.validatePolygon(postVm.geometry());
 
         AirspaceZone saved;
         if (transactionTemplate != null) {
             saved = transactionTemplate.execute(status -> {
                 AirspaceZone zone = airspaceZoneMapper.toEntity(postVm);
-                zone.setName(trimmedName);
-                zone.setCode(code);
-                if (zone.getHubId() != null && zone.getHubId().isBlank()) {
-                    zone.setHubId(null);
-                }
+                prepareCreatedZone(zone, postVm, trimmedName, code);
                 return airspaceZoneRepository.saveAndFlush(zone);
             });
         } else {
             AirspaceZone zone = airspaceZoneMapper.toEntity(postVm);
-            zone.setName(trimmedName);
-            zone.setCode(code);
-            if (zone.getHubId() != null && zone.getHubId().isBlank()) {
-                zone.setHubId(null);
-            }
+            prepareCreatedZone(zone, postVm, trimmedName, code);
             saved = airspaceZoneRepository.saveAndFlush(zone);
         }
         log.info("Created new AirspaceZone with ID: {}, code: {} and name: {}", saved.getId(), saved.getCode(),
@@ -716,6 +792,7 @@ public class AirspaceServiceImpl implements AirspaceService {
         ZonedDateTime effectiveStart = putVm.effectiveStart() != null ? putVm.effectiveStart() : zone.getEffectiveStart();
         ZonedDateTime effectiveEnd = putVm.effectiveEnd() != null ? putVm.effectiveEnd() : zone.getEffectiveEnd();
         validateEffectiveWindow(effectiveStart, effectiveEnd);
+        validateConditionExpression(putVm.conditionExpression());
 
         if (putVm.geometry() != null) {
             spatialCalculationService.validatePolygon(putVm.geometry());
@@ -726,23 +803,15 @@ public class AirspaceServiceImpl implements AirspaceService {
             updated = transactionTemplate.execute(status -> {
                 AirspaceZone managed = airspaceZoneRepository.findById(id)
                         .orElseThrow(() -> new NotFoundException(MessageCode.AIRSPACE_ZONE_NOT_FOUND, "id", id));
+                AirspaceZoneType previousZoneType = managed.getZoneType();
                 airspaceZoneMapper.updateEntityFromPutVm(putVm, managed);
-                if (putVm.name() != null) {
-                    managed.setName(putVm.name().trim());
-                }
-                if (putVm.hubId() != null && putVm.hubId().isBlank()) {
-                    managed.setHubId(null);
-                }
+                prepareUpdatedZone(managed, putVm, previousZoneType);
                 return airspaceZoneRepository.saveAndFlush(managed);
             });
         } else {
+            AirspaceZoneType previousZoneType = zone.getZoneType();
             airspaceZoneMapper.updateEntityFromPutVm(putVm, zone);
-            if (putVm.name() != null) {
-                zone.setName(putVm.name().trim());
-            }
-            if (putVm.hubId() != null && putVm.hubId().isBlank()) {
-                zone.setHubId(null);
-            }
+            prepareUpdatedZone(zone, putVm, previousZoneType);
             updated = airspaceZoneRepository.saveAndFlush(zone);
         }
         log.info("Updated AirspaceZone with ID: {}", updated.getId());
@@ -759,6 +828,48 @@ public class AirspaceServiceImpl implements AirspaceService {
         log.info("Soft deleted (deactivated) AirspaceZone with ID: {}", id);
     }
 
+    private void prepareCreatedZone(AirspaceZone zone, AirspaceZonePostVm postVm, String trimmedName, String code) {
+        zone.setName(trimmedName);
+        zone.setCode(code);
+        if (zone.getHubId() != null && zone.getHubId().isBlank()) {
+            zone.setHubId(null);
+        }
+        if (zone.getRestriction() == null) {
+            zone.setRestriction(postVm.restriction() != null
+                    ? postVm.restriction()
+                    : resolveEffectiveRestriction(zone));
+        }
+        if (zone.getReason() == null) {
+            zone.setReason(postVm.reason() != null
+                    ? postVm.reason()
+                    : resolveEffectiveReason(zone));
+        }
+        if (zone.getVerticalReference() == null) {
+            zone.setVerticalReference(postVm.verticalReference() != null
+                    ? postVm.verticalReference()
+                    : VerticalReferenceType.AGL);
+        }
+    }
+
+    private void prepareUpdatedZone(AirspaceZone target, AirspaceZonePutVm putVm, AirspaceZoneType previousZoneType) {
+        if (putVm.name() != null) {
+            target.setName(putVm.name().trim());
+        }
+        if (putVm.hubId() != null && putVm.hubId().isBlank()) {
+            target.setHubId(null);
+        }
+        boolean zoneTypeChanged = putVm.zoneType() != null && previousZoneType != putVm.zoneType();
+        if (putVm.restriction() == null && (target.getRestriction() == null || zoneTypeChanged) && target.getZoneType() != null) {
+            target.setRestriction(target.getZoneType().defaultRestriction());
+        }
+        if (putVm.reason() == null && (target.getReason() == null || zoneTypeChanged) && target.getZoneType() != null) {
+            target.setReason(target.getZoneType().defaultReason());
+        }
+        if (target.getVerticalReference() == null) {
+            target.setVerticalReference(VerticalReferenceType.AGL);
+        }
+    }
+
     private void validateAltitudeBounds(Double floor, Double ceiling) {
         double effectiveFloor = floor != null ? floor : 0.0;
         double effectiveCeiling = ceiling != null ? ceiling : 120.0;
@@ -770,6 +881,12 @@ public class AirspaceServiceImpl implements AirspaceService {
     private void validateEffectiveWindow(ZonedDateTime start, ZonedDateTime end) {
         if (start != null && end != null && !start.isBefore(end)) {
             throw new BadRequestException(MessageCode.INVALID_EFFECTIVE_WINDOW);
+        }
+    }
+
+    private void validateConditionExpression(String conditionExpression) {
+        if (conditionExpression != null && conditionExpression.length() > MAX_CONDITION_EXPRESSION_LENGTH) {
+            throw new BadRequestException("Condition expression must not exceed 10000 characters");
         }
     }
 }

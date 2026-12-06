@@ -1,5 +1,11 @@
 import type { SelectOption } from "@/components/ui";
-import { getCurrentLocale, MESSAGES, translateStatusLabel, type AppLocale } from "@/i18n";
+import {
+    formatStatusFallback,
+    getCurrentLocale,
+    MESSAGES,
+    translateStatusLabel,
+    type AppLocale,
+} from "@/i18n";
 
 export function createStatusOptions<T extends string>(
     statuses: readonly T[],
@@ -17,10 +23,7 @@ export function createStatusOptions<T extends string>(
             label:
                 labels?.[status] ??
                 translateStatusLabel(status, locale) ??
-                status
-                    .split("_")
-                    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-                    .join(" "),
+                formatStatusFallback(status),
         })),
     ];
 }

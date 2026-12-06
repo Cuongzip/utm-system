@@ -26,11 +26,9 @@ import com.utm.flight.service.client.HubClientService;
 import com.utm.flight.service.client.MissionClientService;
 import com.utm.flight.service.client.TelemetryClientService;
 import com.utm.flight.service.client.WeatherAisClientService;
-import com.utm.flight.viewmodel.client.AirspacePathCheckResultVm;
 import com.utm.flight.viewmodel.client.DroneBriefVm;
 import com.utm.flight.viewmodel.client.HubBriefVm;
 import com.utm.flight.viewmodel.client.TelemetryBriefVm;
-import com.utm.flight.viewmodel.client.TrajectoryConflictCheckResultClientVm;
 import com.utm.flight.viewmodel.feasibility.DroneEnergySpecVm;
 import com.utm.flight.viewmodel.feasibility.EnergyCalculationResultVm;
 import com.utm.flight.viewmodel.feasibility.EnvConditionsVm;
@@ -128,8 +126,7 @@ public class FlightServiceImpl implements FlightService {
             FlightEventPublisher flightEventPublisher,
             MissionClientService missionClientService,
             ConflictClientService conflictClientService,
-            EnergyModelService energyModelService
-    ) {
+            EnergyModelService energyModelService) {
         this(flightRepository, flightMapper, droneClientService, hubClientService,
                 airspaceClientService, telemetryClientService, weatherAisClientService,
                 feasibilityService, flightEventPublisher, missionClientService,
@@ -150,8 +147,7 @@ public class FlightServiceImpl implements FlightService {
             @Autowired(required = false) MissionClientService missionClientService,
             @Autowired(required = false) ConflictClientService conflictClientService,
             @Autowired(required = false) EnergyModelService energyModelService,
-            @Autowired(required = false) TransactionTemplate transactionTemplate
-    ) {
+            @Autowired(required = false) TransactionTemplate transactionTemplate) {
         this.flightRepository = flightRepository;
         this.flightMapper = flightMapper;
         this.droneClientService = droneClientService;
@@ -178,7 +174,8 @@ public class FlightServiceImpl implements FlightService {
     @Transactional(readOnly = true)
     public FlightListVm getFlights(String status, String authorizationStatus, String pilotId, String droneId,
             String executionId, String hubId, String flightType, int limit, int offset) {
-        return getFlights(status, authorizationStatus, pilotId, droneId, executionId, hubId, flightType, null, null, limit, offset);
+        return getFlights(status, authorizationStatus, pilotId, droneId, executionId, hubId, flightType, null, null,
+                limit, offset);
     }
 
     @Override
@@ -293,7 +290,8 @@ public class FlightServiceImpl implements FlightService {
             throw new NotFoundException(MessageCode.DRONE_NOT_FOUND, "id", droneId);
         }
 
-        validateDroneScheduleAvailability(droneId, flightPostVm.scheduledDeparture(), flightPostVm.scheduledArrival(), null);
+        validateDroneScheduleAvailability(droneId, flightPostVm.scheduledDeparture(), flightPostVm.scheduledArrival(),
+                null);
 
         String depHubId = flightPostVm.departureHubId().trim();
         HubBriefVm depHub = hubClientService.getHubById(depHubId)
@@ -370,7 +368,8 @@ public class FlightServiceImpl implements FlightService {
             targetDroneId = droneId;
         }
 
-        if (flightPutVm.droneId() != null || flightPutVm.scheduledDeparture() != null || flightPutVm.scheduledArrival() != null) {
+        if (flightPutVm.droneId() != null || flightPutVm.scheduledDeparture() != null
+                || flightPutVm.scheduledArrival() != null) {
             validateDroneScheduleAvailability(targetDroneId, targetDep, targetArr, flight.getId());
         }
 
@@ -482,10 +481,10 @@ public class FlightServiceImpl implements FlightService {
                     "Cannot authorize flight with NO_GO feasibility verdict without an approved feasibility override");
         }
 
-        if (!hasOverride) {
-            validateAirspaceCompliance(flight);
-            validateStrategicTrajectoryDeconfliction(flight);
-        }
+        // Feasibility overrides only waive energy/weather verdicts, never airspace or
+        // 4D deconfliction gates.
+        FlightAuthorizationSafetyGuard.validateAirspaceCompliance(airspaceClientService, flight);
+        FlightAuthorizationSafetyGuard.validateStrategicTrajectoryDeconfliction(conflictClientService, flight);
         validateHubCapacity(flight, flight.getDepartureHubId(), true);
         validateHubCapacity(flight, flight.getArrivalHubId(), false);
 
@@ -601,7 +600,8 @@ public class FlightServiceImpl implements FlightService {
         if (prevFlight != null && minTurnaroundMin > 0
                 && Objects.equals(prevFlight.getDroneId(), flight.getDroneId())
                 && prevFlight.getActualArrival() != null) {
-            long elapsedMin = Math.max(0L, Duration.between(prevFlight.getActualArrival(), ZonedDateTime.now()).toMinutes());
+            long elapsedMin = Math.max(0L,
+                    Duration.between(prevFlight.getActualArrival(), ZonedDateTime.now()).toMinutes());
             if (elapsedMin < minTurnaroundMin) {
                 throw new BadRequestException(MessageCode.TURNAROUND_TIME_NOT_ELAPSED,
                         "requiredMinutes", String.valueOf(minTurnaroundMin),
@@ -624,7 +624,8 @@ public class FlightServiceImpl implements FlightService {
                 throw new BadRequestException(MessageCode.DRONE_NOT_AVAILABLE,
                         java.util.Map.of(
                                 "droneId", flight.getDroneId(),
-                                "registrationNumber", drone.registrationNumber() != null ? drone.registrationNumber() : flight.getDroneId()));
+                                "registrationNumber",
+                                drone.registrationNumber() != null ? drone.registrationNumber() : flight.getDroneId()));
             }
             if (drone.currentHubId() != null && !drone.currentHubId().isBlank()
                     && flight.getDepartureHubId() != null && !flight.getDepartureHubId().isBlank()
@@ -714,7 +715,8 @@ public class FlightServiceImpl implements FlightService {
                     "Cannot abort a completed, cancelled, or already emergency landing flight");
         }
 
-        boolean wasAirborneSnapshot = flight.getStatus() == FlightStatus.ACTIVE || flight.getStatus() == FlightStatus.DIVERTED;
+        boolean wasAirborneSnapshot = flight.getStatus() == FlightStatus.ACTIVE
+                || flight.getStatus() == FlightStatus.DIVERTED;
         TelemetryCompletionSnapshot snapshot = wasAirborneSnapshot
                 ? fetchTelemetryCompletionSnapshot(flight)
                 : new TelemetryCompletionSnapshot(null, null);
@@ -729,7 +731,8 @@ public class FlightServiceImpl implements FlightService {
                 throw new BadRequestException(MessageCode.INVALID_FLIGHT_STATE,
                         "Cannot abort a completed, cancelled, or already emergency landing flight");
             }
-            boolean airborneNow = target.getStatus() == FlightStatus.ACTIVE || target.getStatus() == FlightStatus.DIVERTED;
+            boolean airborneNow = target.getStatus() == FlightStatus.ACTIVE
+                    || target.getStatus() == FlightStatus.DIVERTED;
             if (airborneNow) {
                 applyTelemetrySnapshot(target, snapshot);
                 target.setStatus(FlightStatus.EMERGENCY_LANDING);
@@ -799,16 +802,17 @@ public class FlightServiceImpl implements FlightService {
                         List<List<Double>> existingCoords = parseRouteCoordinates(target.getPlannedRoute());
                         Double fallbackLon = !existingCoords.isEmpty() && existingCoords.getFirst() != null
                                 && existingCoords.getFirst().size() >= 2
-                                ? existingCoords.getFirst().get(0)
-                                : null;
+                                        ? existingCoords.getFirst().get(0)
+                                        : null;
                         Double fallbackLat = !existingCoords.isEmpty() && existingCoords.getFirst() != null
                                 && existingCoords.getFirst().size() >= 2
-                                ? existingCoords.getFirst().get(1)
-                                : null;
+                                        ? existingCoords.getFirst().get(1)
+                                        : null;
 
                         Double curLat = latestTel.map(TelemetryBriefVm::latitude).orElse(fallbackLat);
                         Double curLon = latestTel.map(TelemetryBriefVm::longitude).orElse(fallbackLon);
-                        double curAlt = latestTel.map(TelemetryBriefVm::getEffectiveAltitudeAgl).filter(a -> a > 0.0).orElse(cruiseAlt);
+                        double curAlt = latestTel.map(TelemetryBriefVm::getEffectiveAltitudeAgl).filter(a -> a > 0.0)
+                                .orElse(cruiseAlt);
                         double safeDivertAlt = Math.max(curAlt, Math.max(cruiseAlt, 40.0));
                         double divertLat = divertHub.location().lat();
                         double divertLon = divertHub.location().lng();
@@ -858,7 +862,8 @@ public class FlightServiceImpl implements FlightService {
             try {
                 depHubOpt = hubClientService.getHubById(flight.getDepartureHubId().trim());
             } catch (Exception ex) {
-                log.debug("Could not fetch departure hub {} for RTH corridor: {}", flight.getDepartureHubId(), ex.getMessage());
+                log.debug("Could not fetch departure hub {} for RTH corridor: {}", flight.getDepartureHubId(),
+                        ex.getMessage());
             }
         }
         Optional<HubBriefVm> resolvedDepHub = depHubOpt;
@@ -885,7 +890,8 @@ public class FlightServiceImpl implements FlightService {
 
             Double curLat = latestTel.map(TelemetryBriefVm::latitude).orElse(depLat);
             Double curLon = latestTel.map(TelemetryBriefVm::longitude).orElse(depLon);
-            double curAlt = latestTel.map(TelemetryBriefVm::getEffectiveAltitudeAgl).filter(a -> a > 0.0).orElse(baseCruiseAlt);
+            double curAlt = latestTel.map(TelemetryBriefVm::getEffectiveAltitudeAgl).filter(a -> a > 0.0)
+                    .orElse(baseCruiseAlt);
             double safeRtlAlt = Math.max(curAlt, Math.max(baseCruiseAlt, 40.0));
 
             if (depLat != null && depLon != null && curLat != null && curLon != null) {
@@ -907,9 +913,11 @@ public class FlightServiceImpl implements FlightService {
         publishEvent(FlightLifecycleEvent.FLIGHT_DIVERTED, savedFlight, savedFlight.getDepartureHubId(), null,
                 reason != null ? reason : "Return-to-home command initiated");
         if (conflictClientService != null) {
-            conflictClientService.resolveConformanceConflicts(id, "Flight executing authorized RTH corridor to departure hub");
+            conflictClientService.resolveConformanceConflicts(id,
+                    "Flight executing authorized RTH corridor to departure hub");
         }
-        log.info("Flight ID: {} transitioned to RTH corridor toward departure hub {}", id, savedFlight.getDepartureHubId());
+        log.info("Flight ID: {} transitioned to RTH corridor toward departure hub {}", id,
+                savedFlight.getDepartureHubId());
         return flightMapper.toVm(savedFlight);
     }
 
@@ -927,7 +935,8 @@ public class FlightServiceImpl implements FlightService {
             try {
                 depHubOpt = hubClientService.getHubById(flight.getDepartureHubId().trim());
             } catch (Exception ex) {
-                log.debug("Could not fetch departure hub {} on RESUME: {}", flight.getDepartureHubId(), ex.getMessage());
+                log.debug("Could not fetch departure hub {} on RESUME: {}", flight.getDepartureHubId(),
+                        ex.getMessage());
             }
         }
         Optional<HubBriefVm> arrHubOpt = Optional.empty();
@@ -1095,8 +1104,7 @@ public class FlightServiceImpl implements FlightService {
             double curLon,
             double safeAlt,
             double destLat,
-            double destLon
-    ) {
+            double destLon) {
         List<List<Double>> corridor = new ArrayList<>(4);
         corridor.add(List.of(curLon, curLat, safeAlt));
         double hSafe = Math.min(TAKEOFF_SAFE_CLEARANCE_M, safeAlt);
@@ -1120,7 +1128,8 @@ public class FlightServiceImpl implements FlightService {
         if (telemetryClientService == null || flight.getDroneId() == null || flight.getDroneId().isBlank()) {
             return;
         }
-        Optional<TelemetryBriefVm> latestOpt = telemetryClientService.getLatestDroneTelemetry(flight.getDroneId().trim());
+        Optional<TelemetryBriefVm> latestOpt = telemetryClientService
+                .getLatestDroneTelemetry(flight.getDroneId().trim());
         if (latestOpt.isEmpty()) {
             return;
         }
@@ -1143,7 +1152,8 @@ public class FlightServiceImpl implements FlightService {
                     depLon = hubOpt.get().location().lng();
                 }
             } catch (Exception ex) {
-                log.debug("Could not resolve departure hub {} for live GPS gate: {}", flight.getDepartureHubId(), ex.getMessage());
+                log.debug("Could not resolve departure hub {} for live GPS gate: {}", flight.getDepartureHubId(),
+                        ex.getMessage());
             }
         }
         if (depLat == null || depLon == null) {
@@ -1159,12 +1169,14 @@ public class FlightServiceImpl implements FlightService {
 
         double distanceM = haversineMeters(tel.latitude(), tel.longitude(), depLat, depLon);
         if (distanceM > departureGpsMaxDistanceM) {
-            log.warn("Blocked startFlight for {} (drone={}): live external GPS [{}, {}] is {}m from departure hub {} (limit {}m)",
+            log.warn(
+                    "Blocked startFlight for {} (drone={}): live external GPS [{}, {}] is {}m from departure hub {} (limit {}m)",
                     flight.getFlightNumber(), flight.getDroneId(), tel.latitude(), tel.longitude(),
                     Math.round(distanceM), flight.getDepartureHubId(), Math.round(departureGpsMaxDistanceM));
             throw new BadRequestException(MessageCode.DRONE_NOT_AT_DEPARTURE_HUB,
                     java.util.Map.of(
-                            "departureHubId", flight.getDepartureHubId() != null ? flight.getDepartureHubId() : "unknown",
+                            "departureHubId",
+                            flight.getDepartureHubId() != null ? flight.getDepartureHubId() : "unknown",
                             "actualDistanceMeters", String.valueOf(Math.round(distanceM)),
                             "maxAllowedMeters", String.valueOf(Math.round(departureGpsMaxDistanceM))));
         }
@@ -1255,8 +1267,7 @@ public class FlightServiceImpl implements FlightService {
             String droneId,
             ZonedDateTime scheduledDeparture,
             ZonedDateTime scheduledArrival,
-            String excludeFlightId
-    ) {
+            String excludeFlightId) {
         if (droneId == null || scheduledDeparture == null || scheduledArrival == null) {
             return;
         }
@@ -1264,47 +1275,6 @@ public class FlightServiceImpl implements FlightService {
                 droneId, SCHEDULE_CONFLICT_STATUSES, scheduledDeparture, scheduledArrival, excludeFlightId);
         if (overlapping != null && !overlapping.isEmpty()) {
             throw new BadRequestException(MessageCode.DRONE_SCHEDULE_CONFLICT, "droneId", droneId);
-        }
-    }
-
-    private void validateAirspaceCompliance(Flight flight) {
-        if (airspaceClientService == null || flight.getPlannedRoute() == null) {
-            return;
-        }
-        List<List<Double>> coords = parseRouteCoordinates(flight.getPlannedRoute());
-        if (coords.size() < 2) {
-            return;
-        }
-        AirspacePathCheckResultVm result = airspaceClientService.checkPath(coords, flight.getCruisingAltitudeM());
-        if (result != null && !result.safe() && result.violations() != null) {
-            boolean hasForbidden = result.violations().stream()
-                    .anyMatch(v -> v.zoneType() != null
-                            && ("no_fly_zone".equalsIgnoreCase(v.zoneType())
-                                    || "prohibited".equalsIgnoreCase(v.zoneType())
-                                    || "emergency_exclusion".equalsIgnoreCase(v.zoneType())));
-            if (hasForbidden) {
-                String summary = result.violations().stream()
-                        .map(v -> v.zoneName() != null ? v.zoneName() : v.reason())
-                        .filter(Objects::nonNull)
-                        .distinct()
-                        .reduce((a, b) -> a + ", " + b)
-                        .orElse("NO_FLY_ZONE");
-                throw new BadRequestException(MessageCode.AIRSPACE_VIOLATION, "zones", summary);
-            }
-        }
-    }
-
-    private void validateStrategicTrajectoryDeconfliction(Flight flight) {
-        if (conflictClientService == null) {
-            return;
-        }
-        Optional<TrajectoryConflictCheckResultClientVm> checkOpt = conflictClientService.checkTrajectory4D(flight);
-        if (checkOpt.isPresent() && !checkOpt.get().clear()) {
-            TrajectoryConflictCheckResultClientVm check = checkOpt.get();
-            throw new BadRequestException(MessageCode.TRAJECTORY_CONFLICT_DETECTED,
-                    "recommendation", check.recommendation() != null
-                            ? check.recommendation()
-                            : "4D trajectory separation conflict detected with another active or authorized flight");
         }
     }
 
@@ -1405,7 +1375,8 @@ public class FlightServiceImpl implements FlightService {
                 if (isRouteEmpty(flight.getActualRoute()) && track.size() >= 2) {
                     List<List<Double>> coords = track.stream()
                             .filter(t -> t.longitude() != null && t.latitude() != null)
-                            .map(t -> List.of(t.longitude(), t.latitude(), Objects.requireNonNullElse(t.getEffectiveAltitudeAgl(), 0.0)))
+                            .map(t -> List.of(t.longitude(), t.latitude(),
+                                    Objects.requireNonNullElse(t.getEffectiveAltitudeAgl(), 0.0)))
                             .toList();
                     if (coords.size() >= 2) {
                         computedRoute = GeoJsonLineString.of(coords);
@@ -1474,8 +1445,7 @@ public class FlightServiceImpl implements FlightService {
             GeoJsonLineStringVm route,
             HubBriefVm depHub,
             HubBriefVm arrHub,
-            Double cruisingAltitudeM
-    ) {
+            Double cruisingAltitudeM) {
         List<List<Double>> raw = route != null && route.coordinates() != null ? route.coordinates() : List.of();
         double effectiveCruiseAlt = cruisingAltitudeM != null && cruisingAltitudeM > 0
                 ? cruisingAltitudeM
@@ -1502,7 +1472,8 @@ public class FlightServiceImpl implements FlightService {
                 && pts.get(1).get(2) >= 5.0
                 && pts.get(1).get(2) <= expectedDepSafe + 1.0
                 && (!hasDepHub || haversineMeters(
-                        depHub.location().lat(), depHub.location().lng(), pts.get(0).get(1), pts.get(0).get(0)) <= HUB_ANCHOR_THRESHOLD_M);
+                        depHub.location().lat(), depHub.location().lng(), pts.get(0).get(1),
+                        pts.get(0).get(0)) <= HUB_ANCHOR_THRESHOLD_M);
 
         boolean alreadyHasArrShaft = pts.size() >= 2
                 && haversineMeters(
@@ -1512,7 +1483,8 @@ public class FlightServiceImpl implements FlightService {
                 && pts.get(pts.size() - 2).get(2) >= 5.0
                 && pts.get(pts.size() - 2).get(2) <= expectedDepSafe + 1.0
                 && (!hasArrHub || haversineMeters(
-                        arrHub.location().lat(), arrHub.location().lng(), pts.getLast().get(1), pts.getLast().get(0)) <= HUB_ANCHOR_THRESHOLD_M);
+                        arrHub.location().lat(), arrHub.location().lng(), pts.getLast().get(1),
+                        pts.getLast().get(0)) <= HUB_ANCHOR_THRESHOLD_M);
 
         if (alreadyHasDepShaft && alreadyHasArrShaft) {
             return GeoJsonLineString.of(pts);
@@ -1546,16 +1518,18 @@ public class FlightServiceImpl implements FlightService {
 
     /**
      * Two-Phase VTOL Takeoff & Landing AGL hub anchoring:
-     * 1) Takeoff: vertical pad clearance 0m -> H_safe (20m) at departure hub, then slant climb to TOC at cruise altitude.
-     * 2) Landing: slant descent from TOD at cruise altitude to H_safe (20m) over arrival hub, then vertical landing 20m -> 0m.
-     * Ensures trajectories clear near-ground obstacles and stay >= 20m AGL across corridor floors.
+     * 1) Takeoff: vertical pad clearance 0m -> H_safe (20m) at departure hub, then
+     * slant climb to TOC at cruise altitude.
+     * 2) Landing: slant descent from TOD at cruise altitude to H_safe (20m) over
+     * arrival hub, then vertical landing 20m -> 0m.
+     * Ensures trajectories clear near-ground obstacles and stay >= 20m AGL across
+     * corridor floors.
      */
     private List<List<Double>> anchorWaypointsWithHubs(
             List<FlightWaypointVm> waypoints,
             HubBriefVm depHub,
             HubBriefVm arrHub,
-            Double cruisingAltitudeM
-    ) {
+            Double cruisingAltitudeM) {
         double fallbackAlt = cruisingAltitudeM != null && cruisingAltitudeM > 0
                 ? cruisingAltitudeM
                 : DEFAULT_CRUISING_ALT_AGL;
@@ -1578,9 +1552,11 @@ public class FlightServiceImpl implements FlightService {
                 double alt = wp.altitude() != null ? Math.max(0.0, wp.altitude()) : fallbackAlt;
 
                 boolean nearDep = hasDep
-                        && haversineMeters(depHub.location().lat(), depHub.location().lng(), lat, lon) <= HUB_ANCHOR_THRESHOLD_M;
+                        && haversineMeters(depHub.location().lat(), depHub.location().lng(), lat,
+                                lon) <= HUB_ANCHOR_THRESHOLD_M;
                 boolean nearArr = hasArr
-                        && haversineMeters(arrHub.location().lat(), arrHub.location().lng(), lat, lon) <= HUB_ANCHOR_THRESHOLD_M;
+                        && haversineMeters(arrHub.location().lat(), arrHub.location().lng(), lat,
+                                lon) <= HUB_ANCHOR_THRESHOLD_M;
 
                 if (i == 0 && nearDep && alt <= TAKEOFF_SAFE_CLEARANCE_M) {
                     continue;
@@ -1668,7 +1644,8 @@ public class FlightServiceImpl implements FlightService {
             double arrLon = arrHub.location().lng();
             if (coords.isEmpty()
                     || coords.getLast().get(2) > 0.0
-                    || haversineMeters(arrLat, arrLon, coords.getLast().get(1), coords.getLast().get(0)) > HUB_ANCHOR_THRESHOLD_M) {
+                    || haversineMeters(arrLat, arrLon, coords.getLast().get(1),
+                            coords.getLast().get(0)) > HUB_ANCHOR_THRESHOLD_M) {
                 double hSafeArr = Math.min(TAKEOFF_SAFE_CLEARANCE_M, arrCruiseAlt);
 
                 Double originLon = hasIntermediates
@@ -1682,7 +1659,8 @@ public class FlightServiceImpl implements FlightService {
                     double distFromOrigin = haversineMeters(originLat, originLon, arrLat, arrLon);
                     if (distFromOrigin <= 2.0) {
                         boolean alreadyAtArrCruise = !coords.isEmpty()
-                                && haversineMeters(arrLat, arrLon, coords.getLast().get(1), coords.getLast().get(0)) <= 1.0
+                                && haversineMeters(arrLat, arrLon, coords.getLast().get(1),
+                                        coords.getLast().get(0)) <= 1.0
                                 && Math.abs(coords.getLast().get(2) - arrCruiseAlt) <= 0.5;
                         if (arrCruiseAlt > hSafeArr + 0.5 && !alreadyAtArrCruise) {
                             coords.add(List.of(arrLon, arrLat, arrCruiseAlt));
@@ -1732,8 +1710,7 @@ public class FlightServiceImpl implements FlightService {
             Flight flight,
             String actualLandingHubId,
             Integer waypointIndex,
-            String reason
-    ) {
+            String reason) {
         if (flightEventPublisher != null) {
             flightEventPublisher.publish(eventType, flight, actualLandingHubId, waypointIndex, reason);
         }

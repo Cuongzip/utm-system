@@ -1,7 +1,10 @@
 package com.utm.airspace.viewmodel.zone;
 
+import com.utm.airspace.model.enumeration.AirspaceReason;
+import com.utm.airspace.model.enumeration.AirspaceRestriction;
 import com.utm.airspace.model.enumeration.AirspaceZoneStatus;
 import com.utm.airspace.model.enumeration.AirspaceZoneType;
+import com.utm.airspace.model.enumeration.VerticalReferenceType;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -64,7 +67,24 @@ public record AirspaceZonePostVm(
         AirspaceZoneStatus status,
 
         @Schema(description = "Detailed description or operational constraints")
-        String description
+        String description,
+
+        @Schema(description = "EUROCAE ED-269 access restriction level (derived from zoneType if omitted)")
+        AirspaceRestriction restriction,
+
+        @Schema(description = "EUROCAE ED-269 justification reason (derived from zoneType if omitted)")
+        AirspaceReason reason,
+
+        @Schema(description = "Vertical reference datum for floor/ceiling bounds: AGL | AMSL", defaultValue = "AGL")
+        VerticalReferenceType verticalReference,
+
+        @Schema(description = "Competent authority metadata for authorization/notification")
+        @Valid
+        AirspaceZoneAuthorityVm authority,
+
+        @Schema(description = "Conditional access rule expression (max 10,000 characters)")
+        @Size(max = 10000, message = "Condition expression must not exceed 10000 characters")
+        String conditionExpression
 ) {
     public AirspaceZonePostVm(
             String name,
@@ -76,7 +96,8 @@ public record AirspaceZonePostVm(
             AirspaceZoneStatus status,
             String description
     ) {
-        this(name, code, hubId, zoneType, geometry, altitudeCeiling, 0.0, null, null, 0, null, null, status, description);
+        this(name, code, hubId, zoneType, geometry, altitudeCeiling, 0.0, null, null, 0, null, null, status, description,
+                null, null, null, null, null);
     }
 
     public AirspaceZonePostVm(
@@ -92,7 +113,28 @@ public record AirspaceZonePostVm(
             AirspaceZoneStatus status,
             String description
     ) {
-        this(name, code, hubId, zoneType, geometry, altitudeCeiling, altitudeFloor, effectiveStart, effectiveEnd, 0, null, null, status, description);
+        this(name, code, hubId, zoneType, geometry, altitudeCeiling, altitudeFloor, effectiveStart, effectiveEnd, 0, null, null, status, description,
+                null, null, null, null, null);
+    }
+
+    public AirspaceZonePostVm(
+            String name,
+            String code,
+            String hubId,
+            AirspaceZoneType zoneType,
+            GeoJsonPolygonVm geometry,
+            Double altitudeCeiling,
+            Double altitudeFloor,
+            ZonedDateTime effectiveStart,
+            ZonedDateTime effectiveEnd,
+            Integer priority,
+            Map<String, Object> rules,
+            Map<String, Object> schedule,
+            AirspaceZoneStatus status,
+            String description
+    ) {
+        this(name, code, hubId, zoneType, geometry, altitudeCeiling, altitudeFloor, effectiveStart, effectiveEnd,
+                priority, rules, schedule, status, description, null, null, null, null, null);
     }
 
     public Double altitudeFloor() {
