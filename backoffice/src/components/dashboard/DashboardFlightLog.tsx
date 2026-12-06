@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { ChamferCard, StatusBadge, EmptyState, Skeleton } from "@/components/ui";
+import { cn } from "@/lib";
 import { compareCreatedDesc, formatDateTime } from "@/utils";
 import {
     ACTIVE_FLIGHT_STATUSES,
@@ -17,12 +18,14 @@ interface DashboardFlightLogProps {
     flights: Flight[];
     hubs?: Hub[];
     isLoading: boolean;
+    className?: string;
 }
 
 export function DashboardFlightLog({
     flights = [],
     hubs = [],
     isLoading = false,
+    className,
 }: DashboardFlightLogProps) {
     const t = useTranslations("dashboard");
     const tc = useTranslations("common");
@@ -41,19 +44,24 @@ export function DashboardFlightLog({
         return [...flights].sort(compareCreatedDesc).slice(0, 6);
     }, [flights]);
 
+    const countLabel =
+        !isLoading && flights.length > 0
+            ? t("ofTotalFlights", {
+                  shown: recentFlights.length,
+                  total: flights.length,
+              }).replace(/^·\s*/, "")
+            : null;
+
     return (
-        <ChamferCard size="md" className="w-full">
-            <div className="px-4 py-3 border-b border-[var(--color-border-subtle)] flex items-center justify-between gap-3">
+        <ChamferCard size="md" className={cn("w-full", className)}>
+            <div className="h-11 px-4 border-b border-[var(--color-border-subtle)] flex items-center justify-between gap-3 shrink-0">
                 <div className="flex items-center gap-2 min-w-0">
                     <h2 className="text-xs font-sans font-bold text-[var(--color-text-primary)] uppercase tracking-wide truncate">
                         {t("recentFlights")}
                     </h2>
-                    {!isLoading && flights.length > 0 && (
-                        <span className="text-[11px] font-mono text-[var(--color-text-muted)] shrink-0">
-                            {t("ofTotalFlights", {
-                                shown: recentFlights.length,
-                                total: flights.length,
-                            })}
+                    {countLabel && (
+                        <span className="px-1.5 py-0.5 rounded bg-[var(--color-surface-card)] text-[11px] font-mono tabular-nums text-[var(--color-text-secondary)] shrink-0">
+                            {countLabel}
                         </span>
                     )}
                 </div>
@@ -66,7 +74,7 @@ export function DashboardFlightLog({
             </div>
 
             {isLoading ? (
-                <div className="divide-y divide-[var(--color-border-subtle)]">
+                <div className="divide-y divide-[var(--color-border-subtle)] flex-1">
                     {Array.from({ length: 4 }).map((_, i) => (
                         <div key={i} className="px-4 py-3 flex items-center justify-between gap-3">
                             <div className="flex flex-col gap-1.5">
@@ -84,7 +92,7 @@ export function DashboardFlightLog({
                     description={t("noRecentFlightsDesc")}
                 />
             ) : (
-                <div className="divide-y divide-[var(--color-border-subtle)]">
+                <div className="divide-y divide-[var(--color-border-subtle)] flex-1">
                     {recentFlights.map((flight, idx) => {
                         const flightCode = flight.flightNumber || t("unnumberedFlight");
                         const depLabel = flight.departureHubId
@@ -98,7 +106,7 @@ export function DashboardFlightLog({
                         const rawDate =
                             flight.createdOn || flight.actualDeparture || flight.scheduledDeparture;
                         const timeStr = rawDate
-                            ? formatDateTime(rawDate, "MMM d · HH:mm")
+                            ? formatDateTime(rawDate, "dd/MM · HH:mm")
                             : tc("unscheduled");
                         const status: FlightStatus = flight.status ?? DEFAULT_FLIGHT_STATUS;
 
@@ -114,18 +122,32 @@ export function DashboardFlightLog({
                                             : `/dashboard/flights/${flight.id}`
                                         : "/dashboard/flights"
                                 }
-                                className="px-4 py-3 lg:py-2.5 flex items-center justify-between gap-3 hover:bg-[var(--color-surface-subtle)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]"
+                                className="px-4 py-2.5 flex items-center justify-between gap-3 hover:bg-[var(--color-surface-subtle)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]"
                             >
-                                <div className="min-w-0">
+                                <div className="min-w-0 flex-1">
                                     <div className="text-xs font-bold font-mono text-[var(--color-text-primary)] truncate">
                                         {flightCode}
                                     </div>
                                     <div className="text-[11px] font-mono text-[var(--color-text-muted)] truncate">
-                                        {routeLabel ? `${routeLabel} · ${timeStr}` : timeStr}
+                                        {routeLabel ? (
+                                            <>
+                                                <span>{routeLabel}</span>
+                                                <span className="sm:hidden"> · {timeStr}</span>
+                                            </>
+                                        ) : (
+                                            <span className="sm:hidden">{timeStr}</span>
+                                        )}
                                     </div>
                                 </div>
 
-                                <StatusBadge status={status} showDot />
+                                <div className="flex items-center gap-3 shrink-0">
+                                    <span className="hidden sm:inline text-[11px] font-mono tabular-nums text-[var(--color-text-muted)] whitespace-nowrap">
+                                        {timeStr}
+                                    </span>
+                                    <div className="sm:min-w-[88px] flex justify-end">
+                                        <StatusBadge status={status} showDot />
+                                    </div>
+                                </div>
                             </Link>
                         );
                     })}

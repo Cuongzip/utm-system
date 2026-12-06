@@ -152,14 +152,14 @@ export function QuickStartTab() {
 
     return (
         <div className="flex flex-col gap-6">
-            <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start">
-                <ChamferCard size="md">
-                    <div className="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-xs font-mono font-bold uppercase tracking-wider text-slate-800">
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-stretch">
+                <ChamferCard size="md" className="h-full">
+                    <div className="min-h-[52px] px-4 py-2.5 border-b border-[var(--color-border-subtle)] flex flex-wrap items-center justify-between gap-2 shrink-0">
+                        <span className="text-xs font-sans font-bold uppercase tracking-wide text-[var(--color-text-primary)]">
                             {t("quickStartHeading")}
                         </span>
                         <div className="flex items-center gap-2">
-                            <div className="flex items-center gap-1 rounded-md bg-slate-100 p-0.5 border border-slate-200">
+                            <div className="inline-flex items-center h-[30px] gap-0.5 rounded-md bg-[var(--color-surface-card)] p-0.5 border border-[var(--color-border-default)]">
                                 {(
                                     [
                                         { id: "curl", label: "cURL" },
@@ -171,7 +171,7 @@ export function QuickStartTab() {
                                         key={item.id}
                                         type="button"
                                         onClick={() => setLang(item.id)}
-                                        className={`px-2.5 py-1 rounded text-[11px] font-mono font-bold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] ${
+                                        className={`h-full px-2.5 rounded-[4px] inline-flex items-center text-[11px] font-mono font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] ${
                                             lang === item.id
                                                 ? "bg-[var(--color-accent)] text-white"
                                                 : "text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]"
@@ -181,7 +181,13 @@ export function QuickStartTab() {
                                     </button>
                                 ))}
                             </div>
-                            <ChamferButton variant="outline" size="xs" onClick={copySnippet}>
+                            <ChamferButton
+                                variant="outline"
+                                size="xs"
+                                clip="xs"
+                                onClick={copySnippet}
+                                innerClassName="font-sans text-[11px] font-semibold"
+                            >
                                 {copiedCode ? (
                                     <Check className="w-3 h-3 text-emerald-600" />
                                 ) : (
@@ -191,20 +197,23 @@ export function QuickStartTab() {
                             </ChamferButton>
                         </div>
                     </div>
-                    <div className="p-4">
-                        <pre className="rounded-md bg-[var(--color-tactical-bg)] text-slate-100 p-4 text-xs font-mono overflow-x-auto utm-scroll-dark leading-relaxed">
+                    <div className="p-4 flex-1 flex flex-col">
+                        <pre className="flex-1 rounded-md bg-[#1E293B] text-slate-100 p-4 text-xs font-mono overflow-x-auto utm-scroll-dark leading-relaxed">
                             {snippets[lang]}
                         </pre>
                     </div>
                 </ChamferCard>
 
-                <ChamferCard size="md">
-                    <div className="px-4 py-3 border-b border-slate-200">
-                        <span className="text-xs font-mono font-bold uppercase tracking-wider text-slate-800">
+                <ChamferCard size="md" className="h-full">
+                    <div className="min-h-[52px] px-4 py-2.5 border-b border-[var(--color-border-subtle)] flex items-center justify-between gap-2 shrink-0">
+                        <span className="text-xs font-sans font-bold uppercase tracking-wide text-[var(--color-text-primary)]">
                             {t("endpointsHeading")}
                         </span>
+                        <span className="font-mono text-[11px] tabular-nums text-[var(--color-text-muted)] shrink-0">
+                            {endpoints.length} endpoints
+                        </span>
                     </div>
-                    <div className="divide-y divide-slate-200">
+                    <div className="divide-y divide-[var(--color-border-subtle)] flex-1">
                         {endpoints.map((ep) => (
                             <div key={ep.path} className="p-4 flex flex-col gap-1.5">
                                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -237,8 +246,8 @@ export function QuickStartTab() {
             </div>
 
             <ChamferCard size="md">
-                <div className="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-mono font-bold uppercase tracking-wider text-slate-800">
+                <div className="min-h-[52px] px-4 py-2.5 border-b border-[var(--color-border-subtle)] flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-sans font-bold uppercase tracking-wide text-[var(--color-text-primary)]">
                         {t("rootCaHeading")}
                     </span>
                     {caCert?.caCertificatePem && (
@@ -284,7 +293,7 @@ export function QuickStartTab() {
                                     </span>
                                 )}
                             </div>
-                            <pre className="rounded-md bg-[var(--color-tactical-bg)] text-slate-200 p-3 text-[11px] font-mono max-h-48 overflow-auto utm-scroll-dark">
+                            <pre className="rounded-md bg-[#1E293B] text-slate-100 p-3 text-[11px] font-mono max-h-48 overflow-auto utm-scroll-dark">
                                 {caCert.caCertificatePem}
                             </pre>
                         </>

@@ -1,9 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { ArrowLeft, FileSearch, FileText } from "lucide-react";
+import { FileSearch, FileText } from "lucide-react";
 import { SplitMapLayout, ChamferCard, ChamferButton, StatusBadge } from "@/components/ui";
 import {
     TacticalMapContainer,
@@ -39,7 +38,6 @@ export function FlightReplayDossier({
     drones,
     onViewPlan,
 }: FlightReplayDossierProps) {
-    const router = useRouter();
     const t = useTranslations("flights");
     const td = useTranslations("flights.deck");
     const tCommon = useTranslations("common");
@@ -107,6 +105,10 @@ export function FlightReplayDossier({
                         )}
                     </div>
                 }
+                backAction={{
+                    href: "/dashboard/flights",
+                    label: tCommon("back"),
+                }}
                 headerActions={
                     <div className="flex flex-wrap items-center gap-2">
                         <ChamferButton variant="outline" size="sm" clip="xs" onClick={onViewPlan}>
@@ -122,16 +124,6 @@ export function FlightReplayDossier({
                         >
                             <FileSearch className="w-3.5 h-3.5 text-current" />
                             <span>{t("editor.briefing")}</span>
-                        </ChamferButton>
-
-                        <ChamferButton
-                            variant="outline"
-                            size="sm"
-                            clip="xs"
-                            onClick={() => router.push("/dashboard/flights")}
-                        >
-                            <ArrowLeft className="w-3.5 h-3.5 text-current" />
-                            <span>{tCommon("back")}</span>
                         </ChamferButton>
                     </div>
                 }

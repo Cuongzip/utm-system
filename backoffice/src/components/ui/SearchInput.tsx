@@ -35,7 +35,7 @@ export function SearchInput({
                 value={value}
                 onChange={(e) => onChange(e.target.value)}
                 className={cn(
-                    "w-full min-h-11 lg:min-h-0 pl-9 py-1.5 text-xs rounded-md border border-[var(--color-border-control)] bg-[var(--color-surface-panel)] text-[var(--color-text-primary)] transition-colors focus-visible:outline-none focus-visible:border-[var(--color-accent)] focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] placeholder:text-[var(--color-text-muted)] [&::-webkit-search-cancel-button]:hidden",
+                    "w-full min-h-11 lg:min-h-0 lg:h-[34px] pl-9 py-1.5 lg:py-0 text-xs rounded-md border border-[var(--color-border-control)] bg-[var(--color-surface-panel)] text-[var(--color-text-primary)] transition-colors focus-visible:outline-none focus-visible:border-[var(--color-accent)] focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] placeholder:text-[var(--color-text-muted)] [&::-webkit-search-cancel-button]:hidden",
                     value ? "pr-9" : "pr-3",
                     className
                 )}

@@ -60,6 +60,7 @@ export function FlightEditor({
     const router = useRouter();
     const t = useTranslations("flights");
     const tWp = useTranslations("waypoints");
+    const tCommon = useTranslations("common");
     const { canAuthorizeFlight } = usePermissions();
 
     const [submitting, setSubmitting] = useState(false);
@@ -270,6 +271,11 @@ export function FlightEditor({
             <SplitMapLayout
                 title={pageTitle}
                 badges={mode === "edit" ? <StatusBadge status={flightStatus} showDot /> : null}
+                backAction={{
+                    label: tCommon("back"),
+                    onClick: () => (onCancel ? onCancel() : router.push("/dashboard/flights")),
+                    disabled: submitting || isLifecyclePending,
+                }}
                 headerActions={
                     <FlightEditorHeaderActions
                         mode={mode}
@@ -305,9 +311,6 @@ export function FlightEditor({
                             })
                         }
                         onRequestAbort={() => setConfirmAbortOpen(true)}
-                        onCancelOrBack={() =>
-                            onCancel ? onCancel() : router.push("/dashboard/flights")
-                        }
                         onSave={handleSave}
                     />
                 }

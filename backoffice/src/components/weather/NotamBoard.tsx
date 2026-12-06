@@ -76,7 +76,7 @@ export function NotamBoard() {
         <ChamferCard size="md">
             <div className="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
-                    <h2 className="text-xs font-mono font-bold uppercase tracking-wider text-slate-800">
+                    <h2 className="text-xs font-sans font-bold uppercase tracking-wide text-[var(--color-text-primary)]">
                         {t("notam.heading", { count: filtered.length })}
                     </h2>
                     {data?.source && (
@@ -106,6 +106,7 @@ export function NotamBoard() {
                                 setPage(1);
                             }}
                             options={icaoOptions}
+                            className="lg:h-[34px] text-xs font-medium rounded-md"
                         />
                     </div>
                     <div className="w-full sm:w-36">
@@ -122,10 +123,17 @@ export function NotamBoard() {
                                 { value: "warning", label: t("notam.sevWarning") },
                                 { value: "info", label: t("notam.sevAdvisory") },
                             ]}
+                            className="lg:h-[34px] text-xs font-medium rounded-md"
                         />
                     </div>
                     {hasFilters && (
-                        <ChamferButton variant="outline" size="xs" onClick={clearFilters}>
+                        <ChamferButton
+                            variant="outline"
+                            size="xs"
+                            clip="xs"
+                            onClick={clearFilters}
+                            innerClassName="lg:h-[32px] font-sans text-xs font-semibold"
+                        >
                             {tCommon("clear")}
                         </ChamferButton>
                     )}

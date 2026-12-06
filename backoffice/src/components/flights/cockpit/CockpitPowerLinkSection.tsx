@@ -52,23 +52,24 @@ export function CockpitPowerLinkSection({
     return (
         <>
             <div className="p-2.5 space-y-2">
-                <div className="flex items-center justify-between gap-2 font-mono text-[11px]">
+                <div className="flex items-center justify-between gap-2 font-sans text-[11px]">
                     <span className="font-bold uppercase text-slate-300">
                         {t("powerPropulsion")}
                     </span>
                     {remainingMinutes != null && (
                         <span className="text-slate-300 tabular-nums">
-                            ~{remainingMinutes} {t("minRemaining")}
+                            <span className="font-mono">~{remainingMinutes}</span>{" "}
+                            {t("minRemaining")}
                         </span>
                     )}
                 </div>
 
-                <div className="grid grid-cols-4 divide-x divide-slate-700/80 text-center bg-slate-800/70 rounded py-1.5 border border-slate-700/80 font-mono">
+                <div className="grid grid-cols-4 divide-x divide-slate-700/80 text-center bg-slate-800/70 rounded py-1.5 border border-slate-700/80 font-sans">
                     <div className="px-1">
                         <div className="text-[9px] text-slate-300 uppercase">{t("soc")}</div>
                         <div
                             className={cn(
-                                "text-xs font-bold tabular-nums mt-0.5",
+                                "font-mono text-xs font-bold tabular-nums mt-0.5",
                                 batteryPct != null && batteryPct < 20
                                     ? "text-red-400"
                                     : batteryPct != null && batteryPct <= 35
@@ -81,28 +82,28 @@ export function CockpitPowerLinkSection({
                     </div>
                     <div className="px-1">
                         <div className="text-[9px] text-slate-300 uppercase">{t("voltage")}</div>
-                        <div className="text-xs font-bold text-white tabular-nums mt-0.5">
+                        <div className="font-mono text-xs font-bold text-white tabular-nums mt-0.5">
                             {batteryVoltage != null ? `${batteryVoltage.toFixed(1)}V` : "--"}
                         </div>
                     </div>
                     <div className="px-1">
                         <div className="text-[9px] text-slate-300 uppercase">{t("temp")}</div>
-                        <div className="text-xs font-bold text-white tabular-nums mt-0.5">
+                        <div className="font-mono text-xs font-bold text-white tabular-nums mt-0.5">
                             {batteryTemp != null ? `${batteryTemp.toFixed(0)}°C` : "--"}
                         </div>
                     </div>
                     <div className="px-1">
                         <div className="text-[9px] text-slate-300 uppercase">{t("load")}</div>
-                        <div className="text-xs font-bold text-white tabular-nums mt-0.5">
+                        <div className="font-mono text-xs font-bold text-white tabular-nums mt-0.5">
                             {powerDrawW != null ? `${Math.round(powerDrawW)}W` : "--"}
                         </div>
                     </div>
                 </div>
 
                 <div className="space-y-1">
-                    <div className="flex items-center justify-between text-[10px] font-mono text-slate-300">
-                        <span>{t("telemetryRate")}</span>
-                        <span className="truncate max-w-[135px] tabular-nums">
+                    <div className="flex items-center justify-between gap-2 text-[10px] font-sans text-slate-300">
+                        <span className="truncate">{t("telemetryRate")}</span>
+                        <span className="font-mono truncate max-w-[135px] tabular-nums">
                             {telemetry?.latitude != null && telemetry?.longitude != null
                                 ? formatCoordinates({
                                       latitude: telemetry.latitude,
@@ -123,7 +124,7 @@ export function CockpitPowerLinkSection({
                                     onClick={() => onSelectRate(m)}
                                     title={!hasLinkedDevice ? t("noDeviceLinked") : m}
                                     className={cn(
-                                        "h-6 rounded text-[10px] font-mono font-bold transition-colors disabled:opacity-80 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300",
+                                        "h-6 rounded text-[10px] font-mono font-bold transition-colors disabled:opacity-45 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300",
                                         selected
                                             ? "bg-slate-200 text-slate-950"
                                             : "border border-slate-500 bg-slate-800 text-slate-100 hover:bg-slate-700 hover:text-white"

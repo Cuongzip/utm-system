@@ -147,6 +147,31 @@ export function ControlCenterClient() {
     const selectedTelemetry =
         selectedFlightId && isSelectedAirborne ? (telemetryMap[selectedFlightId] ?? null) : null;
     const hasFreshLink = isSelectedAirborne && isTelemetryFresh(selectedTelemetry);
+    const rtlParameters = useMemo(() => {
+        if (!selectedFlight?.departureHubId) return undefined;
+        const depHub = hubs.find((h) => h.id === selectedFlight.departureHubId);
+        if (
+            depHub?.location?.latitude === undefined ||
+            depHub.location.longitude === undefined
+        ) {
+            return undefined;
+        }
+        const alt = Math.max(
+            40,
+            Math.round(
+                selectedTelemetry?.altitudeAgl ??
+                    selectedTelemetry?.altitude ??
+                    selectedFlight.cruisingAltitudeM ??
+                    80
+            )
+        );
+        return JSON.stringify({
+            latitude: depHub.location.latitude,
+            longitude: depHub.location.longitude,
+            altitude: alt,
+            targetHubId: depHub.id,
+        });
+    }, [selectedFlight, hubs, selectedTelemetry]);
     const airborneFlights = useMemo(
         () => flights.filter((f) => f.status && ACTIVE_FLIGHT_STATUSES.includes(f.status)),
         [flights]
@@ -296,8 +321,9 @@ export function ControlCenterClient() {
                     droneId={selectedFlight?.droneId}
                     flightId={selectedFlight?.id}
                     flightStatus={selectedFlight?.status}
-                    altitudeM={selectedTelemetry?.altitude ?? null}
+                    altitudeM={selectedTelemetry?.altitudeAgl ?? selectedTelemetry?.altitude ?? null}
                     hasLiveLink={hasFreshLink}
+                    rtlParameters={rtlParameters}
                 />
                 <RecentCommands droneId={selectedFlight?.droneId} />
                 <ActiveAlerts />

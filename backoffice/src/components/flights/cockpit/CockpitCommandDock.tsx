@@ -87,7 +87,7 @@ export const CockpitCommandDock = memo(function CockpitCommandDock({
     return (
         <div className="absolute bottom-3.5 left-1/2 -translate-x-1/2 z-30 max-w-[calc(100vw-1.5rem)] flex flex-col items-center gap-2 pointer-events-auto">
             {!isControllableStatus && (
-                <div className="px-3.5 py-2 rounded-md border border-[#64748B]/80 bg-[#0B1220] text-slate-100 text-xs font-mono shadow-xl flex flex-wrap items-center justify-center gap-3">
+                <div className="px-3.5 py-2 rounded-md border border-[#64748B]/80 bg-[#0B1220] text-slate-100 text-xs font-sans shadow-xl flex flex-wrap items-center justify-center gap-3">
                     <span>
                         {isTerminal ? t("postFlightReadOnlyNotice") : t("awaitingAuthNotice")}
                     </span>

@@ -7,6 +7,7 @@ import { CircleDot, Home, Pause, PlaneLanding, Play, type LucideIcon } from "luc
 import { toast } from "sonner";
 import type { SelectOption } from "@/components/ui";
 import { droneService } from "@/services";
+import { flightService } from "@/services/flightService";
 import { QUERY_KEYS, useFlightCommands } from "@/hooks";
 import { useAppLocale } from "@/i18n";
 import { calculateDistance, formatDistance, localizeResponseAction } from "@/utils";
@@ -40,6 +41,7 @@ export interface AirborneCommandButton {
     label: string;
     icon: LucideIcon;
     disabled: boolean;
+    parameters?: string;
     confirm?: {
         title: string;
         description: string;
@@ -88,7 +90,8 @@ export function useCockpitCommands({
             flight.status === FLIGHT_STATUS.CANCELLED)
     );
     const isFlightActive = Boolean(flight.status && ACTIVE_FLIGHT_STATUSES.includes(flight.status));
-    const isPhysicallyAirborne = Boolean(telemetry?.altitude != null && telemetry.altitude > 1.5);
+    const effectiveAltAgl = telemetry?.altitudeAgl ?? telemetry?.altitude;
+    const isPhysicallyAirborne = Boolean(effectiveAltAgl != null && effectiveAltAgl > 1.5);
     const isAirborne = isFlightActive || isPhysicallyAirborne;
     const c2Enabled = Boolean(droneId) && isControllableStatus;
     const showPreTakeoffBar = c2Enabled && !isPhysicallyAirborne;
@@ -175,6 +178,7 @@ export function useCockpitCommands({
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.droneCommands(droneId) });
         }
         queryClient.invalidateQueries({ queryKey: QUERY_KEYS.flightDetail(flight.id) });
+        queryClient.invalidateQueries({ queryKey: QUERY_KEYS.flights });
         queryClient.invalidateQueries({ queryKey: QUERY_KEYS.flightsAll });
         queryClient.invalidateQueries({ queryKey: QUERY_KEYS.flightConformance(flight.id) });
     };
@@ -182,6 +186,12 @@ export function useCockpitCommands({
     const sendCommandMutation = useMutation({
         mutationFn: async (vars: { commandType: CommandType; parameters?: string }) => {
             if (!droneId) throw new Error(tCtrl("disabledReasons.selectAircraft"));
+            if (
+                vars.commandType === COMMAND_TYPE.TAKEOFF &&
+                (flight.status ?? "").toLowerCase() === FLIGHT_STATUS.AUTHORIZED
+            ) {
+                return flightService.startFlight(flight.id);
+            }
             return droneService.sendCommand(droneId, {
                 commandType: vars.commandType,
                 flightId: flight.id,
@@ -202,8 +212,27 @@ export function useCockpitCommands({
         meta: { defaultErrorMessage: tCtrl("confirmDialogs.failedToast") },
     });
 
-    const airborneButtons = useMemo<AirborneCommandButton[]>(
-        () => [
+    const departureHub = useMemo(
+        () => hubs.find((h) => h.id === flight.departureHubId) ?? null,
+        [hubs, flight.departureHubId]
+    );
+
+    const airborneButtons = useMemo<AirborneCommandButton[]>(() => {
+        const rtlParameters =
+            departureHub?.location?.latitude !== undefined &&
+            departureHub.location.longitude !== undefined
+                ? JSON.stringify({
+                      latitude: departureHub.location.latitude,
+                      longitude: departureHub.location.longitude,
+                      altitude: Math.max(
+                          40,
+                          Math.round(effectiveAltAgl ?? flight.cruisingAltitudeM ?? 80)
+                      ),
+                      targetHubId: departureHub.id,
+                  })
+                : undefined;
+
+        return [
             {
                 type: COMMAND_TYPE.HOVER,
                 label: tCtrl("commands.hover"),
@@ -227,6 +256,7 @@ export function useCockpitCommands({
                 label: tCtrl("commands.rth"),
                 icon: Home,
                 disabled: !c2Enabled || !isAirborne,
+                parameters: rtlParameters,
                 confirm: {
                     title: tCtrl("confirmDialogs.rthTitle"),
                     description: tCtrl("confirmDialogs.rthDesc"),
@@ -244,15 +274,14 @@ export function useCockpitCommands({
                     confirmText: tCtrl("confirmDialogs.landBtn"),
                 },
             },
-        ],
-        [tCtrl, c2Enabled, isAirborne]
-    );
+        ];
+    }, [tCtrl, c2Enabled, isAirborne, departureHub, effectiveAltAgl, flight.cruisingAltitudeM]);
 
     const adjustAltitudeBy = (delta: number) => {
         const base = Number.parseFloat(altitudeInput);
         const current = Number.isFinite(base)
             ? base
-            : Math.round(telemetry?.altitude ?? flight.cruisingAltitudeM ?? 120);
+            : Math.round(telemetry?.altitudeAgl ?? telemetry?.altitude ?? flight.cruisingAltitudeM ?? 120);
         const maxCeiling = drone?.maxAltitude ?? 400;
         const clamped = Math.min(maxCeiling, Math.max(15, Math.round(current + delta)));
         setAltitudeInput(String(clamped));

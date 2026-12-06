@@ -35,12 +35,14 @@ interface FlightControlProps {
     flightStatus?: FlightStatus | null;
     altitudeM?: number | null;
     hasLiveLink?: boolean;
+    rtlParameters?: string;
 }
 
 interface CommandActionConfig {
     type: CommandType;
     label: string;
     icon: React.ComponentType<{ className?: string }>;
+    parameters?: string;
     confirmTitle?: string;
     confirmDescription?: string;
     confirmText?: string;
@@ -52,6 +54,7 @@ export function FlightControl({
     flightStatus,
     altitudeM,
     hasLiveLink,
+    rtlParameters,
 }: FlightControlProps) {
     const t = useTranslations("controlCenter");
     const tc = useTranslations("common");
@@ -89,6 +92,7 @@ export function FlightControl({
                 type: COMMAND_TYPE.RTL,
                 label: t("commands.rth"),
                 icon: Home,
+                parameters: rtlParameters,
                 confirmTitle: t("confirmDialogs.rthTitle"),
                 confirmDescription: t("confirmDialogs.rthDesc"),
                 confirmText: t("confirmDialogs.rthBtn"),
@@ -109,7 +113,7 @@ export function FlightControl({
                 icon: Play,
             },
         ],
-        [t]
+        [t, rtlParameters]
     );
 
     const emergencyStopConfig: CommandActionConfig = useMemo(
@@ -125,19 +129,20 @@ export function FlightControl({
     );
 
     const sendCommandMutation = useMutation({
-        mutationFn: async (commandType: CommandType) => {
+        mutationFn: async (vars: { commandType: CommandType; parameters?: string }) => {
             if (!droneId) {
                 throw new Error(t("disabledReasons.selectAircraft"));
             }
             return droneService.sendCommand(droneId, {
-                commandType,
+                commandType: vars.commandType,
                 flightId: flightId || undefined,
+                parameters: vars.parameters,
             });
         },
-        onSuccess: (_data, type) => {
+        onSuccess: (_data, vars) => {
             toast.success(
                 t("confirmDialogs.dispatchedToast", {
-                    cmd: localizeResponseAction(type, locale, true),
+                    cmd: localizeResponseAction(vars.commandType, locale, true),
                 })
             );
             setPendingConfirm(null);
@@ -177,11 +182,15 @@ export function FlightControl({
             setPendingConfirm(action);
             return;
         }
-        sendCommandMutation.mutate(action.type);
+        sendCommandMutation.mutate({
+            commandType: action.type,
+            parameters: action.parameters,
+        });
     };
 
     const isEstopExecuting =
-        sendCommandMutation.isPending && sendCommandMutation.variables === emergencyStopConfig.type;
+        sendCommandMutation.isPending &&
+        sendCommandMutation.variables?.commandType === emergencyStopConfig.type;
 
     const statusIndicator = !isAvailable
         ? t("noTarget")
@@ -208,7 +217,7 @@ export function FlightControl({
                             const Icon = action.icon;
                             const isDispatching =
                                 sendCommandMutation.isPending &&
-                                sendCommandMutation.variables === action.type;
+                                sendCommandMutation.variables?.commandType === action.type;
                             const isCommandActive = activeCommandType === action.type;
                             const disabledReason = getDisabledReason(action.type);
                             const isDisabled =
@@ -282,7 +291,10 @@ export function FlightControl({
                 onClose={() => setPendingConfirm(null)}
                 onConfirm={() => {
                     if (pendingConfirm) {
-                        sendCommandMutation.mutate(pendingConfirm.type);
+                        sendCommandMutation.mutate({
+                            commandType: pendingConfirm.type,
+                            parameters: pendingConfirm.parameters,
+                        });
                     }
                 }}
                 title={pendingConfirm?.confirmTitle ?? t("confirmDialogs.defaultTitle")}

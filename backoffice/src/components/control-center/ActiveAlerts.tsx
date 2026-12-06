@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { ShieldCheck } from "lucide-react";
+import { Check, ShieldCheck } from "lucide-react";
 import { ChamferCard, ChamferButton, StatusBadge, EmptyState, Skeleton } from "@/components/ui";
 import { useActiveAlerts, useEntityCodeMap, QUERY_KEYS } from "@/hooks";
 import { alertService } from "@/services";
@@ -15,9 +15,10 @@ import { ALERT_SEVERITY, ALERT_STATUS } from "@/types";
 
 interface ActiveAlertsProps {
     fixedHeight?: boolean;
+    className?: string;
 }
 
-export function ActiveAlerts({ fixedHeight = true }: ActiveAlertsProps) {
+export function ActiveAlerts({ fixedHeight = true, className }: ActiveAlertsProps) {
     const t = useTranslations("controlCenter");
     const ta = useTranslations("alerts");
     const tc = useTranslations("common");
@@ -66,9 +67,9 @@ export function ActiveAlerts({ fixedHeight = true }: ActiveAlertsProps) {
     return (
         <ChamferCard
             size={fixedHeight ? "lg" : "md"}
-            className={cn("w-full", fixedHeight && "h-[272px]")}
+            className={cn("w-full", fixedHeight && "h-[272px]", className)}
         >
-            <div className="px-4 py-3 border-b border-[var(--color-border-subtle)] flex items-center justify-between gap-3 shrink-0">
+            <div className="h-11 px-4 border-b border-[var(--color-border-subtle)] flex items-center justify-between gap-3 shrink-0">
                 <h2 className="text-xs font-sans font-bold text-[var(--color-text-primary)] tracking-wide uppercase truncate">
                     {t("activeAlerts")}
                 </h2>
@@ -78,7 +79,7 @@ export function ActiveAlerts({ fixedHeight = true }: ActiveAlertsProps) {
             <div
                 className={cn(
                     "overflow-y-auto utm-scroll overscroll-contain divide-y divide-[var(--color-border-subtle)] flex-1 mr-0.5 my-0.5",
-                    fixedHeight ? "max-h-[224px]" : "max-h-[300px]"
+                    fixedHeight ? "max-h-[224px]" : "max-h-[420px]"
                 )}
             >
                 {isLoading ? (
@@ -125,50 +126,52 @@ export function ActiveAlerts({ fixedHeight = true }: ActiveAlertsProps) {
                             <div
                                 key={alert.id}
                                 className={cn(
-                                    "px-4 py-2.5 flex items-center justify-between gap-3",
-                                    isAcknowledged && "bg-slate-50/70"
+                                    "px-4 py-3 flex flex-col gap-1.5",
+                                    isAcknowledged && "bg-[var(--color-surface-subtle)]/65"
                                 )}
                             >
-                                <div className="min-w-0 flex-1">
+                                <div className="flex items-center justify-between gap-2 min-w-0">
                                     <div className="flex items-center gap-2 min-w-0">
                                         <h3 className="text-xs font-bold font-sans text-[var(--color-text-primary)] truncate">
                                             {displayType}
                                         </h3>
                                         <StatusBadge
                                             status={alert.severity || ALERT_SEVERITY.MEDIUM}
+                                            className="shrink-0"
                                         />
-                                        <span className="text-[11px] text-[var(--color-text-muted)] font-mono tabular-nums shrink-0 ml-auto sm:ml-0">
-                                            ·{" "}
-                                            {alert.createdOn
-                                                ? formatTime(alert.createdOn)
-                                                : tc("now")}
-                                        </span>
                                     </div>
+                                    <span className="text-[11px] text-[var(--color-text-muted)] font-mono tabular-nums shrink-0">
+                                        {alert.createdOn ? formatTime(alert.createdOn) : tc("now")}
+                                    </span>
+                                </div>
+
+                                <div className="flex items-end justify-between gap-3">
                                     <p
-                                        className="text-[11px] text-[var(--color-text-secondary)] truncate mt-0.5"
+                                        className="text-xs text-[var(--color-text-secondary)] leading-relaxed line-clamp-2 min-w-0 flex-1"
                                         title={cleanMsg}
                                     >
                                         {cleanMsg}
                                     </p>
-                                </div>
 
-                                <div className="shrink-0">
-                                    {isAcknowledged ? (
-                                        <span className="text-[10px] font-sans font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">
-                                            {t("acked")}
-                                        </span>
-                                    ) : (
-                                        <ChamferButton
-                                            variant="outline"
-                                            size="xs"
-                                            clip="xs"
-                                            disabled={acknowledgeMutation.isPending}
-                                            onClick={() => acknowledgeMutation.mutate(alert.id)}
-                                            innerClassName="font-mono text-[11px]"
-                                        >
-                                            {t("ack")}
-                                        </ChamferButton>
-                                    )}
+                                    <div className="min-w-[76px] flex justify-end shrink-0">
+                                        {isAcknowledged ? (
+                                            <span className="inline-flex items-center gap-1 text-[11px] font-sans font-medium text-[var(--color-text-muted)] whitespace-nowrap">
+                                                <Check className="w-3 h-3" aria-hidden="true" />
+                                                <span>{t("acked")}</span>
+                                            </span>
+                                        ) : (
+                                            <ChamferButton
+                                                variant="dark"
+                                                size="xs"
+                                                clip="xs"
+                                                disabled={acknowledgeMutation.isPending}
+                                                onClick={() => acknowledgeMutation.mutate(alert.id)}
+                                                className="font-sans text-[11px] font-semibold px-3"
+                                            >
+                                                {t("ack")}
+                                            </ChamferButton>
+                                        )}
+                                    </div>
                                 </div>
                             </div>
                         );

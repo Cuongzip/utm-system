@@ -3,6 +3,7 @@ import type { Entity, EntityCollection, Viewer } from "cesium";
 import type { Flight, TelemetryRecord } from "@/types";
 import { isValidGeoPoint } from "@/utils";
 import { createTacticalLabel } from "../../mapLabels";
+import { computeScreenHeadingRotation } from "../../cesiumUtils";
 import { ROUTE_STYLE_TOKENS } from "../../mapTokens";
 import { setLiveInterpolatedPosition } from "../../livePositionRegistry";
 import {
@@ -111,12 +112,13 @@ export function buildHydratedTrail(
                         ? item.tsMs
                         : Math.max(lastHistoryTsMs, item.tsMs);
             }
+            const recAlt = item.rec.altitudeAgl ?? item.rec.altitude;
             const candidate: TrailSample = {
                 lng: item.rec.longitude,
                 lat: item.rec.latitude,
                 alt:
-                    typeof item.rec.altitude === "number" && item.rec.altitude >= 0
-                        ? item.rec.altitude
+                    typeof recAlt === "number" && recAlt >= 0
+                        ? recAlt
                         : fallbackSample.alt,
                 tsMs: item.tsMs,
             };
@@ -307,10 +309,20 @@ export function createDroneTrackEntities(
         );
     }, false);
 
-    const dynamicRotation = new Cesium.CallbackProperty(
-        () => -Cesium.Math.toRadians(newState.currentHeading),
-        false
-    );
+    const scratchHeadingPos = new Cesium.Cartesian3();
+    const dynamicRotation = new Cesium.CallbackProperty(() => {
+        if (viewer.isDestroyed()) return 0;
+        const is3D = viewer.scene.mode === Cesium.SceneMode.SCENE3D;
+        const renderAlt = is3D ? Math.max(newState.currentAlt, 2) : 25;
+        const worldPos = Cesium.Cartesian3.fromDegrees(
+            newState.currentLng,
+            newState.currentLat,
+            renderAlt,
+            undefined,
+            scratchHeadingPos
+        );
+        return computeScreenHeadingRotation(Cesium, viewer, worldPos, newState.currentHeading);
+    }, false);
 
     const droneEntity = entities.add({
         id: `drone-live-${flight.id}`,

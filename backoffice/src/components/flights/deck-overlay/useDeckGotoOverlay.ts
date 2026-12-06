@@ -15,6 +15,7 @@ export interface GotoDraftTarget {
     latitude: number;
     longitude: number;
     altitude: number;
+    label?: string;
 }
 
 interface UseDeckGotoOverlayParams {
@@ -66,6 +67,9 @@ export function useDeckGotoOverlay({
     const targetLat = hasValidTargetPin ? targetPin!.latitude : Number.NaN;
     const targetLng = hasValidTargetPin ? targetPin!.longitude : Number.NaN;
     const targetAltInput = hasValidTargetPin ? (targetPin!.altitude ?? 60) : Number.NaN;
+    const targetPinLabel = hasValidTargetPin
+        ? (targetPin!.label ?? `GOTO • ${Math.round(targetAltInput)}m`)
+        : "";
 
     // Mount GOTO pin, vertical tether, and live-tracking vector ONLY when the GOTO target
     // itself changes; never rebuilt per telemetry packet.
@@ -141,7 +145,9 @@ export function useDeckGotoOverlay({
                             ) {
                                 srcLng = fallback.longitude;
                                 srcLat = fallback.latitude;
-                                srcAlt = is3D ? Math.max(2, fallback.altitude ?? alt) : 8;
+                                srcAlt = is3D
+                                    ? Math.max(2, fallback.altitudeAgl ?? fallback.altitude ?? alt)
+                                    : 8;
                             } else {
                                 return [];
                             }
@@ -184,7 +190,7 @@ export function useDeckGotoOverlay({
                     disableDepthTestDistance: Number.POSITIVE_INFINITY,
                 },
                 label: createTacticalLabel(Cesium, {
-                    text: `GOTO • ${Math.round(targetAltInput)}m`,
+                    text: targetPinLabel,
                     isSelected: true,
                     variant: "aircraft",
                     accentColor: gotoTokens.color,
@@ -226,6 +232,7 @@ export function useDeckGotoOverlay({
         targetLat,
         targetLng,
         targetAltInput,
+        targetPinLabel,
         sceneRevision,
     ]);
 

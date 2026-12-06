@@ -137,10 +137,12 @@ export function computeLiveAltitudeProgress(
     if (fallbackNodes.length === 0) return null;
 
     const trace = visibleTrail
-        .filter((s) => s.latitude != null && s.longitude != null && s.altitude != null)
+        .filter(
+            (s) => s.latitude != null && s.longitude != null && (s.altitudeAgl ?? s.altitude) != null
+        )
         .map((s) => ({
             distanceM: projectAlongRouteDistanceM(s.latitude!, s.longitude!, fallbackNodes),
-            altitudeM: s.altitude!,
+            altitudeM: (s.altitudeAgl ?? s.altitude)!,
         }));
 
     return {
@@ -149,7 +151,7 @@ export function computeLiveAltitudeProgress(
             activeRecord.longitude,
             fallbackNodes
         ),
-        altitudeM: activeRecord.altitude ?? 0,
+        altitudeM: activeRecord.altitudeAgl ?? activeRecord.altitude ?? 0,
         isReplay,
         trace,
     };

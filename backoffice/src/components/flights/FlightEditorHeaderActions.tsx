@@ -3,7 +3,6 @@
 import { useTranslations } from "next-intl";
 import {
     AlertTriangle,
-    ArrowLeft,
     CheckCircle2,
     FileSearch,
     Loader2,
@@ -35,7 +34,6 @@ interface FlightEditorHeaderActionsProps {
     onStart: () => void;
     onComplete: () => void;
     onRequestAbort: () => void;
-    onCancelOrBack: () => void;
     onSave: () => void;
 }
 
@@ -58,12 +56,10 @@ export function FlightEditorHeaderActions({
     onStart,
     onComplete,
     onRequestAbort,
-    onCancelOrBack,
     onSave,
 }: FlightEditorHeaderActionsProps) {
     const t = useTranslations("flights");
     const td = useTranslations("flights.deck");
-    const tCommon = useTranslations("common");
 
     return (
         <div className="flex flex-wrap items-center gap-2">
@@ -143,17 +139,6 @@ export function FlightEditorHeaderActions({
                     </ChamferButton>
                 </>
             )}
-
-            <ChamferButton
-                variant="outline"
-                size="sm"
-                clip="xs"
-                onClick={onCancelOrBack}
-                disabled={submitting || isLifecyclePending}
-            >
-                <ArrowLeft className="w-3.5 h-3.5 text-current" />
-                <span>{isReadOnly ? tCommon("back") : tCommon("cancel")}</span>
-            </ChamferButton>
 
             {!isReadOnly && (
                 <ChamferButton

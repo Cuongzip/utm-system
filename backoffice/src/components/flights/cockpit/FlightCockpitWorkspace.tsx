@@ -83,34 +83,87 @@ export function FlightCockpitWorkspace({ flight, hubs, drones }: FlightCockpitWo
         const latestCmd = flightCommands[0];
         if (!latestCmd || !latestCmd.commandType) return null;
         const cmdUpper = latestCmd.commandType.toUpperCase();
-        if (cmdUpper !== "GOTO") return null;
+        if (cmdUpper !== "GOTO" && cmdUpper !== "RTL" && cmdUpper !== "RTH") return null;
+
         const cmdStatus = (latestCmd.status ?? "").toLowerCase();
         const isInProgress = IN_PROGRESS_COMMAND_STATUSES.includes(cmdStatus);
         const isHoldingDiverted =
             cmdStatus === "completed" && flight.status === FLIGHT_STATUS.DIVERTED;
         if (!isInProgress && !isHoldingDiverted) return null;
 
+        let parsedLat = Number.NaN;
+        let parsedLng = Number.NaN;
+        let parsedAlt = Number.NaN;
+        let parsedTargetHubId = "";
         const rawParams = latestCmd.parameters;
-        if (!rawParams) return null;
-        try {
-            const parsed =
-                typeof rawParams === "string"
-                    ? (JSON.parse(rawParams) as Record<string, unknown>)
-                    : (rawParams as Record<string, unknown>);
-            if (typeof parsed.targetHubId === "string" && parsed.targetHubId.trim().length > 0) {
-                return null;
+        if (rawParams) {
+            try {
+                const parsed =
+                    typeof rawParams === "string"
+                        ? (JSON.parse(rawParams) as Record<string, unknown>)
+                        : (rawParams as Record<string, unknown>);
+                parsedLat = Number(parsed.latitude ?? parsed.lat);
+                parsedLng = Number(parsed.longitude ?? parsed.lon ?? parsed.lng);
+                parsedAlt = Number(parsed.altitude ?? parsed.alt);
+                if (typeof parsed.targetHubId === "string") {
+                    parsedTargetHubId = parsed.targetHubId.trim();
+                }
+            } catch {
+                // Ignore malformed JSON parameters and fall back to hub metadata
             }
-            const lat = Number(parsed.latitude ?? parsed.lat);
-            const lng = Number(parsed.longitude ?? parsed.lon ?? parsed.lng);
-            const alt = Number(parsed.altitude ?? parsed.alt ?? flight.cruisingAltitudeM ?? 80);
-            if (isValidGeoPoint(lat, lng)) {
-                return { latitude: lat, longitude: lng, altitude: Number.isFinite(alt) ? alt : 80 };
+        }
+
+        const defaultAlt = flight.cruisingAltitudeM ?? 80;
+        const resolvedAlt = Number.isFinite(parsedAlt) ? parsedAlt : defaultAlt;
+
+        if (cmdUpper === "RTL" || cmdUpper === "RTH") {
+            const depHub =
+                hubs.find((h) => h.id === (parsedTargetHubId || flight.departureHubId)) ?? null;
+            const lat = isValidGeoPoint(parsedLat, parsedLng)
+                ? parsedLat
+                : depHub?.location?.latitude;
+            const lng = isValidGeoPoint(parsedLat, parsedLng)
+                ? parsedLng
+                : depHub?.location?.longitude;
+            if (lat !== undefined && lng !== undefined && isValidGeoPoint(lat, lng)) {
+                return {
+                    latitude: lat,
+                    longitude: lng,
+                    altitude: resolvedAlt,
+                    label: `RTH • ${depHub?.code || depHub?.name || "HOME"}`,
+                };
             }
-        } catch {
             return null;
         }
+
+        if (parsedTargetHubId.length > 0) {
+            const divertHub = hubs.find((h) => h.id === parsedTargetHubId) ?? null;
+            const lat = isValidGeoPoint(parsedLat, parsedLng)
+                ? parsedLat
+                : divertHub?.location?.latitude;
+            const lng = isValidGeoPoint(parsedLat, parsedLng)
+                ? parsedLng
+                : divertHub?.location?.longitude;
+            if (lat !== undefined && lng !== undefined && isValidGeoPoint(lat, lng)) {
+                return {
+                    latitude: lat,
+                    longitude: lng,
+                    altitude: resolvedAlt,
+                    label: `DIVERT • ${divertHub?.code || divertHub?.name || "HUB"}`,
+                };
+            }
+            return null;
+        }
+
+        if (isValidGeoPoint(parsedLat, parsedLng)) {
+            return {
+                latitude: parsedLat,
+                longitude: parsedLng,
+                altitude: Number.isFinite(parsedAlt) ? parsedAlt : 80,
+            };
+        }
         return null;
-    }, [flightCommands, flight.status, flight.cruisingAltitudeM]);
+    }, [flightCommands, flight.status, flight.cruisingAltitudeM, flight.departureHubId, hubs]);
 
     const activeZones = useMemo(
         () => airspaceZones.filter((z) => z.status === AIRSPACE_ZONE_STATUS.ACTIVE),
@@ -190,7 +243,8 @@ export function FlightCockpitWorkspace({ flight, hubs, drones }: FlightCockpitWo
 
     const handlePickGotoCoordinate = useCallback(
         (latitude: number, longitude: number) => {
-            const currentAlt = activeRecordRef.current?.altitude;
+            const currentAlt =
+                activeRecordRef.current?.altitudeAgl ?? activeRecordRef.current?.altitude;
             const defaultAlt = Math.round(
                 currentAlt && currentAlt > 10 ? currentAlt : (flight.cruisingAltitudeM ?? 80)
             );
@@ -294,7 +348,7 @@ export function FlightCockpitWorkspace({ flight, hubs, drones }: FlightCockpitWo
                             onChangeActivePopover={setActivePopover}
                         />
 
-                        <div className="hidden xl:flex absolute bottom-3.5 left-3.5 z-20 items-center px-2.5 py-1 rounded-md bg-[#0B1220]/95 text-slate-100 border border-[#64748B]/75 text-[10px] font-mono shadow-md pointer-events-none">
+                        <div className="hidden xl:flex absolute bottom-3.5 left-3.5 z-20 items-center px-2.5 py-1 rounded-md bg-[#0B1220] text-slate-100 border border-[#64748B]/75 text-[10px] font-sans shadow-md pointer-events-none">
                             <MapTrajectoryLegend
                                 items={
                                     gotoDraft || activeC2Target

@@ -72,15 +72,25 @@ export function FlightFormSidebar({
     const t = useTranslations("flights");
     const locale = useAppLocale();
 
+    const hubLabelById = useMemo(
+        () => new Map(hubs.filter((h) => h.id).map((h) => [h.id, h.code || h.name || h.id])),
+        [hubs]
+    );
+
     const droneOptions: SelectOption[] = useMemo(() => {
         return [
             { value: "", label: t("details.selectAssignedDrone") },
-            ...drones.map((d) => ({
-                value: d.id,
-                label: `${d.registrationNumber || d.model || d.id} (${translateStatusLabel(d.status ?? DEFAULT_DRONE_STATUS, locale)})`,
-            })),
+            ...drones.map((d) => {
+                const statusLabel = translateStatusLabel(d.status ?? DEFAULT_DRONE_STATUS, locale);
+                const currentHubLabel = d.currentHubId ? hubLabelById.get(d.currentHubId) : undefined;
+                const suffix = currentHubLabel ? `${statusLabel} · ${currentHubLabel}` : statusLabel;
+                return {
+                    value: d.id,
+                    label: `${d.registrationNumber || d.model || d.id} (${suffix})`,
+                };
+            }),
         ];
-    }, [drones, t, locale]);
+    }, [drones, hubLabelById, t, locale]);
 
     const hubOptions: SelectOption[] = useMemo(() => {
         return [
@@ -186,6 +196,7 @@ export function FlightFormSidebar({
                             onFormChange={onFormChange}
                             mode={mode}
                             drones={drones}
+                            hubs={hubs}
                             droneOptions={droneOptions}
                             hubOptions={hubOptions}
                             totalDistanceM={totalDistanceM}

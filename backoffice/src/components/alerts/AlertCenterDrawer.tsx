@@ -23,10 +23,9 @@ import {
     type SideDrawerTabItem,
 } from "@/components/ui";
 import { useLiveAlerts } from "@/hooks";
-import { cn } from "@/lib";
 import { formatRelativeTime } from "@/utils";
 import type { AppLocale } from "@/i18n";
-import { INCIDENT_STATUS, LIVE_ALERT_SEVERITY } from "@/types";
+import { INCIDENT_STATUS } from "@/types";
 import {
     formatAlertTypeLabel,
     getAlertSeverityStatus,
@@ -250,8 +249,6 @@ export function AlertCenterDrawer() {
                         const severityStatus = getAlertSeverityStatus(item.severity, item.status);
                         const isPendingConfirm =
                             item.status === INCIDENT_STATUS.PENDING_CONFIRMATION;
-                        const isEmergency =
-                            isPendingConfirm || item.severity === LIVE_ALERT_SEVERITY.EMERGENCY;
                         const typeLabel = formatAlertTypeLabel(item.title, locale);
                         const { flightCode, droneCode } = resolveAlertEntities(item, entityMap);
                         const actionLabel = actionLabelMap[item.actionLabel] ?? item.actionLabel;
@@ -333,7 +330,7 @@ export function AlertCenterDrawer() {
                                                 clip="xs"
                                                 disabled={isAcknowledging}
                                                 onClick={() => acknowledgeAlert(item.id)}
-                                                innerClassName="font-mono text-[10px] uppercase tracking-wider px-2 h-6"
+                                                innerClassName="font-sans text-[11px] font-semibold px-2.5"
                                             >
                                                 {isAcknowledging ? (
                                                     <Loader2
@@ -348,20 +345,14 @@ export function AlertCenterDrawer() {
                                         )}
 
                                         <ChamferButton
-                                            variant={isEmergency ? "dark" : "outline"}
+                                            variant="dark"
                                             size="xs"
                                             clip="xs"
                                             href={item.actionUrl}
                                             onClick={() => flushSync(closeDrawer)}
-                                            className={cn(
-                                                isEmergency &&
-                                                    "lg:h-6 px-2.5 font-mono text-[10px] uppercase tracking-wider"
-                                            )}
-                                            innerClassName="font-mono text-[10px] uppercase tracking-wider px-2.5 lg:h-6"
+                                            className="lg:h-[30px] px-2.5 font-sans text-[11px] font-semibold"
                                         >
-                                            <span className="font-mono text-[10px] uppercase tracking-wider">
-                                                {actionLabel}
-                                            </span>
+                                            <span>{actionLabel}</span>
                                         </ChamferButton>
                                     </div>
                                 </div>

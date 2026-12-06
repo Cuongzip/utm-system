@@ -3,7 +3,7 @@
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, AlertCircle } from "lucide-react";
-import { ChamferButton, StatusBadge, EmptyState, PageHeader } from "@/components/ui";
+import { StatusBadge, EmptyState, PageHeader } from "@/components/ui";
 import {
     SessionControlsPanel,
     SessionTelemetryCards,
@@ -62,12 +62,12 @@ export function SimulationDetailClient({ id }: { id: string }) {
                         <StatusBadge status={session.status ?? DEFAULT_SIMULATION_STATUS} showDot />
                     </div>
                 }
+                backAction={{
+                    href: "/dashboard/simulation",
+                    label: t("sessionsBtn"),
+                }}
             >
                 <SessionControlsPanel session={session} onRefresh={refetch} />
-                <ChamferButton href="/dashboard/simulation" variant="outline" size="sm" clip="xs">
-                    <ArrowLeft className="w-3.5 h-3.5 text-slate-600" />
-                    <span>{t("sessionsBtn")}</span>
-                </ChamferButton>
             </PageHeader>
 
             <SessionTelemetryCards session={session} />

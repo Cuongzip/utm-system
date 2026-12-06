@@ -1,6 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import { AlertTriangle, CheckCircle2 } from "lucide-react";
 import { CustomSelect } from "@/components/ui";
 import { useAppLocale } from "@/i18n";
 import { formatDistance } from "@/utils";
@@ -34,7 +35,7 @@ export function ExecutionLegsList({
             <label className="form-label">
                 {t("executeModal.flightLegs", { count: legs.length })}
             </label>
-            <div className="rounded-md border border-[var(--color-border-default)] bg-[var(--color-surface-subtle)] divide-y divide-[var(--color-border-default)] max-h-48 overflow-y-auto utm-scroll">
+            <div className="rounded-md border border-[var(--color-border-default)] bg-[var(--color-surface-panel)] divide-y divide-[var(--color-border-subtle)] max-h-52 overflow-y-auto utm-scroll">
                 {legs.map((leg) => {
                     const depCode = leg.departureHubId ? hubCodeMap.get(leg.departureHubId) : null;
                     const arrCode = leg.arrivalHubId ? hubCodeMap.get(leg.arrivalHubId) : null;
@@ -49,21 +50,25 @@ export function ExecutionLegsList({
                         leg.groundTimeMinutes > 0
                             ? ` · +${leg.groundTimeMinutes}m`
                             : "";
-                    const legWarnings = (leg.airspaceWarnings ?? []).map((w) =>
-                        cleanAirspaceWarning(w, t, locale)
+                    const legWarnings = Array.from(
+                        new Set(
+                            (leg.airspaceWarnings ?? []).map((w) =>
+                                cleanAirspaceWarning(w, t, locale)
+                            )
+                        )
                     );
 
                     return (
-                        <div key={leg.legIndex} className="px-3 py-2 flex flex-col gap-1">
+                        <div key={leg.legIndex} className="px-3 py-2.5 flex flex-col gap-1.5">
                             <div className="flex items-center justify-between gap-2 text-xs font-mono">
                                 <div
                                     className="flex items-center gap-2 min-w-0"
                                     title={fullRouteTitle}
                                 >
-                                    <span className="text-[11px] font-semibold text-[var(--color-text-muted)] shrink-0 tabular-nums">
+                                    <span className="w-7 h-5 inline-flex items-center justify-center rounded bg-[var(--color-surface-card)] font-mono text-[10px] font-bold text-[var(--color-text-secondary)] shrink-0 tabular-nums">
                                         L{leg.legIndex + 1}
                                     </span>
-                                    <span className="font-semibold text-slate-900 truncate">
+                                    <span className="font-semibold text-[var(--color-text-primary)] truncate">
                                         {depCode || originLabel}
                                     </span>
                                     <span
@@ -72,19 +77,36 @@ export function ExecutionLegsList({
                                     >
                                         →
                                     </span>
-                                    <span className="font-semibold text-slate-900 truncate">
+                                    <span className="font-semibold text-[var(--color-text-primary)] truncate">
                                         {arrCode || destLabel}
                                     </span>
                                 </div>
-                                <span className="text-[11px] text-slate-500 shrink-0 whitespace-nowrap tabular-nums">
-                                    {formatDistance(leg.distanceMeters, 1)} ·{" "}
-                                    {Math.round(leg.estimatedEnergyWh)} Wh
-                                    {stopoverSuffix}
-                                </span>
+                                <div className="flex items-center gap-2 shrink-0">
+                                    <span className="text-[11px] text-[var(--color-text-muted)] whitespace-nowrap tabular-nums">
+                                        {formatDistance(leg.distanceMeters, 1)} ·{" "}
+                                        {Math.round(leg.estimatedEnergyWh)} Wh
+                                        {stopoverSuffix}
+                                    </span>
+                                    {!leg.airspaceSafe ? (
+                                        <span title={t("executeModal.restrictedViolation")}>
+                                            <AlertTriangle
+                                                className="w-3.5 h-3.5 text-[var(--color-status-connecting-text)] shrink-0"
+                                                aria-label={t("executeModal.restrictedViolation")}
+                                            />
+                                        </span>
+                                    ) : (
+                                        <span title={t("executeModal.feasible")}>
+                                            <CheckCircle2
+                                                className="w-3.5 h-3.5 text-[var(--color-status-online-text)] shrink-0"
+                                                aria-label={t("executeModal.feasible")}
+                                            />
+                                        </span>
+                                    )}
+                                </div>
                             </div>
 
                             {!leg.airspaceSafe && (
-                                <div className="pl-5 text-[11px] text-slate-600 space-y-0.5">
+                                <div className="pl-9 text-[11px] font-sans text-[var(--color-status-connecting-text)] space-y-0.5">
                                     {legWarnings.length > 0 ? (
                                         legWarnings.map((w, wIdx) => <p key={wIdx}>• {w}</p>)
                                     ) : (

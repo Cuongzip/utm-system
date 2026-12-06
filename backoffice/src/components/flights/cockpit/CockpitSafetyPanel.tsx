@@ -63,16 +63,16 @@ export function CockpitSafetyPanel({
         <div className="p-3 space-y-3 overflow-y-auto utm-scroll-dark max-h-96 text-xs">
             {safetyCount === 0 ? (
                 <div className="py-6 text-center space-y-1">
-                    <div className="font-mono font-bold text-emerald-400">
+                    <div className="font-sans font-bold text-emerald-400">
                         {t("safetyNominalTitle")}
                     </div>
-                    <p className="text-[11px] text-slate-300">{t("safetyNominalDesc")}</p>
+                    <p className="font-sans text-[11px] text-slate-300">{t("safetyNominalDesc")}</p>
                 </div>
             ) : (
                 <>
                     {flightIncidents.length > 0 && (
                         <div className="space-y-2">
-                            <div className="flex items-center gap-1.5 font-mono text-[11px] font-bold uppercase text-red-300">
+                            <div className="flex items-center gap-1.5 font-sans text-[11px] font-bold uppercase text-red-300">
                                 <Siren className="w-3.5 h-3.5" aria-hidden="true" />
                                 <span>
                                     {t("activeIncidentsHeading", {
@@ -88,8 +88,8 @@ export function CockpitSafetyPanel({
                                         key={inc.id}
                                         className="rounded border border-slate-700/85 bg-slate-800/75 p-2.5 space-y-2"
                                     >
-                                        <div className="flex items-center justify-between gap-2">
-                                            <span className="font-mono text-xs font-bold uppercase text-white">
+                                        <div className="flex items-start justify-between gap-2">
+                                            <span className="font-sans text-xs font-bold uppercase text-white min-w-0">
                                                 {inc.emergencyType &&
                                                 (EMERGENCY_TYPES as readonly string[]).includes(
                                                     inc.emergencyType
@@ -102,10 +102,12 @@ export function CockpitSafetyPanel({
                                                           " "
                                                       )}
                                             </span>
-                                            <StatusBadge status={inc.severity} tone="dark" />
+                                            <span className="shrink-0">
+                                                <StatusBadge status={inc.severity} tone="dark" />
+                                            </span>
                                         </div>
                                         {inc.message && (
-                                            <p className="text-xs text-slate-300">
+                                            <p className="text-xs font-sans text-slate-300 leading-relaxed">
                                                 {localizeServerText(inc.message, locale, {
                                                     entityMap,
                                                     data: inc.detectionData,
@@ -113,10 +115,10 @@ export function CockpitSafetyPanel({
                                             </p>
                                         )}
                                         <div className="flex items-center justify-between gap-2">
-                                            <div className="flex items-center gap-2 font-mono text-[10px] text-slate-300">
+                                            <div className="min-w-0">
                                                 {inc.responseAction &&
                                                     inc.responseAction !== RESPONSE_ACTION.NONE && (
-                                                        <span className="px-1.5 py-0.5 rounded bg-slate-900 text-slate-200 border border-slate-700 font-bold">
+                                                        <span className="inline-block px-1.5 py-0.5 rounded bg-slate-900 text-slate-200 border border-slate-700 font-sans text-[10px] font-semibold whitespace-nowrap">
                                                             {localizeResponseAction(
                                                                 inc.responseAction,
                                                                 locale,
@@ -124,41 +126,43 @@ export function CockpitSafetyPanel({
                                                             )}
                                                         </span>
                                                     )}
-                                                <span>{formatRelativeTime(inc.detectedAt)}</span>
                                             </div>
-                                            {isAwaiting && (
-                                                <div className="flex items-center gap-1.5">
-                                                    <button
-                                                        type="button"
-                                                        disabled={confirmIncidentMutation.isPending}
-                                                        onClick={() =>
-                                                            confirmIncidentMutation.mutate({
-                                                                id: inc.id,
-                                                                approved: true,
-                                                            })
-                                                        }
-                                                        className="chamfer-xs h-6 px-2 bg-white hover:bg-slate-200 text-slate-950 font-mono text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
-                                                    >
-                                                        <Check className="w-3 h-3" />
-                                                        <span>{tc("confirm")}</span>
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        disabled={confirmIncidentMutation.isPending}
-                                                        onClick={() =>
-                                                            confirmIncidentMutation.mutate({
-                                                                id: inc.id,
-                                                                approved: false,
-                                                            })
-                                                        }
-                                                        className="h-6 px-2 rounded border border-slate-600 bg-slate-800 hover:bg-slate-700 text-slate-200 font-mono text-[10px] inline-flex items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
-                                                    >
-                                                        <X className="w-3 h-3" />
-                                                        <span>{t("rejectIncident")}</span>
-                                                    </button>
-                                                </div>
-                                            )}
+                                            <span className="font-mono text-[10px] text-slate-300 tabular-nums whitespace-nowrap shrink-0">
+                                                {formatRelativeTime(inc.detectedAt)}
+                                            </span>
                                         </div>
+                                        {isAwaiting && (
+                                            <div className="pt-2 border-t border-slate-700/70 flex items-center justify-end gap-1.5">
+                                                <button
+                                                    type="button"
+                                                    disabled={confirmIncidentMutation.isPending}
+                                                    onClick={() =>
+                                                        confirmIncidentMutation.mutate({
+                                                            id: inc.id,
+                                                            approved: false,
+                                                        })
+                                                    }
+                                                    className="min-h-11 lg:min-h-0 lg:h-7 px-2.5 rounded border border-slate-600 bg-slate-800 hover:bg-slate-700 text-slate-200 font-sans text-[11px] font-medium inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300"
+                                                >
+                                                    <X className="w-3 h-3 shrink-0" aria-hidden="true" />
+                                                    <span>{t("rejectIncident")}</span>
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    disabled={confirmIncidentMutation.isPending}
+                                                    onClick={() =>
+                                                        confirmIncidentMutation.mutate({
+                                                            id: inc.id,
+                                                            approved: true,
+                                                        })
+                                                    }
+                                                    className="min-h-11 lg:min-h-0 lg:h-7 px-2.5 rounded bg-white hover:bg-slate-200 text-slate-950 font-sans text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300"
+                                                >
+                                                    <Check className="w-3 h-3 shrink-0" aria-hidden="true" />
+                                                    <span>{tc("confirm")}</span>
+                                                </button>
+                                            </div>
+                                        )}
                                     </div>
                                 );
                             })}
@@ -167,7 +171,7 @@ export function CockpitSafetyPanel({
 
                     {flightConflicts.length > 0 && (
                         <div className="space-y-2">
-                            <div className="flex items-center gap-1.5 font-mono text-[11px] font-bold uppercase text-amber-300">
+                            <div className="flex items-center gap-1.5 font-sans text-[11px] font-bold uppercase text-amber-300">
                                 <AlertOctagon className="w-3.5 h-3.5" aria-hidden="true" />
                                 <span>
                                     {t("activeConflictsHeading", {
@@ -188,13 +192,13 @@ export function CockpitSafetyPanel({
 
                     {onboardFlags.length > 0 && (
                         <div className="space-y-1.5">
-                            <span className="block font-mono text-[11px] font-bold uppercase text-slate-300">
+                            <span className="block font-sans text-[11px] font-bold uppercase text-slate-300">
                                 {t("onboardDiagnostics")}
                             </span>
                             {onboardFlags.map((flag, idx) => (
                                 <div
                                     key={`${flag.level}-${idx}`}
-                                    className="rounded border border-slate-700 bg-slate-800/80 px-2.5 py-1.5 flex items-center justify-between gap-2 font-mono text-[11px]"
+                                    className="rounded border border-slate-700 bg-slate-800/80 px-2.5 py-1.5 flex items-center justify-between gap-2 font-sans text-[11px]"
                                 >
                                     <span className="text-slate-200 truncate">
                                         {localizeServerText(flag.msg, locale, {

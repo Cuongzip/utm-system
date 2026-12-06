@@ -211,3 +211,70 @@ export function setViewerCanvasCursor(
     if (!viewer || viewer.isDestroyed()) return;
     viewer.scene.canvas.style.cursor = cursor;
 }
+
+interface HeadingScratchBuffers {
+    up: Cesium.Cartesian3;
+    east: Cesium.Cartesian3;
+    north: Cesium.Cartesian3;
+    offset: Cesium.Cartesian3;
+    ahead: Cesium.Cartesian3;
+    win0: Cesium.Cartesian2;
+    win1: Cesium.Cartesian2;
+}
+
+let headingScratch: HeadingScratchBuffers | null = null;
+
+export function computeScreenHeadingRotation(
+    CesiumMod: typeof Cesium,
+    viewer: Cesium.Viewer | null | undefined,
+    worldPosition: Cesium.Cartesian3,
+    headingDeg: number
+): number {
+    if (!viewer || viewer.isDestroyed() || !Number.isFinite(headingDeg)) return 0;
+    const hdgRad = CesiumMod.Math.toRadians(headingDeg);
+    if (viewer.scene.mode === CesiumMod.SceneMode.SCENE3D) {
+        if (!headingScratch) {
+            headingScratch = {
+                up: new CesiumMod.Cartesian3(),
+                east: new CesiumMod.Cartesian3(),
+                north: new CesiumMod.Cartesian3(),
+                offset: new CesiumMod.Cartesian3(),
+                ahead: new CesiumMod.Cartesian3(),
+                win0: new CesiumMod.Cartesian2(),
+                win1: new CesiumMod.Cartesian2(),
+            };
+        }
+        const s = headingScratch;
+        const up = CesiumMod.Cartesian3.normalize(worldPosition, s.up);
+        const east = CesiumMod.Cartesian3.cross(CesiumMod.Cartesian3.UNIT_Z, up, s.east);
+        if (CesiumMod.Cartesian3.magnitudeSquared(east) > 1e-10) {
+            CesiumMod.Cartesian3.normalize(east, east);
+            const north = CesiumMod.Cartesian3.cross(up, east, s.north);
+            CesiumMod.Cartesian3.normalize(north, north);
+            const sinH = Math.sin(hdgRad);
+            const cosH = Math.cos(hdgRad);
+            s.offset.x = (east.x * sinH + north.x * cosH) * 50.0;
+            s.offset.y = (east.y * sinH + north.y * cosH) * 50.0;
+            s.offset.z = (east.z * sinH + north.z * cosH) * 50.0;
+            const ahead = CesiumMod.Cartesian3.add(worldPosition, s.offset, s.ahead);
+            const p0 = CesiumMod.SceneTransforms.worldToWindowCoordinates(
+                viewer.scene,
+                worldPosition,
+                s.win0
+            );
+            const p1 = CesiumMod.SceneTransforms.worldToWindowCoordinates(
+                viewer.scene,
+                ahead,
+                s.win1
+            );
+            if (p0 && p1) {
+                const dx = p1.x - p0.x;
+                const dy = p1.y - p0.y;
+                if (dx * dx + dy * dy > 1e-6) {
+                    return -Math.atan2(dx, -dy);
+                }
+            }
+        }
+    }
+    return viewer.camera.heading - hdgRad;
+}

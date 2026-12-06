@@ -50,7 +50,7 @@ export function CockpitCommandLogPanel({
     return (
         <div className="overflow-y-auto utm-scroll-dark divide-y divide-slate-800 max-h-80">
             {sortedCommands.length === 0 ? (
-                <div className="px-3 py-8 text-center text-xs font-mono text-slate-300">
+                <div className="px-3 py-8 text-center text-xs font-sans text-slate-300">
                     {tCtrl("noRecentCommands")}
                 </div>
             ) : (
@@ -68,29 +68,33 @@ export function CockpitCommandLogPanel({
                     return (
                         <div
                             key={cmd.id}
-                            className="px-3 py-2 flex items-center justify-between gap-2 font-mono text-[11px]"
+                            className="px-3 py-2 flex items-center justify-between gap-2 text-[11px]"
                         >
                             <div className="min-w-0 flex-1">
                                 <div className="flex items-center gap-1.5 truncate">
-                                    <span className="text-slate-300 tabular-nums shrink-0">
+                                    <span className="font-mono text-slate-300 tabular-nums shrink-0">
                                         {cmd.issuedAt || cmd.createdOn
                                             ? formatTime(cmd.issuedAt || cmd.createdOn)
                                             : "--:--:--"}
                                     </span>
-                                    <span className="font-bold text-white uppercase">
+                                    <span className="font-sans font-bold text-white uppercase">
                                         {localizeResponseAction(cmd.commandType, locale, true)}
                                     </span>
                                     {paramSummary && (
-                                        <span className="text-slate-300 truncate">
+                                        <span className="font-mono text-slate-300 truncate">
                                             {paramSummary}
                                         </span>
                                     )}
                                 </div>
                                 {(ackMs != null || cmd.errorMessage) && (
                                     <div className="text-[10px] text-slate-300 truncate mt-0.5">
-                                        {ackMs != null && <span>ACK {ackMs}ms</span>}
+                                        {ackMs != null && (
+                                            <span className="font-mono tabular-nums">
+                                                ACK {ackMs}ms
+                                            </span>
+                                        )}
                                         {cmd.errorMessage && (
-                                            <span className="text-red-400 ml-1">
+                                            <span className="font-sans text-red-400 ml-1">
                                                 {localizeServerText(cmd.errorMessage, locale, {
                                                     entityMap,
                                                 })}
@@ -105,7 +109,7 @@ export function CockpitCommandLogPanel({
                                         type="button"
                                         onClick={() => cancelCommandMutation.mutate(cmd)}
                                         disabled={cancelCommandMutation.isPending}
-                                        className="px-1.5 py-0.5 rounded border border-slate-600 hover:bg-slate-800 text-[10px] text-slate-300 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+                                        className="px-2 py-0.5 rounded border border-slate-600 hover:bg-slate-800 text-[10px] font-sans font-medium text-slate-300 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300"
                                     >
                                         {tc("cancel")}
                                     </button>

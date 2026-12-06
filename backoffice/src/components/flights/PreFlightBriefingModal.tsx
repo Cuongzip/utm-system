@@ -114,10 +114,14 @@ export function PreFlightBriefingModal({
             title={flightNumber ? t("titleWithNumber", { flight: flightNumber }) : t("title")}
             maxWidth={680}
             footer={
-                <div className="flex items-center justify-between w-full gap-2">
+                <div className="flex items-center justify-end w-full gap-2.5">
+                    <ChamferButton variant="outline" size="sm" clip="xs" onClick={handleClose}>
+                        {tCommon("close")}
+                    </ChamferButton>
                     <ChamferButton
                         variant="dark"
                         size="sm"
+                        clip="sm"
                         disabled={!flightId || assessMutation.isPending}
                         onClick={() => flightId && assessMutation.mutate()}
                     >
@@ -129,9 +133,6 @@ export function PreFlightBriefingModal({
                         <span>
                             {assessMutation.isPending ? t("assessing") : t("runAssessment")}
                         </span>
-                    </ChamferButton>
-                    <ChamferButton variant="outline" size="sm" onClick={handleClose}>
-                        {tCommon("close")}
                     </ChamferButton>
                 </div>
             }
@@ -175,7 +176,7 @@ export function PreFlightBriefingModal({
                                 {briefing.route?.departureHub || t("origin")} →{" "}
                                 {briefing.route?.arrivalHub || t("destination")}
                             </span>
-                            <span className="text-[11px] font-mono text-slate-500 tabular-nums">
+                            <span className="text-[11px] font-sans text-slate-600 tabular-nums">
                                 {t("cruiseSummary", {
                                     alt: briefing.route?.altitudeM ?? "--",
                                     count: briefing.route?.points?.length ?? 0,
@@ -198,19 +199,21 @@ export function PreFlightBriefingModal({
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-px bg-[var(--color-border-default)] border border-[var(--color-border-default)] rounded-md overflow-hidden">
                         <div className="bg-white p-3.5 flex flex-col gap-2">
                             <div className="flex items-center justify-between gap-2">
-                                <span className="inline-flex items-center gap-1.5 text-xs font-mono font-bold text-slate-800 uppercase">
+                                <span className="inline-flex items-center gap-1.5 text-xs font-sans font-bold text-slate-800 uppercase">
                                     <CloudSun className="w-3.5 h-3.5 text-slate-600" />
                                     {t("weather")}
                                 </span>
                                 {wxVerdict && <StatusBadge status={wxVerdict} />}
                             </div>
-                            <div className="text-xs font-mono text-slate-700 space-y-0.5">
+                            <div className="text-xs font-sans text-slate-700 space-y-0.5">
                                 <div>
                                     {t("category")}{" "}
-                                    <strong className="text-slate-900">{wxCat || "VFR"}</strong>
+                                    <strong className="font-mono text-slate-900">
+                                        {wxCat || "VFR"}
+                                    </strong>
                                     {wxIcao ? ` · ${t("station", { icao: wxIcao })}` : ""}
                                 </div>
-                                <div className="text-[11px] text-slate-500 tabular-nums">
+                                <div className="text-[11px] text-slate-600 tabular-nums">
                                     {wxWind != null
                                         ? t("sustainedWind", { speed: wxWind.toFixed(1) })
                                         : t("weatherNominal")}
@@ -220,7 +223,7 @@ export function PreFlightBriefingModal({
 
                         <div className="bg-white p-3.5 flex flex-col gap-2">
                             <div className="flex items-center justify-between gap-2">
-                                <span className="inline-flex items-center gap-1.5 text-xs font-mono font-bold text-slate-800 uppercase">
+                                <span className="inline-flex items-center gap-1.5 text-xs font-sans font-bold text-slate-800 uppercase">
                                     <Shield className="w-3.5 h-3.5 text-slate-600" />
                                     {t("airspaceSectors")}
                                 </span>
@@ -231,14 +234,14 @@ export function PreFlightBriefingModal({
                                     />
                                 )}
                             </div>
-                            <div className="text-xs font-mono text-slate-700 space-y-0.5">
+                            <div className="text-xs font-sans text-slate-700 space-y-0.5">
                                 <div>
                                     {t("zoneIntersections")}{" "}
-                                    <strong className="text-slate-900 tabular-nums">
+                                    <strong className="font-mono text-slate-900 tabular-nums">
                                         {breachCount}
                                     </strong>
                                 </div>
-                                <div className="text-[11px] text-slate-500">
+                                <div className="text-[11px] text-slate-600">
                                     {breachCount === 0
                                         ? t("trajectoryClear")
                                         : t("sectorConflicts", { count: breachCount })}
@@ -248,7 +251,7 @@ export function PreFlightBriefingModal({
 
                         <div className="bg-white p-3.5 flex flex-col gap-2">
                             <div className="flex items-center justify-between gap-2">
-                                <span className="inline-flex items-center gap-1.5 text-xs font-mono font-bold text-slate-800 uppercase">
+                                <span className="inline-flex items-center gap-1.5 text-xs font-sans font-bold text-slate-800 uppercase">
                                     <Plane className="w-3.5 h-3.5 text-slate-600" />
                                     {t("adsbTraffic")}
                                 </span>
@@ -263,14 +266,18 @@ export function PreFlightBriefingModal({
                                     label={t("nearbyBadge", { count: nearbyAircraft })}
                                 />
                             </div>
-                            <div className="text-xs font-mono text-slate-700 space-y-0.5 tabular-nums">
+                            <div className="text-xs font-sans text-slate-700 space-y-0.5 tabular-nums">
                                 <div>
                                     {t("warningContacts")}{" "}
-                                    <strong className="text-slate-900">{warningContacts}</strong> ·{" "}
-                                    {t("cautionContacts")}{" "}
-                                    <strong className="text-slate-900">{cautionContacts}</strong>
+                                    <strong className="font-mono text-slate-900">
+                                        {warningContacts}
+                                    </strong>{" "}
+                                    · {t("cautionContacts")}{" "}
+                                    <strong className="font-mono text-slate-900">
+                                        {cautionContacts}
+                                    </strong>
                                 </div>
-                                <div className="text-[11px] text-slate-500">
+                                <div className="text-[11px] text-slate-600">
                                     {t("adsbSubtitle")}
                                 </div>
                             </div>
@@ -278,7 +285,7 @@ export function PreFlightBriefingModal({
 
                         <div className="bg-white p-3.5 flex flex-col gap-2">
                             <div className="flex items-center justify-between gap-2">
-                                <span className="inline-flex items-center gap-1.5 text-xs font-mono font-bold text-slate-800 uppercase">
+                                <span className="inline-flex items-center gap-1.5 text-xs font-sans font-bold text-slate-800 uppercase">
                                     <FileWarning className="w-3.5 h-3.5 text-slate-600" />
                                     {t("notamAdvisories")}
                                 </span>
@@ -287,12 +294,14 @@ export function PreFlightBriefingModal({
                                     label={t("activeBadge", { count: notamRelevant })}
                                 />
                             </div>
-                            <div className="text-xs font-mono text-slate-700 space-y-0.5 tabular-nums">
+                            <div className="text-xs font-sans text-slate-700 space-y-0.5 tabular-nums">
                                 <div>
                                     {t("criticalNotices")}{" "}
-                                    <strong className="text-slate-900">{notamCritical}</strong>
+                                    <strong className="font-mono text-slate-900">
+                                        {notamCritical}
+                                    </strong>
                                 </div>
-                                <div className="text-[11px] text-slate-500">
+                                <div className="text-[11px] text-slate-600">
                                     {notamRelevant === 0
                                         ? t("noNotams")
                                         : t("activeNotams", { count: notamRelevant })}
@@ -327,7 +336,7 @@ export function PreFlightBriefingModal({
                             {assessment.ai?.blockingReasons &&
                                 assessment.ai.blockingReasons.length > 0 && (
                                     <div className="flex flex-col gap-1 pt-1">
-                                        <span className="text-[10px] font-mono font-bold uppercase text-red-700 flex items-center gap-1">
+                                        <span className="text-[10px] font-sans font-bold uppercase text-red-700 flex items-center gap-1">
                                             <AlertTriangle className="w-3 h-3" />
                                             {t("blockingReasons")}
                                         </span>
@@ -341,7 +350,7 @@ export function PreFlightBriefingModal({
 
                             {assessment.ai?.conditions && assessment.ai.conditions.length > 0 && (
                                 <div className="flex flex-col gap-1 pt-1">
-                                    <span className="text-[10px] font-mono font-bold uppercase text-amber-700 flex items-center gap-1">
+                                    <span className="text-[10px] font-sans font-bold uppercase text-amber-700 flex items-center gap-1">
                                         <CheckCircle2 className="w-3 h-3" />
                                         {t("operatingConditions")}
                                     </span>

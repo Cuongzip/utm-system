@@ -121,12 +121,17 @@ export default function DashboardPage() {
             <div
                 className={
                     showAlertColumn
-                        ? "grid grid-cols-1 lg:grid-cols-2 gap-5 w-full items-start"
+                        ? "grid grid-cols-1 lg:grid-cols-2 gap-5 w-full items-stretch"
                         : "w-full"
                 }
             >
-                <DashboardFlightLog flights={allFlights} hubs={hubs} isLoading={isLoadingFlights} />
-                {showAlertColumn && <ActiveAlerts fixedHeight={false} />}
+                <DashboardFlightLog
+                    flights={allFlights}
+                    hubs={hubs}
+                    isLoading={isLoadingFlights}
+                    className="h-full"
+                />
+                {showAlertColumn && <ActiveAlerts fixedHeight={false} className="h-full" />}
             </div>
         </div>
     );

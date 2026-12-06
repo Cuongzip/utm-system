@@ -10,10 +10,15 @@ import type { TelemetryRecord } from "@/types";
 
 const MIN_TRAIL_STEP_M = 1.5;
 
+function resolveTelemetryAlt(rec: TelemetryRecord, fallback = 50): number {
+    const alt = rec.altitudeAgl ?? rec.altitude;
+    return typeof alt === "number" && Number.isFinite(alt) ? alt : fallback;
+}
+
 function sampleKey(rec: TelemetryRecord | undefined): string {
     if (!rec) return "";
     if (rec.id) return rec.id;
-    return `${rec.timestamp ?? ""}_${rec.latitude ?? ""}_${rec.longitude ?? ""}_${rec.altitude ?? ""}`;
+    return `${rec.timestamp ?? ""}_${rec.latitude ?? ""}_${rec.longitude ?? ""}_${rec.altitudeAgl ?? rec.altitude ?? ""}`;
 }
 
 interface UseDeckTelemetryTrailsParams {
@@ -215,7 +220,7 @@ export function useDeckTelemetryTrails({
                     isValidGeoPoint(latest.latitude, latest.longitude)
                 ) {
                     const latestAlt = is3D
-                        ? Math.max(2, latest.altitude ?? 50) +
+                        ? Math.max(2, resolveTelemetryAlt(latest, 50)) +
                           ROUTE_STYLE_TOKENS.actual.elevationOffsetM
                         : ROUTE_STYLE_TOKENS.actual.flatHeightM;
                     latestSampleCartesianRef.current = Cesium.Cartesian3.fromDegrees(
@@ -254,7 +259,8 @@ export function useDeckTelemetryTrails({
                         continue;
                     }
                     const alt = is3D
-                        ? Math.max(2, s.altitude ?? 50) + ROUTE_STYLE_TOKENS.actual.elevationOffsetM
+                        ? Math.max(2, resolveTelemetryAlt(s, 50)) +
+                          ROUTE_STYLE_TOKENS.actual.elevationOffsetM
                         : ROUTE_STYLE_TOKENS.actual.flatHeightM;
                     if (Number.isFinite(cur.lastKeptLat)) {
                         const distM =
@@ -287,7 +293,8 @@ export function useDeckTelemetryTrails({
                         continue;
                     }
                     const alt = is3D
-                        ? Math.max(2, s.altitude ?? 50) + ROUTE_STYLE_TOKENS.actual.elevationOffsetM
+                        ? Math.max(2, resolveTelemetryAlt(s, 50)) +
+                          ROUTE_STYLE_TOKENS.actual.elevationOffsetM
                         : ROUTE_STYLE_TOKENS.actual.flatHeightM;
                     const isReplayEnd = isReplay && i === commitEnd - 1;
                     if (!isReplayEnd && Number.isFinite(lastLat)) {
@@ -336,7 +343,7 @@ export function useDeckTelemetryTrails({
                         Cesium.Cartesian3.fromDegrees(
                             s.longitude,
                             s.latitude,
-                            is3D ? Math.max(2, s.altitude ?? 50) : 5.5
+                            is3D ? Math.max(2, resolveTelemetryAlt(s, 50)) : 5.5
                         )
                     );
                 }

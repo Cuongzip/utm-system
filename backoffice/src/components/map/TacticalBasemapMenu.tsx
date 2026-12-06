@@ -58,7 +58,7 @@ export function TacticalBasemapMenu({
                 <div
                     role="menu"
                     aria-label={t("basemapOptionsAria")}
-                    className="absolute right-0 top-full mt-1.5 w-52 rounded-md border border-slate-500/80 bg-[#1E293B]/96 p-1 text-slate-200 shadow-xl z-50 text-xs font-mono"
+                    className="absolute right-0 top-full mt-1.5 w-52 rounded-md border border-slate-500/80 bg-[#1E293B]/96 p-1 text-slate-200 shadow-xl z-50 text-xs font-sans"
                 >
                     <div className="px-2.5 py-1 text-[10px] font-sans font-bold uppercase tracking-wider text-slate-300 border-b border-slate-700 mb-0.5">
                         {t("basemap")}

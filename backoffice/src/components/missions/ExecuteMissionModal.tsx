@@ -106,12 +106,31 @@ function ExecuteMissionModalBody({
         [autoSplitByRange, basePlan, plan]
     );
 
+    const airspaceAlertLegCount = useMemo(
+        () => (plan?.legs ?? []).filter((leg) => !leg.airspaceSafe).length,
+        [plan?.legs]
+    );
+
     const globalSummaryWarnings = useMemo(() => {
         const list = plan?.warnings ?? [];
         const filtered = isMultiLeg
             ? list.filter((w) => !/^Leg \d+ has restricted airspace violations$/i.test(w.trim()))
             : list;
-        return filtered.map((w) => localizeServerText(w, locale));
+        return Array.from(
+            new Set(
+                filtered
+                    .map((w) => localizeServerText(w, locale))
+                    .filter(
+                        (w) =>
+                            !(
+                                isMultiLeg &&
+                                /^(Leg|Chặng) \d+.*(restricted airspace|không phận hạn chế)/i.test(
+                                    w.trim()
+                                )
+                            )
+                    )
+            )
+        );
     }, [plan?.warnings, isMultiLeg, locale]);
 
     const primaryCandidates = useMemo(() => plan?.legs?.[0]?.candidateDrones ?? [], [plan]);
@@ -186,7 +205,7 @@ function ExecuteMissionModalBody({
                     ? t("executeModal.titleWithCode", { code: mission.code })
                     : t("executeModal.title")
             }
-            maxWidth="540px"
+            maxWidth="580px"
             onSubmit={handleLaunch}
             loading={executeMutation.isPending}
             submitText={t("executeModal.submit")}
@@ -197,6 +216,7 @@ function ExecuteMissionModalBody({
                 planLoading={planLoading}
                 planError={planError}
                 globalSummaryWarnings={globalSummaryWarnings}
+                airspaceAlertLegCount={isMultiLeg ? airspaceAlertLegCount : 0}
             />
 
             <div className={isMultiLeg ? "form-row-2" : "space-y-3"}>
@@ -210,17 +230,6 @@ function ExecuteMissionModalBody({
                         onValueChange={(val) => setAutoAssign(val === "auto")}
                         options={dispatchOptions}
                     />
-                    {autoAssign && topCandidate && !isRelayMode && (
-                        <span className="text-[11px] font-mono text-slate-500 truncate">
-                            {t("executeModal.bestCandidate", {
-                                name: `${topCandidate.registrationNumber || topCandidate.model || ""}${
-                                    topCandidate.finalScore != null
-                                        ? ` (${t("executeModal.pts", { score: Math.round(topCandidate.finalScore) })})`
-                                        : ""
-                                }`,
-                            })}
-                        </span>
-                    )}
                 </div>
 
                 {isMultiLeg && (
@@ -237,6 +246,23 @@ function ExecuteMissionModalBody({
                     </div>
                 )}
             </div>
+
+            {autoAssign && topCandidate && !isRelayMode && (
+                <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-md border border-[var(--color-border-subtle)] bg-[var(--color-surface-subtle)] text-[11px]">
+                    <span className="font-sans text-[var(--color-text-muted)]">
+                        {t("executeModal.dispatchAuto")}
+                    </span>
+                    <span className="font-mono font-semibold text-[var(--color-text-secondary)] tabular-nums truncate">
+                        {t("executeModal.bestCandidate", {
+                            name: `${topCandidate.registrationNumber || topCandidate.model || ""}${
+                                topCandidate.finalScore != null
+                                    ? ` (${t("executeModal.pts", { score: Math.round(topCandidate.finalScore) })})`
+                                    : ""
+                            }`,
+                        })}
+                    </span>
+                </div>
+            )}
 
             {!autoAssign && !isRelayMode && (
                 <div className="form-group">

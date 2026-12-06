@@ -200,16 +200,14 @@ export function Sidebar() {
                         href="/dashboard"
                         className="min-h-11 px-1.5 inline-flex items-center gap-2 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]"
                     >
-                        <div className="w-7 h-7 chamfer-border-xs [--chamfer-border:var(--color-border-strong)] [--chamfer-bg:var(--color-surface-card)] flex items-center justify-center p-1 shrink-0">
-                            <Image
-                                src="/svg/utm-logo.svg"
-                                alt="UTM Logo"
-                                width={20}
-                                height={20}
-                                className="h-5 w-5 object-contain"
-                                priority
-                            />
-                        </div>
+                        <Image
+                            src="/images/utm-logo.webp"
+                            alt="UTM Logo"
+                            width={28}
+                            height={28}
+                            className="h-7 w-7 object-contain shrink-0"
+                            priority
+                        />
                         <span className="text-sm font-bold tracking-widest text-[var(--color-text-primary)] leading-none">
                             UTM
                         </span>
@@ -256,16 +254,14 @@ export function Sidebar() {
                         onClick={() => closeMobileMenu(false)}
                         className="flex items-center gap-3 min-h-11 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]"
                     >
-                        <div className="w-8 h-8 chamfer-border-xs [--chamfer-border:var(--color-border-strong)] [--chamfer-bg:var(--color-surface-card)] flex items-center justify-center p-1">
-                            <Image
-                                src="/svg/utm-logo.svg"
-                                alt="UTM Logo"
-                                width={24}
-                                height={24}
-                                className="h-6 w-6 object-contain"
-                                priority
-                            />
-                        </div>
+                        <Image
+                            src="/images/utm-logo.webp"
+                            alt="UTM Logo"
+                            width={32}
+                            height={32}
+                            className="h-8 w-8 object-contain shrink-0"
+                            priority
+                        />
                         <span className="block text-sm font-bold tracking-widest text-[var(--color-text-primary)] leading-none">
                             UTM
                         </span>

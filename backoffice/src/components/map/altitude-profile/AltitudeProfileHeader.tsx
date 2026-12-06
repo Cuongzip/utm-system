@@ -29,7 +29,7 @@ export function AltitudeProfileHeader({
     const t = useTranslations("map");
 
     return (
-        <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono mb-1">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-sans mb-1">
             <div className="flex items-center gap-2">
                 {!hideHeader && (
                     <span
@@ -69,7 +69,7 @@ export function AltitudeProfileHeader({
                 {liveProgress && (
                     <span
                         className={cn(
-                            "inline-flex items-center gap-1.5 font-semibold tabular-nums",
+                            "inline-flex items-center gap-1.5 font-mono font-semibold tabular-nums",
                             liveProgress.isReplay
                                 ? isDark
                                     ? "text-amber-300"
@@ -89,7 +89,10 @@ export function AltitudeProfileHeader({
                 <span className={isDark ? "text-slate-300" : undefined}>
                     {t("distance")}{" "}
                     <strong
-                        className={isDark ? "text-slate-100" : "text-[var(--color-text-primary)]"}
+                        className={cn(
+                            "font-mono tabular-nums",
+                            isDark ? "text-slate-100" : "text-[var(--color-text-primary)]"
+                        )}
                     >
                         {formatDistance(totalDistance)}
                     </strong>
@@ -97,7 +100,10 @@ export function AltitudeProfileHeader({
                 <span className={isDark ? "text-slate-300" : undefined}>
                     {t("ceiling")}{" "}
                     <strong
-                        className={isDark ? "text-slate-100" : "text-[var(--color-text-primary)]"}
+                        className={cn(
+                            "font-mono tabular-nums",
+                            isDark ? "text-slate-100" : "text-[var(--color-text-primary)]"
+                        )}
                     >
                         {formatAltitude(maxAlt)}
                     </strong>

@@ -61,16 +61,18 @@ export function CockpitConflictItem({ conflict, flight, entityMap }: CockpitConf
     return (
         <div className="rounded border border-slate-700/85 bg-slate-800/75 p-2.5 space-y-2">
             <div className="flex items-center justify-between gap-2">
-                <span className="font-mono text-xs font-bold uppercase text-white truncate">
+                <span className="font-sans text-xs font-bold uppercase text-white truncate min-w-0">
                     {conflict.conflictType && tConflicts.has(`types.${conflict.conflictType}`)
                         ? tConflicts(`types.${conflict.conflictType}`)
                         : (conflict.conflictType ?? "SEPARATION").replace(/_/g, " ")}
                 </span>
-                <StatusBadge status={conflict.severity ?? "warning"} tone="dark" />
+                <span className="shrink-0">
+                    <StatusBadge status={conflict.severity ?? "warning"} tone="dark" />
+                </span>
             </div>
 
             {conflict.description && (
-                <p className="text-xs text-slate-300 leading-relaxed">
+                <p className="text-xs font-sans text-slate-300 leading-relaxed">
                     {localizeServerText(
                         flight.flightNumber
                             ? conflict.description.replaceAll(flight.id, flight.flightNumber)
@@ -81,7 +83,7 @@ export function CockpitConflictItem({ conflict, flight, entityMap }: CockpitConf
                 </p>
             )}
 
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono text-slate-300">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono tabular-nums text-slate-300">
                 {conflict.separationDistance != null && (
                     <span>H-Sep: {Math.round(conflict.separationDistance)}m</span>
                 )}
@@ -95,26 +97,26 @@ export function CockpitConflictItem({ conflict, flight, entityMap }: CockpitConf
 
             {topOption && (
                 <div className="rounded bg-slate-900/90 border border-slate-700 p-2 space-y-1.5">
-                    <div className="flex items-center justify-between text-[10px] font-mono font-bold uppercase text-amber-300">
-                        <span className="inline-flex items-center gap-1">
-                            <ShieldAlert className="w-3 h-3" aria-hidden="true" />
+                    <div className="flex items-center justify-between gap-2 text-[10px] font-sans font-bold uppercase text-amber-300">
+                        <span className="inline-flex items-center gap-1 min-w-0 truncate">
+                            <ShieldAlert className="w-3 h-3 shrink-0" aria-hidden="true" />
                             <span>{t("recommendedAction")}</span>
                         </span>
-                        <span>
+                        <span className="whitespace-nowrap shrink-0">
                             {topOption.commandType
                                 ? localizeResponseAction(topOption.commandType, locale, true)
                                 : topOption.strategy.toUpperCase()}
                         </span>
                     </div>
-                    <p className="text-[11px] text-slate-300">
+                    <p className="text-[11px] font-sans text-slate-300">
                         {localizeServerText(topOption.rationale, locale, { entityMap })}
                     </p>
-                    <div className="flex items-center justify-end gap-1.5 pt-0.5">
+                    <div className="flex items-center justify-end gap-1.5 pt-1">
                         <button
                             type="button"
                             disabled={ackConflictMutation.isPending}
                             onClick={() => ackConflictMutation.mutate()}
-                            className="h-6 px-2 rounded border border-slate-600 bg-slate-800 hover:bg-slate-700 text-[10px] font-mono font-semibold text-slate-200 cursor-pointer disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+                            className="min-h-11 lg:min-h-0 lg:h-7 px-2.5 rounded border border-slate-600 bg-slate-800 hover:bg-slate-700 text-[11px] font-sans font-medium text-slate-200 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300"
                         >
                             {t("ackConflict")}
                         </button>
@@ -122,7 +124,7 @@ export function CockpitConflictItem({ conflict, flight, entityMap }: CockpitConf
                             type="button"
                             disabled={applyAdviceMutation.isPending}
                             onClick={() => applyAdviceMutation.mutate(topOption)}
-                            className="chamfer-xs h-6 px-2.5 bg-white hover:bg-slate-200 text-[10px] font-mono font-bold uppercase text-slate-950 cursor-pointer disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+                            className="min-h-11 lg:min-h-0 lg:h-7 px-2.5 rounded bg-white hover:bg-slate-200 text-[11px] font-sans font-semibold text-slate-950 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300"
                         >
                             {t("applyResolution")}
                         </button>

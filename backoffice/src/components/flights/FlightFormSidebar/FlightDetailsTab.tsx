@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { useTranslations } from "next-intl";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { Check } from "lucide-react";
 import {
     ChamferButton,
     CustomSelect,
@@ -29,6 +30,7 @@ import {
     type Drone,
     type FeasibilityVerdict,
     type FlightFormPayload,
+    type Hub,
 } from "@/types";
 
 interface FlightDetailsTabProps {
@@ -40,6 +42,7 @@ interface FlightDetailsTabProps {
     ) => void;
     mode: "create" | "edit";
     drones: Drone[];
+    hubs: Hub[];
     droneOptions: SelectOption[];
     hubOptions: SelectOption[];
     totalDistanceM: number;
@@ -56,6 +59,7 @@ export function FlightDetailsTab({
     onFormChange,
     mode,
     drones = [],
+    hubs = [],
     droneOptions,
     hubOptions,
     totalDistanceM,
@@ -71,6 +75,25 @@ export function FlightDetailsTab({
     const { isPilot } = usePermissions();
     const { data: allFlights = [] } = useFlightsAll();
     const selectedDrone = drones.find((d) => d.id === formData.droneId) || null;
+    const droneCurrentHub = selectedDrone?.currentHubId
+        ? hubs.find((h) => h.id === selectedDrone.currentHubId) || null
+        : null;
+    const selectedDepartureHub = formData.departureHubId
+        ? hubs.find((h) => h.id === formData.departureHubId) || null
+        : null;
+    const droneHubCode =
+        droneCurrentHub?.code || droneCurrentHub?.name || selectedDrone?.currentHubId || "";
+    const departureHubCode =
+        selectedDepartureHub?.code || selectedDepartureHub?.name || formData.departureHubId || "";
+    const showDroneHubQuickFill = Boolean(
+        !isReadOnly && selectedDrone?.currentHubId && droneCurrentHub
+    );
+    const isAtDroneHub = Boolean(
+        selectedDrone?.currentHubId && formData.departureHubId === selectedDrone.currentHubId
+    );
+    const showHubMismatchWarning = Boolean(
+        showDroneHubQuickFill && formData.departureHubId && !isAtDroneHub
+    );
     const hasAutoFilledPilotRef = useRef(false);
 
     const myPilotId = currentUser?.username || "";
@@ -184,9 +207,43 @@ export function FlightDetailsTab({
             </div>
 
             <div className="form-group">
-                <label className="form-label" htmlFor="departureHubId">
-                    {t("details.departureHub")} <span className="text-red-500">*</span>
-                </label>
+                <div className="flex items-center justify-between gap-2">
+                    <label className="form-label" htmlFor="departureHubId">
+                        {t("details.departureHub")} <span className="text-red-500">*</span>
+                    </label>
+                    {showDroneHubQuickFill &&
+                        selectedDrone?.currentHubId &&
+                        (isAtDroneHub ? (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-sans font-medium text-[var(--color-text-muted)] whitespace-nowrap shrink-0 cursor-default">
+                                <Check
+                                    className="w-3 h-3 text-emerald-600 shrink-0"
+                                    aria-hidden="true"
+                                />
+                                <span className="font-mono">{droneHubCode}</span>
+                            </span>
+                        ) : (
+                            <button
+                                type="button"
+                                title={
+                                    showHubMismatchWarning
+                                        ? t("details.hubMismatchWarning", {
+                                              droneHub: droneHubCode,
+                                              departureHub: departureHubCode,
+                                          })
+                                        : undefined
+                                }
+                                onClick={() => {
+                                    onFormChange("departureHubId", selectedDrone.currentHubId!);
+                                    onClearFieldError("departureHubId");
+                                }}
+                                className="text-[11px] font-sans font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:underline underline-offset-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]"
+                            >
+                                {t("details.useDroneHub", {
+                                    hub: droneHubCode,
+                                })}
+                            </button>
+                        ))}
+                </div>
                 <CustomSelect
                     value={formData.departureHubId}
                     disabled={isReadOnly}

@@ -180,12 +180,11 @@ export function EmergencyIncidentDetailView({ id }: EmergencyIncidentDetailViewP
                         <StatusBadge status={incident.status} />
                     </div>
                 }
+                backAction={{
+                    href: "/dashboard/emergency/incidents",
+                    label: t("nav.incidents"),
+                }}
             >
-                <ChamferButton href="/dashboard/emergency/incidents" variant="outline" size="sm">
-                    <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>{t("nav.incidents")}</span>
-                </ChamferButton>
-
                 {isAwaiting && (
                     <>
                         <ChamferButton

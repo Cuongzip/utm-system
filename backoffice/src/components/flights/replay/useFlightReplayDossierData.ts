@@ -177,14 +177,19 @@ export function useFlightReplayDossierData({
     const fullAltitudeTrace = useMemo<LiveAltitudeTracePoint[]>(() => {
         if (timeline.length < 2 || routeDistanceNodes.length === 0) return [];
         return timeline
-            .filter((s) => s.latitude != null && s.longitude != null && s.altitude != null)
+            .filter(
+                (s) =>
+                    s.latitude != null &&
+                    s.longitude != null &&
+                    (s.altitudeAgl ?? s.altitude) != null
+            )
             .map((s) => ({
                 distanceM: projectAlongRouteDistanceM(
                     s.latitude!,
                     s.longitude!,
                     routeDistanceNodes
                 ),
-                altitudeM: s.altitude!,
+                altitudeM: (s.altitudeAgl ?? s.altitude)!,
             }));
     }, [timeline, routeDistanceNodes]);
 
@@ -249,8 +254,9 @@ export function useFlightReplayDossierData({
                     );
                 }
             }
-            if (r.altitude != null) {
-                peakAltM = peakAltM == null ? r.altitude : Math.max(peakAltM, r.altitude);
+            const altVal = r.altitudeAgl ?? r.altitude;
+            if (altVal != null) {
+                peakAltM = peakAltM == null ? altVal : Math.max(peakAltM, altVal);
             }
             if (r.speed != null) {
                 maxSpeedMs = maxSpeedMs == null ? r.speed : Math.max(maxSpeedMs, r.speed);

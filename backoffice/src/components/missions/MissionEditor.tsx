@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ArrowLeft, Save, Loader2, Play } from "lucide-react";
+import { Save, Loader2, Play } from "lucide-react";
 import { SplitMapLayout, ChamferButton, StatusBadge } from "@/components/ui";
 import {
     MissionMapEditor,
@@ -414,21 +414,13 @@ export function MissionEditor({
                         />
                     ) : null
                 }
+                backAction={{
+                    label: tCommon("back"),
+                    onClick: () => (onCancel ? onCancel() : router.push("/dashboard/missions")),
+                    disabled: submitting,
+                }}
                 headerActions={
                     <div className="flex items-center gap-3">
-                        <ChamferButton
-                            variant="outline"
-                            size="sm"
-                            clip="xs"
-                            onClick={() =>
-                                onCancel ? onCancel() : router.push("/dashboard/missions")
-                            }
-                            disabled={submitting}
-                        >
-                            <ArrowLeft className="w-3.5 h-3.5 text-slate-500" />
-                            <span>{isReadOnly ? tCommon("back") : tCommon("cancel")}</span>
-                        </ChamferButton>
-
                         {canExecute && (
                             <ChamferButton
                                 variant="outline"

@@ -1,11 +1,12 @@
 "use client";
 
 import React from "react";
-import { PageHeader } from "./PageHeader";
+import { PageHeader, type PageHeaderBackAction } from "./PageHeader";
 
 interface SplitMapLayoutProps {
     title: string | React.ReactNode;
     badges: React.ReactNode;
+    backAction?: PageHeaderBackAction;
     headerActions: React.ReactNode;
     mapContent: React.ReactNode;
     sidebarContent: React.ReactNode;
@@ -14,13 +15,14 @@ interface SplitMapLayoutProps {
 export function SplitMapLayout({
     title,
     badges,
+    backAction,
     headerActions,
     mapContent,
     sidebarContent,
 }: SplitMapLayoutProps) {
     return (
         <div className="p-4 sm:p-6 flex flex-col gap-4 sm:gap-5 w-full flex-1 xl:h-full xl:min-h-[620px] xl:overflow-hidden">
-            <PageHeader title={title} badges={badges}>
+            <PageHeader title={title} badges={badges} backAction={backAction}>
                 {headerActions}
             </PageHeader>
 

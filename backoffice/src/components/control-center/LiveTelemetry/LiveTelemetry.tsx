@@ -66,7 +66,8 @@ export function LiveTelemetry({
         : flight?.status === FLIGHT_STATUS.AUTHORIZED
           ? "standby"
           : "offline";
-    const altitudeMeters = telemetry?.altitude != null ? Math.round(telemetry.altitude) : null;
+    const effectiveAlt = telemetry?.altitudeAgl ?? telemetry?.altitude;
+    const altitudeMeters = effectiveAlt != null ? Math.round(effectiveAlt) : null;
     const speedKmh = telemetry?.speed != null ? Math.round(telemetry.speed * 3.6) : null;
     const batteryPercent =
         telemetry?.batteryPercentage != null ? Math.round(telemetry.batteryPercentage) : null;

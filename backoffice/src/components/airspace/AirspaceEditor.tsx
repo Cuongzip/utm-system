@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { ArrowLeft, Save, Trash2, Loader2 } from "lucide-react";
+import { Save, Trash2, Loader2 } from "lucide-react";
 import { SplitMapLayout, ChamferButton, StatusBadge, ConfirmDialog } from "@/components/ui";
 import { validateSchema, clearFieldError as clearFields, parseApiError } from "@/utils";
 import { createZoneBody, updateZoneBody } from "@/generated/airspace";
@@ -169,21 +169,13 @@ export function AirspaceEditor({
                         <StatusBadge status={formData.status ?? DEFAULT_AIRSPACE_ZONE_STATUS} />
                     ) : null
                 }
+                backAction={{
+                    label: tCommon("back"),
+                    onClick: () => (onCancel ? onCancel() : router.push("/dashboard/airspace")),
+                    disabled: submitting || isDeleting,
+                }}
                 headerActions={
                     <div className="flex items-center gap-3">
-                        <ChamferButton
-                            variant="outline"
-                            size="sm"
-                            clip="xs"
-                            onClick={() =>
-                                onCancel ? onCancel() : router.push("/dashboard/airspace")
-                            }
-                            disabled={submitting || isDeleting}
-                        >
-                            <ArrowLeft className="w-3.5 h-3.5 text-[var(--color-text-secondary)]" />
-                            <span>{tCommon("cancel")}</span>
-                        </ChamferButton>
-
                         {mode === "edit" && onDelete && (
                             <ChamferButton
                                 variant="outline"

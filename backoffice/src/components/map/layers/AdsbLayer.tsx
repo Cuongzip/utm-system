@@ -6,6 +6,7 @@ import { getCesium } from "../cesiumLoader";
 import { useSceneMorphRevision } from "../useSceneMorphRevision";
 import { getAircraftIconUri } from "../mapIcons";
 import { createTacticalLabel } from "../mapLabels";
+import { computeScreenHeadingRotation } from "../cesiumUtils";
 import { addAltitudeDropLine } from "../cesiumOutlineUtils";
 import type { AdsbAircraft } from "@/types";
 
@@ -62,19 +63,20 @@ export const AdsbLayer = memo(function AdsbLayer({ aircraft = EMPTY_AIRCRAFT }: 
                         ? `${Math.round(target.altitudeFt).toLocaleString()}ft`
                         : `${Math.round(altM)}m`;
 
+                const pos = Cesium.Cartesian3.fromDegrees(target.longitude, target.latitude, altM);
+
                 viewer.entities.add({
                     id,
                     name: `${callsign} (${target.aircraftType || "ADS-B"})`,
-                    position: Cesium.Cartesian3.fromDegrees(
-                        target.longitude,
-                        target.latitude,
-                        altM
-                    ),
+                    position: pos,
                     billboard: {
                         image: target.onGround ? iconGround : iconAirborne,
                         width: 30,
                         height: 30,
-                        rotation: -Cesium.Math.toRadians(heading),
+                        rotation: new Cesium.CallbackProperty(
+                            () => computeScreenHeadingRotation(Cesium, viewer, pos, heading),
+                            false
+                        ),
                         eyeOffset: new Cesium.Cartesian3(0, 0, -25),
                         disableDepthTestDistance: Number.POSITIVE_INFINITY,
                     },

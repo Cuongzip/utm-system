@@ -76,7 +76,7 @@ export const CockpitTelemetryHud = memo(function CockpitTelemetryHud({
         >
             <div className="px-3 py-2 flex items-center justify-between gap-2 border-b border-slate-700/80 shrink-0">
                 <div className="min-w-0 flex items-center gap-2">
-                    <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-slate-200 whitespace-nowrap">
+                    <span className="font-sans text-[11px] font-bold uppercase tracking-wider text-slate-200 whitespace-nowrap">
                         {t("hudInstrumentsTitle")}
                     </span>
                     {collapsed && (
@@ -111,12 +111,12 @@ export const CockpitTelemetryHud = memo(function CockpitTelemetryHud({
 
             {!collapsed && (
                 <div className="divide-y divide-slate-700/80 text-xs overflow-y-auto utm-scroll-dark min-h-0">
-                    <div className="px-3 py-1.5 bg-slate-800/60 flex items-center justify-between gap-2 font-mono text-[10px]">
-                        <span className="font-bold uppercase tracking-wider text-emerald-400 truncate">
+                    <div className="px-3 py-1.5 bg-slate-800/60 flex items-center justify-between gap-2 text-[10px]">
+                        <span className="font-sans font-bold uppercase tracking-wider text-emerald-400 truncate">
                             {phaseLabel}
                         </span>
                         {depCode && arrCode && (
-                            <span className="text-slate-300 truncate">
+                            <span className="font-mono text-slate-300 truncate shrink-0">
                                 {depCode} → {arrCode}
                             </span>
                         )}
@@ -136,19 +136,22 @@ export const CockpitTelemetryHud = memo(function CockpitTelemetryHud({
                     />
 
                     {legProgress && (
-                        <div className="px-3 py-2 space-y-1.5 font-mono text-[10px]">
+                        <div className="px-3 py-2 space-y-1.5 text-[10px]">
                             <div className="flex items-center justify-between gap-2 text-slate-300">
-                                <span className="inline-flex items-center gap-1 truncate">
+                                <span className="inline-flex items-center gap-1 min-w-0 font-sans truncate">
                                     <Navigation
                                         className="w-3 h-3 text-slate-300 shrink-0"
                                         aria-hidden="true"
                                     />
                                     <span className="truncate">
                                         {t("nextPoint")}: {legProgress.nextLabel} (
-                                        {formatDistance(legProgress.distToNextM)})
+                                        <span className="font-mono tabular-nums">
+                                            {formatDistance(legProgress.distToNextM)}
+                                        </span>
+                                        )
                                     </span>
                                 </span>
-                                <span className="text-slate-300 tabular-nums shrink-0">
+                                <span className="font-mono text-slate-300 tabular-nums shrink-0">
                                     {legProgress.etaMinutes != null
                                         ? `ETA ~${legProgress.etaMinutes}m`
                                         : `${legProgress.progressPct}%`}
