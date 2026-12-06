@@ -20,4 +20,5 @@ export * from "./localizeServerText";
 export * from "./formatLocalizedMessage";
 export * from "./localizeDomainLabels";
 export * from "./formatTimelineEntryData";
+export * from "./formatRemoteIdAccuracy";
 export * from "./downloadTextFile";

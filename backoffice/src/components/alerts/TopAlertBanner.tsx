@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
-import { Check, ChevronLeft, ChevronRight, ChevronUp, Loader2 } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Loader2 } from "lucide-react";
 import { ChamferCard } from "@/components/ui";
 import { useLiveAlerts } from "@/hooks";
 import { translateStatusLabel, type AppLocale } from "@/i18n";
@@ -64,7 +64,7 @@ export function TopAlertBanner() {
         <div
             className={cn(
                 "pointer-events-none absolute inset-x-0 z-40 flex justify-center px-3 sm:px-6",
-                isCockpit ? "top-14" : "top-3"
+                isCockpit ? "top-14" : "bottom-4"
             )}
         >
             <div
@@ -79,7 +79,12 @@ export function TopAlertBanner() {
                         setOverlayInteracting(false);
                     }
                 }}
-                className="select-none pointer-events-auto w-fit max-w-full sm:max-w-[min(54rem,100%)] drop-shadow-[0_10px_24px_rgba(15,23,42,0.28)]"
+                className={cn(
+                    "select-none pointer-events-auto w-fit max-w-full drop-shadow-[0_10px_24px_rgba(15,23,42,0.28)]",
+                    isCockpit
+                        ? "sm:max-w-[min(54rem,100%)]"
+                        : "sm:max-w-[min(46rem,calc(100%-8rem))]"
+                )}
             >
                 <ChamferCard
                     size="sm"
@@ -202,7 +207,11 @@ export function TopAlertBanner() {
                                 controlHoverBg
                             )}
                         >
-                            <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
+                            {isCockpit ? (
+                                <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
+                            ) : (
+                                <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+                            )}
                         </button>
                     </div>
                 </ChamferCard>

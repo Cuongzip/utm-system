@@ -5,7 +5,13 @@ import { BatteryCharging, Compass, Gauge, Satellite } from "lucide-react";
 import { StatusBadge } from "@/components/ui";
 import { getCardinalDirectionLabel } from "../routeProgressUtils";
 import { translateStatusLabel, type AppLocale } from "@/i18n";
-import { formatAltitude, formatCoordinates, formatDistance, formatTime } from "@/utils";
+import {
+    formatAltitude,
+    formatCoordinates,
+    formatDistance,
+    formatRemoteIdAccuracy,
+    formatTime,
+} from "@/utils";
 import {
     CONFORMANCE_STATUS,
     DEFAULT_FLIGHT_STATUS,
@@ -59,13 +65,11 @@ export function ReplayTelemetryTab({
     const vertErrM = conformance?.verticalErrorM ?? 0;
     const vertBufM = conformance?.altitudeBufferM ?? flight.altitudeBufferM ?? 10;
 
-    const accuracySummary = [
+    const accuracySummary = formatRemoteIdAccuracy(
         activeRecord?.horizontalAccuracy,
         activeRecord?.verticalAccuracy,
-        activeRecord?.speedAccuracy,
-    ]
-        .filter(Boolean)
-        .join(" · ");
+        activeRecord?.speedAccuracy
+    );
     const heightRefLabel = activeRecord?.heightReference
         ? (translateStatusLabel(activeRecord.heightReference, locale) ??
           activeRecord.heightReference)
@@ -111,12 +115,12 @@ export function ReplayTelemetryTab({
                     </span>
                     <StatusBadge status={conformanceStatus} />
                 </div>
-                <div className="grid grid-cols-2 gap-px bg-slate-200 font-mono text-[11px]">
+                <div className="grid grid-cols-2 gap-px bg-slate-200 text-[11px] font-sans">
                     <div className="bg-white px-3 py-2" title={fullRouteTooltip}>
                         <div className="text-[10px] text-[var(--color-text-muted)] uppercase">
                             {td("debriefRoute")}
                         </div>
-                        <div className="font-bold text-slate-900 truncate mt-0.5">
+                        <div className="font-mono font-bold text-slate-900 truncate mt-0.5">
                             {depCode} → {arrCode}
                         </div>
                     </div>
@@ -125,7 +129,7 @@ export function ReplayTelemetryTab({
                         <div className="text-[10px] text-[var(--color-text-muted)] uppercase">
                             {td("debriefDuration")}
                         </div>
-                        <div className="font-bold text-slate-900 tabular-nums mt-0.5">
+                        <div className="font-mono font-bold text-slate-900 tabular-nums mt-0.5">
                             {debriefMetrics.durationSec != null
                                 ? formatDurationSeconds(debriefMetrics.durationSec)
                                 : "--"}
@@ -136,7 +140,7 @@ export function ReplayTelemetryTab({
                         <div className="text-[10px] text-[var(--color-text-muted)] uppercase">
                             {td("debriefDistance")}
                         </div>
-                        <div className="font-bold text-slate-900 tabular-nums mt-0.5">
+                        <div className="font-mono font-bold text-slate-900 tabular-nums mt-0.5">
                             {debriefMetrics.trackDistM != null
                                 ? formatDistance(debriefMetrics.trackDistM)
                                 : "--"}
@@ -147,7 +151,7 @@ export function ReplayTelemetryTab({
                         <div className="text-[10px] text-[var(--color-text-muted)] uppercase">
                             {td("debriefPeakAltSpeed")}
                         </div>
-                        <div className="font-bold text-slate-900 tabular-nums truncate mt-0.5">
+                        <div className="font-mono font-bold text-slate-900 tabular-nums truncate mt-0.5">
                             {debriefMetrics.peakAltM != null
                                 ? `${Math.round(debriefMetrics.peakAltM)}m`
                                 : "--"}
@@ -162,7 +166,7 @@ export function ReplayTelemetryTab({
                         <div className="text-[10px] text-[var(--color-text-muted)] uppercase">
                             {td("debriefBatteryDelta")}
                         </div>
-                        <div className="font-bold text-slate-900 tabular-nums truncate mt-0.5">
+                        <div className="font-mono font-bold text-slate-900 tabular-nums truncate mt-0.5">
                             {debriefMetrics.startSoc != null && debriefMetrics.endSoc != null
                                 ? `${Math.round(debriefMetrics.startSoc)}% → ${Math.round(debriefMetrics.endSoc)}%`
                                 : "--"}
@@ -170,10 +174,10 @@ export function ReplayTelemetryTab({
                     </div>
 
                     <div className="bg-white px-3 py-2">
-                        <div className="text-[10px] text-[var(--color-text-muted)] uppercase">
+                        <div className="text-[10px] font-mono text-[var(--color-text-muted)] uppercase">
                             4D XTE / ΔAlt
                         </div>
-                        <div className="font-bold text-slate-900 tabular-nums truncate mt-0.5">
+                        <div className="font-mono font-bold text-slate-900 tabular-nums truncate mt-0.5">
                             {xteM.toFixed(1)}/{Math.round(corridorM)}m · {vertErrM.toFixed(1)}/
                             {Math.round(vertBufM)}m
                         </div>
@@ -184,9 +188,21 @@ export function ReplayTelemetryTab({
                             {td("debriefConformanceSla")}
                         </div>
                         <div className="font-bold text-slate-900 tabular-nums truncate mt-0.5">
-                            {conformance?.conformanceRatePct != null
-                                ? `${conformance.conformanceRatePct.toFixed(1)}% · ${td("excursionsShort", { count: conformance.excursionCount ?? 0 })}`
-                                : "--"}
+                            {conformance?.conformanceRatePct != null ? (
+                                <>
+                                    <span className="font-mono">
+                                        {conformance.conformanceRatePct.toFixed(1)}%
+                                    </span>
+                                    {" · "}
+                                    <span>
+                                        {td("excursionsShort", {
+                                            count: conformance.excursionCount ?? 0,
+                                        })}
+                                    </span>
+                                </>
+                            ) : (
+                                <span className="font-mono">--</span>
+                            )}
                         </div>
                     </div>
 
@@ -198,10 +214,10 @@ export function ReplayTelemetryTab({
                             {conformance?.operationalStatus ? (
                                 <StatusBadge status={conformance.operationalStatus} />
                             ) : (
-                                <span>--</span>
+                                <span className="font-mono">--</span>
                             )}
                             {conformance?.lastTimeSyncDriftS != null && (
-                                <span className="text-[10px] font-normal text-slate-600">
+                                <span className="font-mono text-[10px] font-normal text-slate-600">
                                     ±{conformance.lastTimeSyncDriftS.toFixed(2)}s
                                 </span>
                             )}
@@ -304,54 +320,60 @@ export function ReplayTelemetryTab({
                 </div>
             </section>
 
-            <section className="rounded-md border border-slate-200 bg-white overflow-hidden font-mono">
+            <section className="rounded-md border border-slate-200 bg-white overflow-hidden font-sans">
                 <div className="px-3 py-1.5 border-b border-slate-200 bg-slate-50/80 flex items-center gap-1.5 text-[11px] font-bold uppercase text-slate-800">
-                    <BatteryCharging className="w-3.5 h-3.5 text-[var(--color-text-muted)]" />
+                    <BatteryCharging
+                        aria-hidden="true"
+                        className="w-3.5 h-3.5 text-[var(--color-text-muted)]"
+                    />
                     <span>{td("powerPropulsion")}</span>
                 </div>
                 <div className="grid grid-cols-4 divide-x divide-slate-200 text-center py-2">
                     <div>
-                        <div className="text-[9px] text-[var(--color-text-muted)] uppercase">
+                        <div className="text-[10px] text-[var(--color-text-muted)] uppercase">
                             {td("soc")}
                         </div>
-                        <div className="text-xs font-bold text-slate-900 tabular-nums mt-0.5">
+                        <div className="font-mono text-xs font-bold text-slate-900 tabular-nums mt-0.5">
                             {batteryPct != null ? `${Math.round(batteryPct)}%` : "--"}
                         </div>
                     </div>
                     <div>
-                        <div className="text-[9px] text-[var(--color-text-muted)] uppercase">
+                        <div className="text-[10px] text-[var(--color-text-muted)] uppercase">
                             {td("voltage")}
                         </div>
-                        <div className="text-xs font-bold text-slate-900 tabular-nums mt-0.5">
+                        <div className="font-mono text-xs font-bold text-slate-900 tabular-nums mt-0.5">
                             {batteryVoltage != null ? `${batteryVoltage.toFixed(1)}V` : "--"}
                         </div>
                     </div>
                     <div>
-                        <div className="text-[9px] text-[var(--color-text-muted)] uppercase">
+                        <div className="text-[10px] text-[var(--color-text-muted)] uppercase">
                             {td("temp")}
                         </div>
-                        <div className="text-xs font-bold text-slate-900 tabular-nums mt-0.5">
+                        <div className="font-mono text-xs font-bold text-slate-900 tabular-nums mt-0.5">
                             {batteryTemp != null ? `${batteryTemp.toFixed(0)}°C` : "--"}
                         </div>
                     </div>
                     <div>
-                        <div className="text-[9px] text-[var(--color-text-muted)] uppercase">
+                        <div className="text-[10px] text-[var(--color-text-muted)] uppercase">
                             {td("load")}
                         </div>
-                        <div className="text-xs font-bold text-slate-900 tabular-nums mt-0.5">
+                        <div className="font-mono text-xs font-bold text-slate-900 tabular-nums mt-0.5">
                             {powerDrawW != null ? `${Math.round(powerDrawW)}W` : "--"}
                         </div>
                     </div>
                 </div>
             </section>
 
-            <section className="rounded-md border border-slate-200 bg-white overflow-hidden font-mono text-[11px]">
+            <section className="rounded-md border border-slate-200 bg-white overflow-hidden font-sans text-[11px]">
                 <div className="px-3 py-1.5 border-b border-slate-200 bg-slate-50/80 flex items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 font-bold uppercase text-slate-800">
-                        <Satellite className="w-3.5 h-3.5 text-[var(--color-text-muted)]" />
+                        <Satellite
+                            aria-hidden="true"
+                            className="w-3.5 h-3.5 text-[var(--color-text-muted)]"
+                        />
                         <span>{td("gnssSignalTitle")}</span>
                     </span>
-                    <span className="text-slate-600 tabular-nums">
+                    <span className="font-mono text-slate-600 tabular-nums">
                         {activeRecord?.latitude != null && activeRecord?.longitude != null
                             ? formatCoordinates({
                                   latitude: activeRecord.latitude,
@@ -362,36 +384,36 @@ export function ReplayTelemetryTab({
                 </div>
                 <div className="grid grid-cols-3 divide-x divide-slate-200 text-center py-2">
                     <div>
-                        <div className="text-[9px] text-[var(--color-text-muted)] uppercase">
+                        <div className="text-[10px] text-[var(--color-text-muted)] uppercase">
                             RSSI
                         </div>
-                        <div className="text-xs font-bold text-slate-900 tabular-nums mt-0.5">
+                        <div className="font-mono text-xs font-bold text-slate-900 tabular-nums mt-0.5">
                             {activeRecord?.signalStrength != null
                                 ? `${Math.round(activeRecord.signalStrength)}%`
                                 : "--"}
                         </div>
                     </div>
                     <div>
-                        <div className="text-[9px] text-[var(--color-text-muted)] uppercase">
+                        <div className="text-[10px] text-[var(--color-text-muted)] uppercase">
                             GNSS SATS
                         </div>
-                        <div className="text-xs font-bold text-slate-900 tabular-nums mt-0.5">
+                        <div className="font-mono text-xs font-bold text-slate-900 tabular-nums mt-0.5">
                             {activeRecord?.gpsSatellites ?? "--"}
                         </div>
                     </div>
                     <div>
-                        <div className="text-[9px] text-[var(--color-text-muted)] uppercase">
+                        <div className="text-[10px] text-[var(--color-text-muted)] uppercase">
                             HDOP
                         </div>
-                        <div className="text-xs font-bold text-slate-900 tabular-nums mt-0.5">
+                        <div className="font-mono text-xs font-bold text-slate-900 tabular-nums mt-0.5">
                             {activeRecord?.gpsHdop != null ? activeRecord.gpsHdop.toFixed(1) : "--"}
                         </div>
                     </div>
                 </div>
                 {hasRemoteIdDetails && (
-                    <div className="border-t border-slate-200 px-3 py-2 space-y-1 text-[10px] text-slate-700">
+                    <div className="border-t border-slate-200 px-3 py-2 space-y-1 text-[10px] font-sans text-slate-700">
                         <div className="flex items-center justify-between gap-2">
-                            <span className="font-sans font-semibold text-slate-600">
+                            <span className="font-semibold text-slate-600">
                                 {td("remoteIdTitle")}
                             </span>
                             <div className="flex items-center gap-2 shrink-0">
@@ -405,20 +427,23 @@ export function ReplayTelemetryTab({
                         </div>
                         {accuracySummary && (
                             <div className="flex items-center justify-between gap-2 tabular-nums">
-                                <span className="font-sans text-slate-600 shrink-0">
+                                <span className="text-slate-600 shrink-0">
                                     {td("accuracyLabel")}
                                 </span>
-                                <span className="font-semibold text-slate-900 truncate">
+                                <span
+                                    className="font-mono font-semibold text-slate-900 truncate"
+                                    title={accuracySummary}
+                                >
                                     {accuracySummary}
                                 </span>
                             </div>
                         )}
                         {hasOperatorCoords && activeRecord?.operatorLocation && (
                             <div className="flex items-center justify-between gap-2 tabular-nums">
-                                <span className="font-sans text-slate-600 shrink-0">
+                                <span className="text-slate-600 shrink-0">
                                     {td("operatorPosLabel")}
                                 </span>
-                                <span className="text-slate-900 truncate">
+                                <span className="font-mono text-slate-900 truncate">
                                     {formatCoordinates({
                                         latitude: activeRecord.operatorLocation.latitude!,
                                         longitude: activeRecord.operatorLocation.longitude!,

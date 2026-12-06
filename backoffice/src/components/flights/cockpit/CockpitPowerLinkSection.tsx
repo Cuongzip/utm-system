@@ -5,7 +5,7 @@ import { CloudSun } from "lucide-react";
 import { StatusBadge } from "@/components/ui";
 import { translateStatusLabel, type AppLocale } from "@/i18n";
 import { cn } from "@/lib";
-import { formatCoordinates, formatLocalizedMessage } from "@/utils";
+import { formatCoordinates, formatLocalizedMessage, formatRemoteIdAccuracy } from "@/utils";
 import {
     TELEMETRY_MODES,
     type Hub,
@@ -49,13 +49,11 @@ export function CockpitPowerLinkSection({
     const t = useTranslations("flights.deck");
     const locale = useLocale() as AppLocale;
 
-    const accuracySummary = [
+    const accuracySummary = formatRemoteIdAccuracy(
         telemetry?.horizontalAccuracy,
         telemetry?.verticalAccuracy,
-        telemetry?.speedAccuracy,
-    ]
-        .filter(Boolean)
-        .join(" · ");
+        telemetry?.speedAccuracy
+    );
     const heightRefLabel = telemetry?.heightReference
         ? (translateStatusLabel(telemetry.heightReference, locale) ?? telemetry.heightReference)
         : null;
@@ -83,7 +81,7 @@ export function CockpitPowerLinkSection({
 
                 <div className="grid grid-cols-4 divide-x divide-slate-700/80 text-center bg-slate-800/70 rounded py-1.5 border border-slate-700/80 font-sans">
                     <div className="px-1">
-                        <div className="text-[9px] text-slate-300 uppercase">{t("soc")}</div>
+                        <div className="text-[10px] text-slate-300 uppercase">{t("soc")}</div>
                         <div
                             className={cn(
                                 "font-mono text-xs font-bold tabular-nums mt-0.5",
@@ -98,19 +96,19 @@ export function CockpitPowerLinkSection({
                         </div>
                     </div>
                     <div className="px-1">
-                        <div className="text-[9px] text-slate-300 uppercase">{t("voltage")}</div>
+                        <div className="text-[10px] text-slate-300 uppercase">{t("voltage")}</div>
                         <div className="font-mono text-xs font-bold text-white tabular-nums mt-0.5">
                             {batteryVoltage != null ? `${batteryVoltage.toFixed(1)}V` : "--"}
                         </div>
                     </div>
                     <div className="px-1">
-                        <div className="text-[9px] text-slate-300 uppercase">{t("temp")}</div>
+                        <div className="text-[10px] text-slate-300 uppercase">{t("temp")}</div>
                         <div className="font-mono text-xs font-bold text-white tabular-nums mt-0.5">
                             {batteryTemp != null ? `${batteryTemp.toFixed(0)}°C` : "--"}
                         </div>
                     </div>
                     <div className="px-1">
-                        <div className="text-[9px] text-slate-300 uppercase">{t("load")}</div>
+                        <div className="text-[10px] text-slate-300 uppercase">{t("load")}</div>
                         <div className="font-mono text-xs font-bold text-white tabular-nums mt-0.5">
                             {powerDrawW != null ? `${Math.round(powerDrawW)}W` : "--"}
                         </div>
@@ -156,9 +154,9 @@ export function CockpitPowerLinkSection({
             </div>
 
             {hasRemoteIdSection && (
-                <div className="px-2.5 py-2 space-y-1 font-mono text-[10px]">
+                <div className="px-2.5 py-2 space-y-1 font-sans text-[10px]">
                     <div className="flex items-center justify-between gap-2">
-                        <span className="font-sans font-bold uppercase text-slate-300 truncate">
+                        <span className="font-bold uppercase text-slate-300 truncate">
                             {t("remoteIdTitle")}
                         </span>
                         {telemetry?.operationalStatus && (
@@ -167,16 +165,23 @@ export function CockpitPowerLinkSection({
                     </div>
                     {(accuracySummary || heightRefLabel) && (
                         <div className="flex items-center justify-between gap-2 text-slate-300 tabular-nums">
-                            <span className="truncate">{accuracySummary || "--"}</span>
+                            <span
+                                className="font-mono truncate"
+                                title={accuracySummary ?? undefined}
+                            >
+                                {accuracySummary || "--"}
+                            </span>
                             {heightRefLabel && (
-                                <span className="shrink-0 text-slate-200">{heightRefLabel}</span>
+                                <span className="shrink-0 font-sans text-slate-200">
+                                    {heightRefLabel}
+                                </span>
                             )}
                         </div>
                     )}
                     {hasOperatorCoords && telemetry?.operatorLocation && (
                         <div className="flex items-center justify-between gap-2 text-slate-300 tabular-nums">
-                            <span className="font-sans shrink-0">{t("operatorPosLabel")}</span>
-                            <span className="truncate">
+                            <span className="shrink-0">{t("operatorPosLabel")}</span>
+                            <span className="font-mono truncate">
                                 {formatCoordinates({
                                     latitude: telemetry.operatorLocation.latitude!,
                                     longitude: telemetry.operatorLocation.longitude!,

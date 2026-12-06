@@ -396,6 +396,7 @@ export function FlightCockpitWorkspace({ flight, hubs, drones }: FlightCockpitWo
                 isOpen={briefingOpen}
                 flightId={flight.id}
                 flightNumber={flight.flightNumber}
+                flight={flight}
                 onClose={() => setBriefingOpen(false)}
             />
 

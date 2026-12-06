@@ -300,6 +300,7 @@ export function FlightReplayDossier({
                 isOpen={briefingOpen}
                 flightId={flight.id}
                 flightNumber={flight.flightNumber}
+                flight={flight}
                 onClose={() => setBriefingOpen(false)}
             />
         </>

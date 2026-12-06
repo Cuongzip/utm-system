@@ -166,6 +166,11 @@ export const CockpitTopBar = memo(function CockpitTopBar({
                 >
                     <span className="text-[10px] font-bold uppercase text-slate-300">4D</span>
                     <StatusBadge status={conformanceStatus} tone="dark" />
+                    {slaRate != null && (
+                        <span className="hidden xl:inline 2xl:hidden text-slate-200 tabular-nums">
+                            SLA {slaRate.toFixed(1)}%
+                        </span>
+                    )}
                     <span className="hidden 2xl:inline text-slate-200 tabular-nums">
                         {xteM.toFixed(1)}/{Math.round(corridorM)}m · Δ{vertErrM.toFixed(1)}/
                         {Math.round(vertBufM)}m{slaSummary ? ` · ${slaSummary}` : ""}
