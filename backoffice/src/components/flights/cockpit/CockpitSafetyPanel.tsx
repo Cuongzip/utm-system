@@ -144,7 +144,10 @@ export function CockpitSafetyPanel({
                                                     }
                                                     className="min-h-11 lg:min-h-0 lg:h-7 px-2.5 rounded border border-slate-600 bg-slate-800 hover:bg-slate-700 text-slate-200 font-sans text-[11px] font-medium inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300"
                                                 >
-                                                    <X className="w-3 h-3 shrink-0" aria-hidden="true" />
+                                                    <X
+                                                        className="w-3 h-3 shrink-0"
+                                                        aria-hidden="true"
+                                                    />
                                                     <span>{t("rejectIncident")}</span>
                                                 </button>
                                                 <button
@@ -158,7 +161,10 @@ export function CockpitSafetyPanel({
                                                     }
                                                     className="min-h-11 lg:min-h-0 lg:h-7 px-2.5 rounded bg-white hover:bg-slate-200 text-slate-950 font-sans text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300"
                                                 >
-                                                    <Check className="w-3 h-3 shrink-0" aria-hidden="true" />
+                                                    <Check
+                                                        className="w-3 h-3 shrink-0"
+                                                        aria-hidden="true"
+                                                    />
                                                     <span>{tc("confirm")}</span>
                                                 </button>
                                             </div>

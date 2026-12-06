@@ -82,8 +82,12 @@ export function FlightFormSidebar({
             { value: "", label: t("details.selectAssignedDrone") },
             ...drones.map((d) => {
                 const statusLabel = translateStatusLabel(d.status ?? DEFAULT_DRONE_STATUS, locale);
-                const currentHubLabel = d.currentHubId ? hubLabelById.get(d.currentHubId) : undefined;
-                const suffix = currentHubLabel ? `${statusLabel} · ${currentHubLabel}` : statusLabel;
+                const currentHubLabel = d.currentHubId
+                    ? hubLabelById.get(d.currentHubId)
+                    : undefined;
+                const suffix = currentHubLabel
+                    ? `${statusLabel} · ${currentHubLabel}`
+                    : statusLabel;
                 return {
                     value: d.id,
                     label: `${d.registrationNumber || d.model || d.id} (${suffix})`,

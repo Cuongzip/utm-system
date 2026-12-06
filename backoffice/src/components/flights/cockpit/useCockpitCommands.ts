@@ -281,7 +281,9 @@ export function useCockpitCommands({
         const base = Number.parseFloat(altitudeInput);
         const current = Number.isFinite(base)
             ? base
-            : Math.round(telemetry?.altitudeAgl ?? telemetry?.altitude ?? flight.cruisingAltitudeM ?? 120);
+            : Math.round(
+                  telemetry?.altitudeAgl ?? telemetry?.altitude ?? flight.cruisingAltitudeM ?? 120
+              );
         const maxCeiling = drone?.maxAltitude ?? 400;
         const clamped = Math.min(maxCeiling, Math.max(15, Math.round(current + delta)));
         setAltitudeInput(String(clamped));

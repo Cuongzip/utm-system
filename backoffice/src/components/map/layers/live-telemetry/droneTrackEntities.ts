@@ -93,10 +93,7 @@ export function reconcileDroneTracks({
         const droneLng = telemetry.longitude;
         const droneLat = telemetry.latitude;
         const effectiveAlt = telemetry.altitudeAgl ?? telemetry.altitude;
-        const droneAlt =
-            typeof effectiveAlt === "number" && effectiveAlt >= 0
-                ? effectiveAlt
-                : 120;
+        const droneAlt = typeof effectiveAlt === "number" && effectiveAlt >= 0 ? effectiveAlt : 120;
         const droneHeading = telemetry.heading ?? 0;
         const parsedTs = telemetry.timestamp ? Date.parse(telemetry.timestamp) : Number.NaN;
         const currentTimestampMs = Number.isFinite(parsedTs) ? parsedTs : undefined;

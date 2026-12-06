@@ -138,7 +138,8 @@ export function computeLiveAltitudeProgress(
 
     const trace = visibleTrail
         .filter(
-            (s) => s.latitude != null && s.longitude != null && (s.altitudeAgl ?? s.altitude) != null
+            (s) =>
+                s.latitude != null && s.longitude != null && (s.altitudeAgl ?? s.altitude) != null
         )
         .map((s) => ({
             distanceM: projectAlongRouteDistanceM(s.latitude!, s.longitude!, fallbackNodes),

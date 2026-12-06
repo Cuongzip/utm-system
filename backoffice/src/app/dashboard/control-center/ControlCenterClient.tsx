@@ -150,10 +150,7 @@ export function ControlCenterClient() {
     const rtlParameters = useMemo(() => {
         if (!selectedFlight?.departureHubId) return undefined;
         const depHub = hubs.find((h) => h.id === selectedFlight.departureHubId);
-        if (
-            depHub?.location?.latitude === undefined ||
-            depHub.location.longitude === undefined
-        ) {
+        if (depHub?.location?.latitude === undefined || depHub.location.longitude === undefined) {
             return undefined;
         }
         const alt = Math.max(
@@ -321,7 +318,9 @@ export function ControlCenterClient() {
                     droneId={selectedFlight?.droneId}
                     flightId={selectedFlight?.id}
                     flightStatus={selectedFlight?.status}
-                    altitudeM={selectedTelemetry?.altitudeAgl ?? selectedTelemetry?.altitude ?? null}
+                    altitudeM={
+                        selectedTelemetry?.altitudeAgl ?? selectedTelemetry?.altitude ?? null
+                    }
                     hasLiveLink={hasFreshLink}
                     rtlParameters={rtlParameters}
                 />
