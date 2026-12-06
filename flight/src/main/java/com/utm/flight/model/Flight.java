@@ -1,13 +1,23 @@
 package com.utm.flight.model;
 
 import com.utm.commonlibrary.model.AbstractAuditEntity;
+import com.utm.flight.model.enumeration.AirRiskClass;
+import com.utm.flight.model.enumeration.AirspaceEncounterCategory;
 import com.utm.flight.model.enumeration.ConformanceStatus;
 import com.utm.flight.model.enumeration.FlightAuthorizationStatus;
 import com.utm.flight.model.enumeration.FlightOperationMode;
 import com.utm.flight.model.enumeration.FlightStatus;
 import com.utm.flight.model.enumeration.FlightType;
+import com.utm.flight.model.enumeration.IdentificationTechnology;
+import com.utm.flight.model.enumeration.LostC2LinkProcedure;
+import com.utm.flight.model.enumeration.OperationCategory;
+import com.utm.flight.model.enumeration.OperationalIntentState;
+import com.utm.flight.model.enumeration.PopulationDensityClass;
 import com.utm.flight.model.enumeration.RiskAssessmentLevel;
+import com.utm.flight.model.enumeration.SailLevel;
 import com.utm.flight.model.enumeration.Verdict;
+import com.utm.flight.model.enumeration.VisualLineOfSightMode;
+import com.utm.flight.viewmodel.flight.SoraAssessmentVm;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -93,10 +103,12 @@ public class Flight extends AbstractAuditEntity {
     private Double maxAltitudeM;
 
     @Column(name = "corridor_radius_m", nullable = false)
-    private Double corridorRadiusM;
+    @Builder.Default
+    private Double corridorRadiusM = 15.0;
 
     @Column(name = "altitude_buffer_m", nullable = false)
-    private Double altitudeBufferM;
+    @Builder.Default
+    private Double altitudeBufferM = 10.0;
 
     @Column(name = "authorization_number", length = 100, unique = true)
     private String authorizationNumber;
@@ -106,6 +118,109 @@ public class Flight extends AbstractAuditEntity {
 
     @Column(name = "authorized_at")
     private ZonedDateTime authorizedAt;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "operation_category", length = 20, nullable = false)
+    @Builder.Default
+    private OperationCategory operationCategory = OperationCategory.SPECIFIC;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "vlos_mode", length = 20, nullable = false)
+    @Builder.Default
+    private VisualLineOfSightMode vlosMode = VisualLineOfSightMode.BVLOS;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "lost_c2_link_procedure", length = 40, nullable = false)
+    @Builder.Default
+    private LostC2LinkProcedure lostC2LinkProcedure = LostC2LinkProcedure.RETURN_TO_HOME;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "identification_technology", length = 30, nullable = false)
+    @Builder.Default
+    private IdentificationTechnology identificationTechnology = IdentificationTechnology.NETWORK_REMOTE_ID;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "expected_connectivity_methods", columnDefinition = "jsonb")
+    private List<String> expectedConnectivityMethods;
+
+    @Column(name = "endurance_minutes")
+    private Integer enduranceMinutes;
+
+    @Column(name = "operator_registration_number", length = 100)
+    private String operatorRegistrationNumber;
+
+    @Column(name = "aircraft_serial_number", length = 100)
+    private String aircraftSerialNumber;
+
+    @Column(name = "priority", nullable = false)
+    @Builder.Default
+    private Integer priority = 0;
+
+    @Column(name = "special_operation", nullable = false)
+    @Builder.Default
+    private Boolean specialOperation = Boolean.FALSE;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "operational_intent_state", length = 30, nullable = false)
+    @Builder.Default
+    private OperationalIntentState operationalIntentState = OperationalIntentState.PLANNED;
+
+    @Column(name = "authorization_uuid", length = 36, unique = true)
+    private String authorizationUuid;
+
+    @Column(name = "activation_confirmed_at")
+    private ZonedDateTime activationConfirmedAt;
+
+    @Column(name = "activation_confirmed_by", length = 100)
+    private String activationConfirmedBy;
+
+    @Column(name = "activation_deadline")
+    private ZonedDateTime activationDeadline;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "population_density_class", length = 40, nullable = false)
+    @Builder.Default
+    private PopulationDensityClass populationDensityClass = PopulationDensityClass.SUBURBAN_UNDER_500;
+
+    @Column(name = "ground_mitigation_score", nullable = false)
+    @Builder.Default
+    private Integer groundMitigationScore = 0;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "airspace_encounter_category", length = 20)
+    private AirspaceEncounterCategory airspaceEncounterCategory;
+
+    @Column(name = "arc_strategic_mitigation", nullable = false)
+    @Builder.Default
+    private Integer arcStrategicMitigation = 0;
+
+    @Column(name = "initial_grc")
+    private Integer initialGrc;
+
+    @Column(name = "final_grc")
+    private Integer finalGrc;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "initial_arc", length = 10)
+    private AirRiskClass initialArc;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "residual_arc", length = 10)
+    private AirRiskClass residualArc;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "sail_level", length = 20)
+    private SailLevel sailLevel;
+
+    @Column(name = "adjacent_area_radius_km")
+    private Double adjacentAreaRadiusKm;
+
+    @Column(name = "ground_risk_buffer_m")
+    private Double groundRiskBufferM;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "sora_assessment_json", columnDefinition = "jsonb")
+    private SoraAssessmentVm soraAssessmentJson;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "risk_assessment", length = 30)
@@ -207,6 +322,36 @@ public class Flight extends AbstractAuditEntity {
         }
         if (altitudeBufferM == null) {
             altitudeBufferM = 10.0;
+        }
+        if (operationCategory == null) {
+            operationCategory = OperationCategory.SPECIFIC;
+        }
+        if (vlosMode == null) {
+            vlosMode = VisualLineOfSightMode.BVLOS;
+        }
+        if (lostC2LinkProcedure == null) {
+            lostC2LinkProcedure = LostC2LinkProcedure.RETURN_TO_HOME;
+        }
+        if (identificationTechnology == null) {
+            identificationTechnology = IdentificationTechnology.NETWORK_REMOTE_ID;
+        }
+        if (priority == null) {
+            priority = 0;
+        }
+        if (specialOperation == null) {
+            specialOperation = Boolean.FALSE;
+        }
+        if (operationalIntentState == null) {
+            operationalIntentState = OperationalIntentState.PLANNED;
+        }
+        if (populationDensityClass == null) {
+            populationDensityClass = PopulationDensityClass.SUBURBAN_UNDER_500;
+        }
+        if (groundMitigationScore == null) {
+            groundMitigationScore = 0;
+        }
+        if (arcStrategicMitigation == null) {
+            arcStrategicMitigation = 0;
         }
     }
 }

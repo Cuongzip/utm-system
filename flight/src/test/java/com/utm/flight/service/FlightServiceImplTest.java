@@ -6,13 +6,27 @@ import com.utm.commonlibrary.exception.DuplicatedException;
 import com.utm.commonlibrary.exception.NotFoundException;
 import com.utm.flight.mapper.FlightMapper;
 import com.utm.flight.model.Flight;
+import com.utm.flight.model.enumeration.AirspaceEncounterCategory;
 import com.utm.flight.model.enumeration.FlightAuthorizationStatus;
 import com.utm.flight.model.enumeration.FlightStatus;
+import com.utm.flight.model.enumeration.FlightType;
+import com.utm.flight.model.enumeration.LostC2LinkProcedure;
+import com.utm.flight.model.enumeration.OperationCategory;
+import com.utm.flight.model.enumeration.OperationalIntentState;
+import com.utm.flight.model.enumeration.PopulationDensityClass;
+import com.utm.flight.model.enumeration.SailLevel;
 import com.utm.flight.model.enumeration.Verdict;
 import com.utm.flight.repository.FlightRepository;
+import com.utm.flight.service.client.AirspaceClientService;
+import com.utm.flight.service.client.ConflictClientService;
 import com.utm.flight.service.client.DroneClientService;
 import com.utm.flight.service.client.HubClientService;
+import com.utm.flight.service.client.WeatherAisClientService;
+import com.utm.flight.viewmodel.client.AirspacePathCheckResultVm;
+import com.utm.flight.viewmodel.client.DroneBriefVm;
 import com.utm.flight.viewmodel.client.HubBriefVm;
+import com.utm.flight.viewmodel.client.TrajectoryConflictCheckResultClientVm;
+import com.utm.flight.viewmodel.client.WeatherGoNoGoClientVm;
 import com.utm.flight.viewmodel.flight.FlightAbortVm;
 import com.utm.flight.viewmodel.flight.FlightListVm;
 import com.utm.flight.viewmodel.flight.FlightPostVm;
@@ -20,6 +34,7 @@ import com.utm.flight.viewmodel.flight.FlightPutVm;
 import com.utm.flight.viewmodel.flight.FlightRejectVm;
 import com.utm.flight.viewmodel.flight.FlightVm;
 import com.utm.flight.viewmodel.flight.GeoJsonLineStringVm;
+import com.utm.flight.viewmodel.flight.LocationVm;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -812,6 +827,243 @@ class FlightServiceImplTest {
 
             assertThat(result).hasSize(1);
             assertThat(result.get(0).id()).isEqualTo("flight-123");
+        }
+    }
+
+    @Nested
+    @DisplayName("Wave 3 Compliance, SORA & Activation Gates")
+    class Wave3ComplianceTests {
+
+        private AirspaceClientService airspaceClientService;
+        private ConflictClientService conflictClientService;
+        private WeatherAisClientService weatherAisClientService;
+        private SoraAssessmentServiceImpl soraAssessmentService;
+        private FlightServiceImpl wave3Service;
+
+        @BeforeEach
+        void setUpWave3() {
+            airspaceClientService = org.mockito.Mockito.mock(AirspaceClientService.class);
+            conflictClientService = org.mockito.Mockito.mock(ConflictClientService.class);
+            weatherAisClientService = org.mockito.Mockito.mock(WeatherAisClientService.class);
+            soraAssessmentService = new SoraAssessmentServiceImpl(flightRepository, droneClientService);
+            wave3Service = new FlightServiceImpl(
+                    flightRepository,
+                    flightMapper,
+                    droneClientService,
+                    hubClientService,
+                    airspaceClientService,
+                    null,
+                    weatherAisClientService,
+                    null,
+                    null,
+                    null,
+                    conflictClientService,
+                    null);
+            wave3Service.setSoraAssessmentService(soraAssessmentService);
+        }
+
+        @Test
+        @DisplayName("Rejects flight creation when scheduled window exceeds 30-day ASTM F3548 horizon")
+        void createFlight_planHorizonExceeds30Days_throwsBadRequestException() {
+            ZonedDateTime dep = ZonedDateTime.now().plusDays(31);
+            ZonedDateTime arr = dep.plusHours(1);
+            FlightPostVm postVm = new FlightPostVm(
+                    "FL-HORIZON-01", "drone-123", "hub-dep", "hub-arr", "pilot-1",
+                    dep, arr, 80.0, null, null, null);
+
+            assertThatThrownBy(() -> wave3Service.createFlight(postVm))
+                    .isInstanceOf(BadRequestException.class)
+                    .extracting(ex -> ((BadRequestException) ex).getErrorCode())
+                    .isEqualTo(MessageCode.FLIGHT_PLAN_HORIZON_EXCEEDED);
+
+            verify(flightRepository, never()).saveAndFlush(any());
+        }
+
+        @Test
+        @DisplayName("Forces specialOperation=true, priority=100, and SORA snapshot for EMERGENCY flight")
+        void createFlight_emergencyFlight_enforcesPriority100AndComputesSora() {
+            ZonedDateTime dep = ZonedDateTime.now().plusHours(2);
+            ZonedDateTime arr = dep.plusHours(1);
+            Flight mapped = Flight.builder()
+                    .flightNumber("FL-EMG-01")
+                    .droneId("drone-123")
+                    .departureHubId("hub-dep")
+                    .arrivalHubId("hub-arr")
+                    .scheduledDeparture(dep)
+                    .scheduledArrival(arr)
+                    .flightType(FlightType.EMERGENCY)
+                    .priority(10)
+                    .specialOperation(false)
+                    .populationDensityClass(PopulationDensityClass.SUBURBAN_UNDER_500)
+                    .groundMitigationScore(2)
+                    .airspaceEncounterCategory(AirspaceEncounterCategory.AEC_10)
+                    .cruisingAltitudeM(100.0)
+                    .build();
+            DroneBriefVm droneBrief = new DroneBriefVm(
+                    "drone-123", "VN-EMG-01", "available", 500.0, 2.0,
+                    320.0, 250.0, 18.0, 99.0, 12.0, 45.0,
+                    "hub-dep", "hub-dep", 98.0, 22000.0,
+                    "SN-EMG-01", 22.0, 150.0, 5.5);
+
+            when(flightRepository.existsByFlightNumber("FL-EMG-01")).thenReturn(false);
+            when(droneClientService.checkDroneExists("drone-123")).thenReturn(true);
+            when(droneClientService.getDroneById("drone-123")).thenReturn(Optional.of(droneBrief));
+            when(flightRepository.findOverlappingFlights(anyString(), any(), any(), any(), any()))
+                    .thenReturn(List.of());
+            when(hubClientService.getHubById("hub-dep"))
+                    .thenReturn(Optional
+                            .of(new HubBriefVm("hub-dep", "H1", "Dep", new LocationVm(10.77, 106.70), 50.0, 10)));
+            when(hubClientService.getHubById("hub-arr"))
+                    .thenReturn(Optional
+                            .of(new HubBriefVm("hub-arr", "H2", "Arr", new LocationVm(10.78, 106.73), 50.0, 10)));
+            when(flightMapper.toEntity(any(FlightPostVm.class))).thenReturn(mapped);
+            when(flightRepository.saveAndFlush(any(Flight.class))).thenAnswer(inv -> inv.getArgument(0));
+            when(flightMapper.toVm(any(Flight.class))).thenAnswer(inv -> createTestFlightVm(inv.getArgument(0)));
+
+            wave3Service.createFlight(new FlightPostVm(
+                    "FL-EMG-01", "drone-123", "hub-dep", "hub-arr", "pilot-1",
+                    dep, arr, 100.0, null, null, null));
+
+            assertThat(mapped.getSpecialOperation()).isTrue();
+            assertThat(mapped.getPriority()).isEqualTo(100);
+            assertThat(mapped.getOperationalIntentState()).isEqualTo(OperationalIntentState.PLANNED);
+            assertThat(mapped.getAircraftSerialNumber()).isEqualTo("SN-EMG-01");
+            assertThat(mapped.getEnduranceMinutes()).isEqualTo(45);
+            assertThat(mapped.getSailLevel()).isEqualTo(SailLevel.SAIL_II);
+        }
+
+        @Test
+        @DisplayName("Blocks authorization when EU 2021/664 Annex IV mandatory fields or buffers are missing")
+        void authorizeFlight_missingAnnexIvFields_throwsBadRequestException() {
+            testFlight.setLostC2LinkProcedure(null);
+            testFlight.setCorridorRadiusM(0.5);
+
+            when(flightRepository.findById("flight-123")).thenReturn(Optional.of(testFlight));
+
+            assertThatThrownBy(() -> wave3Service.authorizeFlight("flight-123"))
+                    .isInstanceOf(BadRequestException.class)
+                    .extracting(ex -> ((BadRequestException) ex).getErrorCode())
+                    .isEqualTo(MessageCode.FLIGHT_ANNEX_IV_INCOMPLETE);
+
+            verify(flightRepository, never()).saveAndFlush(any());
+        }
+
+        @Test
+        @DisplayName("Blocks authorization when SORA Final GRC exceeds 7 and requires CERTIFIED category")
+        void authorizeFlight_certifiedSoraRequired_throwsBadRequestException() {
+            testFlight.setOperationCategory(OperationCategory.SPECIFIC);
+            testFlight.setLostC2LinkProcedure(LostC2LinkProcedure.RETURN_TO_HOME);
+            testFlight.setIdentificationTechnology(
+                    com.utm.flight.model.enumeration.IdentificationTechnology.NETWORK_REMOTE_ID);
+            testFlight.setPopulationDensityClass(PopulationDensityClass.GATHERING_OVER_50000);
+            testFlight.setAirspaceEncounterCategory(AirspaceEncounterCategory.AEC_8);
+            testFlight.setCorridorRadiusM(15.0);
+            testFlight.setAltitudeBufferM(10.0);
+
+            when(flightRepository.findById("flight-123")).thenReturn(Optional.of(testFlight));
+            when(droneClientService.getDroneById("drone-123")).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> wave3Service.authorizeFlight("flight-123"))
+                    .isInstanceOf(BadRequestException.class)
+                    .extracting(ex -> ((BadRequestException) ex).getErrorCode())
+                    .isEqualTo(MessageCode.FLIGHT_SORA_CERTIFIED_REQUIRED);
+
+            verify(flightRepository, never()).saveAndFlush(any());
+        }
+
+        @Test
+        @DisplayName("Sets ACCEPTED state, UUID v4 authorizationUuid, and activationDeadline on authorizeFlight")
+        void authorizeFlight_validFlight_setsAcceptedAndActivationDeadline() {
+            testFlight.setPopulationDensityClass(PopulationDensityClass.SUBURBAN_UNDER_500);
+            testFlight.setGroundMitigationScore(2);
+            testFlight.setAirspaceEncounterCategory(AirspaceEncounterCategory.AEC_10);
+            testFlight.setCorridorRadiusM(15.0);
+            testFlight.setAltitudeBufferM(10.0);
+            testFlight.setPlannedRoute(com.utm.flight.model.GeoJsonLineString.of(
+                    List.of(List.of(106.70, 10.77, 80.0), List.of(106.73, 10.78, 80.0))));
+
+            when(flightRepository.findById("flight-123")).thenReturn(Optional.of(testFlight));
+            when(droneClientService.getDroneById("drone-123")).thenReturn(Optional.empty());
+            when(airspaceClientService.checkPath(any(), any(), any(), any()))
+                    .thenReturn(new AirspacePathCheckResultVm(true, List.of()));
+            when(conflictClientService.checkTrajectory4D(any()))
+                    .thenReturn(Optional.of(new TrajectoryConflictCheckResultClientVm(true, 0, List.of(), "Clear")));
+            when(flightRepository.saveAndFlush(any(Flight.class))).thenAnswer(inv -> inv.getArgument(0));
+            when(flightMapper.toVm(any(Flight.class))).thenAnswer(inv -> createTestFlightVm(inv.getArgument(0)));
+
+            wave3Service.authorizeFlight("flight-123");
+
+            assertThat(testFlight.getStatus()).isEqualTo(FlightStatus.AUTHORIZED);
+            assertThat(testFlight.getOperationalIntentState()).isEqualTo(OperationalIntentState.ACCEPTED);
+            assertThat(testFlight.getAuthorizationUuid())
+                    .matches("^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$");
+            assertThat(testFlight.getActivationDeadline()).isNotNull();
+        }
+
+        @Test
+        @DisplayName("Rejects takeoff activation when authorization deadline has expired")
+        void startFlight_expiredActivationDeadline_throwsBadRequestException() {
+            testFlight.setStatus(FlightStatus.AUTHORIZED);
+            testFlight.setAuthorizationStatus(FlightAuthorizationStatus.APPROVED);
+            testFlight.setOperationalIntentState(OperationalIntentState.ACCEPTED);
+            testFlight.setActivationDeadline(ZonedDateTime.now().minusMinutes(5));
+
+            when(flightRepository.findById("flight-123")).thenReturn(Optional.of(testFlight));
+
+            assertThatThrownBy(() -> wave3Service.startFlight("flight-123"))
+                    .isInstanceOf(BadRequestException.class)
+                    .extracting(ex -> ((BadRequestException) ex).getErrorCode())
+                    .isEqualTo(MessageCode.FLIGHT_AUTHORIZATION_EXPIRED);
+        }
+
+        @Test
+        @DisplayName("Blocks takeoff activation when live departure weather is NO_GO without override")
+        void startFlight_liveWeatherNoGo_throwsBadRequestException() {
+            testFlight.setStatus(FlightStatus.AUTHORIZED);
+            testFlight.setAuthorizationStatus(FlightAuthorizationStatus.APPROVED);
+            testFlight.setOperationalIntentState(OperationalIntentState.ACCEPTED);
+            testFlight.setActivationDeadline(ZonedDateTime.now().plusMinutes(15));
+            testFlight.setSpecialOperation(false);
+            testFlight.setFeasibilityOverride(null);
+
+            when(flightRepository.findById("flight-123")).thenReturn(Optional.of(testFlight));
+            when(weatherAisClientService.getWeatherGoNoGo("hub-dep"))
+                    .thenReturn(Optional.of(new WeatherGoNoGoClientVm(
+                            "hub-dep", "Dep Hub", "NO_GO", 18.0, 24.0, 90, 2000.0, "IFR", "VVTS", "METAR",
+                            List.of("High wind"))));
+
+            assertThatThrownBy(() -> wave3Service.startFlight("flight-123"))
+                    .isInstanceOf(BadRequestException.class)
+                    .extracting(ex -> ((BadRequestException) ex).getErrorCode())
+                    .isEqualTo(MessageCode.FLIGHT_ACTIVATION_WEATHER_BLOCKED);
+        }
+
+        @Test
+        @DisplayName("Confirms activation on startFlight and records ACTIVATED state and audit timestamp")
+        void startFlight_validAcceptedFlight_setsActivatedAndConfirmationAudit() {
+            testFlight.setStatus(FlightStatus.AUTHORIZED);
+            testFlight.setAuthorizationStatus(FlightAuthorizationStatus.APPROVED);
+            testFlight.setOperationalIntentState(OperationalIntentState.ACCEPTED);
+            testFlight.setActivationDeadline(ZonedDateTime.now().plusMinutes(15));
+            testFlight.setPlannedRoute(com.utm.flight.model.GeoJsonLineString.of(
+                    List.of(List.of(106.70, 10.77, 80.0), List.of(106.73, 10.78, 80.0))));
+
+            when(flightRepository.findById("flight-123")).thenReturn(Optional.of(testFlight));
+            when(airspaceClientService.checkPath(any(), any(), any(), any()))
+                    .thenReturn(new AirspacePathCheckResultVm(true, List.of()));
+            when(conflictClientService.checkTrajectory4D(any()))
+                    .thenReturn(Optional.of(new TrajectoryConflictCheckResultClientVm(true, 0, List.of(), "Clear")));
+            when(weatherAisClientService.getWeatherGoNoGo("hub-dep")).thenReturn(Optional.empty());
+            when(droneClientService.getDroneById("drone-123")).thenReturn(Optional.empty());
+            when(flightRepository.saveAndFlush(any(Flight.class))).thenAnswer(inv -> inv.getArgument(0));
+            when(flightMapper.toVm(any(Flight.class))).thenAnswer(inv -> createTestFlightVm(inv.getArgument(0)));
+
+            wave3Service.startFlight("flight-123");
+
+            assertThat(testFlight.getStatus()).isEqualTo(FlightStatus.ACTIVE);
+            assertThat(testFlight.getOperationalIntentState()).isEqualTo(OperationalIntentState.ACTIVATED);
+            assertThat(testFlight.getActivationConfirmedAt()).isNotNull();
+            assertThat(testFlight.getActivationConfirmedBy()).isNotBlank();
         }
     }
 

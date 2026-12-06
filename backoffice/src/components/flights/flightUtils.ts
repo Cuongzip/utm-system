@@ -78,6 +78,19 @@ function determineActiveTabFromFlightErrors(
         errors.cruisingAltitudeM ||
         errors.corridorRadiusM ||
         errors.altitudeBufferM ||
+        errors.flightType ||
+        errors.operationCategory ||
+        errors.vlosMode ||
+        errors.lostC2LinkProcedure ||
+        errors.identificationTechnology ||
+        errors.enduranceMinutes ||
+        errors.operatorRegistrationNumber ||
+        errors.aircraftSerialNumber ||
+        errors.priority ||
+        errors.populationDensityClass ||
+        errors.groundMitigationScore ||
+        errors.airspaceEncounterCategory ||
+        errors.arcStrategicMitigation ||
         errors.executionId ||
         errors.notes
     ) {
@@ -241,6 +254,25 @@ export function buildFlightSavePayload({
         cruisingAltitudeM: alt,
         corridorRadiusM: formData.corridorRadiusM ?? 15,
         altitudeBufferM: formData.altitudeBufferM ?? 10,
+        flightType: formData.flightType || undefined,
+        operationCategory: formData.operationCategory || undefined,
+        vlosMode: formData.vlosMode || undefined,
+        lostC2LinkProcedure: formData.lostC2LinkProcedure || undefined,
+        identificationTechnology: formData.identificationTechnology || undefined,
+        enduranceMinutes:
+            formData.enduranceMinutes != null && Number.isFinite(formData.enduranceMinutes)
+                ? formData.enduranceMinutes
+                : undefined,
+        operatorRegistrationNumber: formData.operatorRegistrationNumber?.trim() || undefined,
+        aircraftSerialNumber: formData.aircraftSerialNumber?.trim() || undefined,
+        priority: formData.specialOperation
+            ? Math.max(100, formData.priority ?? 100)
+            : (formData.priority ?? 0),
+        specialOperation: Boolean(formData.specialOperation),
+        populationDensityClass: formData.populationDensityClass || undefined,
+        groundMitigationScore: formData.groundMitigationScore ?? 0,
+        airspaceEncounterCategory: formData.airspaceEncounterCategory || undefined,
+        arcStrategicMitigation: formData.arcStrategicMitigation ?? 0,
         notes: formData.notes?.trim() || undefined,
         scheduledDeparture: formatIsoSafe(formData.scheduledDeparture) || undefined,
         scheduledArrival: formatIsoSafe(formData.scheduledArrival) || undefined,

@@ -265,7 +265,21 @@ export function FlightEditor({
         <>
             <SplitMapLayout
                 title={pageTitle}
-                badges={mode === "edit" ? <StatusBadge status={flightStatus} showDot /> : null}
+                badges={
+                    mode === "edit" ? (
+                        <div className="flex items-center gap-2 flex-wrap">
+                            <StatusBadge status={flightStatus} showDot />
+                            {initialData?.operationalIntentState &&
+                                initialData.operationalIntentState.toLowerCase() !==
+                                    flightStatus.toLowerCase() && (
+                                    <StatusBadge
+                                        status={initialData.operationalIntentState}
+                                        dotShape="circle"
+                                    />
+                                )}
+                        </div>
+                    ) : null
+                }
                 backAction={{
                     label: tCommon("back"),
                     onClick: () => (onCancel ? onCancel() : router.push("/dashboard/flights")),
@@ -344,6 +358,7 @@ export function FlightEditor({
                 sidebarContent={
                     <FlightFormSidebar
                         flightId={mode === "edit" ? initialData?.id : undefined}
+                        flight={initialData}
                         formData={formData}
                         onFormChange={handleFormChange}
                         mode={mode}
@@ -374,6 +389,7 @@ export function FlightEditor({
                 isOpen={briefingOpen}
                 flightId={initialData?.id}
                 flightNumber={formData.flightNumber || initialData?.flightNumber}
+                flight={initialData}
                 onClose={() => setBriefingOpen(false)}
             />
 

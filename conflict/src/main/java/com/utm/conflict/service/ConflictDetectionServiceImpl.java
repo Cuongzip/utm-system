@@ -883,6 +883,14 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
 
         List<FlightBriefVm> existingFlights = fetchAllNonTerminalFlights();
         List<TrajectoryConflictDetailVm> conflicts = new ArrayList<>();
+        List<String> preemptedFlightIds = new ArrayList<>();
+        double candidateCorridor = request.corridorRadiusM() != null && request.corridorRadiusM() > 0
+                ? request.corridorRadiusM()
+                : 15.0;
+        double candidateAltBuf = request.altitudeBufferM() != null && request.altitudeBufferM() > 0
+                ? request.altitudeBufferM()
+                : 10.0;
+        int candidatePriority = resolveEffectivePriority(request.priority(), request.specialOperation());
         int evaluatedCount = 0;
 
         for (FlightBriefVm other : existingFlights) {
@@ -914,6 +922,26 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                 continue;
             }
 
+            double otherCorridor = other.corridorRadiusM() != null && other.corridorRadiusM() > 0
+                    ? other.corridorRadiusM()
+                    : 15.0;
+            double otherAltBuf = other.altitudeBufferM() != null && other.altitudeBufferM() > 0
+                    ? other.altitudeBufferM()
+                    : 10.0;
+            double effectiveHorizM = Math.max(horizontalThresholdM, candidateCorridor + otherCorridor);
+            double effectiveVertM = Math.max(verticalThresholdM, candidateAltBuf + otherAltBuf);
+            int otherPriority = resolveEffectivePriority(other.priority(), other.specialOperation());
+
+            boolean blocking = candidatePriority <= otherPriority;
+            String arbitration;
+            if (candidatePriority > otherPriority) {
+                arbitration = "PREEMPTS_LOWER_PRIORITY";
+            } else if (candidatePriority < otherPriority) {
+                arbitration = "BLOCKED_BY_HIGHER_PRIORITY";
+            } else {
+                arbitration = "BLOCKED_FCFS";
+            }
+
             evaluatedCount++;
             long overlapSec = Duration.between(overlapStart, overlapEnd).getSeconds();
             long stepSec = Math.max(STRATEGIC_SAMPLE_STEP_SEC,
@@ -932,7 +960,7 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
 
                 double distHoriz = calculateHaversineDistance(p1.lat(), p1.lon(), p2.lat(), p2.lon());
                 double distVert = Math.abs(p1.alt() - p2.alt());
-                if (distHoriz < horizontalThresholdM && distVert < verticalThresholdM) {
+                if (distHoriz < effectiveHorizM && distVert < effectiveVertM) {
                     double combined = Math.hypot(distHoriz, distVert * 5.0);
                     if (combined < minCombinedDist) {
                         minCombinedDist = combined;
@@ -948,25 +976,46 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                                 (p1.alt() + p2.alt()) / 2.0,
                                 sev.getValue(),
                                 String.format(Locale.US,
-                                        "Predicted 4D separation loss with %s at %s (horiz=%.1fm < %.0fm, vert=%.1fm < %.0fm)",
+                                        "Predicted 4D Volume4D overlap with %s at %s (horiz=%.1fm < %.0fm, vert=%.1fm < %.0fm; %s)",
                                         other.flightNumber() != null ? other.flightNumber() : other.id(),
-                                        sampleTime, distHoriz, horizontalThresholdM, distVert, verticalThresholdM));
+                                        sampleTime, distHoriz, effectiveHorizM, distVert, effectiveVertM, arbitration),
+                                blocking,
+                                arbitration,
+                                candidatePriority,
+                                otherPriority);
                     }
                 }
             }
 
             if (worstConflict != null) {
                 conflicts.add(worstConflict);
+                if (!blocking) {
+                    preemptedFlightIds.add(other.id());
+                }
             }
         }
 
-        boolean clear = conflicts.isEmpty();
-        String recommendation = clear
-                ? "4D trajectory is clear of all scheduled and active flights."
-                : String.format(Locale.US,
-                        "Detected %d strategic 4D conflict(s). Recommend delaying departure by +180s or adjusting cruising altitude by +40m.",
-                        conflicts.size());
-        return new StrategicTrajectoryCheckResultVm(clear, evaluatedCount, conflicts, recommendation);
+        long blockingCount = conflicts.stream().filter(c -> Boolean.TRUE.equals(c.blocking())).count();
+        boolean clear = blockingCount == 0L;
+        String recommendation;
+        if (clear && preemptedFlightIds.isEmpty()) {
+            recommendation = "4D trajectory is clear of all scheduled and active flights.";
+        } else if (clear) {
+            recommendation = String.format(Locale.US,
+                    "4D trajectory cleared with priority preemption over %d lower-priority flight(s).",
+                    preemptedFlightIds.size());
+        } else {
+            recommendation = String.format(Locale.US,
+                    "Detected %d blocking strategic 4D conflict(s). Recommend delaying departure by +180s or adjusting cruising altitude by +40m.",
+                    blockingCount);
+        }
+        return new StrategicTrajectoryCheckResultVm(clear, evaluatedCount, conflicts, recommendation,
+                List.copyOf(preemptedFlightIds));
+    }
+
+    private int resolveEffectivePriority(Integer priority, Boolean specialOperation) {
+        int base = priority != null ? Math.max(0, Math.min(100, priority)) : 0;
+        return Boolean.TRUE.equals(specialOperation) ? Math.max(100, base) : base;
     }
 
     private List<FlightBriefVm> fetchAllNonTerminalFlights() {

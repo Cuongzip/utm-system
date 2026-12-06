@@ -10,6 +10,15 @@ public record TrajectoryConflictCheckResultClientVm(
         boolean clear,
         int evaluatedFlightsCount,
         List<Map<String, Object>> conflicts,
-        String recommendation
+        String recommendation,
+        List<String> preemptedFlightIds
 ) {
+    public TrajectoryConflictCheckResultClientVm(
+            boolean clear,
+            int evaluatedFlightsCount,
+            List<Map<String, Object>> conflicts,
+            String recommendation
+    ) {
+        this(clear, evaluatedFlightsCount, conflicts, recommendation, List.of());
+    }
 }

@@ -1,0 +1,152 @@
+databaseChangeLog:
+  - changeSet:
+      id: 11-add-annex-iv-sora-and-activation-fields
+      author: utm-architecture
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              ALTER TABLE flight ADD COLUMN IF NOT EXISTS operation_category VARCHAR(20) NOT NULL DEFAULT 'SPECIFIC';
+              ALTER TABLE flight ADD COLUMN IF NOT EXISTS vlos_mode VARCHAR(20) NOT NULL DEFAULT 'BVLOS';
+              ALTER TABLE flight ADD COLUMN IF NOT EXISTS lost_c2_link_procedure VARCHAR(40) NOT NULL DEFAULT 'RETURN_TO_HOME';
+              ALTER TABLE flight ADD COLUMN IF NOT EXISTS identification_technology VARCHAR(30) NOT NULL DEFAULT 'NETWORK_REMOTE_ID';
+              ALTER TABLE flight ADD COLUMN IF NOT EXISTS expected_connectivity_methods JSONB;
+              ALTER TABLE flight ADD COLUMN IF NOT EXISTS endurance_minutes INTEGER;
+              ALTER TABLE flight ADD COLUMN IF NOT EXISTS operator_registration_number VARCHAR(100);
+              ALTER TABLE flight ADD COLUMN IF NOT EXISTS aircraft_serial_number VARCHAR(100);
+              ALTER TABLE flight ADD COLUMN IF NOT EXISTS priority INTEGER NOT NULL DEFAULT 0;
+              ALTER TABLE flight ADD COLUMN IF NOT EXISTS special_operation BOOLEAN NOT NULL DEFAULT FALSE;
+              ALTER TABLE flight ADD COLUMN IF NOT EXISTS operational_intent_state VARCHAR(30) NOT NULL DEFAULT 'PLANNED';
+              ALTER TABLE flight ADD COLUMN IF NOT EXISTS authorization_uuid VARCHAR(36);
+              ALTER TABLE flight ADD COLUMN IF NOT EXISTS activation_confirmed_at TIMESTAMP WITH TIME ZONE;
+              ALTER TABLE flight ADD COLUMN IF NOT EXISTS activation_confirmed_by VARCHAR(100);
+              ALTER TABLE flight ADD COLUMN IF NOT EXISTS activation_deadline TIMESTAMP WITH TIME ZONE;
+              ALTER TABLE flight ADD COLUMN IF NOT EXISTS population_density_class VARCHAR(40) NOT NULL DEFAULT 'SUBURBAN_UNDER_500';
+              ALTER TABLE flight ADD COLUMN IF NOT EXISTS ground_mitigation_score INTEGER NOT NULL DEFAULT 0;
+              ALTER TABLE flight ADD COLUMN IF NOT EXISTS airspace_encounter_category VARCHAR(20);
+              ALTER TABLE flight ADD COLUMN IF NOT EXISTS arc_strategic_mitigation INTEGER NOT NULL DEFAULT 0;
+              ALTER TABLE flight ADD COLUMN IF NOT EXISTS initial_grc INTEGER;
+              ALTER TABLE flight ADD COLUMN IF NOT EXISTS final_grc INTEGER;
+              ALTER TABLE flight ADD COLUMN IF NOT EXISTS initial_arc VARCHAR(10);
+              ALTER TABLE flight ADD COLUMN IF NOT EXISTS residual_arc VARCHAR(10);
+              ALTER TABLE flight ADD COLUMN IF NOT EXISTS sail_level VARCHAR(20);
+              ALTER TABLE flight ADD COLUMN IF NOT EXISTS adjacent_area_radius_km DOUBLE PRECISION;
+              ALTER TABLE flight ADD COLUMN IF NOT EXISTS ground_risk_buffer_m DOUBLE PRECISION;
+              ALTER TABLE flight ADD COLUMN IF NOT EXISTS sora_assessment_json JSONB;
+
+              ALTER TABLE flight DROP CONSTRAINT IF EXISTS uk_flight_authorization_uuid;
+              ALTER TABLE flight ADD CONSTRAINT uk_flight_authorization_uuid UNIQUE (authorization_uuid);
+
+              ALTER TABLE flight DROP CONSTRAINT IF EXISTS chk_flight_operation_category;
+              ALTER TABLE flight ADD CONSTRAINT chk_flight_operation_category
+                CHECK (operation_category IN ('OPEN', 'SPECIFIC', 'CERTIFIED'));
+
+              ALTER TABLE flight DROP CONSTRAINT IF EXISTS chk_flight_vlos_mode;
+              ALTER TABLE flight ADD CONSTRAINT chk_flight_vlos_mode
+                CHECK (vlos_mode IN ('VLOS', 'EVLOS', 'BVLOS'));
+
+              ALTER TABLE flight DROP CONSTRAINT IF EXISTS chk_flight_lost_c2_link_procedure;
+              ALTER TABLE flight ADD CONSTRAINT chk_flight_lost_c2_link_procedure
+                CHECK (lost_c2_link_procedure IN ('RETURN_TO_HOME', 'HOVER_AND_WAIT', 'LAND_IMMEDIATELY', 'CONTINUE_MISSION', 'DIVERT_TO_ALTERNATE'));
+
+              ALTER TABLE flight DROP CONSTRAINT IF EXISTS chk_flight_identification_technology;
+              ALTER TABLE flight ADD CONSTRAINT chk_flight_identification_technology
+                CHECK (identification_technology IN ('NETWORK_REMOTE_ID', 'DIRECT_REMOTE_ID', 'DUAL_REMOTE_ID', 'NONE'));
+
+              ALTER TABLE flight DROP CONSTRAINT IF EXISTS chk_flight_priority;
+              ALTER TABLE flight ADD CONSTRAINT chk_flight_priority
+                CHECK (priority >= 0 AND priority <= 100);
+
+              ALTER TABLE flight DROP CONSTRAINT IF EXISTS chk_flight_operational_intent_state;
+              ALTER TABLE flight ADD CONSTRAINT chk_flight_operational_intent_state
+                CHECK (operational_intent_state IN ('PLANNED', 'ACCEPTED', 'ACTIVATED', 'NONCONFORMING', 'CONTINGENT', 'ENDED'));
+
+              ALTER TABLE flight DROP CONSTRAINT IF EXISTS chk_flight_population_density_class;
+              ALTER TABLE flight ADD CONSTRAINT chk_flight_population_density_class
+                CHECK (population_density_class IN ('CONTROLLED_GROUND_AREA', 'SPARSE_UNDER_5', 'RURAL_UNDER_50', 'SUBURBAN_UNDER_500', 'URBAN_UNDER_5000', 'DENSE_URBAN_UNDER_50000', 'GATHERING_OVER_50000'));
+
+              ALTER TABLE flight DROP CONSTRAINT IF EXISTS chk_flight_ground_mitigation_score;
+              ALTER TABLE flight ADD CONSTRAINT chk_flight_ground_mitigation_score
+                CHECK (ground_mitigation_score >= 0 AND ground_mitigation_score <= 4);
+
+              ALTER TABLE flight DROP CONSTRAINT IF EXISTS chk_flight_airspace_encounter_category;
+              ALTER TABLE flight ADD CONSTRAINT chk_flight_airspace_encounter_category
+                CHECK (airspace_encounter_category IS NULL OR airspace_encounter_category IN ('AEC_1', 'AEC_2', 'AEC_3', 'AEC_4', 'AEC_5', 'AEC_6', 'AEC_7', 'AEC_8', 'AEC_9', 'AEC_10', 'AEC_11', 'AEC_12'));
+
+              ALTER TABLE flight DROP CONSTRAINT IF EXISTS chk_flight_arc_strategic_mitigation;
+              ALTER TABLE flight ADD CONSTRAINT chk_flight_arc_strategic_mitigation
+                CHECK (arc_strategic_mitigation >= 0 AND arc_strategic_mitigation <= 1);
+
+              ALTER TABLE flight DROP CONSTRAINT IF EXISTS chk_flight_initial_arc;
+              ALTER TABLE flight ADD CONSTRAINT chk_flight_initial_arc
+                CHECK (initial_arc IS NULL OR initial_arc IN ('ARC_A', 'ARC_B', 'ARC_C', 'ARC_D'));
+
+              ALTER TABLE flight DROP CONSTRAINT IF EXISTS chk_flight_residual_arc;
+              ALTER TABLE flight ADD CONSTRAINT chk_flight_residual_arc
+                CHECK (residual_arc IS NULL OR residual_arc IN ('ARC_A', 'ARC_B', 'ARC_C', 'ARC_D'));
+
+              ALTER TABLE flight DROP CONSTRAINT IF EXISTS chk_flight_sail_level;
+              ALTER TABLE flight ADD CONSTRAINT chk_flight_sail_level
+                CHECK (sail_level IS NULL OR sail_level IN ('SAIL_I', 'SAIL_II', 'SAIL_III', 'SAIL_IV', 'SAIL_V', 'SAIL_VI', 'CERTIFIED'));
+
+              UPDATE flight
+              SET operational_intent_state = CASE
+                  WHEN status IN ('DIVERTED', 'EMERGENCY_LANDING') THEN 'CONTINGENT'
+                  WHEN status IN ('COMPLETED', 'CANCELLED') THEN 'ENDED'
+                  WHEN status = 'ACTIVE' THEN 'ACTIVATED'
+                  WHEN authorization_status = 'APPROVED' THEN 'ACCEPTED'
+                  ELSE 'PLANNED'
+              END,
+              priority = CASE
+                  WHEN flight_type = 'EMERGENCY' AND priority < 100 THEN 100
+                  ELSE priority
+              END,
+              special_operation = CASE
+                  WHEN flight_type = 'EMERGENCY' THEN TRUE
+                  ELSE special_operation
+              END;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              ALTER TABLE flight DROP CONSTRAINT IF EXISTS chk_flight_sail_level;
+              ALTER TABLE flight DROP CONSTRAINT IF EXISTS chk_flight_residual_arc;
+              ALTER TABLE flight DROP CONSTRAINT IF EXISTS chk_flight_initial_arc;
+              ALTER TABLE flight DROP CONSTRAINT IF EXISTS chk_flight_arc_strategic_mitigation;
+              ALTER TABLE flight DROP CONSTRAINT IF EXISTS chk_flight_airspace_encounter_category;
+              ALTER TABLE flight DROP CONSTRAINT IF EXISTS chk_flight_ground_mitigation_score;
+              ALTER TABLE flight DROP CONSTRAINT IF EXISTS chk_flight_population_density_class;
+              ALTER TABLE flight DROP CONSTRAINT IF EXISTS chk_flight_operational_intent_state;
+              ALTER TABLE flight DROP CONSTRAINT IF EXISTS chk_flight_priority;
+              ALTER TABLE flight DROP CONSTRAINT IF EXISTS chk_flight_identification_technology;
+              ALTER TABLE flight DROP CONSTRAINT IF EXISTS chk_flight_lost_c2_link_procedure;
+              ALTER TABLE flight DROP CONSTRAINT IF EXISTS chk_flight_vlos_mode;
+              ALTER TABLE flight DROP CONSTRAINT IF EXISTS chk_flight_operation_category;
+              ALTER TABLE flight DROP CONSTRAINT IF EXISTS uk_flight_authorization_uuid;
+              ALTER TABLE flight DROP COLUMN IF EXISTS sora_assessment_json;
+              ALTER TABLE flight DROP COLUMN IF EXISTS ground_risk_buffer_m;
+              ALTER TABLE flight DROP COLUMN IF EXISTS adjacent_area_radius_km;
+              ALTER TABLE flight DROP COLUMN IF EXISTS sail_level;
+              ALTER TABLE flight DROP COLUMN IF EXISTS residual_arc;
+              ALTER TABLE flight DROP COLUMN IF EXISTS initial_arc;
+              ALTER TABLE flight DROP COLUMN IF EXISTS final_grc;
+              ALTER TABLE flight DROP COLUMN IF EXISTS initial_grc;
+              ALTER TABLE flight DROP COLUMN IF EXISTS arc_strategic_mitigation;
+              ALTER TABLE flight DROP COLUMN IF EXISTS airspace_encounter_category;
+              ALTER TABLE flight DROP COLUMN IF EXISTS ground_mitigation_score;
+              ALTER TABLE flight DROP COLUMN IF EXISTS population_density_class;
+              ALTER TABLE flight DROP COLUMN IF EXISTS activation_deadline;
+              ALTER TABLE flight DROP COLUMN IF EXISTS activation_confirmed_by;
+              ALTER TABLE flight DROP COLUMN IF EXISTS activation_confirmed_at;
+              ALTER TABLE flight DROP COLUMN IF EXISTS authorization_uuid;
+              ALTER TABLE flight DROP COLUMN IF EXISTS operational_intent_state;
+              ALTER TABLE flight DROP COLUMN IF EXISTS special_operation;
+              ALTER TABLE flight DROP COLUMN IF EXISTS priority;
+              ALTER TABLE flight DROP COLUMN IF EXISTS aircraft_serial_number;
+              ALTER TABLE flight DROP COLUMN IF EXISTS operator_registration_number;
+              ALTER TABLE flight DROP COLUMN IF EXISTS endurance_minutes;
+              ALTER TABLE flight DROP COLUMN IF EXISTS expected_connectivity_methods;
+              ALTER TABLE flight DROP COLUMN IF EXISTS identification_technology;
+              ALTER TABLE flight DROP COLUMN IF EXISTS lost_c2_link_procedure;
+              ALTER TABLE flight DROP COLUMN IF EXISTS vlos_mode;
+              ALTER TABLE flight DROP COLUMN IF EXISTS operation_category;

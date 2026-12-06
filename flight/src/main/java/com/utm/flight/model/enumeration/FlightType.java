@@ -9,7 +9,9 @@ public enum FlightType {
     SURVEILLANCE("surveillance"),
     TRAINING("training"),
     TEST("test"),
-    REPOSITIONING("repositioning");
+    REPOSITIONING("repositioning"),
+    EMERGENCY("emergency"),
+    SURVEY("survey");
 
     private final String value;
 

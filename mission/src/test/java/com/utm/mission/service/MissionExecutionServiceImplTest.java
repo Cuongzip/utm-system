@@ -7,7 +7,11 @@ import com.utm.mission.model.Mission;
 import com.utm.mission.model.MissionExecution;
 import com.utm.mission.model.Waypoint;
 import com.utm.mission.model.enumeration.ExecutionStatus;
+import com.utm.mission.model.enumeration.FlightType;
+import com.utm.mission.model.enumeration.LostC2LinkProcedure;
 import com.utm.mission.model.enumeration.MissionStatus;
+import com.utm.mission.model.enumeration.OperationCategory;
+import com.utm.mission.model.enumeration.VisualLineOfSightMode;
 import com.utm.mission.repository.MissionExecutionRepository;
 import com.utm.mission.repository.MissionRepository;
 import com.utm.mission.repository.WaypointRepository;
@@ -370,5 +374,47 @@ class MissionExecutionServiceImplTest {
                 assertThat(result.flight().droneId()).isEqualTo("best-drone-uuid");
                 verify(fleetScoringService).getBestCandidate(MISSION_ID);
                 verify(droneClientService, never()).getDroneById(any());
+        }
+
+        @Test
+        @DisplayName("executeMission - propagates operational profile and enforces emergency priority >= 100")
+        void executeMission_withOperationalProfile_propagatesFieldsToFlightCreateRequest() {
+                draftMission.setFlightType(FlightType.EMERGENCY);
+                draftMission.setOperationCategory(OperationCategory.SPECIFIC);
+                draftMission.setVlosMode(VisualLineOfSightMode.BVLOS);
+                draftMission.setLostC2LinkProcedure(LostC2LinkProcedure.LAND_IMMEDIATELY);
+                draftMission.setPriority(25);
+                draftMission.setSpecialOperation(true);
+
+                Waypoint w1 = Waypoint.builder().id("w1").sequence(1).latitude(10.77).longitude(106.70).altitude(50.0)
+                                .build();
+                Waypoint w2 = Waypoint.builder().id("w2").sequence(2).latitude(10.76).longitude(106.68).altitude(50.0)
+                                .build();
+                MissionExecutePostVm postVm = new MissionExecutePostVm(DRONE_ID, PILOT_ID);
+                DroneBriefVm availableDrone = new DroneBriefVm(DRONE_ID, "VN-D001", "available", "dep-hub");
+                FlightBriefVm createdFlight = new FlightBriefVm("fl-emg", "FL-EMG-01", DRONE_ID, PILOT_ID, "planned",
+                                "pending");
+
+                when(missionRepository.findById(MISSION_ID)).thenReturn(Optional.of(draftMission));
+                when(waypointRepository.findByMissionIdOrderBySequenceAsc(MISSION_ID)).thenReturn(List.of(w1, w2));
+                when(droneClientService.getDroneById(DRONE_ID)).thenReturn(Optional.of(availableDrone));
+                when(missionExecutionMapper.toEntity(postVm, MISSION_ID)).thenReturn(executionEntity);
+                when(missionExecutionRepository.saveAndFlush(executionEntity)).thenReturn(executionEntity);
+                when(flightClientService.createFlight(any(FlightCreateRequestVm.class)))
+                                .thenReturn(Optional.of(createdFlight));
+                when(missionExecutionMapper.toVm(executionEntity)).thenReturn(executionVm);
+
+                missionExecutionService.executeMission(MISSION_ID, postVm);
+
+                org.mockito.ArgumentCaptor<FlightCreateRequestVm> captor =
+                                org.mockito.ArgumentCaptor.forClass(FlightCreateRequestVm.class);
+                verify(flightClientService).createFlight(captor.capture());
+                FlightCreateRequestVm sent = captor.getValue();
+                assertThat(sent.flightType()).isEqualTo("emergency");
+                assertThat(sent.operationCategory()).isEqualTo("specific");
+                assertThat(sent.vlosMode()).isEqualTo("bvlos");
+                assertThat(sent.lostC2LinkProcedure()).isEqualTo("land_immediately");
+                assertThat(sent.priority()).isEqualTo(100);
+                assertThat(sent.specialOperation()).isTrue();
         }
 }

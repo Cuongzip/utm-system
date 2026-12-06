@@ -34,6 +34,12 @@ public interface MissionMapper {
     @Mapping(target = "recurringPattern", source = "recurringPattern", qualifiedByName = "missionTrimBlankToNull")
     @Mapping(target = "scheduleType", source = "scheduleType", defaultExpression = "java(com.utm.mission.model.enumeration.MissionScheduleType.IMMEDIATE)")
     @Mapping(target = "payloadWeightKg", source = "payloadWeightKg", defaultExpression = "java(0.0)")
+    @Mapping(target = "flightType", source = "flightType", defaultExpression = "java(com.utm.mission.model.enumeration.FlightType.DELIVERY)")
+    @Mapping(target = "operationCategory", source = "operationCategory", defaultExpression = "java(com.utm.mission.model.enumeration.OperationCategory.SPECIFIC)")
+    @Mapping(target = "vlosMode", source = "vlosMode", defaultExpression = "java(com.utm.mission.model.enumeration.VisualLineOfSightMode.BVLOS)")
+    @Mapping(target = "lostC2LinkProcedure", source = "lostC2LinkProcedure", defaultExpression = "java(com.utm.mission.model.enumeration.LostC2LinkProcedure.RETURN_TO_HOME)")
+    @Mapping(target = "priority", source = "priority", defaultValue = "0")
+    @Mapping(target = "specialOperation", source = "specialOperation", defaultValue = "false")
     Mission toEntity(MissionPostVm postVm);
 
     @BeanMapping(nullValuePropertyMappingStrategy = NullValuePropertyMappingStrategy.IGNORE)
@@ -100,6 +106,12 @@ public interface MissionMapper {
     @Mapping(target = "templateVersion", source = "entity.templateVersion")
     @Mapping(target = "estimatedDistance", expression = "java(estimatedDistanceMeters != null ? estimatedDistanceMeters : entity.getEstimatedDistance())")
     @Mapping(target = "estimatedDuration", source = "entity.estimatedDuration")
+    @Mapping(target = "flightType", source = "entity.flightType")
+    @Mapping(target = "operationCategory", source = "entity.operationCategory")
+    @Mapping(target = "vlosMode", source = "entity.vlosMode")
+    @Mapping(target = "lostC2LinkProcedure", source = "entity.lostC2LinkProcedure")
+    @Mapping(target = "priority", source = "entity.priority")
+    @Mapping(target = "specialOperation", source = "entity.specialOperation")
     MissionVm toVm(Mission entity, Integer waypointCount, Double estimatedDistanceMeters,
             List<com.utm.mission.viewmodel.waypoint.WaypointVm> waypoints,
             com.utm.mission.viewmodel.client.HubBriefVm departureHub,

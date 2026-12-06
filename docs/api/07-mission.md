@@ -32,6 +32,12 @@ Quản lý kế hoạch nhiệm vụ bay nghiệp vụ (Mission Intent), chuỗi
 | `template_version` | `integer` | `number` | NULLABLE | Phiên bản mẫu nhiệm vụ tại thời điểm khởi tạo |
 | `estimated_distance` | `double precision` | `number` | NULLABLE | Tổng cự ly hành trình tính tự động theo Haversine (mét) |
 | `estimated_duration` | `integer` | `number` | NULLABLE | Tổng thời gian bay ước tính (giây) |
+| `flight_type` | `varchar(50)` | `FlightType` | NOT NULL, Default: `'DELIVERY'` | Phân loại nhiệm vụ bay kế thừa xuống từng chặng `Flight` (`DELIVERY`, `INSPECTION`, `SURVEILLANCE`, `TRAINING`, `TEST`, `REPOSITIONING`, `EMERGENCY`, `SURVEY`) |
+| `operation_category` | `varchar(20)` | `OperationCategory` | NOT NULL, Default: `'SPECIFIC'` | Phân hạng khai thác EU 2019/947 & Annex IV (`OPEN`, `SPECIFIC`, `CERTIFIED`) truyền xuống `Flight` |
+| `vlos_mode` | `varchar(20)` | `VisualLineOfSightMode` | NOT NULL, Default: `'BVLOS'` | Chế độ tầm nhìn (`VLOS`, `EVLOS`, `BVLOS`) truyền xuống `Flight` |
+| `lost_c2_link_procedure` | `varchar(40)` | `LostC2LinkProcedure` | NOT NULL, Default: `'RETURN_TO_HOME'` | Quy trình mất C2 mặc định truyền xuống từng chặng `Flight` (`RETURN_TO_HOME`, `HOVER_AND_WAIT`, `LAND_IMMEDIATELY`, `CONTINUE_MISSION`, `DIVERT_TO_ALTERNATE`) |
+| `priority` | `integer` | `number` | NOT NULL, Default: `0` | Độ ưu tiên chiến lược `0..100` (`ASTM F3548-21`) truyền xuống `Flight` |
+| `special_operation` | `boolean` | `boolean` | NOT NULL, Default: `false` | Cờ nhiệm vụ đặc biệt (`EU 923/2012` Art. 4) — tự nâng ưu tiên `>= 100` cho các chặng sinh ra |
 | `status` | `varchar(50)` | `MissionStatus` | NOT NULL, Default: `'DRAFT'` | Trạng thái nhiệm vụ (DB UPPERCASE) |
 
 ---
@@ -365,7 +371,7 @@ Chuyển đổi nhiệm vụ sang chuyến bay thực tế, khởi tạo bản g
   2. Kiểm tra số lượng waypoint: Phải có tối thiểu 2 điểm mốc $\rightarrow$ nếu ít hơn $\rightarrow$ `400 Bad Request` (`MISSION_WAYPOINTS_LESS_THAN_TWO`).
   3. Kiểm tra Drone qua `DroneClientService`: Drone phải ở trạng thái `'available'` hoặc `'idle'` $\rightarrow$ nếu không $\rightarrow$ `400 Bad Request` (`DRONE_NOT_AVAILABLE`).
   4. Tạo bản ghi `MissionExecution` (`status = IN_PROGRESS`, `currentWaypointIndex = 0`, `completedWaypoints = 0`).
-  5. Gọi `FlightClientService.createFlight` với tuyến đường bay sinh từ chuỗi Waypoints, độ cao bay hành trình cao nhất trong danh sách mốc, mã chuyến bay `FL-{timestamp}`.
+  5. Gọi `FlightClientService.createFlight` với tuyến đường bay sinh từ chuỗi Waypoints, độ cao bay hành trình cao nhất trong danh sách mốc, mã chuyến bay `FL-{timestamp}`, đồng thời kế thừa hồ sơ khai thác của `Mission` (`flightType`, `operationCategory`, `vlosMode`, `lostC2LinkProcedure`, `priority`, `specialOperation`) xuống từng chặng `Flight` (và chuyến thu hồi RTH nếu có).
   6. Đổi trạng thái nhiệm vụ thành `MissionStatus.EXECUTING`.
 - **Phản hồi thành công**: `201 Created` - Model: `MissionExecutionResultVm`:
   ```json

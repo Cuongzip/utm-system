@@ -40,8 +40,23 @@ Trọng tâm vận hành của hệ thống UTM: Chuyển đổi từ Kế hoạ
 | `status` | `varchar(50)` | `FlightStatus` | NOT NULL, Default: `'SCHEDULED'` | Trạng thái vận hành chuyến bay |
 | `feasibility_verdict` | `varchar(20)` | `Verdict` | NOT NULL, Default: `'UNKNOWN'` | Phán quyết khả thi pin & thời tiết |
 | `feasibility_override` | `text` | `string` | NULLABLE | Ghi chú lý do cấp quyền ngoại lệ bay |
-| `flight_type` | `varchar(50)` | `FlightType` | NOT NULL, Default: `'DELIVERY'` | Phân loại chuyến bay (`DELIVERY`, `INSPECTION`, `SURVEY`, `EMERGENCY`, `REPOSITIONING`, `TRAINING`, `TEST`) |
-| `operation_mode` | `varchar(50)` | `OperationMode` | NOT NULL, Default: `'AUTONOMOUS'` | Chế độ vận hành (`AUTONOMOUS`, `REMOTE_PILOT`, `SUPERVISED`, `BVLOS`, `VLOS`) |
+| `flight_type` | `varchar(50)` | `FlightType` | NOT NULL, Default: `'DELIVERY'` | Phân loại chuyến bay (`DELIVERY`, `INSPECTION`, `SURVEILLANCE`, `TRAINING`, `TEST`, `REPOSITIONING`, `EMERGENCY`, `SURVEY`) |
+| `operation_mode` | `varchar(50)` | `FlightOperationMode` | NOT NULL, Default: `'AUTONOMOUS'` | Phương thức điều khiển (`AUTONOMOUS`, `REMOTE_PILOT`, `HYBRID`) |
+| `operation_category` | `varchar(20)` | `OperationCategory` | NOT NULL, Default: `'SPECIFIC'` | Phân hạng khai thác EU 2019/947 & 2021/664 Annex IV (`OPEN`, `SPECIFIC`, `CERTIFIED`) |
+| `vlos_mode` | `varchar(20)` | `VisualLineOfSightMode` | NOT NULL, Default: `'BVLOS'` | Chế độ tầm nhìn (`VLOS`, `EVLOS`, `BVLOS`) phục vụ ngưỡng khí tượng và TMPR |
+| `lost_c2_link_procedure` | `varchar(40)` | `LostC2LinkProcedure` | NOT NULL, Default: `'RETURN_TO_HOME'` | Quy trình khẩn cấp khi mất liên kết C2 bắt buộc trước cấp phép (`RETURN_TO_HOME`, `HOVER_AND_WAIT`, `LAND_IMMEDIATELY`, `CONTINUE_MISSION`, `DIVERT_TO_ALTERNATE`) |
+| `identification_technology` | `varchar(30)` | `IdentificationTechnology` | NOT NULL, Default: `'NETWORK_REMOTE_ID'` | Công nghệ định danh Remote ID (`NETWORK_REMOTE_ID`, `DIRECT_REMOTE_ID`, `DUAL_REMOTE_ID`, `NONE`) |
+| `expected_connectivity_methods` | `jsonb` | `string[]` | NULLABLE | Danh sách kênh kết nối dự kiến (`LTE`, `5G`, `RF_900MHZ`, `SATELLITE`, `WEBSOCKET`) |
+| `endurance_minutes` | `integer` | `number` | NULLABLE | Thời lượng bay tối đa của tàu bay (phút) theo Annex IV |
+| `operator_registration_number` | `varchar(100)` | `string` | NULLABLE | Mã đăng ký tổ chức khai thác UAS (`TT 78/2026/TT-BCA`, `EU 2021/664` Annex IV #10) |
+| `aircraft_serial_number` | `varchar(100)` | `string` | NULLABLE | Số seri duy nhất của tàu bay/add-on (`ANSI/CTA-2063-A`, `EU 2021/664` Annex IV #1) |
+| `priority` | `integer` | `number` | NOT NULL, Default: `0` | Độ ưu tiên thứ tự chiến lược 4D (`0..100`, `ASTM F3548-21`; mặc định `100` cho `specialOperation = true`) |
+| `special_operation` | `boolean` | `boolean` | NOT NULL, Default: `false` | Cờ nhiệm vụ đặc biệt (`EU 923/2012` Art. 4 / `EU 2021/664` Art. 10(8) — cấp cứu/cứu nạn/an ninh) |
+| `operational_intent_state` | `varchar(30)` | `OperationalIntentState` | NOT NULL, Default: `'PLANNED'` | Trạng thái Operational Intent ASTM F3548-21 (`PLANNED`, `ACCEPTED`, `ACTIVATED`, `NONCONFORMING`, `CONTINGENT`, `ENDED`) |
+| `authorization_uuid` | `varchar(36)` | `string` | NULLABLE, **UNIQUE** | Variant 1 UUID v4 bền vững cho hồ sơ cấp phép (`EASA GM1 Art. 10(11)`) |
+| `activation_confirmed_at` | `timestamptz` | `string (ISO 8601)` | NULLABLE | Thời điểm xác nhận kích hoạt cất cánh (`EU 2021/664` Art. 6(5) & Art. 10(5)) |
+| `activation_confirmed_by` | `varchar(100)` | `string` | NULLABLE | Tài khoản xác nhận cất cánh |
+| `activation_deadline` | `timestamptz` | `string (ISO 8601)` | NULLABLE | Hạn chót kích hoạt cất cánh (`EASA AMC1 Art. 10(5)` — quá hạn bị chặn kích hoạt) |
 | `min_altitude_m` | `double precision` | `number` | NULLABLE | Độ cao tối thiểu đăng ký (mét) |
 | `max_altitude_m` | `double precision` | `number` | NULLABLE | Độ cao trần tối đa đăng ký (mét) |
 | `corridor_radius_m` | `double precision` | `number` | NOT NULL, Default: `15.0` | Ngưỡng sai lệch ngang hành lang cấp phép (`1.0` - `500.0` m, EU 2021/664 Art. 10(2)(d)) |
@@ -49,7 +64,19 @@ Trọng tâm vận hành của hệ thống UTM: Chuyển đổi từ Kế hoạ
 | `authorization_number` | `varchar(100)` | `string` | NULLABLE, **UNIQUE** | Số hiệu giấy phép phê duyệt không lưu (`AUTH-YYYYMMDD-XXXX`) |
 | `authorized_by` | `varchar(100)` | `string` | NULLABLE | Định danh ATC phê duyệt |
 | `authorized_at` | `timestamptz` | `string (ISO 8601)` | NULLABLE | Thời điểm cấp phép |
-| `risk_assessment` | `varchar(30)` | `string` | NULLABLE | Mức đánh giá rủi ro SORA/JARUS (`LOW`, `MEDIUM`, `HIGH`) |
+| `population_density_class` | `varchar(40)` | `PopulationDensityClass` | NOT NULL, Default: `'SUBURBAN_UNDER_500'` | Mật độ dân cư mặt đất phục vụ bảng SORA v2.5 `iGRC` |
+| `ground_mitigation_score` | `integer` | `number` | NOT NULL, Default: `0` | Tổng điểm giảm thiểu mặt đất Annex B Step #3 (`0..4`) |
+| `airspace_encounter_category` | `varchar(20)` | `AirspaceEncounterCategory` | NULLABLE | Phân loại mật độ giao cắt không phận `AEC_1`..`AEC_12` (SORA Annex C Table 1) |
+| `arc_strategic_mitigation` | `integer` | `number` | NOT NULL, Default: `0` | Giảm bậc ARC chiến lược hợp lệ (`0..1`, chỉ áp dụng vùng VLL `AEC_7`..`AEC_9` theo Annex C Sec. 6.3) |
+| `initial_grc` | `integer` | `number` | NULLABLE | Chỉ số rủi ro mặt đất ban đầu `iGRC` (`1..10`) |
+| `final_grc` | `integer` | `number` | NULLABLE | Chỉ số rủi ro mặt đất sau giảm thiểu (`1..10`, kẹp sàn Controlled Ground Area) |
+| `initial_arc` | `varchar(10)` | `AirRiskClass` | NULLABLE | Mức rủi ro không phận ban đầu (`ARC_A`..`ARC_D`) |
+| `residual_arc` | `varchar(10)` | `AirRiskClass` | NULLABLE | Mức rủi ro không phận tồn dư sau giảm thiểu chiến lược (`ARC_A`..`ARC_D`) |
+| `sail_level` | `varchar(20)` | `SailLevel` | NULLABLE | Cấp bảo đảm SORA v2.5 Step #7 (`SAIL_I`..`SAIL_VI`, `CERTIFIED`) |
+| `adjacent_area_radius_km` | `double precision` | `number` | NULLABLE | Bán kính vùng lân cận containment `clamp(maxSpeed * 180s, 5km..35km)` |
+| `ground_risk_buffer_m` | `double precision` | `number` | NULLABLE | Vùng đệm rủi ro mặt đất tỷ lệ 1:1 (`max(15m, cruisingAltitudeM)`) |
+| `sora_assessment_json` | `jsonb` | `SoraAssessmentVm` | NULLABLE | Ảnh chụp đánh giá SORA v2.5 + phân tầng thẩm quyền VN (`Decree 288`, `Circular 146`) |
+| `risk_assessment` | `varchar(30)` | `RiskAssessmentLevel` | NULLABLE | Mức rủi ro tóm tắt ánh xạ tự động từ `SAIL` (`LOW`, `MEDIUM`, `HIGH`) |
 | `mission_type` | `varchar(50)` | `string` | NULLABLE | Loại nhiệm vụ chuyên ngành |
 | `mission_data` | `jsonb` | `Record<string, unknown>` | NULLABLE | Dữ liệu nghiệp vụ đặc thù kèm chuyến bay |
 | `weather_conditions` | `jsonb` | `Record<string, unknown>` | NULLABLE | Ảnh chụp điều kiện thời tiết từ `weather-ais` tại thời điểm duyệt bay |
@@ -141,6 +168,43 @@ export type Verdict =
   | "MARGINAL"  // Ngấp nghé ranh giới an toàn (Dự trữ 15 - 25%) -> Cần phi công/ATC xem xét
   | "NO_GO"     // Không an toàn (Pin thiếu hụt hoặc gió vượt dung sai) -> Chặn cất cánh trừ khi có override
   | "UNKNOWN";  // Chưa thẩm định
+
+export type OperationCategory = "OPEN" | "SPECIFIC" | "CERTIFIED";
+export type VisualLineOfSightMode = "VLOS" | "EVLOS" | "BVLOS";
+export type LostC2LinkProcedure =
+  | "RETURN_TO_HOME"
+  | "HOVER_AND_WAIT"
+  | "LAND_IMMEDIATELY"
+  | "CONTINUE_MISSION"
+  | "DIVERT_TO_ALTERNATE";
+export type IdentificationTechnology =
+  | "NETWORK_REMOTE_ID"
+  | "DIRECT_REMOTE_ID"
+  | "DUAL_REMOTE_ID"
+  | "NONE";
+export type OperationalIntentState =
+  | "PLANNED"
+  | "ACCEPTED"
+  | "ACTIVATED"
+  | "NONCONFORMING"
+  | "CONTINGENT"
+  | "ENDED";
+export type PopulationDensityClass =
+  | "CONTROLLED_GROUND_AREA"
+  | "SPARSE_UNDER_5"
+  | "RURAL_UNDER_50"
+  | "SUBURBAN_UNDER_500"
+  | "URBAN_UNDER_5000"
+  | "DENSE_URBAN_UNDER_50000"
+  | "GATHERING_OVER_50000";
+export type SailLevel =
+  | "SAIL_I"
+  | "SAIL_II"
+  | "SAIL_III"
+  | "SAIL_IV"
+  | "SAIL_V"
+  | "SAIL_VI"
+  | "CERTIFIED";
 ```
 
 ---
@@ -209,11 +273,12 @@ Tạo mới một hồ sơ kế hoạch chuyến bay.
   ```
   - `flightNumber`: `string` (optional, nếu để trống/null thì hệ thống tự sinh số hiệu chuẩn `FLT-YYYYMMDD-XXXX`, vd: `FLT-20261107-9X2M`).
 - **Logic xử lý cốt lõi**:
-  1. **Số hiệu chuyến bay**: Nếu `flightNumber` được truyền lên: trim, uppercase và kiểm tra trùng lặp $\rightarrow$ nếu trùng ném `409 Conflict` (`FLIGHT_NUMBER_ALREADY_EXISTED`). Nếu để trống/null: tự động sinh số hiệu duy nhất qua `BusinessCodeGenerator` (chuẩn Base32 theo ngày).
-  2. Kiểm tra Drone tồn tại qua `DroneClientService` $\rightarrow$ nếu không tìm thấy ném `404 Not Found`.
-  3. Kiểm tra Hub đi và đến qua `HubClientService` $\rightarrow$ nếu không tìm thấy ném `404 Not Found`.
-  4. Chuẩn hóa tuyến đường 3D VTOL (`ensureVerticalHubShafts` / `anchorWaypointsWithHubs`): Dù client gửi `plannedRoute` trực tiếp hay gửi `waypoints` hoặc để trống, hệ thống luôn neo trục leo thẳng đứng tại tâm Hub đi (`[depLon, depLat, 0.0] -> [depLon, depLat, firstCruiseAlt]`) và trục hạ thẳng đứng tại tâm Hub đến (`[arrLon, arrLat, lastCruiseAlt] -> [arrLon, arrLat, 0.0]`), không nhân bản nếu đã có trục thẳng đứng.
-  5. Khởi tạo `status = SCHEDULED`, `authorizationStatus = PENDING`, `conformanceStatus = CONFORMANT`.
+  1. **Giới hạn lập kế hoạch ASTM F3548-21**: Kiểm tra `scheduledDeparture <= now() + 30 ngày` (`OiMaxPlanHorizonDays = 30`, vi phạm ném `FLIGHT_PLAN_HORIZON_EXCEEDED`) và tổng số điểm nút `plannedRoute` `<= 10000` (`OiMaxVertices = 10000`, vi phạm ném `FLIGHT_ROUTE_VERTICES_EXCEEDED`).
+  2. **Số hiệu chuyến bay**: Nếu `flightNumber` được truyền lên: trim, uppercase và kiểm tra trùng lặp $\rightarrow$ nếu trùng ném `409 Conflict` (`FLIGHT_NUMBER_ALREADY_EXISTED`). Nếu để trống/null: tự động sinh số hiệu duy nhất qua `BusinessCodeGenerator` (chuẩn Base32 theo ngày).
+  3. Kiểm tra Drone tồn tại qua `DroneClientService` (kèm tự điền `aircraftSerialNumber` / `enduranceMinutes` từ hồ sơ Drone nếu chưa truyền) $\rightarrow$ nếu không tìm thấy ném `404 Not Found`.
+  4. Kiểm tra Hub đi và đến qua `HubClientService` $\rightarrow$ nếu không tìm thấy ném `404 Not Found`.
+  5. Chuẩn hóa tuyến đường 3D VTOL (`ensureVerticalHubShafts` / `anchorWaypointsWithHubs`): Dù client gửi `plannedRoute` trực tiếp hay gửi `waypoints` hoặc để trống, hệ thống luôn neo trục leo thẳng đứng tại tâm Hub đi (`[depLon, depLat, 0.0] -> [depLon, depLat, firstCruiseAlt]`) và trục hạ thẳng đứng tại tâm Hub đến (`[arrLon, arrLat, lastCruiseAlt] -> [arrLon, arrLat, 0.0]`), không nhân bản nếu đã có trục thẳng đứng.
+  6. Chuẩn hóa cờ đặc biệt (`flightType == EMERGENCY || specialOperation == true` $\Rightarrow$ ép `priority >= 100`), tính toán & lưu ảnh chụp SORA v2.5 (`SoraAssessmentService` $\rightarrow$ `initialGrc`, `finalGrc`, `initialArc`, `residualArc`, `sailLevel`, `riskAssessment`), và khởi tạo `status = SCHEDULED`, `authorizationStatus = PENDING`, `conformanceStatus = CONFORMANT`, `operationalIntentState = PLANNED`.
 - **Phản hồi thành công**: `201 Created` - Model: `FlightVm`.
 
 ---
@@ -233,7 +298,8 @@ Cập nhật thông số chuyến bay khi chưa cất cánh.
 - **Chỉ định role**: `admin, hub_operator, pilot`
 - **Ràng buộc nghiệp vụ**:
   - Không cho phép chỉnh sửa khi chuyến bay ở trạng thái `ACTIVE`, `COMPLETED`, `CANCELLED`, `EMERGENCY_LANDING`, hoặc `DIVERTED` $\rightarrow$ `400 Bad Request`.
-  - Nếu chuyến bay trước đó đã được ATC duyệt (`status == AUTHORIZED`), việc sửa đổi sẽ **tự động reset** trạng thái về `status = SCHEDULED` và `authorizationStatus = PENDING` để ATC phê duyệt lại.
+  - Áp dụng giới hạn `ASTM F3548-21` (`OiMaxPlanHorizonDays = 30`, `OiMaxVertices = 10000`) và tự động tính lại đánh giá SORA v2.5 + `riskAssessment` khi có cập nhật kế hoạch.
+  - Nếu chuyến bay trước đó đã được ATC duyệt (`status == AUTHORIZED`), việc sửa đổi sẽ **tự động reset** trạng thái về `status = SCHEDULED`, `authorizationStatus = PENDING` và `operationalIntentState = PLANNED` để ATC phê duyệt lại.
   - `FlightPostVm` và `FlightPutVm` không nhận `feasibilityOverride` hay `feasibilityVerdict` (phán quyết khả thi do hệ thống tự đánh giá và ngoại lệ chỉ được ghi qua `POST /api/v1/flights/{flightId}/feasibility/override`). Nếu `PUT` làm thay đổi thông số ảnh hưởng khả thi (`droneId`, `departureHubId`, `arrivalHubId`, `plannedRoute`, `waypoints`, `payloadWeightKg`, `cruisingAltitudeM`, `expectedInitialBatteryPct`), hệ thống **tự động xóa** `feasibilityOverride` cũ và chạy lại đánh giá khả thi.
 - **Input (Request Body)** - Model: `FlightPutVm`.
 - **Phản hồi thành công**: `200 OK` - Model: `FlightVm`.
@@ -241,15 +307,26 @@ Cập nhật thông số chuyến bay khi chưa cất cánh.
 ---
 
 #### `POST /api/v1/flights/{id}/authorize`
-Không lưu ATC phê duyệt cấp phép bay.
+Không lưu ATC phê duyệt cấp phép bay (chuyển Operational Intent sang trạng thái `ACCEPTED` theo `EU 2021/664` Art. 6(4), Art. 10 & `ASTM F3548-21`).
 
 - **Chỉ định role**: `atc, admin`
 - **Ràng buộc an toàn bay (Safety Guard)**:
   - Chỉ cho phép duyệt chuyến bay đang ở trạng thái `PLANNED` hoặc `SCHEDULED` và có `authorizationStatus == PENDING`.
-  - Nếu chuyến bay có kết quả thẩm định năng lượng là `NO_GO` và chưa có ghi chú ngoại lệ (`feasibilityOverride`) $\rightarrow$ Nghiêm cấm ATC phê duyệt bay $\rightarrow$ Ném `400 Bad Request`.
-  - **Không được bỏ qua kiểm tra không phận & 4D khi có `feasibilityOverride`** (`EU 2021/664` Art. 10(7), `SERA.3145`): `feasibilityOverride` chỉ miễn trừ phán quyết năng lượng/thời tiết `NO_GO`. Hệ thống luôn phải kiểm tra tuyến đường trong cửa sổ `[scheduledDeparture, scheduledArrival]` qua `airspace-service` (chặn vùng `PROHIBITED`, `NO_FLY_ZONE`, `EMERGENCY_EXCLUSION`, mức `critical`, hoặc vùng `CONDITIONAL` fail-closed -> `AIRSPACE_VIOLATION`) và kiểm tra xung đột quỹ đạo 4D qua `conflict-service` (`TRAJECTORY_CONFLICT_DETECTED`) trước khi cấp phép.
-- **Side-effects**: Cập nhật `authorizationStatus = APPROVED`, `status = AUTHORIZED`.
+  - **Đủ hồ sơ EU 2021/664 Annex IV**: Bắt buộc có đủ `lostC2LinkProcedure`, `operationCategory`, `vlosMode`, `identificationTechnology`, `corridorRadiusM`, `altitudeBufferM` $\rightarrow$ thiếu trường ném `400 Bad Request` (`FLIGHT_ANNEX_IV_INCOMPLETE`).
+  - **Cổng SORA v2.5 (`CERTIFIED`)**: Chạy lại đánh giá SORA v2.5 mới nhất; nếu `sailLevel == CERTIFIED` (ví dụ `finalGrc > 7`) $\rightarrow$ ném `400 Bad Request` (`FLIGHT_SORA_CERTIFIED_REQUIRED`).
+  - Nếu chuyến bay có kết quả thẩm định năng lượng là `NO_GO` và chưa có ghi chú ngoại lệ (`feasibilityOverride`) $\rightarrow$ Nghiêm cấm ATC phê duyệt bay $\rightarrow$ Ném `400 Bad Request` (`FLIGHT_FEASIBILITY_OVERRIDE_REQUIRED`).
+  - **Không được bỏ qua kiểm tra không phận & 4D khi có `feasibilityOverride`** (`EU 2021/664` Art. 10(7), `SERA.3145`): `feasibilityOverride` chỉ miễn trừ phán quyết năng lượng/thời tiết `NO_GO`. Hệ thống luôn phải kiểm tra tuyến đường trong cửa sổ `[scheduledDeparture, scheduledArrival]` qua `airspace-service` (chặn vùng `PROHIBITED`, `NO_FLY_ZONE`, `EMERGENCY_EXCLUSION`, mức `critical`, hoặc vùng `CONDITIONAL` fail-closed -> `AIRSPACE_VIOLATION`) và kiểm tra xung đột quỹ đạo `Volume4D` có ưu tiên (`priority`, `specialOperation`, `corridorRadiusM`, `altitudeBufferM`) qua `conflict-service` (`TRAJECTORY_CONFLICT_DETECTED`) trước khi cấp phép.
+- **Side-effects**: Cập nhật `authorizationStatus = APPROVED`, `status = AUTHORIZED`, `operationalIntentState = ACCEPTED`, sinh `authorizationNumber` + `authorizationUuid` (UUID v4) và gán `activationDeadline = scheduledArrival`.
 - **Phản hồi thành công**: `200 OK` - Model: `FlightVm`.
+
+---
+
+#### `POST /api/v1/flights/{id}/sora/assess`
+Tính toán lại và lưu hồ sơ rủi ro SORA v2.5 (`iGRC`, `finalGrc`, `initialArc`, `residualArc`, `sailLevel`, vùng đệm mặt đất, TMPR, phân hạng luật VN) cho chuyến bay.
+
+- **Chỉ định role**: `pilot, hub_operator, atc, admin`
+- **Phản hồi thành công**: `200 OK` - Model: `SoraAssessmentVm`.
+- **Phản hồi lỗi**: `404 Not Found` (`FLIGHT_NOT_FOUND`).
 
 ---
 
@@ -263,18 +340,20 @@ Không lưu ATC từ chối cấp phép bay kèm lý do.
     "reason": "Airspace closed due to extreme weather storm"
   }
   ```
-- **Side-effects**: Cập nhật `authorizationStatus = REJECTED`, `status = CANCELLED`, lưu lý do từ chối vào `notes`.
+- **Side-effects**: Cập nhật `authorizationStatus = REJECTED`, `status = CANCELLED`, `operationalIntentState = ENDED`, lưu lý do từ chối vào `notes`.
 - **Phản hồi thành công**: `200 OK` - Model: `FlightVm`.
 
 ---
 
 #### `POST /api/v1/flights/{id}/start`
-Kích hoạt cất cánh và chuyển trạng thái chuyến bay sang đang hoạt động (`ACTIVE`).
+Xác nhận kích hoạt cất cánh (`Accepted -> Activated` theo `EU 2021/664` Art. 6(5) & Art. 10(5)) và chuyển trạng thái chuyến bay sang đang hoạt động (`ACTIVE`).
 
 - **Chỉ định role**: `pilot, hub_operator, admin`
 - **Ràng buộc an toàn bay**:
   - Chuyến bay bắt buộc phải có `status == AUTHORIZED` và `authorizationStatus == APPROVED`.
-- **Side-effects**: Cập nhật `status = ACTIVE`, gán `actualDeparture = now()`.
+  - **Cổng hết hạn cấp phép (`AMC1 Art. 10(5)`)**: Nếu thời điểm hiện tại vượt quá `activationDeadline` (`scheduledArrival`), ném `400 Bad Request` (`FLIGHT_AUTHORIZATION_EXPIRED`).
+  - **Re-validation tại thời điểm cất cánh (`Art. 10(5)`)**: Bắt buộc kiểm tra lại không phận (`airspace-service`), xung đột quỹ đạo `Volume4D` (`conflict-service`), và điều kiện thời tiết trực tiếp tại `departureHubId` qua `weather-ais` (nếu `NO_GO` và không có `feasibilityOverride` $\rightarrow$ ném `FLIGHT_ACTIVATION_WEATHER_BLOCKED`).
+- **Side-effects**: Cập nhật `status = ACTIVE`, `operationalIntentState = ACTIVATED`, gán `actualDeparture = now()`, `activationConfirmedAt = now()`, `activationConfirmedBy`.
 - **Phản hồi thành công**: `200 OK` - Model: `FlightVm`.
 
 ---

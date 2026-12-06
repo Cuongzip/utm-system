@@ -308,6 +308,14 @@ export function MissionEditor({
             droneId: droneId || undefined,
             scheduleType: formData.scheduleType,
             scheduledAt: scheduledIso,
+            flightType: formData.flightType || "delivery",
+            operationCategory: formData.operationCategory || "specific",
+            vlosMode: formData.vlosMode || "bvlos",
+            lostC2LinkProcedure: formData.lostC2LinkProcedure || "return_to_home",
+            priority: formData.specialOperation
+                ? Math.max(100, formData.priority ?? 100)
+                : (formData.priority ?? 0),
+            specialOperation: Boolean(formData.specialOperation),
         };
 
         setFieldErrors({});

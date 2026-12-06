@@ -150,6 +150,18 @@ export const viErrors: typeof enErrors = {
         INVALID_BENCHMARK_MODE: "Chế độ kiểm chứng benchmark không hợp lệ.",
         FLIGHT_FEASIBILITY_OVERRIDE_REQUIRED:
             "Không thể cấp phép chuyến bay có thẩm định KHÔNG ĐẠT (NO_GO) khi chưa duyệt ngoại lệ. Mở tab Chi tiết để duyệt ngoại lệ hoặc điều chỉnh lộ trình/drone.",
+        FLIGHT_PLAN_HORIZON_EXCEEDED:
+            "Khung thời gian lập lịch vượt quá giới hạn tối đa 30 ngày theo tiêu chuẩn ASTM F3548.",
+        FLIGHT_ROUTE_VERTICES_EXCEEDED:
+            "Lộ trình bay vượt quá giới hạn tối đa 10.000 đỉnh theo tiêu chuẩn ASTM F3548.",
+        FLIGHT_ANNEX_IV_INCOMPLETE:
+            "Hồ sơ chuyến bay còn thiếu các thông số bắt buộc theo EU 2021/664 Annex IV.",
+        FLIGHT_SORA_CERTIFIED_REQUIRED:
+            "Chỉ số rủi ro mặt đất SORA v2.5 Final GRC vượt 7, thuộc hạng Chứng nhận và cần thẩm định chuyên ngành.",
+        FLIGHT_AUTHORIZATION_EXPIRED:
+            "Giấy phép bay đã quá hạn kích hoạt cất cánh. Cần cập nhật và xin cấp phép lại.",
+        FLIGHT_ACTIVATION_WEATHER_BLOCKED:
+            "Bị chặn kích hoạt cất cánh do thời tiết thực tế tại trạm xuất phát ở mức không đạt.",
     },
     validation: {
         invalidValue: "Giá trị không hợp lệ",

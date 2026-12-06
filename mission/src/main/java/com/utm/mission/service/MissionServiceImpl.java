@@ -10,9 +10,13 @@ import com.utm.mission.mapper.MissionMapper;
 import com.utm.mission.mapper.WaypointMapper;
 import com.utm.mission.model.Mission;
 import com.utm.mission.model.Waypoint;
+import com.utm.mission.model.enumeration.FlightType;
+import com.utm.mission.model.enumeration.LostC2LinkProcedure;
 import com.utm.mission.model.enumeration.MissionScheduleType;
 import com.utm.mission.model.enumeration.MissionStatus;
+import com.utm.mission.model.enumeration.OperationCategory;
 import com.utm.mission.model.enumeration.StopoverType;
+import com.utm.mission.model.enumeration.VisualLineOfSightMode;
 import com.utm.mission.model.enumeration.WaypointType;
 import com.utm.mission.repository.MissionRepository;
 import com.utm.mission.repository.WaypointRepository;
@@ -105,6 +109,7 @@ public class MissionServiceImpl implements MissionService {
             Mission mission = missionMapper.toEntity(postVm);
             mission.setCode(code);
             mission.setStatus(MissionStatus.DRAFT);
+            normalizeOperationProfile(mission);
             initializeTerminalHubWaypoints(mission, depHub, arrHub);
             double initialDistance = calculateEstimatedDistance(mission.getWaypoints(), depHub, arrHub);
             mission.setEstimatedDistance(initialDistance);
@@ -274,6 +279,7 @@ public class MissionServiceImpl implements MissionService {
             String previousDepHubId = managed.getDepartureHubId();
             String previousArrHubId = managed.getArrivalHubId();
             missionMapper.updateEntityFromVm(putVm, managed);
+            normalizeOperationProfile(managed);
             syncTerminalHubWaypoints(managed, previousDepHubId, previousArrHubId, depHub, arrHub);
             double estimatedDistance = calculateEstimatedDistance(managed.getWaypoints(), depHub, arrHub);
             managed.setEstimatedDistance(estimatedDistance);
@@ -567,5 +573,31 @@ public class MissionServiceImpl implements MissionService {
         }
         int cruiseSec = distanceMeters > 0 ? (int) Math.ceil(distanceMeters / Math.max(1.0, avgSpeed)) : 0;
         return cruiseSec + hoverTotalSec + groundTotalSec;
+    }
+
+    private void normalizeOperationProfile(Mission mission) {
+        if (mission.getFlightType() == null) {
+            mission.setFlightType(FlightType.DELIVERY);
+        }
+        if (mission.getOperationCategory() == null) {
+            mission.setOperationCategory(OperationCategory.SPECIFIC);
+        }
+        if (mission.getVlosMode() == null) {
+            mission.setVlosMode(VisualLineOfSightMode.BVLOS);
+        }
+        if (mission.getLostC2LinkProcedure() == null) {
+            mission.setLostC2LinkProcedure(LostC2LinkProcedure.RETURN_TO_HOME);
+        }
+        boolean emergencyOrSpecial = mission.getFlightType() == FlightType.EMERGENCY
+                || Boolean.TRUE.equals(mission.getSpecialOperation());
+        if (emergencyOrSpecial) {
+            mission.setSpecialOperation(Boolean.TRUE);
+            int p = mission.getPriority() != null ? mission.getPriority() : 100;
+            mission.setPriority(Math.max(100, p));
+        } else {
+            mission.setSpecialOperation(Boolean.FALSE);
+            int p = mission.getPriority() != null ? mission.getPriority() : 0;
+            mission.setPriority(Math.max(0, Math.min(100, p)));
+        }
     }
 }

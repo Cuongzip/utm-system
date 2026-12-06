@@ -21,3 +21,5 @@ databaseChangeLog:
       file: db/changelog/changes/10-hub-waypoint-and-execution-progress.yaml
   - include:
       file: db/changelog/changes/11-allow-terminal-hub-waypoints.yaml
+  - include:
+      file: db/changelog/changes/12-add-mission-operation-profile.yaml

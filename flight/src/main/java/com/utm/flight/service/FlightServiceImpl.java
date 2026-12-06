@@ -18,7 +18,14 @@ import com.utm.flight.model.enumeration.ConformanceStatus;
 import com.utm.flight.model.enumeration.FlightAuthorizationStatus;
 import com.utm.flight.model.enumeration.FlightStatus;
 import com.utm.flight.model.enumeration.FlightType;
+import com.utm.flight.model.enumeration.IdentificationTechnology;
+import com.utm.flight.model.enumeration.LostC2LinkProcedure;
+import com.utm.flight.model.enumeration.OperationCategory;
+import com.utm.flight.model.enumeration.OperationalIntentState;
+import com.utm.flight.model.enumeration.PopulationDensityClass;
+import com.utm.flight.model.enumeration.SailLevel;
 import com.utm.flight.model.enumeration.Verdict;
+import com.utm.flight.model.enumeration.VisualLineOfSightMode;
 import com.utm.flight.repository.FlightRepository;
 import com.utm.flight.service.client.AirspaceClientService;
 import com.utm.flight.service.client.ConflictClientService;
@@ -44,6 +51,7 @@ import com.utm.flight.viewmodel.flight.FlightRejectVm;
 import com.utm.flight.viewmodel.flight.FlightVm;
 import com.utm.flight.viewmodel.flight.FlightWaypointVm;
 import com.utm.flight.viewmodel.flight.GeoJsonLineStringVm;
+import com.utm.flight.viewmodel.flight.SoraAssessmentVm;
 import jakarta.persistence.criteria.Predicate;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -62,6 +70,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 
@@ -78,6 +87,9 @@ public class FlightServiceImpl implements FlightService {
     private static final double MAX_WAYPOINT_SLANT_FRACTION = 0.45;
     private static final double MAX_DIRECT_HUB_SLANT_FRACTION = 0.38;
     private static final long EXTERNAL_TELEMETRY_FRESHNESS_SEC = 30L;
+    private static final long OI_MAX_PLAN_HORIZON_DAYS = 30L;
+    private static final int OI_MAX_VERTICES = 10_000;
+    private static final long ACTIVATION_GRACE_MINUTES = 15L;
     private static final List<FlightStatus> SCHEDULE_CONFLICT_STATUSES = List.of(
             FlightStatus.PLANNED,
             FlightStatus.SCHEDULED,
@@ -107,6 +119,13 @@ public class FlightServiceImpl implements FlightService {
 
     void setConformanceService(FlightConformanceService conformanceService) {
         this.conformanceService = conformanceService;
+    }
+
+    @Autowired(required = false)
+    private SoraAssessmentService soraAssessmentService;
+
+    void setSoraAssessmentService(SoraAssessmentService soraAssessmentService) {
+        this.soraAssessmentService = soraAssessmentService;
     }
 
     @Value("${utm.flight.departure-gps-max-distance-m:150.0}")
@@ -271,6 +290,12 @@ public class FlightServiceImpl implements FlightService {
     @Override
     public FlightVm createFlight(FlightPostVm flightPostVm) {
         validateScheduleWindow(flightPostVm.scheduledDeparture(), flightPostVm.scheduledArrival());
+        validateStrategicPlanHorizon(flightPostVm.scheduledDeparture(), flightPostVm.scheduledArrival());
+        validateStrategicVertexLimit(
+                flightPostVm.waypoints() != null ? flightPostVm.waypoints().size() : 0,
+                flightPostVm.plannedRoute() != null && flightPostVm.plannedRoute().coordinates() != null
+                        ? flightPostVm.plannedRoute().coordinates().size()
+                        : 0);
 
         String flightNumber;
         if (flightPostVm.flightNumber() != null && !flightPostVm.flightNumber().isBlank()) {
@@ -291,6 +316,7 @@ public class FlightServiceImpl implements FlightService {
         if (!droneClientService.checkDroneExists(droneId)) {
             throw new NotFoundException(MessageCode.DRONE_NOT_FOUND, "id", droneId);
         }
+        DroneBriefVm droneBrief = droneClientService.getDroneById(droneId).orElse(null);
 
         validateDroneScheduleAvailability(droneId, flightPostVm.scheduledDeparture(), flightPostVm.scheduledArrival(),
                 null);
@@ -313,6 +339,7 @@ public class FlightServiceImpl implements FlightService {
             flight.setStatus(FlightStatus.SCHEDULED);
             flight.setAuthorizationStatus(FlightAuthorizationStatus.PENDING);
             flight.setConformanceStatus(ConformanceStatus.CONFORMANT);
+            flight.setOperationalIntentState(OperationalIntentState.PLANNED);
             if (flight.getPayloadWeightKg() == null) {
                 flight.setPayloadWeightKg(0.0);
             }
@@ -326,6 +353,10 @@ public class FlightServiceImpl implements FlightService {
                 flight.setArrivalStopoverType(flightPostVm.arrivalStopoverType().trim().toLowerCase());
             } else if (flight.getArrivalStopoverType() == null) {
                 flight.setArrivalStopoverType("none");
+            }
+            normalizeOperationProfile(flight, droneBrief);
+            if (soraAssessmentService != null) {
+                soraAssessmentService.applyAssessment(flight, droneBrief);
             }
             return flightRepository.saveAndFlush(flight);
         };
@@ -360,6 +391,12 @@ public class FlightServiceImpl implements FlightService {
                 ? flightPutVm.scheduledArrival()
                 : flight.getScheduledArrival();
         validateScheduleWindow(targetDep, targetArr);
+        validateStrategicPlanHorizon(targetDep, targetArr);
+        validateStrategicVertexLimit(
+                flightPutVm.waypoints() != null ? flightPutVm.waypoints().size() : 0,
+                flightPutVm.plannedRoute() != null && flightPutVm.plannedRoute().coordinates() != null
+                        ? flightPutVm.plannedRoute().coordinates().size()
+                        : 0);
 
         String targetDroneId = flight.getDroneId();
         if (flightPutVm.droneId() != null && !flightPutVm.droneId().isBlank()) {
@@ -369,6 +406,9 @@ public class FlightServiceImpl implements FlightService {
             }
             targetDroneId = droneId;
         }
+        DroneBriefVm resolvedDrone = droneClientService != null && targetDroneId != null
+                ? droneClientService.getDroneById(targetDroneId).orElse(null)
+                : null;
 
         if (flightPutVm.droneId() != null || flightPutVm.scheduledDeparture() != null
                 || flightPutVm.scheduledArrival() != null) {
@@ -488,9 +528,16 @@ public class FlightServiceImpl implements FlightService {
                 }
             }
 
+            normalizeOperationProfile(target, resolvedDrone);
+            if (soraAssessmentService != null) {
+                soraAssessmentService.applyAssessment(target, resolvedDrone);
+            }
+
             if (target.getStatus() == FlightStatus.AUTHORIZED) {
                 target.setStatus(FlightStatus.SCHEDULED);
                 target.setAuthorizationStatus(FlightAuthorizationStatus.PENDING);
+                target.setOperationalIntentState(OperationalIntentState.PLANNED);
+                target.setActivationDeadline(null);
                 log.info("Flight {} was modified after authorization; resetting to SCHEDULED/PENDING", id);
             }
 
@@ -522,6 +569,21 @@ public class FlightServiceImpl implements FlightService {
                     "verdict", flight.getFeasibilityVerdict().getValue());
         }
 
+        validateAnnexIvCompleteness(flight);
+        DroneBriefVm droneBrief = droneClientService != null && flight.getDroneId() != null
+                ? droneClientService.getDroneById(flight.getDroneId()).orElse(null)
+                : null;
+        SoraAssessmentVm latestSora = soraAssessmentService != null
+                ? soraAssessmentService.assess(flight, droneBrief)
+                : flight.getSoraAssessmentJson();
+        if ((latestSora != null && (latestSora.sailLevel() == SailLevel.CERTIFIED
+                || Boolean.TRUE.equals(latestSora.certifiedCategoryRequired())))
+                || flight.getSailLevel() == SailLevel.CERTIFIED) {
+            Integer finalGrc = latestSora != null ? latestSora.finalGrc() : flight.getFinalGrc();
+            throw new BadRequestException(MessageCode.FLIGHT_SORA_CERTIFIED_REQUIRED,
+                    "finalGrc", finalGrc != null ? String.valueOf(finalGrc) : "8+");
+        }
+
         // Feasibility overrides only waive energy/weather verdicts, never airspace or
         // 4D deconfliction gates.
         FlightAuthorizationSafetyGuard.validateAirspaceCompliance(airspaceClientService, flight);
@@ -550,8 +612,23 @@ public class FlightServiceImpl implements FlightService {
                 throw new BadRequestException(MessageCode.INVALID_FLIGHT_STATE,
                         "Only planned/scheduled flights with pending authorization can be authorized");
             }
+            if (soraAssessmentService != null) {
+                soraAssessmentService.applyAssessment(target, droneBrief);
+            }
             target.setAuthorizationStatus(FlightAuthorizationStatus.APPROVED);
             target.setStatus(FlightStatus.AUTHORIZED);
+            target.setOperationalIntentState(OperationalIntentState.ACCEPTED);
+            if (target.getAuthorizationUuid() == null || target.getAuthorizationUuid().isBlank()) {
+                target.setAuthorizationUuid(UUID.randomUUID().toString());
+            }
+            if (target.getScheduledDeparture() != null) {
+                ZonedDateTime baseDeadline = target.getScheduledDeparture().plusMinutes(ACTIVATION_GRACE_MINUTES);
+                ZonedDateTime cappedDeadline = (target.getScheduledArrival() != null
+                        && baseDeadline.isAfter(target.getScheduledArrival()))
+                                ? target.getScheduledArrival()
+                                : baseDeadline;
+                target.setActivationDeadline(cappedDeadline);
+            }
             if (target.getAuthorizationNumber() == null || target.getAuthorizationNumber().isBlank()) {
                 target.setAuthorizationNumber(BusinessCodeGenerator.generateUnique(
                         new CodePatternRule("AUTH", "yyyyMMdd", 4, "-"),
@@ -588,6 +665,7 @@ public class FlightServiceImpl implements FlightService {
 
         flight.setAuthorizationStatus(FlightAuthorizationStatus.REJECTED);
         flight.setStatus(FlightStatus.CANCELLED);
+        flight.setOperationalIntentState(OperationalIntentState.ENDED);
         String reason = null;
         if (rejectVm != null && rejectVm.reason() != null && !rejectVm.reason().isBlank()) {
             reason = rejectVm.reason().trim();
@@ -611,6 +689,27 @@ public class FlightServiceImpl implements FlightService {
                 || flight.getAuthorizationStatus() != FlightAuthorizationStatus.APPROVED) {
             throw new BadRequestException(MessageCode.INVALID_FLIGHT_STATE,
                     "Flight must be in AUTHORIZED status and APPROVED by ATC before takeoff");
+        }
+
+        if (flight.getActivationDeadline() != null && ZonedDateTime.now().isAfter(flight.getActivationDeadline())) {
+            throw new BadRequestException(MessageCode.FLIGHT_AUTHORIZATION_EXPIRED,
+                    "activationDeadline", flight.getActivationDeadline().toString());
+        }
+
+        FlightAuthorizationSafetyGuard.validateAirspaceCompliance(airspaceClientService, flight);
+        FlightAuthorizationSafetyGuard.validateStrategicTrajectoryDeconfliction(conflictClientService, flight);
+
+        boolean hasFeasibilityOverride = flight.getFeasibilityOverride() != null
+                && !flight.getFeasibilityOverride().isBlank();
+        if (!hasFeasibilityOverride && !Boolean.TRUE.equals(flight.getSpecialOperation())
+                && weatherAisClientService != null && flight.getDepartureHubId() != null) {
+            weatherAisClientService.getWeatherGoNoGo(flight.getDepartureHubId()).ifPresent(weather -> {
+                if ("NO_GO".equalsIgnoreCase(weather.verdict())) {
+                    throw new BadRequestException(MessageCode.FLIGHT_ACTIVATION_WEATHER_BLOCKED,
+                            "hubId", flight.getDepartureHubId(),
+                            "verdict", weather.verdict());
+                }
+            });
         }
 
         if (flight.getExecutionId() != null && !flight.getExecutionId().isBlank() && missionClientService != null) {
@@ -693,7 +792,15 @@ public class FlightServiceImpl implements FlightService {
                         "Flight must be in AUTHORIZED status and APPROVED by ATC before takeoff");
             }
             target.setStatus(FlightStatus.ACTIVE);
-            target.setActualDeparture(ZonedDateTime.now());
+            target.setOperationalIntentState(OperationalIntentState.ACTIVATED);
+            ZonedDateTime activationTime = ZonedDateTime.now();
+            target.setActualDeparture(activationTime);
+            target.setActivationConfirmedAt(activationTime);
+            try {
+                target.setActivationConfirmedBy(AuthenticationUtils.extractUserId());
+            } catch (Exception ignored) {
+                target.setActivationConfirmedBy("PILOT");
+            }
             return flightRepository.saveAndFlush(target);
         });
         publishEvent(FlightLifecycleEvent.FLIGHT_STARTED, savedFlight, null, null, null);
@@ -723,6 +830,7 @@ public class FlightServiceImpl implements FlightService {
             }
             applyTelemetrySnapshot(target, snapshot);
             target.setStatus(FlightStatus.COMPLETED);
+            target.setOperationalIntentState(OperationalIntentState.ENDED);
             target.setActualArrival(ZonedDateTime.now());
             if (trimmedLandingHub != null && Objects.equals(trimmedLandingHub, target.getDepartureHubId())
                     && !Objects.equals(trimmedLandingHub, target.getArrivalHubId())) {
@@ -777,9 +885,11 @@ public class FlightServiceImpl implements FlightService {
             if (airborneNow) {
                 applyTelemetrySnapshot(target, snapshot);
                 target.setStatus(FlightStatus.EMERGENCY_LANDING);
+                target.setOperationalIntentState(OperationalIntentState.CONTINGENT);
                 target.setActualArrival(ZonedDateTime.now());
             } else {
                 target.setStatus(FlightStatus.CANCELLED);
+                target.setOperationalIntentState(OperationalIntentState.ENDED);
             }
             if (trimmedReason != null) {
                 String updatedNotes = (target.getNotes() != null ? target.getNotes() + "\n" : "") + "Aborted reason: "
@@ -868,6 +978,7 @@ public class FlightServiceImpl implements FlightService {
             }
             target.setStatus(FlightStatus.DIVERTED);
             target.setConformanceStatus(ConformanceStatus.CONFORMANT);
+            target.setOperationalIntentState(OperationalIntentState.CONTINGENT);
             if (reason != null && !reason.isBlank()) {
                 String updatedNotes = (target.getNotes() != null ? target.getNotes() + "\n" : "")
                         + "Diverted: " + reason.trim();
@@ -941,6 +1052,7 @@ public class FlightServiceImpl implements FlightService {
             }
             target.setStatus(FlightStatus.DIVERTED);
             target.setConformanceStatus(ConformanceStatus.CONFORMANT);
+            target.setOperationalIntentState(OperationalIntentState.CONTINGENT);
             if (reason != null && !reason.isBlank()) {
                 String updatedNotes = (target.getNotes() != null ? target.getNotes() + "\n" : "")
                         + "RTH initiated: " + reason.trim();
@@ -1117,6 +1229,7 @@ public class FlightServiceImpl implements FlightService {
             }
             target.setStatus(FlightStatus.DIVERTED);
             target.setConformanceStatus(ConformanceStatus.CONFORMANT);
+            target.setOperationalIntentState(OperationalIntentState.CONTINGENT);
             return flightRepository.saveAndFlush(target);
         });
         if (conformanceService != null) {
@@ -1301,6 +1414,104 @@ public class FlightServiceImpl implements FlightService {
     private void validateScheduleWindow(ZonedDateTime scheduledDeparture, ZonedDateTime scheduledArrival) {
         if (scheduledDeparture != null && scheduledArrival != null && !scheduledArrival.isAfter(scheduledDeparture)) {
             throw new BadRequestException(MessageCode.INVALID_FLIGHT_SCHEDULE);
+        }
+    }
+
+    @Override
+    public SoraAssessmentVm assessFlightSora(String id) {
+        if (soraAssessmentService == null) {
+            throw new UnsupportedOperationException("SoraAssessmentService is not configured");
+        }
+        return soraAssessmentService.assessAndPersistFlight(id);
+    }
+
+    private void validateStrategicPlanHorizon(ZonedDateTime scheduledDeparture, ZonedDateTime scheduledArrival) {
+        ZonedDateTime maxAllowed = ZonedDateTime.now().plusDays(OI_MAX_PLAN_HORIZON_DAYS);
+        if ((scheduledDeparture != null && scheduledDeparture.isAfter(maxAllowed))
+                || (scheduledArrival != null && scheduledArrival.isAfter(maxAllowed))) {
+            throw new BadRequestException(MessageCode.FLIGHT_PLAN_HORIZON_EXCEEDED,
+                    "maxDays", String.valueOf(OI_MAX_PLAN_HORIZON_DAYS));
+        }
+    }
+
+    private void validateStrategicVertexLimit(int waypointCount, int routeCount) {
+        int maxCount = Math.max(waypointCount, routeCount);
+        if (maxCount > OI_MAX_VERTICES) {
+            throw new BadRequestException(MessageCode.FLIGHT_ROUTE_VERTICES_EXCEEDED,
+                    "maxVertices", String.valueOf(OI_MAX_VERTICES),
+                    "count", String.valueOf(maxCount));
+        }
+    }
+
+    private void normalizeOperationProfile(Flight target, DroneBriefVm drone) {
+        if (target.getOperationCategory() == null) {
+            target.setOperationCategory(OperationCategory.SPECIFIC);
+        }
+        if (target.getVlosMode() == null) {
+            target.setVlosMode(VisualLineOfSightMode.BVLOS);
+        }
+        if (target.getLostC2LinkProcedure() == null) {
+            target.setLostC2LinkProcedure(LostC2LinkProcedure.RETURN_TO_HOME);
+        }
+        if (target.getIdentificationTechnology() == null) {
+            target.setIdentificationTechnology(IdentificationTechnology.NETWORK_REMOTE_ID);
+        }
+        if (target.getPopulationDensityClass() == null) {
+            target.setPopulationDensityClass(PopulationDensityClass.SUBURBAN_UNDER_500);
+        }
+        if (target.getGroundMitigationScore() == null) {
+            target.setGroundMitigationScore(0);
+        } else {
+            target.setGroundMitigationScore(Math.max(0, Math.min(4, target.getGroundMitigationScore())));
+        }
+        if (target.getArcStrategicMitigation() == null) {
+            target.setArcStrategicMitigation(0);
+        } else {
+            target.setArcStrategicMitigation(Math.max(0, Math.min(1, target.getArcStrategicMitigation())));
+        }
+        if (target.getOperationalIntentState() == null) {
+            target.setOperationalIntentState(OperationalIntentState.PLANNED);
+        }
+        boolean emergencyOrSpecial = target.getFlightType() == FlightType.EMERGENCY
+                || Boolean.TRUE.equals(target.getSpecialOperation());
+        if (emergencyOrSpecial) {
+            target.setSpecialOperation(Boolean.TRUE);
+            int p = target.getPriority() != null ? target.getPriority() : 100;
+            target.setPriority(Math.max(100, p));
+        } else {
+            target.setSpecialOperation(Boolean.FALSE);
+            int p = target.getPriority() != null ? target.getPriority() : 0;
+            target.setPriority(Math.max(0, Math.min(100, p)));
+        }
+        if ((target.getAircraftSerialNumber() == null || target.getAircraftSerialNumber().isBlank())
+                && drone != null && drone.serialNumber() != null && !drone.serialNumber().isBlank()) {
+            target.setAircraftSerialNumber(drone.serialNumber().trim());
+        }
+        if (target.getEnduranceMinutes() == null && drone != null && drone.maxFlightTimeMin() != null) {
+            target.setEnduranceMinutes((int) Math.round(drone.maxFlightTimeMin()));
+        }
+    }
+
+    private void validateAnnexIvCompleteness(Flight flight) {
+        List<String> missing = new ArrayList<>();
+        if (flight.getOperationCategory() == null) {
+            missing.add("operationCategory");
+        }
+        if (flight.getLostC2LinkProcedure() == null) {
+            missing.add("lostC2LinkProcedure");
+        }
+        if (flight.getIdentificationTechnology() == null) {
+            missing.add("identificationTechnology");
+        }
+        if (flight.getCorridorRadiusM() == null || flight.getCorridorRadiusM() < 1.0) {
+            missing.add("corridorRadiusM");
+        }
+        if (flight.getAltitudeBufferM() == null || flight.getAltitudeBufferM() < 1.0) {
+            missing.add("altitudeBufferM");
+        }
+        if (!missing.isEmpty()) {
+            throw new BadRequestException(MessageCode.FLIGHT_ANNEX_IV_INCOMPLETE,
+                    "missingFields", String.join(", ", missing));
         }
     }
 

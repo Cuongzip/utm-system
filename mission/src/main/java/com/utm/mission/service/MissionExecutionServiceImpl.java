@@ -14,10 +14,14 @@ import com.utm.mission.model.MissionExecutionLeg;
 import com.utm.mission.model.Waypoint;
 import com.utm.mission.model.enumeration.ExecutionMode;
 import com.utm.mission.model.enumeration.ExecutionStatus;
+import com.utm.mission.model.enumeration.FlightType;
 import com.utm.mission.model.enumeration.LegStatus;
+import com.utm.mission.model.enumeration.LostC2LinkProcedure;
 import com.utm.mission.model.enumeration.MissionScheduleType;
 import com.utm.mission.model.enumeration.MissionStatus;
+import com.utm.mission.model.enumeration.OperationCategory;
 import com.utm.mission.model.enumeration.StopoverType;
+import com.utm.mission.model.enumeration.VisualLineOfSightMode;
 import com.utm.mission.model.enumeration.WaypointType;
 import com.utm.mission.repository.MissionExecutionLegRepository;
 import com.utm.mission.repository.MissionExecutionRepository;
@@ -405,7 +409,8 @@ public class MissionExecutionServiceImpl implements MissionExecutionService {
                 String resolvedPilotId = postVm.pilotId() != null && !postVm.pilotId().isBlank()
                         ? postVm.pilotId().trim()
                         : "SYSTEM";
-                FlightCreateRequestVm flightReq = new FlightCreateRequestVm(
+                FlightCreateRequestVm flightReq = createMissionProfileFlightRequest(
+                        mission,
                         flightNumber,
                         assignedDroneId,
                         leg.departureHubId(),
@@ -809,7 +814,8 @@ public class MissionExecutionServiceImpl implements MissionExecutionService {
                     ? execution.getPilotId()
                     : "SYSTEM_RECOVERY";
 
-            FlightCreateRequestVm recoveryReq = new FlightCreateRequestVm(
+            FlightCreateRequestVm recoveryReq = createMissionProfileFlightRequest(
+                    mission,
                     flightNumber,
                     newDroneId,
                     leg.getDepartureHubId(),
@@ -1345,5 +1351,72 @@ public class MissionExecutionServiceImpl implements MissionExecutionService {
             }
         }
         return missionExecutionMapper.toVm(execution);
+    }
+
+    private FlightCreateRequestVm createMissionProfileFlightRequest(
+            Mission mission,
+            String flightNumber,
+            String droneId,
+            String departureHubId,
+            String arrivalHubId,
+            String pilotId,
+            ZonedDateTime scheduledDeparture,
+            ZonedDateTime scheduledArrival,
+            Double cruisingAltitudeM,
+            String notes,
+            String executionId,
+            List<com.utm.mission.viewmodel.client.FlightWaypointPayloadVm> waypoints,
+            String missionId,
+            Integer legIndex,
+            Integer totalLegs,
+            String dependsOnFlightId,
+            Double payloadWeightKg,
+            Double expectedInitialBatteryPct,
+            Integer minimumTurnaroundMinutes,
+            String arrivalStopoverType
+    ) {
+        FlightType flightType = mission != null && mission.getFlightType() != null
+                ? mission.getFlightType()
+                : FlightType.DELIVERY;
+        OperationCategory operationCategory = mission != null && mission.getOperationCategory() != null
+                ? mission.getOperationCategory()
+                : OperationCategory.SPECIFIC;
+        VisualLineOfSightMode vlosMode = mission != null && mission.getVlosMode() != null
+                ? mission.getVlosMode()
+                : VisualLineOfSightMode.BVLOS;
+        LostC2LinkProcedure lostC2 = mission != null && mission.getLostC2LinkProcedure() != null
+                ? mission.getLostC2LinkProcedure()
+                : LostC2LinkProcedure.RETURN_TO_HOME;
+        boolean specialOp = (mission != null && Boolean.TRUE.equals(mission.getSpecialOperation()))
+                || flightType == FlightType.EMERGENCY;
+        int rawPriority = mission != null && mission.getPriority() != null ? mission.getPriority() : 0;
+        int priority = specialOp ? Math.max(100, rawPriority) : Math.max(0, Math.min(100, rawPriority));
+
+        return new FlightCreateRequestVm(
+                flightNumber,
+                droneId,
+                departureHubId,
+                arrivalHubId,
+                pilotId,
+                scheduledDeparture,
+                scheduledArrival,
+                cruisingAltitudeM,
+                notes,
+                executionId,
+                waypoints,
+                missionId,
+                legIndex,
+                totalLegs,
+                dependsOnFlightId,
+                payloadWeightKg,
+                expectedInitialBatteryPct,
+                minimumTurnaroundMinutes,
+                arrivalStopoverType,
+                flightType.getValue(),
+                operationCategory.getValue(),
+                vlosMode.getValue(),
+                lostC2.getValue(),
+                priority,
+                specialOp);
     }
 }

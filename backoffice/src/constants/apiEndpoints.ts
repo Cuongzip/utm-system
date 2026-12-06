@@ -31,6 +31,7 @@ export const API_ENDPOINTS = {
         FEASIBILITY_OVERRIDE: (id: string) => `/api/api/v1/flights/${id}/feasibility/override`,
         CONFORMANCE: (id: string) => `/api/api/v1/flights/${id}/conformance`,
         CONFORMANCE_EVALUATE: (id: string) => `/api/api/v1/flights/${id}/conformance/evaluate`,
+        SORA_ASSESS: (id: string) => `/api/api/v1/flights/${id}/sora/assess`,
     },
     AIRSPACES: {
         ZONES: "/api/api/v1/airspace/zones",

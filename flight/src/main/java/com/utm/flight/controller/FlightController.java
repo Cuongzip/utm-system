@@ -7,6 +7,7 @@ import com.utm.flight.viewmodel.flight.FlightPostVm;
 import com.utm.flight.viewmodel.flight.FlightPutVm;
 import com.utm.flight.viewmodel.flight.FlightRejectVm;
 import com.utm.flight.viewmodel.flight.FlightVm;
+import com.utm.flight.viewmodel.flight.SoraAssessmentVm;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -269,6 +270,27 @@ public class FlightController {
             @RequestBody(required = false) FlightAbortVm abortVm
     ) {
         return ResponseEntity.ok(flightService.abortFlight(id, abortVm));
+    }
+
+    @PostMapping("/{id}/sora/assess")
+    @PreAuthorize("hasAnyRole('admin', 'hub_operator', 'pilot', 'atc')")
+    @Operation(summary = "Recompute SORA v2.5 assessment", description = "Computes and stores JARUS SORA v2.5 GRC, ARC, SAIL, and Vietnam regulatory tiers")
+    @ApiResponses(value = {
+            @ApiResponse(
+                    responseCode = "200",
+                    description = "SORA assessment computed and saved",
+                    content = @Content(
+                            mediaType = MediaType.APPLICATION_JSON_VALUE,
+                            schema = @Schema(implementation = SoraAssessmentVm.class)
+                    )
+            ),
+            @ApiResponse(responseCode = "404", description = "Flight not found", content = @Content)
+    })
+    public ResponseEntity<SoraAssessmentVm> assessFlightSora(
+            @Parameter(description = "Unique UUID identifier of the flight")
+            @PathVariable String id
+    ) {
+        return ResponseEntity.ok(flightService.assessFlightSora(id));
     }
 }
 

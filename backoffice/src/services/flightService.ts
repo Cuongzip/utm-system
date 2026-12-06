@@ -10,6 +10,7 @@ import type {
     FeasibilityOverridePayload,
     FeasibilityResult,
     FlightConformance,
+    SoraAssessment,
 } from "@/types";
 
 export const flightService = {
@@ -92,6 +93,12 @@ export const flightService = {
 
     evaluateConformance: async (id: string): Promise<FlightConformance> => {
         return apiClient<FlightConformance>(API_ENDPOINTS.FLIGHTS.CONFORMANCE_EVALUATE(id), {
+            method: "POST",
+        });
+    },
+
+    assessFlightSora: async (id: string): Promise<SoraAssessment> => {
+        return apiClient<SoraAssessment>(API_ENDPOINTS.FLIGHTS.SORA_ASSESS(id), {
             method: "POST",
         });
     },

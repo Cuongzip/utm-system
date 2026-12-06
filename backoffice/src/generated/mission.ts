@@ -771,6 +771,39 @@ export const getMissionByIdResponse = zod
             .number()
             .optional()
             .describe("Persisted estimated flight duration in seconds"),
+        flightType: zod
+            .enum([
+                "delivery",
+                "inspection",
+                "surveillance",
+                "training",
+                "test",
+                "repositioning",
+                "emergency",
+                "survey",
+            ])
+            .optional()
+            .describe("Default flight type propagated to created flights"),
+        operationCategory: zod
+            .enum(["open", "specific", "certified"])
+            .optional()
+            .describe("EU 2019/947 & Annex IV operation category"),
+        vlosMode: zod
+            .enum(["vlos", "evlos", "bvlos"])
+            .optional()
+            .describe("Visual line of sight mode (VLOS, EVLOS, BVLOS)"),
+        lostC2LinkProcedure: zod
+            .enum([
+                "return_to_home",
+                "hover_and_wait",
+                "land_immediately",
+                "continue_mission",
+                "divert_to_alternate",
+            ])
+            .optional()
+            .describe("Declared lost C2 link procedure"),
+        priority: zod.number().optional().describe("Ordinal 4D strategic priority (0..100)"),
+        specialOperation: zod.boolean().optional().describe("Special emergency/SAR/security flag"),
     })
     .describe("Mission detailed information");
 
@@ -788,6 +821,8 @@ export const updateMissionBodyPilotIdMin = 0;
 export const updateMissionBodyPilotIdMax = 100;
 export const updateMissionBodyRecurringPatternMin = 0;
 export const updateMissionBodyRecurringPatternMax = 100;
+export const updateMissionBodyPriorityMin = 0;
+export const updateMissionBodyPriorityMax = 100;
 
 export const updateMissionBody = zod
     .object({
@@ -833,6 +868,47 @@ export const updateMissionBody = zod
             .record(zod.string(), zod.any())
             .optional()
             .describe("Optional feasibility override metadata"),
+        flightType: zod
+            .enum([
+                "delivery",
+                "inspection",
+                "surveillance",
+                "training",
+                "test",
+                "repositioning",
+                "emergency",
+                "survey",
+            ])
+            .optional()
+            .describe("Default flight type propagated to created flights"),
+        operationCategory: zod
+            .enum(["open", "specific", "certified"])
+            .optional()
+            .describe("EU 2019/947 & Annex IV operation category"),
+        vlosMode: zod
+            .enum(["vlos", "evlos", "bvlos"])
+            .optional()
+            .describe("Visual line of sight mode (VLOS, EVLOS, BVLOS)"),
+        lostC2LinkProcedure: zod
+            .enum([
+                "return_to_home",
+                "hover_and_wait",
+                "land_immediately",
+                "continue_mission",
+                "divert_to_alternate",
+            ])
+            .optional()
+            .describe("Declared lost C2 link procedure"),
+        priority: zod
+            .number()
+            .min(updateMissionBodyPriorityMin)
+            .max(updateMissionBodyPriorityMax)
+            .optional()
+            .describe("Ordinal 4D strategic priority (0..100)"),
+        specialOperation: zod
+            .boolean()
+            .optional()
+            .describe("Special emergency/SAR/security flag forcing priority >= 100"),
     })
     .describe("Request payload for updating an existing mission in draft status");
 
@@ -1114,6 +1190,39 @@ export const updateMissionResponse = zod
             .number()
             .optional()
             .describe("Persisted estimated flight duration in seconds"),
+        flightType: zod
+            .enum([
+                "delivery",
+                "inspection",
+                "surveillance",
+                "training",
+                "test",
+                "repositioning",
+                "emergency",
+                "survey",
+            ])
+            .optional()
+            .describe("Default flight type propagated to created flights"),
+        operationCategory: zod
+            .enum(["open", "specific", "certified"])
+            .optional()
+            .describe("EU 2019/947 & Annex IV operation category"),
+        vlosMode: zod
+            .enum(["vlos", "evlos", "bvlos"])
+            .optional()
+            .describe("Visual line of sight mode (VLOS, EVLOS, BVLOS)"),
+        lostC2LinkProcedure: zod
+            .enum([
+                "return_to_home",
+                "hover_and_wait",
+                "land_immediately",
+                "continue_mission",
+                "divert_to_alternate",
+            ])
+            .optional()
+            .describe("Declared lost C2 link procedure"),
+        priority: zod.number().optional().describe("Ordinal 4D strategic priority (0..100)"),
+        specialOperation: zod.boolean().optional().describe("Special emergency/SAR/security flag"),
     })
     .describe("Mission detailed information");
 
@@ -1964,6 +2073,45 @@ export const getMissionsResponse = zod
                             .number()
                             .optional()
                             .describe("Persisted estimated flight duration in seconds"),
+                        flightType: zod
+                            .enum([
+                                "delivery",
+                                "inspection",
+                                "surveillance",
+                                "training",
+                                "test",
+                                "repositioning",
+                                "emergency",
+                                "survey",
+                            ])
+                            .optional()
+                            .describe("Default flight type propagated to created flights"),
+                        operationCategory: zod
+                            .enum(["open", "specific", "certified"])
+                            .optional()
+                            .describe("EU 2019/947 & Annex IV operation category"),
+                        vlosMode: zod
+                            .enum(["vlos", "evlos", "bvlos"])
+                            .optional()
+                            .describe("Visual line of sight mode (VLOS, EVLOS, BVLOS)"),
+                        lostC2LinkProcedure: zod
+                            .enum([
+                                "return_to_home",
+                                "hover_and_wait",
+                                "land_immediately",
+                                "continue_mission",
+                                "divert_to_alternate",
+                            ])
+                            .optional()
+                            .describe("Declared lost C2 link procedure"),
+                        priority: zod
+                            .number()
+                            .optional()
+                            .describe("Ordinal 4D strategic priority (0..100)"),
+                        specialOperation: zod
+                            .boolean()
+                            .optional()
+                            .describe("Special emergency/SAR/security flag"),
                     })
                     .describe("Mission detailed information")
             )
@@ -1989,6 +2137,8 @@ export const createMissionBodyPilotIdMin = 0;
 export const createMissionBodyPilotIdMax = 100;
 export const createMissionBodyRecurringPatternMin = 0;
 export const createMissionBodyRecurringPatternMax = 100;
+export const createMissionBodyPriorityMin = 0;
+export const createMissionBodyPriorityMax = 100;
 
 export const createMissionBody = zod
     .object({
@@ -2047,6 +2197,47 @@ export const createMissionBody = zod
             .record(zod.string(), zod.any())
             .optional()
             .describe("Optional pre-flight feasibility override metadata"),
+        flightType: zod
+            .enum([
+                "delivery",
+                "inspection",
+                "surveillance",
+                "training",
+                "test",
+                "repositioning",
+                "emergency",
+                "survey",
+            ])
+            .optional()
+            .describe("Default flight type propagated to created flights"),
+        operationCategory: zod
+            .enum(["open", "specific", "certified"])
+            .optional()
+            .describe("EU 2019/947 & Annex IV operation category"),
+        vlosMode: zod
+            .enum(["vlos", "evlos", "bvlos"])
+            .optional()
+            .describe("Visual line of sight mode (VLOS, EVLOS, BVLOS)"),
+        lostC2LinkProcedure: zod
+            .enum([
+                "return_to_home",
+                "hover_and_wait",
+                "land_immediately",
+                "continue_mission",
+                "divert_to_alternate",
+            ])
+            .optional()
+            .describe("Declared lost C2 link procedure"),
+        priority: zod
+            .number()
+            .min(createMissionBodyPriorityMin)
+            .max(createMissionBodyPriorityMax)
+            .optional()
+            .describe("Ordinal 4D strategic priority (0..100)"),
+        specialOperation: zod
+            .boolean()
+            .optional()
+            .describe("Special emergency/SAR/security flag forcing priority >= 100"),
     })
     .describe("Request payload for creating a mission");
 
@@ -2920,6 +3111,39 @@ export const unscheduleMissionResponse = zod
             .number()
             .optional()
             .describe("Persisted estimated flight duration in seconds"),
+        flightType: zod
+            .enum([
+                "delivery",
+                "inspection",
+                "surveillance",
+                "training",
+                "test",
+                "repositioning",
+                "emergency",
+                "survey",
+            ])
+            .optional()
+            .describe("Default flight type propagated to created flights"),
+        operationCategory: zod
+            .enum(["open", "specific", "certified"])
+            .optional()
+            .describe("EU 2019/947 & Annex IV operation category"),
+        vlosMode: zod
+            .enum(["vlos", "evlos", "bvlos"])
+            .optional()
+            .describe("Visual line of sight mode (VLOS, EVLOS, BVLOS)"),
+        lostC2LinkProcedure: zod
+            .enum([
+                "return_to_home",
+                "hover_and_wait",
+                "land_immediately",
+                "continue_mission",
+                "divert_to_alternate",
+            ])
+            .optional()
+            .describe("Declared lost C2 link procedure"),
+        priority: zod.number().optional().describe("Ordinal 4D strategic priority (0..100)"),
+        specialOperation: zod.boolean().optional().describe("Special emergency/SAR/security flag"),
     })
     .describe("Mission detailed information");
 
@@ -3209,6 +3433,39 @@ export const scheduleMissionResponse = zod
             .number()
             .optional()
             .describe("Persisted estimated flight duration in seconds"),
+        flightType: zod
+            .enum([
+                "delivery",
+                "inspection",
+                "surveillance",
+                "training",
+                "test",
+                "repositioning",
+                "emergency",
+                "survey",
+            ])
+            .optional()
+            .describe("Default flight type propagated to created flights"),
+        operationCategory: zod
+            .enum(["open", "specific", "certified"])
+            .optional()
+            .describe("EU 2019/947 & Annex IV operation category"),
+        vlosMode: zod
+            .enum(["vlos", "evlos", "bvlos"])
+            .optional()
+            .describe("Visual line of sight mode (VLOS, EVLOS, BVLOS)"),
+        lostC2LinkProcedure: zod
+            .enum([
+                "return_to_home",
+                "hover_and_wait",
+                "land_immediately",
+                "continue_mission",
+                "divert_to_alternate",
+            ])
+            .optional()
+            .describe("Declared lost C2 link procedure"),
+        priority: zod.number().optional().describe("Ordinal 4D strategic priority (0..100)"),
+        specialOperation: zod.boolean().optional().describe("Special emergency/SAR/security flag"),
     })
     .describe("Mission detailed information");
 

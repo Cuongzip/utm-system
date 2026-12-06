@@ -196,6 +196,7 @@ export default function FlightsPage() {
                 isOpen={Boolean(briefingFlight)}
                 flightId={briefingFlight?.id}
                 flightNumber={briefingFlight?.flightNumber}
+                flight={briefingFlight}
                 onClose={() => setBriefingFlight(null)}
             />
 

@@ -225,3 +225,23 @@ Truy vấn toàn bộ các ảnh chụp vết không gian (snapshots) ghi nhận
 - **Chỉ định role**: `admin, atc, hub_operator, pilot`
 - **Phản hồi thành công**: `200 OK` - Danh sách `List<ConflictSnapshotVm>`.
 - **Lỗi thường gặp**: `404 Not Found` nếu conflict ID không tồn tại.
+
+---
+
+### 9.4.9 `POST /api/v1/conflicts/check-trajectory`
+Kiểm tra xung đột quỹ đạo chiến lược 4D (`Volume4D`) trước cấp phép/cất cánh dựa trên thể tích khai thác (`Flight Geography + Contingency Volume`) và phân xử thứ tự ưu tiên (`ASTM F3548-21` & `EU 2021/664` Art. 10(8)-(9)).
+
+- **Chỉ định role**: `admin, atc, hub_operator, pilot`
+- **Input (Request Body)** - Model: `StrategicTrajectoryCheckPostVm`:
+  - `waypoints`: Danh sách `StrategicTrajectoryPointVm` (`lat`, `lon`, `alt`).
+  - `scheduledDeparture`, `scheduledArrival`, `speedMps`, `excludeFlightId`.
+  - `corridorRadiusM`, `altitudeBufferM`: Thể tích Flight Geography của chuyến bay cần kiểm tra (mặc định `15.0 m` ngang / `10.0 m` cao).
+  - `contingencyLateralBufferM`, `contingencyVerticalBufferM`: Đệm thể tích Contingency (mặc định `max(15.0, corridorRadiusM * 0.5)` và `max(5.0, altitudeBufferM * 0.5)`).
+  - `priority` (`0..100`), `specialOperation` (`boolean`), `submittedAt` (`timestamptz`): Tham số phân xử ưu tiên (`specialOperation = true` ép ưu tiên tối thiểu `100`).
+- **Logic phân xử `Volume4D` & Priority**:
+  1. Tính bán kính bao thể tích khai thác tổng cho mỗi chuyến bay (`r = corridorRadiusM + contingencyLateralBufferM`, `v = altitudeBufferM + contingencyVerticalBufferM`) và ngưỡng cắt hiệu dụng `Math.max(baseThreshold, r1 + r2)` / `Math.max(baseVert, v1 + v2)`.
+  2. Nếu hai `Volume4D` giao nhau trong cửa sổ thời gian trùng lắp:
+     - `candidatePriority > otherPriority` $\rightarrow$ đánh dấu `blocking = false`, `arbitration = "PREEMPTS_LOWER_PRIORITY"`, ghi nhận vào `preemptedFlightIds` (chuyến bay ưu tiên cao hơn được phép thông qua theo `EU 2021/664` Art. 10(8)).
+     - `candidatePriority <= otherPriority` $\rightarrow$ đánh dấu `blocking = true` (`BLOCKED_BY_HIGHER_PRIORITY` hoặc `BLOCKED_FCFS` theo nguyên tắc đến trước phục vụ trước).
+  3. Khi bị chặn (`clear = false`), trả kèm gợi ý thay thế (`suggestedDepartureDelaySec = 180`, `suggestedAltitudeOffsetM`).
+- **Phản hồi thành công**: `200 OK` - Model: `StrategicTrajectoryCheckResultVm` (`clear`, `evaluatedFlightsCount`, `conflicts`, `preemptedFlightIds`, `suggestedDepartureDelaySec`, `suggestedAltitudeOffsetM`, `recommendation`).

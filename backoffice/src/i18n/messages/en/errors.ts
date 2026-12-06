@@ -153,6 +153,18 @@ export const enErrors = {
         INVALID_BENCHMARK_MODE: "Unsupported benchmark ablation mode specified.",
         FLIGHT_FEASIBILITY_OVERRIDE_REQUIRED:
             "Cannot authorize a NO_GO flight without an approved feasibility override. Open the Details tab to authorize an override or adjust the route/drone.",
+        FLIGHT_PLAN_HORIZON_EXCEEDED:
+            "Scheduled flight window exceeds the 30-day ASTM F3548 planning horizon.",
+        FLIGHT_ROUTE_VERTICES_EXCEEDED:
+            "Planned flight route exceeds the maximum 10,000 vertices permitted under ASTM F3548.",
+        FLIGHT_ANNEX_IV_INCOMPLETE:
+            "Flight authorization request is missing required EU 2021/664 Annex IV operational fields.",
+        FLIGHT_SORA_CERTIFIED_REQUIRED:
+            "Computed SORA v2.5 Final GRC exceeds 7 and requires Certified category regulatory approval.",
+        FLIGHT_AUTHORIZATION_EXPIRED:
+            "Flight authorization activation deadline has expired. Re-authorize before takeoff.",
+        FLIGHT_ACTIVATION_WEATHER_BLOCKED:
+            "Takeoff activation blocked by adverse live departure weather conditions.",
     },
     validation: {
         invalidValue: "Invalid value",

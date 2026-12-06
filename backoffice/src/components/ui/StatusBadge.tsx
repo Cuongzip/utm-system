@@ -45,6 +45,10 @@ const DOT_COLOR_MAP: Record<string, string> = {
     conforming: "bg-emerald-600",
     conformant: "bg-emerald-600",
     approved: "bg-emerald-600",
+    accepted: "bg-[#334155]",
+    activated: "bg-emerald-600",
+    sail_i: "bg-emerald-600",
+    sail_ii: "bg-emerald-600",
     completed: "bg-emerald-600",
     success: "bg-emerald-600",
     resolved: "bg-emerald-600",
@@ -88,6 +92,9 @@ const DOT_COLOR_MAP: Record<string, string> = {
     motor_failure: "bg-red-600",
     geofence_breach: "bg-red-600",
     revoked: "bg-red-600",
+    sail_v: "bg-red-600",
+    sail_vi: "bg-red-600",
+    certified: "bg-red-600",
 
     warning: "bg-amber-600",
     amber: "bg-amber-600",
@@ -101,6 +108,9 @@ const DOT_COLOR_MAP: Record<string, string> = {
     moderate: "bg-amber-600",
     suspended: "bg-amber-600",
     non_conforming: "bg-amber-600",
+    nonconforming: "bg-amber-600",
+    sail_iii: "bg-amber-600",
+    sail_iv: "bg-amber-600",
     remote_id_system_failure: "bg-amber-600",
     restricted: "bg-amber-600",
     high: "bg-amber-600",
@@ -146,6 +156,7 @@ const DOT_COLOR_MAP: Record<string, string> = {
     low: "bg-slate-500",
     info: "bg-slate-500",
     undeclared: "bg-slate-500",
+    ended: "bg-slate-500",
 };
 
 export function StatusBadge({

@@ -155,7 +155,16 @@ export const getFlightByIdResponse = zod
         dependsOnFlightId: zod.string().optional(),
         payloadWeightKg: zod.number().optional(),
         flightType: zod
-            .enum(["delivery", "inspection", "surveillance", "training", "test", "repositioning"])
+            .enum([
+                "delivery",
+                "inspection",
+                "surveillance",
+                "training",
+                "test",
+                "repositioning",
+                "emergency",
+                "survey",
+            ])
             .optional(),
         operationMode: zod.enum(["autonomous", "remote_pilot", "hybrid"]).optional(),
         minAltitudeM: zod.number().optional(),
@@ -172,6 +181,143 @@ export const getFlightByIdResponse = zod
         arrivalStopoverType: zod.string().optional(),
         corridorRadiusM: zod.number().optional(),
         altitudeBufferM: zod.number().optional(),
+        operationCategory: zod.enum(["open", "specific", "certified"]).optional(),
+        vlosMode: zod.enum(["vlos", "evlos", "bvlos"]).optional(),
+        lostC2LinkProcedure: zod
+            .enum([
+                "return_to_home",
+                "hover_and_wait",
+                "land_immediately",
+                "continue_mission",
+                "divert_to_alternate",
+            ])
+            .optional(),
+        identificationTechnology: zod
+            .enum(["network_remote_id", "direct_remote_id", "dual_remote_id", "none"])
+            .optional(),
+        expectedConnectivityMethods: zod.array(zod.string()).optional(),
+        enduranceMinutes: zod.number().optional(),
+        operatorRegistrationNumber: zod.string().optional(),
+        aircraftSerialNumber: zod.string().optional(),
+        priority: zod.number().optional(),
+        specialOperation: zod.boolean().optional(),
+        operationalIntentState: zod
+            .enum(["planned", "accepted", "activated", "nonconforming", "contingent", "ended"])
+            .optional(),
+        authorizationUuid: zod.string().optional(),
+        activationConfirmedAt: zod.iso.datetime({}).optional(),
+        activationConfirmedBy: zod.string().optional(),
+        activationDeadline: zod.iso.datetime({}).optional(),
+        populationDensityClass: zod
+            .enum([
+                "controlled_ground_area",
+                "sparse_under_5",
+                "rural_under_50",
+                "suburban_under_500",
+                "urban_under_5000",
+                "dense_urban_under_50000",
+                "gathering_over_50000",
+            ])
+            .optional(),
+        groundMitigationScore: zod.number().optional(),
+        airspaceEncounterCategory: zod
+            .enum([
+                "aec_1",
+                "aec_2",
+                "aec_3",
+                "aec_4",
+                "aec_5",
+                "aec_6",
+                "aec_7",
+                "aec_8",
+                "aec_9",
+                "aec_10",
+                "aec_11",
+                "aec_12",
+            ])
+            .optional(),
+        arcStrategicMitigation: zod.number().optional(),
+        initialGrc: zod.number().optional(),
+        finalGrc: zod.number().optional(),
+        initialArc: zod.enum(["arc_a", "arc_b", "arc_c", "arc_d"]).optional(),
+        residualArc: zod.enum(["arc_a", "arc_b", "arc_c", "arc_d"]).optional(),
+        sailLevel: zod
+            .enum(["sail_i", "sail_ii", "sail_iii", "sail_iv", "sail_v", "sail_vi", "certified"])
+            .optional(),
+        adjacentAreaRadiusKm: zod.number().optional(),
+        groundRiskBufferM: zod.number().optional(),
+        soraAssessmentJson: zod
+            .object({
+                populationDensityClass: zod
+                    .enum([
+                        "controlled_ground_area",
+                        "sparse_under_5",
+                        "rural_under_50",
+                        "suburban_under_500",
+                        "urban_under_5000",
+                        "dense_urban_under_50000",
+                        "gathering_over_50000",
+                    ])
+                    .optional(),
+                groundMitigationScore: zod.number().optional(),
+                airspaceEncounterCategory: zod
+                    .enum([
+                        "aec_1",
+                        "aec_2",
+                        "aec_3",
+                        "aec_4",
+                        "aec_5",
+                        "aec_6",
+                        "aec_7",
+                        "aec_8",
+                        "aec_9",
+                        "aec_10",
+                        "aec_11",
+                        "aec_12",
+                    ])
+                    .optional(),
+                arcStrategicMitigationRequested: zod.number().optional(),
+                arcStrategicMitigationApplied: zod.number().optional(),
+                uaWeightKg: zod.number().optional(),
+                characteristicDimensionM: zod.number().optional(),
+                maxSpeedMs: zod.number().optional(),
+                cruisingAltitudeM: zod.number().optional(),
+                vlosMode: zod.enum(["vlos", "evlos", "bvlos"]).optional(),
+                initialGrc: zod.number().optional(),
+                finalGrc: zod.number().optional(),
+                controlledGroundAreaFloor: zod.number().optional(),
+                initialArc: zod.enum(["arc_a", "arc_b", "arc_c", "arc_d"]).optional(),
+                residualArc: zod.enum(["arc_a", "arc_b", "arc_c", "arc_d"]).optional(),
+                sailLevel: zod
+                    .enum([
+                        "sail_i",
+                        "sail_ii",
+                        "sail_iii",
+                        "sail_iv",
+                        "sail_v",
+                        "sail_vi",
+                        "certified",
+                    ])
+                    .optional(),
+                summaryRiskLevel: zod.enum(["low", "medium", "high"]).optional(),
+                certifiedCategoryRequired: zod.boolean().optional(),
+                adjacentAreaRadiusKm: zod.number().optional(),
+                groundRiskBufferM: zod.number().optional(),
+                tmprLevel: zod.string().optional(),
+                tmprMaxRiskRatio: zod.number().optional(),
+                keyOsoLevels: zod.record(zod.string(), zod.string()).optional(),
+                vietnamMtowClass: zod.string().optional(),
+                requiredPilotLicense: zod.string().optional(),
+                permitAuthority: zod.string().optional(),
+                supervisionAuthority: zod.string().optional(),
+                permitExempt: zod.boolean().optional(),
+                notes: zod.array(zod.string()).optional(),
+                assessedAt: zod.iso.datetime({}).optional(),
+            })
+            .optional()
+            .describe(
+                "JARUS SORA v2.5 operational risk assessment and Vietnam statutory tier snapshot"
+            ),
     })
     .describe("Detailed profile and telemetry status of a Flight Plan / Operation");
 
@@ -185,6 +331,16 @@ export const updateFlightParams = zod.object({
 
 export const updateFlightBodyCorridorRadiusMMax = 500;
 export const updateFlightBodyAltitudeBufferMMax = 150;
+export const updateFlightBodyOperatorRegistrationNumberMin = 0;
+export const updateFlightBodyOperatorRegistrationNumberMax = 100;
+export const updateFlightBodyAircraftSerialNumberMin = 0;
+export const updateFlightBodyAircraftSerialNumberMax = 100;
+export const updateFlightBodyPriorityMin = 0;
+export const updateFlightBodyPriorityMax = 100;
+export const updateFlightBodyGroundMitigationScoreMin = 0;
+export const updateFlightBodyGroundMitigationScoreMax = 4;
+export const updateFlightBodyArcStrategicMitigationMin = 0;
+export const updateFlightBodyArcStrategicMitigationMax = 1;
 
 export const updateFlightBody = zod
     .object({
@@ -295,7 +451,16 @@ export const updateFlightBody = zod
             .optional(),
         payloadWeightKg: zod.number().optional(),
         flightType: zod
-            .enum(["delivery", "inspection", "surveillance", "training", "test", "repositioning"])
+            .enum([
+                "delivery",
+                "inspection",
+                "surveillance",
+                "training",
+                "test",
+                "repositioning",
+                "emergency",
+                "survey",
+            ])
             .optional(),
         operationMode: zod.enum(["autonomous", "remote_pilot", "hybrid"]).optional(),
         minAltitudeM: zod.number().optional(),
@@ -309,6 +474,75 @@ export const updateFlightBody = zod
         arrivalStopoverType: zod.string().optional(),
         corridorRadiusM: zod.number().min(1).max(updateFlightBodyCorridorRadiusMMax).optional(),
         altitudeBufferM: zod.number().min(1).max(updateFlightBodyAltitudeBufferMMax).optional(),
+        operationCategory: zod.enum(["open", "specific", "certified"]).optional(),
+        vlosMode: zod.enum(["vlos", "evlos", "bvlos"]).optional(),
+        lostC2LinkProcedure: zod
+            .enum([
+                "return_to_home",
+                "hover_and_wait",
+                "land_immediately",
+                "continue_mission",
+                "divert_to_alternate",
+            ])
+            .optional(),
+        identificationTechnology: zod
+            .enum(["network_remote_id", "direct_remote_id", "dual_remote_id", "none"])
+            .optional(),
+        expectedConnectivityMethods: zod.array(zod.string()).optional(),
+        enduranceMinutes: zod.number().min(1).optional(),
+        operatorRegistrationNumber: zod
+            .string()
+            .min(updateFlightBodyOperatorRegistrationNumberMin)
+            .max(updateFlightBodyOperatorRegistrationNumberMax)
+            .optional(),
+        aircraftSerialNumber: zod
+            .string()
+            .min(updateFlightBodyAircraftSerialNumberMin)
+            .max(updateFlightBodyAircraftSerialNumberMax)
+            .optional(),
+        priority: zod
+            .number()
+            .min(updateFlightBodyPriorityMin)
+            .max(updateFlightBodyPriorityMax)
+            .optional(),
+        specialOperation: zod.boolean().optional(),
+        populationDensityClass: zod
+            .enum([
+                "controlled_ground_area",
+                "sparse_under_5",
+                "rural_under_50",
+                "suburban_under_500",
+                "urban_under_5000",
+                "dense_urban_under_50000",
+                "gathering_over_50000",
+            ])
+            .optional(),
+        groundMitigationScore: zod
+            .number()
+            .min(updateFlightBodyGroundMitigationScoreMin)
+            .max(updateFlightBodyGroundMitigationScoreMax)
+            .optional(),
+        airspaceEncounterCategory: zod
+            .enum([
+                "aec_1",
+                "aec_2",
+                "aec_3",
+                "aec_4",
+                "aec_5",
+                "aec_6",
+                "aec_7",
+                "aec_8",
+                "aec_9",
+                "aec_10",
+                "aec_11",
+                "aec_12",
+            ])
+            .optional(),
+        arcStrategicMitigation: zod
+            .number()
+            .min(updateFlightBodyArcStrategicMitigationMin)
+            .max(updateFlightBodyArcStrategicMitigationMax)
+            .optional(),
     })
     .describe("Request payload for updating an existing Flight Plan before departure");
 
@@ -452,7 +686,16 @@ export const updateFlightResponse = zod
         dependsOnFlightId: zod.string().optional(),
         payloadWeightKg: zod.number().optional(),
         flightType: zod
-            .enum(["delivery", "inspection", "surveillance", "training", "test", "repositioning"])
+            .enum([
+                "delivery",
+                "inspection",
+                "surveillance",
+                "training",
+                "test",
+                "repositioning",
+                "emergency",
+                "survey",
+            ])
             .optional(),
         operationMode: zod.enum(["autonomous", "remote_pilot", "hybrid"]).optional(),
         minAltitudeM: zod.number().optional(),
@@ -469,6 +712,143 @@ export const updateFlightResponse = zod
         arrivalStopoverType: zod.string().optional(),
         corridorRadiusM: zod.number().optional(),
         altitudeBufferM: zod.number().optional(),
+        operationCategory: zod.enum(["open", "specific", "certified"]).optional(),
+        vlosMode: zod.enum(["vlos", "evlos", "bvlos"]).optional(),
+        lostC2LinkProcedure: zod
+            .enum([
+                "return_to_home",
+                "hover_and_wait",
+                "land_immediately",
+                "continue_mission",
+                "divert_to_alternate",
+            ])
+            .optional(),
+        identificationTechnology: zod
+            .enum(["network_remote_id", "direct_remote_id", "dual_remote_id", "none"])
+            .optional(),
+        expectedConnectivityMethods: zod.array(zod.string()).optional(),
+        enduranceMinutes: zod.number().optional(),
+        operatorRegistrationNumber: zod.string().optional(),
+        aircraftSerialNumber: zod.string().optional(),
+        priority: zod.number().optional(),
+        specialOperation: zod.boolean().optional(),
+        operationalIntentState: zod
+            .enum(["planned", "accepted", "activated", "nonconforming", "contingent", "ended"])
+            .optional(),
+        authorizationUuid: zod.string().optional(),
+        activationConfirmedAt: zod.iso.datetime({}).optional(),
+        activationConfirmedBy: zod.string().optional(),
+        activationDeadline: zod.iso.datetime({}).optional(),
+        populationDensityClass: zod
+            .enum([
+                "controlled_ground_area",
+                "sparse_under_5",
+                "rural_under_50",
+                "suburban_under_500",
+                "urban_under_5000",
+                "dense_urban_under_50000",
+                "gathering_over_50000",
+            ])
+            .optional(),
+        groundMitigationScore: zod.number().optional(),
+        airspaceEncounterCategory: zod
+            .enum([
+                "aec_1",
+                "aec_2",
+                "aec_3",
+                "aec_4",
+                "aec_5",
+                "aec_6",
+                "aec_7",
+                "aec_8",
+                "aec_9",
+                "aec_10",
+                "aec_11",
+                "aec_12",
+            ])
+            .optional(),
+        arcStrategicMitigation: zod.number().optional(),
+        initialGrc: zod.number().optional(),
+        finalGrc: zod.number().optional(),
+        initialArc: zod.enum(["arc_a", "arc_b", "arc_c", "arc_d"]).optional(),
+        residualArc: zod.enum(["arc_a", "arc_b", "arc_c", "arc_d"]).optional(),
+        sailLevel: zod
+            .enum(["sail_i", "sail_ii", "sail_iii", "sail_iv", "sail_v", "sail_vi", "certified"])
+            .optional(),
+        adjacentAreaRadiusKm: zod.number().optional(),
+        groundRiskBufferM: zod.number().optional(),
+        soraAssessmentJson: zod
+            .object({
+                populationDensityClass: zod
+                    .enum([
+                        "controlled_ground_area",
+                        "sparse_under_5",
+                        "rural_under_50",
+                        "suburban_under_500",
+                        "urban_under_5000",
+                        "dense_urban_under_50000",
+                        "gathering_over_50000",
+                    ])
+                    .optional(),
+                groundMitigationScore: zod.number().optional(),
+                airspaceEncounterCategory: zod
+                    .enum([
+                        "aec_1",
+                        "aec_2",
+                        "aec_3",
+                        "aec_4",
+                        "aec_5",
+                        "aec_6",
+                        "aec_7",
+                        "aec_8",
+                        "aec_9",
+                        "aec_10",
+                        "aec_11",
+                        "aec_12",
+                    ])
+                    .optional(),
+                arcStrategicMitigationRequested: zod.number().optional(),
+                arcStrategicMitigationApplied: zod.number().optional(),
+                uaWeightKg: zod.number().optional(),
+                characteristicDimensionM: zod.number().optional(),
+                maxSpeedMs: zod.number().optional(),
+                cruisingAltitudeM: zod.number().optional(),
+                vlosMode: zod.enum(["vlos", "evlos", "bvlos"]).optional(),
+                initialGrc: zod.number().optional(),
+                finalGrc: zod.number().optional(),
+                controlledGroundAreaFloor: zod.number().optional(),
+                initialArc: zod.enum(["arc_a", "arc_b", "arc_c", "arc_d"]).optional(),
+                residualArc: zod.enum(["arc_a", "arc_b", "arc_c", "arc_d"]).optional(),
+                sailLevel: zod
+                    .enum([
+                        "sail_i",
+                        "sail_ii",
+                        "sail_iii",
+                        "sail_iv",
+                        "sail_v",
+                        "sail_vi",
+                        "certified",
+                    ])
+                    .optional(),
+                summaryRiskLevel: zod.enum(["low", "medium", "high"]).optional(),
+                certifiedCategoryRequired: zod.boolean().optional(),
+                adjacentAreaRadiusKm: zod.number().optional(),
+                groundRiskBufferM: zod.number().optional(),
+                tmprLevel: zod.string().optional(),
+                tmprMaxRiskRatio: zod.number().optional(),
+                keyOsoLevels: zod.record(zod.string(), zod.string()).optional(),
+                vietnamMtowClass: zod.string().optional(),
+                requiredPilotLicense: zod.string().optional(),
+                permitAuthority: zod.string().optional(),
+                supervisionAuthority: zod.string().optional(),
+                permitExempt: zod.boolean().optional(),
+                notes: zod.array(zod.string()).optional(),
+                assessedAt: zod.iso.datetime({}).optional(),
+            })
+            .optional()
+            .describe(
+                "JARUS SORA v2.5 operational risk assessment and Vietnam statutory tier snapshot"
+            ),
     })
     .describe("Detailed profile and telemetry status of a Flight Plan / Operation");
 
@@ -689,6 +1069,8 @@ export const getFlightsResponse = zod
                                 "training",
                                 "test",
                                 "repositioning",
+                                "emergency",
+                                "survey",
                             ])
                             .optional(),
                         operationMode: zod
@@ -708,6 +1090,167 @@ export const getFlightsResponse = zod
                         arrivalStopoverType: zod.string().optional(),
                         corridorRadiusM: zod.number().optional(),
                         altitudeBufferM: zod.number().optional(),
+                        operationCategory: zod.enum(["open", "specific", "certified"]).optional(),
+                        vlosMode: zod.enum(["vlos", "evlos", "bvlos"]).optional(),
+                        lostC2LinkProcedure: zod
+                            .enum([
+                                "return_to_home",
+                                "hover_and_wait",
+                                "land_immediately",
+                                "continue_mission",
+                                "divert_to_alternate",
+                            ])
+                            .optional(),
+                        identificationTechnology: zod
+                            .enum([
+                                "network_remote_id",
+                                "direct_remote_id",
+                                "dual_remote_id",
+                                "none",
+                            ])
+                            .optional(),
+                        expectedConnectivityMethods: zod.array(zod.string()).optional(),
+                        enduranceMinutes: zod.number().optional(),
+                        operatorRegistrationNumber: zod.string().optional(),
+                        aircraftSerialNumber: zod.string().optional(),
+                        priority: zod.number().optional(),
+                        specialOperation: zod.boolean().optional(),
+                        operationalIntentState: zod
+                            .enum([
+                                "planned",
+                                "accepted",
+                                "activated",
+                                "nonconforming",
+                                "contingent",
+                                "ended",
+                            ])
+                            .optional(),
+                        authorizationUuid: zod.string().optional(),
+                        activationConfirmedAt: zod.iso.datetime({}).optional(),
+                        activationConfirmedBy: zod.string().optional(),
+                        activationDeadline: zod.iso.datetime({}).optional(),
+                        populationDensityClass: zod
+                            .enum([
+                                "controlled_ground_area",
+                                "sparse_under_5",
+                                "rural_under_50",
+                                "suburban_under_500",
+                                "urban_under_5000",
+                                "dense_urban_under_50000",
+                                "gathering_over_50000",
+                            ])
+                            .optional(),
+                        groundMitigationScore: zod.number().optional(),
+                        airspaceEncounterCategory: zod
+                            .enum([
+                                "aec_1",
+                                "aec_2",
+                                "aec_3",
+                                "aec_4",
+                                "aec_5",
+                                "aec_6",
+                                "aec_7",
+                                "aec_8",
+                                "aec_9",
+                                "aec_10",
+                                "aec_11",
+                                "aec_12",
+                            ])
+                            .optional(),
+                        arcStrategicMitigation: zod.number().optional(),
+                        initialGrc: zod.number().optional(),
+                        finalGrc: zod.number().optional(),
+                        initialArc: zod.enum(["arc_a", "arc_b", "arc_c", "arc_d"]).optional(),
+                        residualArc: zod.enum(["arc_a", "arc_b", "arc_c", "arc_d"]).optional(),
+                        sailLevel: zod
+                            .enum([
+                                "sail_i",
+                                "sail_ii",
+                                "sail_iii",
+                                "sail_iv",
+                                "sail_v",
+                                "sail_vi",
+                                "certified",
+                            ])
+                            .optional(),
+                        adjacentAreaRadiusKm: zod.number().optional(),
+                        groundRiskBufferM: zod.number().optional(),
+                        soraAssessmentJson: zod
+                            .object({
+                                populationDensityClass: zod
+                                    .enum([
+                                        "controlled_ground_area",
+                                        "sparse_under_5",
+                                        "rural_under_50",
+                                        "suburban_under_500",
+                                        "urban_under_5000",
+                                        "dense_urban_under_50000",
+                                        "gathering_over_50000",
+                                    ])
+                                    .optional(),
+                                groundMitigationScore: zod.number().optional(),
+                                airspaceEncounterCategory: zod
+                                    .enum([
+                                        "aec_1",
+                                        "aec_2",
+                                        "aec_3",
+                                        "aec_4",
+                                        "aec_5",
+                                        "aec_6",
+                                        "aec_7",
+                                        "aec_8",
+                                        "aec_9",
+                                        "aec_10",
+                                        "aec_11",
+                                        "aec_12",
+                                    ])
+                                    .optional(),
+                                arcStrategicMitigationRequested: zod.number().optional(),
+                                arcStrategicMitigationApplied: zod.number().optional(),
+                                uaWeightKg: zod.number().optional(),
+                                characteristicDimensionM: zod.number().optional(),
+                                maxSpeedMs: zod.number().optional(),
+                                cruisingAltitudeM: zod.number().optional(),
+                                vlosMode: zod.enum(["vlos", "evlos", "bvlos"]).optional(),
+                                initialGrc: zod.number().optional(),
+                                finalGrc: zod.number().optional(),
+                                controlledGroundAreaFloor: zod.number().optional(),
+                                initialArc: zod
+                                    .enum(["arc_a", "arc_b", "arc_c", "arc_d"])
+                                    .optional(),
+                                residualArc: zod
+                                    .enum(["arc_a", "arc_b", "arc_c", "arc_d"])
+                                    .optional(),
+                                sailLevel: zod
+                                    .enum([
+                                        "sail_i",
+                                        "sail_ii",
+                                        "sail_iii",
+                                        "sail_iv",
+                                        "sail_v",
+                                        "sail_vi",
+                                        "certified",
+                                    ])
+                                    .optional(),
+                                summaryRiskLevel: zod.enum(["low", "medium", "high"]).optional(),
+                                certifiedCategoryRequired: zod.boolean().optional(),
+                                adjacentAreaRadiusKm: zod.number().optional(),
+                                groundRiskBufferM: zod.number().optional(),
+                                tmprLevel: zod.string().optional(),
+                                tmprMaxRiskRatio: zod.number().optional(),
+                                keyOsoLevels: zod.record(zod.string(), zod.string()).optional(),
+                                vietnamMtowClass: zod.string().optional(),
+                                requiredPilotLicense: zod.string().optional(),
+                                permitAuthority: zod.string().optional(),
+                                supervisionAuthority: zod.string().optional(),
+                                permitExempt: zod.boolean().optional(),
+                                notes: zod.array(zod.string()).optional(),
+                                assessedAt: zod.iso.datetime({}).optional(),
+                            })
+                            .optional()
+                            .describe(
+                                "JARUS SORA v2.5 operational risk assessment and Vietnam statutory tier snapshot"
+                            ),
                     })
                     .describe("Detailed profile and telemetry status of a Flight Plan / Operation")
             )
@@ -726,6 +1269,16 @@ export const createFlightBodyFlightNumberMax = 50;
 export const createFlightBodyFlightNumberRegExp = new RegExp("^[A-Za-z0-9_-]+$");
 export const createFlightBodyCorridorRadiusMMax = 500;
 export const createFlightBodyAltitudeBufferMMax = 150;
+export const createFlightBodyOperatorRegistrationNumberMin = 0;
+export const createFlightBodyOperatorRegistrationNumberMax = 100;
+export const createFlightBodyAircraftSerialNumberMin = 0;
+export const createFlightBodyAircraftSerialNumberMax = 100;
+export const createFlightBodyPriorityMin = 0;
+export const createFlightBodyPriorityMax = 100;
+export const createFlightBodyGroundMitigationScoreMin = 0;
+export const createFlightBodyGroundMitigationScoreMax = 4;
+export const createFlightBodyArcStrategicMitigationMin = 0;
+export const createFlightBodyArcStrategicMitigationMax = 1;
 
 export const createFlightBody = zod
     .object({
@@ -835,7 +1388,16 @@ export const createFlightBody = zod
         dependsOnFlightId: zod.string().optional(),
         payloadWeightKg: zod.number().optional(),
         flightType: zod
-            .enum(["delivery", "inspection", "surveillance", "training", "test", "repositioning"])
+            .enum([
+                "delivery",
+                "inspection",
+                "surveillance",
+                "training",
+                "test",
+                "repositioning",
+                "emergency",
+                "survey",
+            ])
             .optional(),
         operationMode: zod.enum(["autonomous", "remote_pilot", "hybrid"]).optional(),
         minAltitudeM: zod.number().optional(),
@@ -848,6 +1410,75 @@ export const createFlightBody = zod
         arrivalStopoverType: zod.string().optional(),
         corridorRadiusM: zod.number().min(1).max(createFlightBodyCorridorRadiusMMax).optional(),
         altitudeBufferM: zod.number().min(1).max(createFlightBodyAltitudeBufferMMax).optional(),
+        operationCategory: zod.enum(["open", "specific", "certified"]).optional(),
+        vlosMode: zod.enum(["vlos", "evlos", "bvlos"]).optional(),
+        lostC2LinkProcedure: zod
+            .enum([
+                "return_to_home",
+                "hover_and_wait",
+                "land_immediately",
+                "continue_mission",
+                "divert_to_alternate",
+            ])
+            .optional(),
+        identificationTechnology: zod
+            .enum(["network_remote_id", "direct_remote_id", "dual_remote_id", "none"])
+            .optional(),
+        expectedConnectivityMethods: zod.array(zod.string()).optional(),
+        enduranceMinutes: zod.number().min(1).optional(),
+        operatorRegistrationNumber: zod
+            .string()
+            .min(createFlightBodyOperatorRegistrationNumberMin)
+            .max(createFlightBodyOperatorRegistrationNumberMax)
+            .optional(),
+        aircraftSerialNumber: zod
+            .string()
+            .min(createFlightBodyAircraftSerialNumberMin)
+            .max(createFlightBodyAircraftSerialNumberMax)
+            .optional(),
+        priority: zod
+            .number()
+            .min(createFlightBodyPriorityMin)
+            .max(createFlightBodyPriorityMax)
+            .optional(),
+        specialOperation: zod.boolean().optional(),
+        populationDensityClass: zod
+            .enum([
+                "controlled_ground_area",
+                "sparse_under_5",
+                "rural_under_50",
+                "suburban_under_500",
+                "urban_under_5000",
+                "dense_urban_under_50000",
+                "gathering_over_50000",
+            ])
+            .optional(),
+        groundMitigationScore: zod
+            .number()
+            .min(createFlightBodyGroundMitigationScoreMin)
+            .max(createFlightBodyGroundMitigationScoreMax)
+            .optional(),
+        airspaceEncounterCategory: zod
+            .enum([
+                "aec_1",
+                "aec_2",
+                "aec_3",
+                "aec_4",
+                "aec_5",
+                "aec_6",
+                "aec_7",
+                "aec_8",
+                "aec_9",
+                "aec_10",
+                "aec_11",
+                "aec_12",
+            ])
+            .optional(),
+        arcStrategicMitigation: zod
+            .number()
+            .min(createFlightBodyArcStrategicMitigationMin)
+            .max(createFlightBodyArcStrategicMitigationMax)
+            .optional(),
     })
     .describe("Request payload for registering a new Flight Plan");
 
@@ -999,7 +1630,16 @@ export const startFlightResponse = zod
         dependsOnFlightId: zod.string().optional(),
         payloadWeightKg: zod.number().optional(),
         flightType: zod
-            .enum(["delivery", "inspection", "surveillance", "training", "test", "repositioning"])
+            .enum([
+                "delivery",
+                "inspection",
+                "surveillance",
+                "training",
+                "test",
+                "repositioning",
+                "emergency",
+                "survey",
+            ])
             .optional(),
         operationMode: zod.enum(["autonomous", "remote_pilot", "hybrid"]).optional(),
         minAltitudeM: zod.number().optional(),
@@ -1016,8 +1656,215 @@ export const startFlightResponse = zod
         arrivalStopoverType: zod.string().optional(),
         corridorRadiusM: zod.number().optional(),
         altitudeBufferM: zod.number().optional(),
+        operationCategory: zod.enum(["open", "specific", "certified"]).optional(),
+        vlosMode: zod.enum(["vlos", "evlos", "bvlos"]).optional(),
+        lostC2LinkProcedure: zod
+            .enum([
+                "return_to_home",
+                "hover_and_wait",
+                "land_immediately",
+                "continue_mission",
+                "divert_to_alternate",
+            ])
+            .optional(),
+        identificationTechnology: zod
+            .enum(["network_remote_id", "direct_remote_id", "dual_remote_id", "none"])
+            .optional(),
+        expectedConnectivityMethods: zod.array(zod.string()).optional(),
+        enduranceMinutes: zod.number().optional(),
+        operatorRegistrationNumber: zod.string().optional(),
+        aircraftSerialNumber: zod.string().optional(),
+        priority: zod.number().optional(),
+        specialOperation: zod.boolean().optional(),
+        operationalIntentState: zod
+            .enum(["planned", "accepted", "activated", "nonconforming", "contingent", "ended"])
+            .optional(),
+        authorizationUuid: zod.string().optional(),
+        activationConfirmedAt: zod.iso.datetime({}).optional(),
+        activationConfirmedBy: zod.string().optional(),
+        activationDeadline: zod.iso.datetime({}).optional(),
+        populationDensityClass: zod
+            .enum([
+                "controlled_ground_area",
+                "sparse_under_5",
+                "rural_under_50",
+                "suburban_under_500",
+                "urban_under_5000",
+                "dense_urban_under_50000",
+                "gathering_over_50000",
+            ])
+            .optional(),
+        groundMitigationScore: zod.number().optional(),
+        airspaceEncounterCategory: zod
+            .enum([
+                "aec_1",
+                "aec_2",
+                "aec_3",
+                "aec_4",
+                "aec_5",
+                "aec_6",
+                "aec_7",
+                "aec_8",
+                "aec_9",
+                "aec_10",
+                "aec_11",
+                "aec_12",
+            ])
+            .optional(),
+        arcStrategicMitigation: zod.number().optional(),
+        initialGrc: zod.number().optional(),
+        finalGrc: zod.number().optional(),
+        initialArc: zod.enum(["arc_a", "arc_b", "arc_c", "arc_d"]).optional(),
+        residualArc: zod.enum(["arc_a", "arc_b", "arc_c", "arc_d"]).optional(),
+        sailLevel: zod
+            .enum(["sail_i", "sail_ii", "sail_iii", "sail_iv", "sail_v", "sail_vi", "certified"])
+            .optional(),
+        adjacentAreaRadiusKm: zod.number().optional(),
+        groundRiskBufferM: zod.number().optional(),
+        soraAssessmentJson: zod
+            .object({
+                populationDensityClass: zod
+                    .enum([
+                        "controlled_ground_area",
+                        "sparse_under_5",
+                        "rural_under_50",
+                        "suburban_under_500",
+                        "urban_under_5000",
+                        "dense_urban_under_50000",
+                        "gathering_over_50000",
+                    ])
+                    .optional(),
+                groundMitigationScore: zod.number().optional(),
+                airspaceEncounterCategory: zod
+                    .enum([
+                        "aec_1",
+                        "aec_2",
+                        "aec_3",
+                        "aec_4",
+                        "aec_5",
+                        "aec_6",
+                        "aec_7",
+                        "aec_8",
+                        "aec_9",
+                        "aec_10",
+                        "aec_11",
+                        "aec_12",
+                    ])
+                    .optional(),
+                arcStrategicMitigationRequested: zod.number().optional(),
+                arcStrategicMitigationApplied: zod.number().optional(),
+                uaWeightKg: zod.number().optional(),
+                characteristicDimensionM: zod.number().optional(),
+                maxSpeedMs: zod.number().optional(),
+                cruisingAltitudeM: zod.number().optional(),
+                vlosMode: zod.enum(["vlos", "evlos", "bvlos"]).optional(),
+                initialGrc: zod.number().optional(),
+                finalGrc: zod.number().optional(),
+                controlledGroundAreaFloor: zod.number().optional(),
+                initialArc: zod.enum(["arc_a", "arc_b", "arc_c", "arc_d"]).optional(),
+                residualArc: zod.enum(["arc_a", "arc_b", "arc_c", "arc_d"]).optional(),
+                sailLevel: zod
+                    .enum([
+                        "sail_i",
+                        "sail_ii",
+                        "sail_iii",
+                        "sail_iv",
+                        "sail_v",
+                        "sail_vi",
+                        "certified",
+                    ])
+                    .optional(),
+                summaryRiskLevel: zod.enum(["low", "medium", "high"]).optional(),
+                certifiedCategoryRequired: zod.boolean().optional(),
+                adjacentAreaRadiusKm: zod.number().optional(),
+                groundRiskBufferM: zod.number().optional(),
+                tmprLevel: zod.string().optional(),
+                tmprMaxRiskRatio: zod.number().optional(),
+                keyOsoLevels: zod.record(zod.string(), zod.string()).optional(),
+                vietnamMtowClass: zod.string().optional(),
+                requiredPilotLicense: zod.string().optional(),
+                permitAuthority: zod.string().optional(),
+                supervisionAuthority: zod.string().optional(),
+                permitExempt: zod.boolean().optional(),
+                notes: zod.array(zod.string()).optional(),
+                assessedAt: zod.iso.datetime({}).optional(),
+            })
+            .optional()
+            .describe(
+                "JARUS SORA v2.5 operational risk assessment and Vietnam statutory tier snapshot"
+            ),
     })
     .describe("Detailed profile and telemetry status of a Flight Plan / Operation");
+
+/**
+ * Computes and stores JARUS SORA v2.5 GRC, ARC, SAIL, and Vietnam regulatory tiers
+ * @summary Recompute SORA v2.5 assessment
+ */
+export const assessFlightSoraParams = zod.object({
+    id: zod.string().describe("Unique UUID identifier of the flight"),
+});
+
+export const assessFlightSoraResponse = zod
+    .object({
+        populationDensityClass: zod
+            .enum([
+                "controlled_ground_area",
+                "sparse_under_5",
+                "rural_under_50",
+                "suburban_under_500",
+                "urban_under_5000",
+                "dense_urban_under_50000",
+                "gathering_over_50000",
+            ])
+            .optional(),
+        groundMitigationScore: zod.number().optional(),
+        airspaceEncounterCategory: zod
+            .enum([
+                "aec_1",
+                "aec_2",
+                "aec_3",
+                "aec_4",
+                "aec_5",
+                "aec_6",
+                "aec_7",
+                "aec_8",
+                "aec_9",
+                "aec_10",
+                "aec_11",
+                "aec_12",
+            ])
+            .optional(),
+        arcStrategicMitigationRequested: zod.number().optional(),
+        arcStrategicMitigationApplied: zod.number().optional(),
+        uaWeightKg: zod.number().optional(),
+        characteristicDimensionM: zod.number().optional(),
+        maxSpeedMs: zod.number().optional(),
+        cruisingAltitudeM: zod.number().optional(),
+        vlosMode: zod.enum(["vlos", "evlos", "bvlos"]).optional(),
+        initialGrc: zod.number().optional(),
+        finalGrc: zod.number().optional(),
+        controlledGroundAreaFloor: zod.number().optional(),
+        initialArc: zod.enum(["arc_a", "arc_b", "arc_c", "arc_d"]).optional(),
+        residualArc: zod.enum(["arc_a", "arc_b", "arc_c", "arc_d"]).optional(),
+        sailLevel: zod
+            .enum(["sail_i", "sail_ii", "sail_iii", "sail_iv", "sail_v", "sail_vi", "certified"])
+            .optional(),
+        summaryRiskLevel: zod.enum(["low", "medium", "high"]).optional(),
+        certifiedCategoryRequired: zod.boolean().optional(),
+        adjacentAreaRadiusKm: zod.number().optional(),
+        groundRiskBufferM: zod.number().optional(),
+        tmprLevel: zod.string().optional(),
+        tmprMaxRiskRatio: zod.number().optional(),
+        keyOsoLevels: zod.record(zod.string(), zod.string()).optional(),
+        vietnamMtowClass: zod.string().optional(),
+        requiredPilotLicense: zod.string().optional(),
+        permitAuthority: zod.string().optional(),
+        supervisionAuthority: zod.string().optional(),
+        permitExempt: zod.boolean().optional(),
+        notes: zod.array(zod.string()).optional(),
+        assessedAt: zod.iso.datetime({}).optional(),
+    })
+    .describe("JARUS SORA v2.5 operational risk assessment and Vietnam statutory tier snapshot");
 
 /**
  * ATC rejects flight authorization with a reason
@@ -1173,7 +2020,16 @@ export const rejectFlightResponse = zod
         dependsOnFlightId: zod.string().optional(),
         payloadWeightKg: zod.number().optional(),
         flightType: zod
-            .enum(["delivery", "inspection", "surveillance", "training", "test", "repositioning"])
+            .enum([
+                "delivery",
+                "inspection",
+                "surveillance",
+                "training",
+                "test",
+                "repositioning",
+                "emergency",
+                "survey",
+            ])
             .optional(),
         operationMode: zod.enum(["autonomous", "remote_pilot", "hybrid"]).optional(),
         minAltitudeM: zod.number().optional(),
@@ -1190,6 +2046,143 @@ export const rejectFlightResponse = zod
         arrivalStopoverType: zod.string().optional(),
         corridorRadiusM: zod.number().optional(),
         altitudeBufferM: zod.number().optional(),
+        operationCategory: zod.enum(["open", "specific", "certified"]).optional(),
+        vlosMode: zod.enum(["vlos", "evlos", "bvlos"]).optional(),
+        lostC2LinkProcedure: zod
+            .enum([
+                "return_to_home",
+                "hover_and_wait",
+                "land_immediately",
+                "continue_mission",
+                "divert_to_alternate",
+            ])
+            .optional(),
+        identificationTechnology: zod
+            .enum(["network_remote_id", "direct_remote_id", "dual_remote_id", "none"])
+            .optional(),
+        expectedConnectivityMethods: zod.array(zod.string()).optional(),
+        enduranceMinutes: zod.number().optional(),
+        operatorRegistrationNumber: zod.string().optional(),
+        aircraftSerialNumber: zod.string().optional(),
+        priority: zod.number().optional(),
+        specialOperation: zod.boolean().optional(),
+        operationalIntentState: zod
+            .enum(["planned", "accepted", "activated", "nonconforming", "contingent", "ended"])
+            .optional(),
+        authorizationUuid: zod.string().optional(),
+        activationConfirmedAt: zod.iso.datetime({}).optional(),
+        activationConfirmedBy: zod.string().optional(),
+        activationDeadline: zod.iso.datetime({}).optional(),
+        populationDensityClass: zod
+            .enum([
+                "controlled_ground_area",
+                "sparse_under_5",
+                "rural_under_50",
+                "suburban_under_500",
+                "urban_under_5000",
+                "dense_urban_under_50000",
+                "gathering_over_50000",
+            ])
+            .optional(),
+        groundMitigationScore: zod.number().optional(),
+        airspaceEncounterCategory: zod
+            .enum([
+                "aec_1",
+                "aec_2",
+                "aec_3",
+                "aec_4",
+                "aec_5",
+                "aec_6",
+                "aec_7",
+                "aec_8",
+                "aec_9",
+                "aec_10",
+                "aec_11",
+                "aec_12",
+            ])
+            .optional(),
+        arcStrategicMitigation: zod.number().optional(),
+        initialGrc: zod.number().optional(),
+        finalGrc: zod.number().optional(),
+        initialArc: zod.enum(["arc_a", "arc_b", "arc_c", "arc_d"]).optional(),
+        residualArc: zod.enum(["arc_a", "arc_b", "arc_c", "arc_d"]).optional(),
+        sailLevel: zod
+            .enum(["sail_i", "sail_ii", "sail_iii", "sail_iv", "sail_v", "sail_vi", "certified"])
+            .optional(),
+        adjacentAreaRadiusKm: zod.number().optional(),
+        groundRiskBufferM: zod.number().optional(),
+        soraAssessmentJson: zod
+            .object({
+                populationDensityClass: zod
+                    .enum([
+                        "controlled_ground_area",
+                        "sparse_under_5",
+                        "rural_under_50",
+                        "suburban_under_500",
+                        "urban_under_5000",
+                        "dense_urban_under_50000",
+                        "gathering_over_50000",
+                    ])
+                    .optional(),
+                groundMitigationScore: zod.number().optional(),
+                airspaceEncounterCategory: zod
+                    .enum([
+                        "aec_1",
+                        "aec_2",
+                        "aec_3",
+                        "aec_4",
+                        "aec_5",
+                        "aec_6",
+                        "aec_7",
+                        "aec_8",
+                        "aec_9",
+                        "aec_10",
+                        "aec_11",
+                        "aec_12",
+                    ])
+                    .optional(),
+                arcStrategicMitigationRequested: zod.number().optional(),
+                arcStrategicMitigationApplied: zod.number().optional(),
+                uaWeightKg: zod.number().optional(),
+                characteristicDimensionM: zod.number().optional(),
+                maxSpeedMs: zod.number().optional(),
+                cruisingAltitudeM: zod.number().optional(),
+                vlosMode: zod.enum(["vlos", "evlos", "bvlos"]).optional(),
+                initialGrc: zod.number().optional(),
+                finalGrc: zod.number().optional(),
+                controlledGroundAreaFloor: zod.number().optional(),
+                initialArc: zod.enum(["arc_a", "arc_b", "arc_c", "arc_d"]).optional(),
+                residualArc: zod.enum(["arc_a", "arc_b", "arc_c", "arc_d"]).optional(),
+                sailLevel: zod
+                    .enum([
+                        "sail_i",
+                        "sail_ii",
+                        "sail_iii",
+                        "sail_iv",
+                        "sail_v",
+                        "sail_vi",
+                        "certified",
+                    ])
+                    .optional(),
+                summaryRiskLevel: zod.enum(["low", "medium", "high"]).optional(),
+                certifiedCategoryRequired: zod.boolean().optional(),
+                adjacentAreaRadiusKm: zod.number().optional(),
+                groundRiskBufferM: zod.number().optional(),
+                tmprLevel: zod.string().optional(),
+                tmprMaxRiskRatio: zod.number().optional(),
+                keyOsoLevels: zod.record(zod.string(), zod.string()).optional(),
+                vietnamMtowClass: zod.string().optional(),
+                requiredPilotLicense: zod.string().optional(),
+                permitAuthority: zod.string().optional(),
+                supervisionAuthority: zod.string().optional(),
+                permitExempt: zod.boolean().optional(),
+                notes: zod.array(zod.string()).optional(),
+                assessedAt: zod.iso.datetime({}).optional(),
+            })
+            .optional()
+            .describe(
+                "JARUS SORA v2.5 operational risk assessment and Vietnam statutory tier snapshot"
+            ),
     })
     .describe("Detailed profile and telemetry status of a Flight Plan / Operation");
 
@@ -1348,7 +2341,16 @@ export const completeFlightResponse = zod
         dependsOnFlightId: zod.string().optional(),
         payloadWeightKg: zod.number().optional(),
         flightType: zod
-            .enum(["delivery", "inspection", "surveillance", "training", "test", "repositioning"])
+            .enum([
+                "delivery",
+                "inspection",
+                "surveillance",
+                "training",
+                "test",
+                "repositioning",
+                "emergency",
+                "survey",
+            ])
             .optional(),
         operationMode: zod.enum(["autonomous", "remote_pilot", "hybrid"]).optional(),
         minAltitudeM: zod.number().optional(),
@@ -1365,6 +2367,143 @@ export const completeFlightResponse = zod
         arrivalStopoverType: zod.string().optional(),
         corridorRadiusM: zod.number().optional(),
         altitudeBufferM: zod.number().optional(),
+        operationCategory: zod.enum(["open", "specific", "certified"]).optional(),
+        vlosMode: zod.enum(["vlos", "evlos", "bvlos"]).optional(),
+        lostC2LinkProcedure: zod
+            .enum([
+                "return_to_home",
+                "hover_and_wait",
+                "land_immediately",
+                "continue_mission",
+                "divert_to_alternate",
+            ])
+            .optional(),
+        identificationTechnology: zod
+            .enum(["network_remote_id", "direct_remote_id", "dual_remote_id", "none"])
+            .optional(),
+        expectedConnectivityMethods: zod.array(zod.string()).optional(),
+        enduranceMinutes: zod.number().optional(),
+        operatorRegistrationNumber: zod.string().optional(),
+        aircraftSerialNumber: zod.string().optional(),
+        priority: zod.number().optional(),
+        specialOperation: zod.boolean().optional(),
+        operationalIntentState: zod
+            .enum(["planned", "accepted", "activated", "nonconforming", "contingent", "ended"])
+            .optional(),
+        authorizationUuid: zod.string().optional(),
+        activationConfirmedAt: zod.iso.datetime({}).optional(),
+        activationConfirmedBy: zod.string().optional(),
+        activationDeadline: zod.iso.datetime({}).optional(),
+        populationDensityClass: zod
+            .enum([
+                "controlled_ground_area",
+                "sparse_under_5",
+                "rural_under_50",
+                "suburban_under_500",
+                "urban_under_5000",
+                "dense_urban_under_50000",
+                "gathering_over_50000",
+            ])
+            .optional(),
+        groundMitigationScore: zod.number().optional(),
+        airspaceEncounterCategory: zod
+            .enum([
+                "aec_1",
+                "aec_2",
+                "aec_3",
+                "aec_4",
+                "aec_5",
+                "aec_6",
+                "aec_7",
+                "aec_8",
+                "aec_9",
+                "aec_10",
+                "aec_11",
+                "aec_12",
+            ])
+            .optional(),
+        arcStrategicMitigation: zod.number().optional(),
+        initialGrc: zod.number().optional(),
+        finalGrc: zod.number().optional(),
+        initialArc: zod.enum(["arc_a", "arc_b", "arc_c", "arc_d"]).optional(),
+        residualArc: zod.enum(["arc_a", "arc_b", "arc_c", "arc_d"]).optional(),
+        sailLevel: zod
+            .enum(["sail_i", "sail_ii", "sail_iii", "sail_iv", "sail_v", "sail_vi", "certified"])
+            .optional(),
+        adjacentAreaRadiusKm: zod.number().optional(),
+        groundRiskBufferM: zod.number().optional(),
+        soraAssessmentJson: zod
+            .object({
+                populationDensityClass: zod
+                    .enum([
+                        "controlled_ground_area",
+                        "sparse_under_5",
+                        "rural_under_50",
+                        "suburban_under_500",
+                        "urban_under_5000",
+                        "dense_urban_under_50000",
+                        "gathering_over_50000",
+                    ])
+                    .optional(),
+                groundMitigationScore: zod.number().optional(),
+                airspaceEncounterCategory: zod
+                    .enum([
+                        "aec_1",
+                        "aec_2",
+                        "aec_3",
+                        "aec_4",
+                        "aec_5",
+                        "aec_6",
+                        "aec_7",
+                        "aec_8",
+                        "aec_9",
+                        "aec_10",
+                        "aec_11",
+                        "aec_12",
+                    ])
+                    .optional(),
+                arcStrategicMitigationRequested: zod.number().optional(),
+                arcStrategicMitigationApplied: zod.number().optional(),
+                uaWeightKg: zod.number().optional(),
+                characteristicDimensionM: zod.number().optional(),
+                maxSpeedMs: zod.number().optional(),
+                cruisingAltitudeM: zod.number().optional(),
+                vlosMode: zod.enum(["vlos", "evlos", "bvlos"]).optional(),
+                initialGrc: zod.number().optional(),
+                finalGrc: zod.number().optional(),
+                controlledGroundAreaFloor: zod.number().optional(),
+                initialArc: zod.enum(["arc_a", "arc_b", "arc_c", "arc_d"]).optional(),
+                residualArc: zod.enum(["arc_a", "arc_b", "arc_c", "arc_d"]).optional(),
+                sailLevel: zod
+                    .enum([
+                        "sail_i",
+                        "sail_ii",
+                        "sail_iii",
+                        "sail_iv",
+                        "sail_v",
+                        "sail_vi",
+                        "certified",
+                    ])
+                    .optional(),
+                summaryRiskLevel: zod.enum(["low", "medium", "high"]).optional(),
+                certifiedCategoryRequired: zod.boolean().optional(),
+                adjacentAreaRadiusKm: zod.number().optional(),
+                groundRiskBufferM: zod.number().optional(),
+                tmprLevel: zod.string().optional(),
+                tmprMaxRiskRatio: zod.number().optional(),
+                keyOsoLevels: zod.record(zod.string(), zod.string()).optional(),
+                vietnamMtowClass: zod.string().optional(),
+                requiredPilotLicense: zod.string().optional(),
+                permitAuthority: zod.string().optional(),
+                supervisionAuthority: zod.string().optional(),
+                permitExempt: zod.boolean().optional(),
+                notes: zod.array(zod.string()).optional(),
+                assessedAt: zod.iso.datetime({}).optional(),
+            })
+            .optional()
+            .describe(
+                "JARUS SORA v2.5 operational risk assessment and Vietnam statutory tier snapshot"
+            ),
     })
     .describe("Detailed profile and telemetry status of a Flight Plan / Operation");
 
@@ -1516,7 +2655,16 @@ export const authorizeFlightResponse = zod
         dependsOnFlightId: zod.string().optional(),
         payloadWeightKg: zod.number().optional(),
         flightType: zod
-            .enum(["delivery", "inspection", "surveillance", "training", "test", "repositioning"])
+            .enum([
+                "delivery",
+                "inspection",
+                "surveillance",
+                "training",
+                "test",
+                "repositioning",
+                "emergency",
+                "survey",
+            ])
             .optional(),
         operationMode: zod.enum(["autonomous", "remote_pilot", "hybrid"]).optional(),
         minAltitudeM: zod.number().optional(),
@@ -1533,6 +2681,143 @@ export const authorizeFlightResponse = zod
         arrivalStopoverType: zod.string().optional(),
         corridorRadiusM: zod.number().optional(),
         altitudeBufferM: zod.number().optional(),
+        operationCategory: zod.enum(["open", "specific", "certified"]).optional(),
+        vlosMode: zod.enum(["vlos", "evlos", "bvlos"]).optional(),
+        lostC2LinkProcedure: zod
+            .enum([
+                "return_to_home",
+                "hover_and_wait",
+                "land_immediately",
+                "continue_mission",
+                "divert_to_alternate",
+            ])
+            .optional(),
+        identificationTechnology: zod
+            .enum(["network_remote_id", "direct_remote_id", "dual_remote_id", "none"])
+            .optional(),
+        expectedConnectivityMethods: zod.array(zod.string()).optional(),
+        enduranceMinutes: zod.number().optional(),
+        operatorRegistrationNumber: zod.string().optional(),
+        aircraftSerialNumber: zod.string().optional(),
+        priority: zod.number().optional(),
+        specialOperation: zod.boolean().optional(),
+        operationalIntentState: zod
+            .enum(["planned", "accepted", "activated", "nonconforming", "contingent", "ended"])
+            .optional(),
+        authorizationUuid: zod.string().optional(),
+        activationConfirmedAt: zod.iso.datetime({}).optional(),
+        activationConfirmedBy: zod.string().optional(),
+        activationDeadline: zod.iso.datetime({}).optional(),
+        populationDensityClass: zod
+            .enum([
+                "controlled_ground_area",
+                "sparse_under_5",
+                "rural_under_50",
+                "suburban_under_500",
+                "urban_under_5000",
+                "dense_urban_under_50000",
+                "gathering_over_50000",
+            ])
+            .optional(),
+        groundMitigationScore: zod.number().optional(),
+        airspaceEncounterCategory: zod
+            .enum([
+                "aec_1",
+                "aec_2",
+                "aec_3",
+                "aec_4",
+                "aec_5",
+                "aec_6",
+                "aec_7",
+                "aec_8",
+                "aec_9",
+                "aec_10",
+                "aec_11",
+                "aec_12",
+            ])
+            .optional(),
+        arcStrategicMitigation: zod.number().optional(),
+        initialGrc: zod.number().optional(),
+        finalGrc: zod.number().optional(),
+        initialArc: zod.enum(["arc_a", "arc_b", "arc_c", "arc_d"]).optional(),
+        residualArc: zod.enum(["arc_a", "arc_b", "arc_c", "arc_d"]).optional(),
+        sailLevel: zod
+            .enum(["sail_i", "sail_ii", "sail_iii", "sail_iv", "sail_v", "sail_vi", "certified"])
+            .optional(),
+        adjacentAreaRadiusKm: zod.number().optional(),
+        groundRiskBufferM: zod.number().optional(),
+        soraAssessmentJson: zod
+            .object({
+                populationDensityClass: zod
+                    .enum([
+                        "controlled_ground_area",
+                        "sparse_under_5",
+                        "rural_under_50",
+                        "suburban_under_500",
+                        "urban_under_5000",
+                        "dense_urban_under_50000",
+                        "gathering_over_50000",
+                    ])
+                    .optional(),
+                groundMitigationScore: zod.number().optional(),
+                airspaceEncounterCategory: zod
+                    .enum([
+                        "aec_1",
+                        "aec_2",
+                        "aec_3",
+                        "aec_4",
+                        "aec_5",
+                        "aec_6",
+                        "aec_7",
+                        "aec_8",
+                        "aec_9",
+                        "aec_10",
+                        "aec_11",
+                        "aec_12",
+                    ])
+                    .optional(),
+                arcStrategicMitigationRequested: zod.number().optional(),
+                arcStrategicMitigationApplied: zod.number().optional(),
+                uaWeightKg: zod.number().optional(),
+                characteristicDimensionM: zod.number().optional(),
+                maxSpeedMs: zod.number().optional(),
+                cruisingAltitudeM: zod.number().optional(),
+                vlosMode: zod.enum(["vlos", "evlos", "bvlos"]).optional(),
+                initialGrc: zod.number().optional(),
+                finalGrc: zod.number().optional(),
+                controlledGroundAreaFloor: zod.number().optional(),
+                initialArc: zod.enum(["arc_a", "arc_b", "arc_c", "arc_d"]).optional(),
+                residualArc: zod.enum(["arc_a", "arc_b", "arc_c", "arc_d"]).optional(),
+                sailLevel: zod
+                    .enum([
+                        "sail_i",
+                        "sail_ii",
+                        "sail_iii",
+                        "sail_iv",
+                        "sail_v",
+                        "sail_vi",
+                        "certified",
+                    ])
+                    .optional(),
+                summaryRiskLevel: zod.enum(["low", "medium", "high"]).optional(),
+                certifiedCategoryRequired: zod.boolean().optional(),
+                adjacentAreaRadiusKm: zod.number().optional(),
+                groundRiskBufferM: zod.number().optional(),
+                tmprLevel: zod.string().optional(),
+                tmprMaxRiskRatio: zod.number().optional(),
+                keyOsoLevels: zod.record(zod.string(), zod.string()).optional(),
+                vietnamMtowClass: zod.string().optional(),
+                requiredPilotLicense: zod.string().optional(),
+                permitAuthority: zod.string().optional(),
+                supervisionAuthority: zod.string().optional(),
+                permitExempt: zod.boolean().optional(),
+                notes: zod.array(zod.string()).optional(),
+                assessedAt: zod.iso.datetime({}).optional(),
+            })
+            .optional()
+            .describe(
+                "JARUS SORA v2.5 operational risk assessment and Vietnam statutory tier snapshot"
+            ),
     })
     .describe("Detailed profile and telemetry status of a Flight Plan / Operation");
 
@@ -1693,7 +2978,16 @@ export const abortFlightResponse = zod
         dependsOnFlightId: zod.string().optional(),
         payloadWeightKg: zod.number().optional(),
         flightType: zod
-            .enum(["delivery", "inspection", "surveillance", "training", "test", "repositioning"])
+            .enum([
+                "delivery",
+                "inspection",
+                "surveillance",
+                "training",
+                "test",
+                "repositioning",
+                "emergency",
+                "survey",
+            ])
             .optional(),
         operationMode: zod.enum(["autonomous", "remote_pilot", "hybrid"]).optional(),
         minAltitudeM: zod.number().optional(),
@@ -1710,6 +3004,143 @@ export const abortFlightResponse = zod
         arrivalStopoverType: zod.string().optional(),
         corridorRadiusM: zod.number().optional(),
         altitudeBufferM: zod.number().optional(),
+        operationCategory: zod.enum(["open", "specific", "certified"]).optional(),
+        vlosMode: zod.enum(["vlos", "evlos", "bvlos"]).optional(),
+        lostC2LinkProcedure: zod
+            .enum([
+                "return_to_home",
+                "hover_and_wait",
+                "land_immediately",
+                "continue_mission",
+                "divert_to_alternate",
+            ])
+            .optional(),
+        identificationTechnology: zod
+            .enum(["network_remote_id", "direct_remote_id", "dual_remote_id", "none"])
+            .optional(),
+        expectedConnectivityMethods: zod.array(zod.string()).optional(),
+        enduranceMinutes: zod.number().optional(),
+        operatorRegistrationNumber: zod.string().optional(),
+        aircraftSerialNumber: zod.string().optional(),
+        priority: zod.number().optional(),
+        specialOperation: zod.boolean().optional(),
+        operationalIntentState: zod
+            .enum(["planned", "accepted", "activated", "nonconforming", "contingent", "ended"])
+            .optional(),
+        authorizationUuid: zod.string().optional(),
+        activationConfirmedAt: zod.iso.datetime({}).optional(),
+        activationConfirmedBy: zod.string().optional(),
+        activationDeadline: zod.iso.datetime({}).optional(),
+        populationDensityClass: zod
+            .enum([
+                "controlled_ground_area",
+                "sparse_under_5",
+                "rural_under_50",
+                "suburban_under_500",
+                "urban_under_5000",
+                "dense_urban_under_50000",
+                "gathering_over_50000",
+            ])
+            .optional(),
+        groundMitigationScore: zod.number().optional(),
+        airspaceEncounterCategory: zod
+            .enum([
+                "aec_1",
+                "aec_2",
+                "aec_3",
+                "aec_4",
+                "aec_5",
+                "aec_6",
+                "aec_7",
+                "aec_8",
+                "aec_9",
+                "aec_10",
+                "aec_11",
+                "aec_12",
+            ])
+            .optional(),
+        arcStrategicMitigation: zod.number().optional(),
+        initialGrc: zod.number().optional(),
+        finalGrc: zod.number().optional(),
+        initialArc: zod.enum(["arc_a", "arc_b", "arc_c", "arc_d"]).optional(),
+        residualArc: zod.enum(["arc_a", "arc_b", "arc_c", "arc_d"]).optional(),
+        sailLevel: zod
+            .enum(["sail_i", "sail_ii", "sail_iii", "sail_iv", "sail_v", "sail_vi", "certified"])
+            .optional(),
+        adjacentAreaRadiusKm: zod.number().optional(),
+        groundRiskBufferM: zod.number().optional(),
+        soraAssessmentJson: zod
+            .object({
+                populationDensityClass: zod
+                    .enum([
+                        "controlled_ground_area",
+                        "sparse_under_5",
+                        "rural_under_50",
+                        "suburban_under_500",
+                        "urban_under_5000",
+                        "dense_urban_under_50000",
+                        "gathering_over_50000",
+                    ])
+                    .optional(),
+                groundMitigationScore: zod.number().optional(),
+                airspaceEncounterCategory: zod
+                    .enum([
+                        "aec_1",
+                        "aec_2",
+                        "aec_3",
+                        "aec_4",
+                        "aec_5",
+                        "aec_6",
+                        "aec_7",
+                        "aec_8",
+                        "aec_9",
+                        "aec_10",
+                        "aec_11",
+                        "aec_12",
+                    ])
+                    .optional(),
+                arcStrategicMitigationRequested: zod.number().optional(),
+                arcStrategicMitigationApplied: zod.number().optional(),
+                uaWeightKg: zod.number().optional(),
+                characteristicDimensionM: zod.number().optional(),
+                maxSpeedMs: zod.number().optional(),
+                cruisingAltitudeM: zod.number().optional(),
+                vlosMode: zod.enum(["vlos", "evlos", "bvlos"]).optional(),
+                initialGrc: zod.number().optional(),
+                finalGrc: zod.number().optional(),
+                controlledGroundAreaFloor: zod.number().optional(),
+                initialArc: zod.enum(["arc_a", "arc_b", "arc_c", "arc_d"]).optional(),
+                residualArc: zod.enum(["arc_a", "arc_b", "arc_c", "arc_d"]).optional(),
+                sailLevel: zod
+                    .enum([
+                        "sail_i",
+                        "sail_ii",
+                        "sail_iii",
+                        "sail_iv",
+                        "sail_v",
+                        "sail_vi",
+                        "certified",
+                    ])
+                    .optional(),
+                summaryRiskLevel: zod.enum(["low", "medium", "high"]).optional(),
+                certifiedCategoryRequired: zod.boolean().optional(),
+                adjacentAreaRadiusKm: zod.number().optional(),
+                groundRiskBufferM: zod.number().optional(),
+                tmprLevel: zod.string().optional(),
+                tmprMaxRiskRatio: zod.number().optional(),
+                keyOsoLevels: zod.record(zod.string(), zod.string()).optional(),
+                vietnamMtowClass: zod.string().optional(),
+                requiredPilotLicense: zod.string().optional(),
+                permitAuthority: zod.string().optional(),
+                supervisionAuthority: zod.string().optional(),
+                permitExempt: zod.boolean().optional(),
+                notes: zod.array(zod.string()).optional(),
+                assessedAt: zod.iso.datetime({}).optional(),
+            })
+            .optional()
+            .describe(
+                "JARUS SORA v2.5 operational risk assessment and Vietnam statutory tier snapshot"
+            ),
     })
     .describe("Detailed profile and telemetry status of a Flight Plan / Operation");
 
@@ -1871,7 +3302,16 @@ export const overrideFeasibilityResponse = zod
         dependsOnFlightId: zod.string().optional(),
         payloadWeightKg: zod.number().optional(),
         flightType: zod
-            .enum(["delivery", "inspection", "surveillance", "training", "test", "repositioning"])
+            .enum([
+                "delivery",
+                "inspection",
+                "surveillance",
+                "training",
+                "test",
+                "repositioning",
+                "emergency",
+                "survey",
+            ])
             .optional(),
         operationMode: zod.enum(["autonomous", "remote_pilot", "hybrid"]).optional(),
         minAltitudeM: zod.number().optional(),
@@ -1888,6 +3328,143 @@ export const overrideFeasibilityResponse = zod
         arrivalStopoverType: zod.string().optional(),
         corridorRadiusM: zod.number().optional(),
         altitudeBufferM: zod.number().optional(),
+        operationCategory: zod.enum(["open", "specific", "certified"]).optional(),
+        vlosMode: zod.enum(["vlos", "evlos", "bvlos"]).optional(),
+        lostC2LinkProcedure: zod
+            .enum([
+                "return_to_home",
+                "hover_and_wait",
+                "land_immediately",
+                "continue_mission",
+                "divert_to_alternate",
+            ])
+            .optional(),
+        identificationTechnology: zod
+            .enum(["network_remote_id", "direct_remote_id", "dual_remote_id", "none"])
+            .optional(),
+        expectedConnectivityMethods: zod.array(zod.string()).optional(),
+        enduranceMinutes: zod.number().optional(),
+        operatorRegistrationNumber: zod.string().optional(),
+        aircraftSerialNumber: zod.string().optional(),
+        priority: zod.number().optional(),
+        specialOperation: zod.boolean().optional(),
+        operationalIntentState: zod
+            .enum(["planned", "accepted", "activated", "nonconforming", "contingent", "ended"])
+            .optional(),
+        authorizationUuid: zod.string().optional(),
+        activationConfirmedAt: zod.iso.datetime({}).optional(),
+        activationConfirmedBy: zod.string().optional(),
+        activationDeadline: zod.iso.datetime({}).optional(),
+        populationDensityClass: zod
+            .enum([
+                "controlled_ground_area",
+                "sparse_under_5",
+                "rural_under_50",
+                "suburban_under_500",
+                "urban_under_5000",
+                "dense_urban_under_50000",
+                "gathering_over_50000",
+            ])
+            .optional(),
+        groundMitigationScore: zod.number().optional(),
+        airspaceEncounterCategory: zod
+            .enum([
+                "aec_1",
+                "aec_2",
+                "aec_3",
+                "aec_4",
+                "aec_5",
+                "aec_6",
+                "aec_7",
+                "aec_8",
+                "aec_9",
+                "aec_10",
+                "aec_11",
+                "aec_12",
+            ])
+            .optional(),
+        arcStrategicMitigation: zod.number().optional(),
+        initialGrc: zod.number().optional(),
+        finalGrc: zod.number().optional(),
+        initialArc: zod.enum(["arc_a", "arc_b", "arc_c", "arc_d"]).optional(),
+        residualArc: zod.enum(["arc_a", "arc_b", "arc_c", "arc_d"]).optional(),
+        sailLevel: zod
+            .enum(["sail_i", "sail_ii", "sail_iii", "sail_iv", "sail_v", "sail_vi", "certified"])
+            .optional(),
+        adjacentAreaRadiusKm: zod.number().optional(),
+        groundRiskBufferM: zod.number().optional(),
+        soraAssessmentJson: zod
+            .object({
+                populationDensityClass: zod
+                    .enum([
+                        "controlled_ground_area",
+                        "sparse_under_5",
+                        "rural_under_50",
+                        "suburban_under_500",
+                        "urban_under_5000",
+                        "dense_urban_under_50000",
+                        "gathering_over_50000",
+                    ])
+                    .optional(),
+                groundMitigationScore: zod.number().optional(),
+                airspaceEncounterCategory: zod
+                    .enum([
+                        "aec_1",
+                        "aec_2",
+                        "aec_3",
+                        "aec_4",
+                        "aec_5",
+                        "aec_6",
+                        "aec_7",
+                        "aec_8",
+                        "aec_9",
+                        "aec_10",
+                        "aec_11",
+                        "aec_12",
+                    ])
+                    .optional(),
+                arcStrategicMitigationRequested: zod.number().optional(),
+                arcStrategicMitigationApplied: zod.number().optional(),
+                uaWeightKg: zod.number().optional(),
+                characteristicDimensionM: zod.number().optional(),
+                maxSpeedMs: zod.number().optional(),
+                cruisingAltitudeM: zod.number().optional(),
+                vlosMode: zod.enum(["vlos", "evlos", "bvlos"]).optional(),
+                initialGrc: zod.number().optional(),
+                finalGrc: zod.number().optional(),
+                controlledGroundAreaFloor: zod.number().optional(),
+                initialArc: zod.enum(["arc_a", "arc_b", "arc_c", "arc_d"]).optional(),
+                residualArc: zod.enum(["arc_a", "arc_b", "arc_c", "arc_d"]).optional(),
+                sailLevel: zod
+                    .enum([
+                        "sail_i",
+                        "sail_ii",
+                        "sail_iii",
+                        "sail_iv",
+                        "sail_v",
+                        "sail_vi",
+                        "certified",
+                    ])
+                    .optional(),
+                summaryRiskLevel: zod.enum(["low", "medium", "high"]).optional(),
+                certifiedCategoryRequired: zod.boolean().optional(),
+                adjacentAreaRadiusKm: zod.number().optional(),
+                groundRiskBufferM: zod.number().optional(),
+                tmprLevel: zod.string().optional(),
+                tmprMaxRiskRatio: zod.number().optional(),
+                keyOsoLevels: zod.record(zod.string(), zod.string()).optional(),
+                vietnamMtowClass: zod.string().optional(),
+                requiredPilotLicense: zod.string().optional(),
+                permitAuthority: zod.string().optional(),
+                supervisionAuthority: zod.string().optional(),
+                permitExempt: zod.boolean().optional(),
+                notes: zod.array(zod.string()).optional(),
+                assessedAt: zod.iso.datetime({}).optional(),
+            })
+            .optional()
+            .describe(
+                "JARUS SORA v2.5 operational risk assessment and Vietnam statutory tier snapshot"
+            ),
     })
     .describe("Detailed profile and telemetry status of a Flight Plan / Operation");
 

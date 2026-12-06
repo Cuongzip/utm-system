@@ -1,8 +1,12 @@
 package com.utm.mission.model;
 
 import com.utm.commonlibrary.model.AbstractAuditEntity;
+import com.utm.mission.model.enumeration.FlightType;
+import com.utm.mission.model.enumeration.LostC2LinkProcedure;
 import com.utm.mission.model.enumeration.MissionScheduleType;
 import com.utm.mission.model.enumeration.MissionStatus;
+import com.utm.mission.model.enumeration.OperationCategory;
+import com.utm.mission.model.enumeration.VisualLineOfSightMode;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -100,6 +104,34 @@ public class Mission extends AbstractAuditEntity {
 
     @Column(name = "template_version")
     private Integer templateVersion;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "flight_type", length = 50, nullable = false)
+    @Builder.Default
+    private FlightType flightType = FlightType.DELIVERY;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "operation_category", length = 20, nullable = false)
+    @Builder.Default
+    private OperationCategory operationCategory = OperationCategory.SPECIFIC;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "vlos_mode", length = 20, nullable = false)
+    @Builder.Default
+    private VisualLineOfSightMode vlosMode = VisualLineOfSightMode.BVLOS;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "lost_c2_link_procedure", length = 40, nullable = false)
+    @Builder.Default
+    private LostC2LinkProcedure lostC2LinkProcedure = LostC2LinkProcedure.RETURN_TO_HOME;
+
+    @Column(name = "priority", nullable = false)
+    @Builder.Default
+    private Integer priority = 0;
+
+    @Column(name = "special_operation", nullable = false)
+    @Builder.Default
+    private Boolean specialOperation = Boolean.FALSE;
 
     @Column(name = "estimated_distance")
     private Double estimatedDistance;

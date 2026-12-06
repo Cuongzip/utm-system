@@ -1,11 +1,19 @@
 package com.utm.flight.viewmodel.flight;
 
+import com.utm.flight.model.enumeration.AirspaceEncounterCategory;
 import com.utm.flight.model.enumeration.FlightOperationMode;
 import com.utm.flight.model.enumeration.FlightType;
+import com.utm.flight.model.enumeration.IdentificationTechnology;
+import com.utm.flight.model.enumeration.LostC2LinkProcedure;
+import com.utm.flight.model.enumeration.OperationCategory;
+import com.utm.flight.model.enumeration.PopulationDensityClass;
 import com.utm.flight.model.enumeration.RiskAssessmentLevel;
+import com.utm.flight.model.enumeration.VisualLineOfSightMode;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
@@ -51,8 +59,51 @@ public record FlightPostVm(
         Double corridorRadiusM,
         @DecimalMin(value = "1.0", message = "Altitude buffer must be >= 1.0 m")
         @DecimalMax(value = "150.0", message = "Altitude buffer must be <= 150.0 m")
-        Double altitudeBufferM
+        Double altitudeBufferM,
+        OperationCategory operationCategory,
+        VisualLineOfSightMode vlosMode,
+        LostC2LinkProcedure lostC2LinkProcedure,
+        IdentificationTechnology identificationTechnology,
+        List<String> expectedConnectivityMethods,
+        @Min(value = 1, message = "Endurance must be at least 1 minute")
+        Integer enduranceMinutes,
+        @Size(max = 100, message = "Operator registration number must be <= 100 characters")
+        String operatorRegistrationNumber,
+        @Size(max = 100, message = "Aircraft serial number must be <= 100 characters")
+        String aircraftSerialNumber,
+        @Min(value = 0, message = "Priority must be >= 0")
+        @Max(value = 100, message = "Priority must be <= 100")
+        Integer priority,
+        Boolean specialOperation,
+        PopulationDensityClass populationDensityClass,
+        @Min(value = 0, message = "Ground mitigation score must be >= 0")
+        @Max(value = 4, message = "Ground mitigation score must be <= 4")
+        Integer groundMitigationScore,
+        AirspaceEncounterCategory airspaceEncounterCategory,
+        @Min(value = 0, message = "ARC strategic mitigation must be >= 0")
+        @Max(value = 1, message = "ARC strategic mitigation must be <= 1")
+        Integer arcStrategicMitigation
 ) {
+    public FlightPostVm(
+            String flightNumber, String droneId, String departureHubId, String arrivalHubId,
+            String pilotId, ZonedDateTime scheduledDeparture, ZonedDateTime scheduledArrival,
+            Double cruisingAltitudeM, String notes, String executionId,
+            GeoJsonLineStringVm plannedRoute,
+            List<FlightWaypointVm> waypoints, String missionId, Integer legIndex,
+            Integer totalLegs, String dependsOnFlightId, Double payloadWeightKg,
+            FlightType flightType, FlightOperationMode operationMode, Double minAltitudeM,
+            Double maxAltitudeM, RiskAssessmentLevel riskAssessment, String missionType,
+            Map<String, Object> missionData, Double expectedInitialBatteryPct,
+            Integer minimumTurnaroundMinutes, String arrivalStopoverType,
+            Double corridorRadiusM, Double altitudeBufferM) {
+        this(flightNumber, droneId, departureHubId, arrivalHubId, pilotId, scheduledDeparture,
+                scheduledArrival, cruisingAltitudeM, notes, executionId, plannedRoute,
+                waypoints, missionId, legIndex, totalLegs, dependsOnFlightId, payloadWeightKg,
+                flightType, operationMode, minAltitudeM, maxAltitudeM, riskAssessment, missionType,
+                missionData, expectedInitialBatteryPct, minimumTurnaroundMinutes, arrivalStopoverType,
+                corridorRadiusM, altitudeBufferM,
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+    }
     public FlightPostVm(
             String flightNumber, String droneId, String departureHubId, String arrivalHubId,
             String pilotId, ZonedDateTime scheduledDeparture, ZonedDateTime scheduledArrival,

@@ -927,4 +927,70 @@ class ConflictDetectionServiceImplTest {
                         verify(conflictRepository).save(acasConflict);
                 }
         }
+
+        @Nested
+        @DisplayName("Wave 3 Volume4D & Priority Arbitration Tests")
+        class Volume4DPriorityArbitrationTests {
+
+                @Test
+                @DisplayName("Detects overlap when combined Volume4D corridor radii exceed base 150m threshold")
+                void checkTrajectory4D_expandedVolume4DBuffer_blocksOverlap() {
+                        ZonedDateTime dep = ZonedDateTime.now().plusHours(1);
+                        ZonedDateTime arr = dep.plusMinutes(20);
+                        com.utm.conflict.viewmodel.client.GeoJsonLineStringVm otherRoute = new com.utm.conflict.viewmodel.client.GeoJsonLineStringVm(
+                                        "LineString",
+                                        List.of(
+                                                        List.of(106.7000, 10.7700, 80.0),
+                                                        List.of(106.7200, 10.7700, 80.0)));
+                        FlightBriefVm other = new FlightBriefVm(
+                                        FLIGHT_2_ID, "FL-OTHER-BUF", DRONE_2_ID, HUB_ID, "hub-arr", "authorized", 80.0,
+                                        dep, arr, otherRoute, 120.0, 15.0, 40, false, dep.minusMinutes(10));
+                        when(responseSpec.body(FlightListBriefVm.class))
+                                        .thenReturn(new FlightListBriefVm(List.of(other), 1));
+
+                        StrategicTrajectoryCheckPostVm req = new StrategicTrajectoryCheckPostVm(
+                                        List.of(
+                                                        new com.utm.conflict.viewmodel.conflict.StrategicTrajectoryPointVm(10.7717, 106.7000, 80.0),
+                                                        new com.utm.conflict.viewmodel.conflict.StrategicTrajectoryPointVm(10.7717, 106.7200, 80.0)),
+                                        dep, arr, 15.0, null, 100.0, 15.0, 20, false, dep.minusMinutes(5));
+
+                        StrategicTrajectoryCheckResultVm result = conflictDetectionService.checkTrajectory4D(req);
+
+                        assertThat(result.clear()).isFalse();
+                        assertThat(result.conflicts()).hasSize(1);
+                        assertThat(result.conflicts().getFirst().blocking()).isTrue();
+                        assertThat(result.conflicts().getFirst().arbitration()).isEqualTo("BLOCKED_BY_HIGHER_PRIORITY");
+                }
+
+                @Test
+                @DisplayName("Allows special operation or higher-priority flight to preempt lower-priority flight")
+                void checkTrajectory4D_specialOperation_preemptsLowerPriorityAndRemainsClear() {
+                        ZonedDateTime dep = ZonedDateTime.now().plusHours(1);
+                        ZonedDateTime arr = dep.plusMinutes(20);
+                        com.utm.conflict.viewmodel.client.GeoJsonLineStringVm otherRoute = new com.utm.conflict.viewmodel.client.GeoJsonLineStringVm(
+                                        "LineString",
+                                        List.of(
+                                                        List.of(106.7000, 10.7700, 80.0),
+                                                        List.of(106.7200, 10.7700, 80.0)));
+                        FlightBriefVm routineFlight = new FlightBriefVm(
+                                        FLIGHT_2_ID, "FL-ROUTINE-01", DRONE_2_ID, HUB_ID, "hub-arr", "authorized", 80.0,
+                                        dep, arr, otherRoute, 15.0, 10.0, 30, false, dep.minusMinutes(10));
+                        when(responseSpec.body(FlightListBriefVm.class))
+                                        .thenReturn(new FlightListBriefVm(List.of(routineFlight), 1));
+
+                        StrategicTrajectoryCheckPostVm emergencyReq = new StrategicTrajectoryCheckPostVm(
+                                        List.of(
+                                                        new com.utm.conflict.viewmodel.conflict.StrategicTrajectoryPointVm(10.7700, 106.7000, 80.0),
+                                                        new com.utm.conflict.viewmodel.conflict.StrategicTrajectoryPointVm(10.7700, 106.7200, 80.0)),
+                                        dep, arr, 15.0, null, 15.0, 10.0, 50, true, dep.minusMinutes(2));
+
+                        StrategicTrajectoryCheckResultVm result = conflictDetectionService.checkTrajectory4D(emergencyReq);
+
+                        assertThat(result.clear()).isTrue();
+                        assertThat(result.preemptedFlightIds()).containsExactly(FLIGHT_2_ID);
+                        assertThat(result.conflicts()).hasSize(1);
+                        assertThat(result.conflicts().getFirst().blocking()).isFalse();
+                        assertThat(result.conflicts().getFirst().arbitration()).isEqualTo("PREEMPTS_LOWER_PRIORITY");
+                }
+        }
 }

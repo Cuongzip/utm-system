@@ -6,6 +6,7 @@ import com.utm.flight.viewmodel.flight.FlightPostVm;
 import com.utm.flight.viewmodel.flight.FlightPutVm;
 import com.utm.flight.viewmodel.flight.FlightRejectVm;
 import com.utm.flight.viewmodel.flight.FlightVm;
+import com.utm.flight.viewmodel.flight.SoraAssessmentVm;
 
 import java.time.ZonedDateTime;
 import java.util.List;
@@ -71,5 +72,9 @@ public interface FlightService {
 
     default FlightVm tacticalGoto(String id, double targetLat, double targetLon, Double targetAltM) {
         throw new UnsupportedOperationException("tacticalGoto not implemented");
+    }
+
+    default SoraAssessmentVm assessFlightSora(String id) {
+        throw new UnsupportedOperationException("assessFlightSora not implemented");
     }
 }

@@ -1,7 +1,11 @@
 package com.utm.mission.viewmodel.mission;
 
+import com.utm.mission.model.enumeration.FlightType;
+import com.utm.mission.model.enumeration.LostC2LinkProcedure;
 import com.utm.mission.model.enumeration.MissionScheduleType;
 import com.utm.mission.model.enumeration.MissionStatus;
+import com.utm.mission.model.enumeration.OperationCategory;
+import com.utm.mission.model.enumeration.VisualLineOfSightMode;
 import com.utm.mission.viewmodel.client.HubBriefVm;
 import com.utm.mission.viewmodel.waypoint.WaypointVm;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -40,8 +44,31 @@ public record MissionVm(
         @Schema(description = "Source mission template UUID if instantiated from template") String templateId,
         @Schema(description = "Source mission template version") Integer templateVersion,
         @Schema(description = "Persisted estimated route distance in meters") Double estimatedDistance,
-        @Schema(description = "Persisted estimated flight duration in seconds") Integer estimatedDuration
+        @Schema(description = "Persisted estimated flight duration in seconds") Integer estimatedDuration,
+        @Schema(description = "Default flight type propagated to created flights") FlightType flightType,
+        @Schema(description = "EU 2019/947 & Annex IV operation category") OperationCategory operationCategory,
+        @Schema(description = "Visual line of sight mode (VLOS, EVLOS, BVLOS)") VisualLineOfSightMode vlosMode,
+        @Schema(description = "Declared lost C2 link procedure") LostC2LinkProcedure lostC2LinkProcedure,
+        @Schema(description = "Ordinal 4D strategic priority (0..100)") Integer priority,
+        @Schema(description = "Special emergency/SAR/security flag") Boolean specialOperation
 ) {
+    public MissionVm(String id, String code, String name, String description, Double payloadWeightKg,
+            String departureHubId, String arrivalHubId, String droneId, String pilotId,
+            MissionScheduleType scheduleType, ZonedDateTime scheduledAt, MissionStatus status,
+            Integer waypointCount, Double estimatedDistanceMeters,
+            List<WaypointVm> waypoints, HubBriefVm departureHub, HubBriefVm arrivalHub,
+            ZonedDateTime createdOn, String createdBy, ZonedDateTime lastModifiedOn, String lastModifiedBy,
+            String recurringPattern, List<Map<String, Object>> triggerConditions,
+            List<String> requiredCapabilities, Map<String, Object> feasibilityOverride,
+            String templateId, Integer templateVersion, Double estimatedDistance, Integer estimatedDuration) {
+        this(id, code, name, description, payloadWeightKg, departureHubId, arrivalHubId, droneId, pilotId,
+                scheduleType, scheduledAt, status, waypointCount, estimatedDistanceMeters,
+                waypoints, departureHub, arrivalHub, createdOn, createdBy, lastModifiedOn, lastModifiedBy,
+                recurringPattern, triggerConditions, requiredCapabilities, feasibilityOverride,
+                templateId, templateVersion, estimatedDistance, estimatedDuration,
+                FlightType.DELIVERY, OperationCategory.SPECIFIC, VisualLineOfSightMode.BVLOS,
+                LostC2LinkProcedure.RETURN_TO_HOME, 0, Boolean.FALSE);
+    }
     public MissionVm(String id, String code, String name, String description, Double payloadWeightKg,
             String departureHubId, String arrivalHubId, String droneId, String pilotId,
             MissionScheduleType scheduleType, ZonedDateTime scheduledAt, MissionStatus status,

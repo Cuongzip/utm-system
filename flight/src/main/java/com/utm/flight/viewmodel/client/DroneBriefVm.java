@@ -49,8 +49,42 @@ public record DroneBriefVm(
         Double currentBatteryPct,
 
         @Schema(description = "Maximum range on single charge in meters")
-        Double maxRangeM
+        Double maxRangeM,
+
+        @Schema(description = "Hardware serial number (ANSI/CTA-2063-A)")
+        String serialNumber,
+
+        @Schema(description = "Maximum flight speed in m/s")
+        Double maxSpeed,
+
+        @Schema(description = "Maximum certified altitude in meters")
+        Double maxAltitude,
+
+        @Schema(description = "Estimated or declared MTOW in kilograms")
+        Double mtowKg
 ) {
+    public DroneBriefVm(
+            String id,
+            String registrationNumber,
+            String status,
+            Double batteryCapacityWh,
+            Double maxPayload,
+            Double hoverPowerW,
+            Double cruisePowerW,
+            Double cruiseSpeedMs,
+            Double batteryHealthPct,
+            Double windToleranceMs,
+            Double maxFlightTimeMin,
+            String homeHubId,
+            String currentHubId,
+            Double currentBatteryPct,
+            Double maxRangeM
+    ) {
+        this(id, registrationNumber, status, batteryCapacityWh, maxPayload, hoverPowerW, cruisePowerW,
+                cruiseSpeedMs, batteryHealthPct, windToleranceMs, maxFlightTimeMin, homeHubId, currentHubId,
+                currentBatteryPct, maxRangeM, null, null, null, null);
+    }
+
     public DroneBriefVm(
             String id,
             String registrationNumber,
@@ -65,7 +99,8 @@ public record DroneBriefVm(
             Double maxFlightTimeMin
     ) {
         this(id, registrationNumber, status, batteryCapacityWh, maxPayload, hoverPowerW, cruisePowerW,
-                cruiseSpeedMs, batteryHealthPct, windToleranceMs, maxFlightTimeMin, null, null, null, null);
+                cruiseSpeedMs, batteryHealthPct, windToleranceMs, maxFlightTimeMin,
+                null, null, null, null, null, null, null, null);
     }
 }
 

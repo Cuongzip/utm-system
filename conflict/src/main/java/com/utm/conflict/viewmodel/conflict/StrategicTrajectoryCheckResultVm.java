@@ -16,6 +16,17 @@ public record StrategicTrajectoryCheckResultVm(
         List<TrajectoryConflictDetailVm> conflicts,
 
         @Schema(description = "Strategic deconfliction recommendation")
-        String recommendation
+        String recommendation,
+
+        @Schema(description = "Flight IDs preempted by higher priority or special operation status")
+        List<String> preemptedFlightIds
 ) {
+    public StrategicTrajectoryCheckResultVm(
+            boolean clear,
+            int evaluatedFlightsCount,
+            List<TrajectoryConflictDetailVm> conflicts,
+            String recommendation
+    ) {
+        this(clear, evaluatedFlightsCount, conflicts, recommendation, List.of());
+    }
 }

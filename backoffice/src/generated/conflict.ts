@@ -360,6 +360,26 @@ export const checkTrajectory4DBody = zod
             .describe(
                 "Optional flight ID to exclude from conflict comparison (when re-checking an existing flight)"
             ),
+        corridorRadiusM: zod
+            .number()
+            .optional()
+            .describe("Declared horizontal corridor radius buffer in meters (default 15.0)"),
+        altitudeBufferM: zod
+            .number()
+            .optional()
+            .describe("Declared vertical altitude buffer in meters (default 10.0)"),
+        priority: zod
+            .number()
+            .optional()
+            .describe("Ordinal 4D strategic priority (0..100, ASTM F3548-21)"),
+        specialOperation: zod
+            .boolean()
+            .optional()
+            .describe("Special emergency/SAR/security flag forcing minimum priority 100"),
+        submittedAt: zod.iso
+            .datetime({})
+            .optional()
+            .describe("Original flight submission timestamp for FCFS tie-breaking"),
     })
     .describe("Strategic pre-flight 4D trajectory deconfliction request payload");
 
@@ -405,6 +425,28 @@ export const checkTrajectory4DResponse = zod
                             .describe("Conflict midpoint altitude in meters"),
                         severity: zod.string().optional().describe("Predicted conflict severity"),
                         reason: zod.string().optional().describe("Human-readable conflict summary"),
+                        blocking: zod
+                            .boolean()
+                            .optional()
+                            .describe(
+                                "Whether this conflict blocks authorization (false if candidate preempts lower priority)"
+                            ),
+                        arbitration: zod
+                            .string()
+                            .optional()
+                            .describe(
+                                "Priority arbitration outcome (PREEMPTS_LOWER_PRIORITY, BLOCKED_BY_HIGHER_PRIORITY, BLOCKED_FCFS)"
+                            ),
+                        candidatePriority: zod
+                            .number()
+                            .optional()
+                            .describe("Effective strategic priority of the candidate flight"),
+                        existingPriority: zod
+                            .number()
+                            .optional()
+                            .describe(
+                                "Effective strategic priority of the conflicting existing flight"
+                            ),
                     })
                     .describe(
                         "Detected 4D separation conflict against an existing scheduled or active flight"
@@ -413,6 +455,10 @@ export const checkTrajectory4DResponse = zod
             .optional()
             .describe("List of detected 4D separation conflicts"),
         recommendation: zod.string().optional().describe("Strategic deconfliction recommendation"),
+        preemptedFlightIds: zod
+            .array(zod.string())
+            .optional()
+            .describe("Flight IDs preempted by higher priority or special operation status"),
     })
     .describe("Result of strategic 4D pre-flight trajectory deconfliction");
 

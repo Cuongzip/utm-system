@@ -153,6 +153,18 @@ public class ConflictClientServiceImpl implements ConflictClientService {
         payload.put("scheduledArrival", flight.getScheduledArrival());
         payload.put("speedMps", 15.0);
         payload.put("excludeFlightId", flight.getId());
+        if (flight.getCorridorRadiusM() != null) {
+            payload.put("corridorRadiusM", flight.getCorridorRadiusM());
+        }
+        if (flight.getAltitudeBufferM() != null) {
+            payload.put("altitudeBufferM", flight.getAltitudeBufferM());
+        }
+        int effectivePriority = Boolean.TRUE.equals(flight.getSpecialOperation())
+                ? Math.max(100, flight.getPriority() != null ? flight.getPriority() : 100)
+                : (flight.getPriority() != null ? flight.getPriority() : 0);
+        payload.put("priority", effectivePriority);
+        payload.put("specialOperation", Boolean.TRUE.equals(flight.getSpecialOperation()));
+        payload.put("submittedAt", flight.getCreatedOn());
 
         String endpoint = serviceUrlConfig.getConflictUrl() + "/api/v1/conflicts/check-trajectory";
         try {

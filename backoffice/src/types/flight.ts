@@ -53,6 +53,106 @@ export const FLIGHT_AUTHORIZATION_STATUS = {
     REJECTED: "rejected",
 } as const satisfies Record<string, FlightAuthorizationStatus>;
 
+export const FLIGHT_TYPE = {
+    DELIVERY: "delivery",
+    INSPECTION: "inspection",
+    SURVEILLANCE: "surveillance",
+    TRAINING: "training",
+    TEST: "test",
+    REPOSITIONING: "repositioning",
+    EMERGENCY: "emergency",
+    SURVEY: "survey",
+} as const;
+export type FlightType = (typeof FLIGHT_TYPE)[keyof typeof FLIGHT_TYPE];
+
+export const OPERATION_CATEGORY = {
+    OPEN: "open",
+    SPECIFIC: "specific",
+    CERTIFIED: "certified",
+} as const;
+export type OperationCategory = (typeof OPERATION_CATEGORY)[keyof typeof OPERATION_CATEGORY];
+
+export const VLOS_MODE = {
+    VLOS: "vlos",
+    EVLOS: "evlos",
+    BVLOS: "bvlos",
+} as const;
+export type VisualLineOfSightMode = (typeof VLOS_MODE)[keyof typeof VLOS_MODE];
+
+export const LOST_C2_LINK_PROCEDURE = {
+    RETURN_TO_HOME: "return_to_home",
+    HOVER_AND_WAIT: "hover_and_wait",
+    LAND_IMMEDIATELY: "land_immediately",
+    CONTINUE_MISSION: "continue_mission",
+    DIVERT_TO_ALTERNATE: "divert_to_alternate",
+} as const;
+export type LostC2LinkProcedure =
+    (typeof LOST_C2_LINK_PROCEDURE)[keyof typeof LOST_C2_LINK_PROCEDURE];
+
+export const IDENTIFICATION_TECHNOLOGY = {
+    NETWORK_REMOTE_ID: "network_remote_id",
+    DIRECT_REMOTE_ID: "direct_remote_id",
+    DUAL_REMOTE_ID: "dual_remote_id",
+    NONE: "none",
+} as const;
+export type IdentificationTechnology =
+    (typeof IDENTIFICATION_TECHNOLOGY)[keyof typeof IDENTIFICATION_TECHNOLOGY];
+
+export const OPERATIONAL_INTENT_STATE = {
+    PLANNED: "planned",
+    ACCEPTED: "accepted",
+    ACTIVATED: "activated",
+    NONCONFORMING: "nonconforming",
+    CONTINGENT: "contingent",
+    ENDED: "ended",
+} as const;
+export type OperationalIntentState =
+    (typeof OPERATIONAL_INTENT_STATE)[keyof typeof OPERATIONAL_INTENT_STATE];
+
+export const POPULATION_DENSITY_CLASS = {
+    CONTROLLED_GROUND_AREA: "controlled_ground_area",
+    SPARSE_UNDER_5: "sparse_under_5",
+    RURAL_UNDER_50: "rural_under_50",
+    SUBURBAN_UNDER_500: "suburban_under_500",
+    URBAN_UNDER_5000: "urban_under_5000",
+    DENSE_URBAN_UNDER_50000: "dense_urban_under_50000",
+    GATHERING_OVER_50000: "gathering_over_50000",
+} as const;
+export type PopulationDensityClass =
+    (typeof POPULATION_DENSITY_CLASS)[keyof typeof POPULATION_DENSITY_CLASS];
+
+export const AIRSPACE_ENCOUNTER_CATEGORY = {
+    AEC_1: "aec_1",
+    AEC_2: "aec_2",
+    AEC_3: "aec_3",
+    AEC_4: "aec_4",
+    AEC_5: "aec_5",
+    AEC_6: "aec_6",
+    AEC_7: "aec_7",
+    AEC_8: "aec_8",
+    AEC_9: "aec_9",
+    AEC_10: "aec_10",
+    AEC_11: "aec_11",
+    AEC_12: "aec_12",
+} as const;
+export type AirspaceEncounterCategory =
+    (typeof AIRSPACE_ENCOUNTER_CATEGORY)[keyof typeof AIRSPACE_ENCOUNTER_CATEGORY];
+
+export const SAIL_LEVEL = {
+    SAIL_I: "sail_i",
+    SAIL_II: "sail_ii",
+    SAIL_III: "sail_iii",
+    SAIL_IV: "sail_iv",
+    SAIL_V: "sail_v",
+    SAIL_VI: "sail_vi",
+    CERTIFIED: "certified",
+} as const;
+export type SailLevel = (typeof SAIL_LEVEL)[keyof typeof SAIL_LEVEL];
+
+export type SoraAssessment = NonNullable<
+    zod.infer<typeof getFlightByIdResponse>["soraAssessmentJson"]
+>;
+
 export const EDITABLE_FLIGHT_STATUSES: readonly FlightStatus[] = [
     FLIGHT_STATUS.PLANNED,
     FLIGHT_STATUS.SCHEDULED,
@@ -99,6 +199,24 @@ export function getInitialFlightFormPayload(initialData?: Flight | null): Flight
         cruisingAltitudeM: initialData?.cruisingAltitudeM ?? 120,
         corridorRadiusM: initialData?.corridorRadiusM ?? 15,
         altitudeBufferM: initialData?.altitudeBufferM ?? 10,
+        flightType: initialData?.flightType ?? FLIGHT_TYPE.DELIVERY,
+        operationCategory: initialData?.operationCategory ?? OPERATION_CATEGORY.SPECIFIC,
+        vlosMode: initialData?.vlosMode ?? VLOS_MODE.BVLOS,
+        lostC2LinkProcedure:
+            initialData?.lostC2LinkProcedure ?? LOST_C2_LINK_PROCEDURE.RETURN_TO_HOME,
+        identificationTechnology:
+            initialData?.identificationTechnology ?? IDENTIFICATION_TECHNOLOGY.NETWORK_REMOTE_ID,
+        enduranceMinutes: initialData?.enduranceMinutes ?? undefined,
+        operatorRegistrationNumber: initialData?.operatorRegistrationNumber ?? "",
+        aircraftSerialNumber: initialData?.aircraftSerialNumber ?? "",
+        priority: initialData?.priority ?? 0,
+        specialOperation: initialData?.specialOperation ?? false,
+        populationDensityClass:
+            initialData?.populationDensityClass ?? POPULATION_DENSITY_CLASS.SUBURBAN_UNDER_500,
+        groundMitigationScore: initialData?.groundMitigationScore ?? 0,
+        airspaceEncounterCategory:
+            initialData?.airspaceEncounterCategory ?? AIRSPACE_ENCOUNTER_CATEGORY.AEC_10,
+        arcStrategicMitigation: initialData?.arcStrategicMitigation ?? 0,
         notes: initialData?.notes || "",
         executionId: initialData?.executionId || "",
         feasibilityOverride: initialData?.feasibilityOverride || "",

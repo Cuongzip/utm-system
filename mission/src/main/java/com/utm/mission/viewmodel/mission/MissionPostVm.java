@@ -1,8 +1,14 @@
 package com.utm.mission.viewmodel.mission;
 
+import com.utm.mission.model.enumeration.FlightType;
+import com.utm.mission.model.enumeration.LostC2LinkProcedure;
 import com.utm.mission.model.enumeration.MissionScheduleType;
+import com.utm.mission.model.enumeration.OperationCategory;
+import com.utm.mission.model.enumeration.VisualLineOfSightMode;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.PositiveOrZero;
@@ -64,8 +70,37 @@ public record MissionPostVm(
         List<String> requiredCapabilities,
 
         @Schema(description = "Optional pre-flight feasibility override metadata")
-        Map<String, Object> feasibilityOverride
+        Map<String, Object> feasibilityOverride,
+
+        @Schema(description = "Default flight type propagated to created flights")
+        FlightType flightType,
+
+        @Schema(description = "EU 2019/947 & Annex IV operation category")
+        OperationCategory operationCategory,
+
+        @Schema(description = "Visual line of sight mode (VLOS, EVLOS, BVLOS)")
+        VisualLineOfSightMode vlosMode,
+
+        @Schema(description = "Declared lost C2 link procedure")
+        LostC2LinkProcedure lostC2LinkProcedure,
+
+        @Schema(description = "Ordinal 4D strategic priority (0..100)")
+        @Min(value = 0, message = "Priority must be >= 0")
+        @Max(value = 100, message = "Priority must be <= 100")
+        Integer priority,
+
+        @Schema(description = "Special emergency/SAR/security flag forcing priority >= 100")
+        Boolean specialOperation
 ) {
+    public MissionPostVm(String code, String name, String description, Double payloadWeightKg,
+            String departureHubId, String arrivalHubId, MissionScheduleType scheduleType, ZonedDateTime scheduledAt,
+            String droneId, String pilotId, String recurringPattern,
+            List<Map<String, Object>> triggerConditions, List<String> requiredCapabilities,
+            Map<String, Object> feasibilityOverride) {
+        this(code, name, description, payloadWeightKg, departureHubId, arrivalHubId, scheduleType, scheduledAt,
+                droneId, pilotId, recurringPattern, triggerConditions, requiredCapabilities, feasibilityOverride,
+                null, null, null, null, null, null);
+    }
     public MissionPostVm(String code, String name, String description, Double payloadWeightKg,
             String departureHubId, String arrivalHubId, MissionScheduleType scheduleType, ZonedDateTime scheduledAt,
             String droneId, String pilotId) {

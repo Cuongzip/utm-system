@@ -1114,6 +1114,16 @@ VALUES
    NULL, NULL, 5800.0, 410,
    'ABORTED', 0, NOW() - interval '140 minutes', 'operator');
 
+UPDATE mission SET flight_type = 'DELIVERY', operation_category = 'SPECIFIC', vlos_mode = 'BVLOS', lost_c2_link_procedure = 'RETURN_TO_HOME', priority = 50, special_operation = FALSE WHERE code = 'MSN-261127-MED1';
+UPDATE mission SET flight_type = 'DELIVERY', operation_category = 'SPECIFIC', vlos_mode = 'BVLOS', lost_c2_link_procedure = 'RETURN_TO_HOME', priority = 30, special_operation = FALSE WHERE code = 'MSN-261127-SEQ2';
+UPDATE mission SET flight_type = 'INSPECTION', operation_category = 'SPECIFIC', vlos_mode = 'EVLOS', lost_c2_link_procedure = 'HOVER_AND_WAIT', priority = 40, special_operation = FALSE WHERE code = 'MSN-261127-ENV3';
+UPDATE mission SET flight_type = 'DELIVERY', operation_category = 'SPECIFIC', vlos_mode = 'BVLOS', lost_c2_link_procedure = 'RETURN_TO_HOME', priority = 80, special_operation = FALSE WHERE code = 'MSN-261127-RLY4';
+UPDATE mission SET flight_type = 'SURVEY', operation_category = 'SPECIFIC', vlos_mode = 'BVLOS', lost_c2_link_procedure = 'RETURN_TO_HOME', priority = 35, special_operation = FALSE WHERE code = 'MSN-261127-AVN5';
+UPDATE mission SET flight_type = 'DELIVERY', operation_category = 'SPECIFIC', vlos_mode = 'BVLOS', lost_c2_link_procedure = 'RETURN_TO_HOME', priority = 25, special_operation = FALSE WHERE code = 'MSN-261127-SCH6';
+UPDATE mission SET flight_type = 'SURVEILLANCE', operation_category = 'SPECIFIC', vlos_mode = 'BVLOS', lost_c2_link_procedure = 'CONTINUE_MISSION', priority = 20, special_operation = FALSE WHERE code = 'MSN-261127-REC7';
+UPDATE mission SET flight_type = 'INSPECTION', operation_category = 'SPECIFIC', vlos_mode = 'VLOS', lost_c2_link_procedure = 'RETURN_TO_HOME', priority = 30, special_operation = FALSE WHERE code = 'MSN-261127-CMP8';
+UPDATE mission SET flight_type = 'EMERGENCY', operation_category = 'SPECIFIC', vlos_mode = 'BVLOS', lost_c2_link_procedure = 'LAND_IMMEDIATELY', priority = 100, special_operation = TRUE WHERE code = 'MSN-261127-ABR9';
+
 INSERT INTO waypoint (
   id, mission_id, sequence, name, waypoint_type, latitude, longitude, altitude,
   speed_to_waypoint, heading_at_waypoint, turn_radius, wait_for_confirmation,
@@ -1570,9 +1580,180 @@ VALUES
    'deterministic', NOW() - interval '25 minutes', 'operator');
 
 UPDATE flight
+SET operation_category = 'SPECIFIC',
+    vlos_mode = 'BVLOS',
+    lost_c2_link_procedure = 'RETURN_TO_HOME',
+    identification_technology = 'DUAL_REMOTE_ID',
+    expected_connectivity_methods = '["LTE","5G","WEBSOCKET"]'::jsonb,
+    endurance_minutes = 40,
+    operator_registration_number = 'VN-OP-SAIGON-01',
+    aircraft_serial_number = COALESCE(aircraft_serial_number, 'SN-UTM-' || RIGHT(flight_number, 3)),
+    population_density_class = 'SUBURBAN_UNDER_500',
+    ground_mitigation_score = 2,
+    airspace_encounter_category = 'AEC_10',
+    arc_strategic_mitigation = 0,
+    initial_grc = 5,
+    final_grc = 3,
+    initial_arc = 'ARC_B',
+    residual_arc = 'ARC_B',
+    sail_level = 'SAIL_II',
+    adjacent_area_radius_km = 5.0,
+    ground_risk_buffer_m = GREATEST(15.0, COALESCE(cruising_altitude_m, 80.0)),
+    operational_intent_state = CASE
+        WHEN status IN ('DIVERTED', 'EMERGENCY_LANDING') THEN 'CONTINGENT'
+        WHEN status IN ('COMPLETED', 'CANCELLED') THEN 'ENDED'
+        WHEN status = 'ACTIVE' THEN 'ACTIVATED'
+        WHEN authorization_status = 'APPROVED' THEN 'ACCEPTED'
+        ELSE 'PLANNED'
+    END;
+
+UPDATE flight
+SET priority = 50,
+    special_operation = FALSE,
+    endurance_minutes = 45,
+    aircraft_serial_number = 'SN-DJI-M350-001',
+    operational_intent_state = 'ACCEPTED',
+    authorization_uuid = 'a0000001-0001-4001-8001-000000000001',
+    activation_deadline = NOW() + interval '25 minutes',
+    population_density_class = 'SUBURBAN_UNDER_500',
+    ground_mitigation_score = 3,
+    airspace_encounter_category = 'AEC_10',
+    initial_grc = 5,
+    final_grc = 2,
+    initial_arc = 'ARC_B',
+    residual_arc = 'ARC_B',
+    sail_level = 'SAIL_II',
+    adjacent_area_radius_km = 5.0,
+    ground_risk_buffer_m = 120.0,
+    sora_assessment_json = '{"populationDensityClass":"suburban_under_500","groundMitigationScore":3,"airspaceEncounterCategory":"aec_10","arcStrategicMitigationRequested":0,"arcStrategicMitigationApplied":0,"uaWeightKg":6.8,"characteristicDimensionM":1.5,"maxSpeedMs":20.0,"cruisingAltitudeM":120.0,"vlosMode":"bvlos","initialGrc":5,"finalGrc":2,"controlledGroundAreaFloor":1,"initialArc":"arc_b","residualArc":"arc_b","sailLevel":"sail_ii","summaryRiskLevel":"low","certifiedCategoryRequired":false,"adjacentAreaRadiusKm":5.0,"groundRiskBufferM":120.0,"tmprLevel":"LOW","tmprMaxRiskRatio":0.66,"keyOsoLevels":{"OSO#06":"L","OSO#07":"L","OSO#08":"L","OSO#13":"L","OSO#23":"L"},"vietnamMtowClass":"LOAI_3","requiredPilotLicense":"CLASS_B","permitAuthority":"CUC_TAC_CHIEN","supervisionAuthority":"BO_TU_LENH_QUAN_KHU","permitExempt":false,"notes":[]}'::jsonb
+WHERE flight_number = 'FL-2026-001';
+
+UPDATE flight
+SET priority = 30,
+    operational_intent_state = 'ACCEPTED',
+    authorization_uuid = 'a0000001-0001-4001-8001-000000000002',
+    activation_deadline = NOW() + interval '25 minutes',
+    sora_assessment_json = '{"populationDensityClass":"suburban_under_500","groundMitigationScore":2,"airspaceEncounterCategory":"aec_10","arcStrategicMitigationRequested":0,"arcStrategicMitigationApplied":0,"uaWeightKg":7.2,"characteristicDimensionM":1.5,"maxSpeedMs":20.0,"cruisingAltitudeM":100.0,"vlosMode":"bvlos","initialGrc":5,"finalGrc":3,"controlledGroundAreaFloor":1,"initialArc":"arc_b","residualArc":"arc_b","sailLevel":"sail_ii","summaryRiskLevel":"low","certifiedCategoryRequired":false,"adjacentAreaRadiusKm":5.0,"groundRiskBufferM":100.0,"tmprLevel":"LOW","tmprMaxRiskRatio":0.66,"keyOsoLevels":{"OSO#06":"L","OSO#07":"L","OSO#08":"L","OSO#13":"L","OSO#23":"L"},"vietnamMtowClass":"LOAI_3","requiredPilotLicense":"CLASS_B","permitAuthority":"BO_TU_LENH_QUAN_KHU","supervisionAuthority":"BO_CHQS_TINH","permitExempt":false,"notes":[]}'::jsonb
+WHERE flight_number = 'FL-2026-002';
+
+UPDATE flight
+SET operational_intent_state = 'ENDED',
+    authorization_uuid = 'a0000001-0001-4001-8001-00000000002a',
+    activation_confirmed_at = actual_departure,
+    activation_confirmed_by = 'pilot_nam',
+    activation_deadline = scheduled_departure + interval '15 minutes'
+WHERE flight_number = 'FL-2026-002A';
+
+UPDATE flight
+SET vlos_mode = 'EVLOS',
+    lost_c2_link_procedure = 'HOVER_AND_WAIT',
+    priority = 40,
+    operational_intent_state = 'ACCEPTED',
+    authorization_uuid = 'a0000001-0001-4001-8001-000000000003',
+    activation_deadline = NOW() + interval '25 minutes',
+    sora_assessment_json = '{"populationDensityClass":"suburban_under_500","groundMitigationScore":2,"airspaceEncounterCategory":"aec_10","arcStrategicMitigationRequested":0,"arcStrategicMitigationApplied":0,"uaWeightKg":4.8,"characteristicDimensionM":1.5,"maxSpeedMs":18.0,"cruisingAltitudeM":60.0,"vlosMode":"evlos","initialGrc":5,"finalGrc":3,"controlledGroundAreaFloor":1,"initialArc":"arc_b","residualArc":"arc_b","sailLevel":"sail_ii","summaryRiskLevel":"low","certifiedCategoryRequired":false,"adjacentAreaRadiusKm":5.0,"groundRiskBufferM":60.0,"tmprLevel":"LOW","tmprMaxRiskRatio":0.66,"keyOsoLevels":{"OSO#06":"L","OSO#07":"L","OSO#08":"L","OSO#13":"L","OSO#23":"L"},"vietnamMtowClass":"LOAI_3","requiredPilotLicense":"CLASS_B","permitAuthority":"BO_TU_LENH_QUAN_KHU","supervisionAuthority":"BO_CHQS_TINH","permitExempt":false,"notes":[]}'::jsonb
+WHERE flight_number = 'FL-2026-003';
+
+UPDATE flight
+SET priority = 45,
+    operational_intent_state = 'ACCEPTED',
+    authorization_uuid = 'a0000001-0001-4001-8001-000000000004',
+    activation_deadline = NOW() + interval '25 minutes',
+    sora_assessment_json = '{"populationDensityClass":"suburban_under_500","groundMitigationScore":2,"airspaceEncounterCategory":"aec_10","arcStrategicMitigationRequested":0,"arcStrategicMitigationApplied":0,"uaWeightKg":8.0,"characteristicDimensionM":1.5,"maxSpeedMs":22.0,"cruisingAltitudeM":110.0,"vlosMode":"bvlos","initialGrc":5,"finalGrc":3,"controlledGroundAreaFloor":1,"initialArc":"arc_b","residualArc":"arc_b","sailLevel":"sail_ii","summaryRiskLevel":"low","certifiedCategoryRequired":false,"adjacentAreaRadiusKm":5.0,"groundRiskBufferM":110.0,"tmprLevel":"LOW","tmprMaxRiskRatio":0.66,"keyOsoLevels":{"OSO#06":"L","OSO#07":"L","OSO#08":"L","OSO#13":"L","OSO#23":"L"},"vietnamMtowClass":"LOAI_3","requiredPilotLicense":"CLASS_B","permitAuthority":"BO_TU_LENH_QUAN_KHU","supervisionAuthority":"BO_CHQS_TINH","permitExempt":false,"notes":[]}'::jsonb
+WHERE flight_number = 'FL-2026-004';
+
+UPDATE flight
+SET priority = 80,
+    operational_intent_state = 'ACCEPTED',
+    authorization_uuid = 'a0000001-0001-4001-8001-000000000006',
+    activation_deadline = NOW() + interval '25 minutes',
+    population_density_class = 'URBAN_UNDER_5000',
+    ground_mitigation_score = 2,
+    initial_grc = 6,
+    final_grc = 4,
+    sail_level = 'SAIL_III',
+    risk_assessment = 'MEDIUM',
+    sora_assessment_json = '{"populationDensityClass":"urban_under_5000","groundMitigationScore":2,"airspaceEncounterCategory":"aec_10","arcStrategicMitigationRequested":0,"arcStrategicMitigationApplied":0,"uaWeightKg":8.5,"characteristicDimensionM":1.5,"maxSpeedMs":22.0,"cruisingAltitudeM":110.0,"vlosMode":"bvlos","initialGrc":6,"finalGrc":4,"controlledGroundAreaFloor":1,"initialArc":"arc_b","residualArc":"arc_b","sailLevel":"sail_iii","summaryRiskLevel":"medium","certifiedCategoryRequired":false,"adjacentAreaRadiusKm":5.0,"groundRiskBufferM":110.0,"tmprLevel":"LOW","tmprMaxRiskRatio":0.66,"keyOsoLevels":{"OSO#06":"M","OSO#07":"M","OSO#08":"M","OSO#13":"M","OSO#23":"M"},"vietnamMtowClass":"LOAI_3","requiredPilotLicense":"CLASS_B","permitAuthority":"BO_TU_LENH_QUAN_KHU","supervisionAuthority":"BO_CHQS_TINH","permitExempt":false,"notes":[]}'::jsonb
+WHERE flight_number = 'FL-2026-006';
+
+UPDATE flight
 SET corridor_radius_m = 20.0,
-    altitude_buffer_m = 12.0
+    altitude_buffer_m = 12.0,
+    priority = 80,
+    operational_intent_state = 'PLANNED'
 WHERE flight_number = 'FL-2026-007';
+
+UPDATE flight
+SET flight_type = 'EMERGENCY',
+    priority = 100,
+    special_operation = TRUE,
+    vlos_mode = 'BVLOS',
+    lost_c2_link_procedure = 'RETURN_TO_HOME',
+    operational_intent_state = 'PLANNED',
+    population_density_class = 'URBAN_UNDER_5000',
+    ground_mitigation_score = 1,
+    airspace_encounter_category = 'AEC_9',
+    arc_strategic_mitigation = 1,
+    initial_grc = 6,
+    final_grc = 5,
+    initial_arc = 'ARC_C',
+    residual_arc = 'ARC_B',
+    sail_level = 'SAIL_IV',
+    risk_assessment = 'MEDIUM',
+    adjacent_area_radius_km = 5.0,
+    ground_risk_buffer_m = 90.0,
+    sora_assessment_json = '{"populationDensityClass":"urban_under_5000","groundMitigationScore":1,"airspaceEncounterCategory":"aec_9","arcStrategicMitigationRequested":1,"arcStrategicMitigationApplied":1,"uaWeightKg":5.8,"characteristicDimensionM":1.5,"maxSpeedMs":24.0,"cruisingAltitudeM":90.0,"vlosMode":"bvlos","initialGrc":6,"finalGrc":5,"controlledGroundAreaFloor":1,"initialArc":"arc_c","residualArc":"arc_b","sailLevel":"sail_iv","summaryRiskLevel":"medium","certifiedCategoryRequired":false,"adjacentAreaRadiusKm":5.0,"groundRiskBufferM":90.0,"tmprLevel":"LOW","tmprMaxRiskRatio":0.66,"keyOsoLevels":{"OSO#06":"M","OSO#07":"M","OSO#08":"M","OSO#13":"M","OSO#23":"M"},"vietnamMtowClass":"LOAI_3","requiredPilotLicense":"CLASS_B","permitAuthority":"URGENT_RESCUE_NOTIFICATION","supervisionAuthority":"BO_CHQS_TINH","permitExempt":true,"notes":[]}'::jsonb
+WHERE flight_number = 'FL-2026-008';
+
+UPDATE flight
+SET priority = 20,
+    special_operation = FALSE,
+    operational_intent_state = 'PLANNED',
+    population_density_class = 'DENSE_URBAN_UNDER_50000',
+    ground_mitigation_score = 1,
+    airspace_encounter_category = 'AEC_9',
+    arc_strategic_mitigation = 0,
+    initial_grc = 7,
+    final_grc = 6,
+    initial_arc = 'ARC_C',
+    residual_arc = 'ARC_C',
+    sail_level = 'SAIL_V',
+    risk_assessment = 'HIGH',
+    adjacent_area_radius_km = 5.4,
+    ground_risk_buffer_m = 130.0,
+    sora_assessment_json = '{"populationDensityClass":"dense_urban_under_50000","groundMitigationScore":1,"airspaceEncounterCategory":"aec_9","arcStrategicMitigationRequested":0,"arcStrategicMitigationApplied":0,"uaWeightKg":22.0,"characteristicDimensionM":2.6,"maxSpeedMs":30.0,"cruisingAltitudeM":130.0,"vlosMode":"bvlos","initialGrc":7,"finalGrc":6,"controlledGroundAreaFloor":1,"initialArc":"arc_c","residualArc":"arc_c","sailLevel":"sail_v","summaryRiskLevel":"high","certifiedCategoryRequired":false,"adjacentAreaRadiusKm":5.4,"groundRiskBufferM":130.0,"tmprLevel":"MEDIUM","tmprMaxRiskRatio":0.33,"keyOsoLevels":{"OSO#06":"H","OSO#07":"H","OSO#08":"H","OSO#13":"H","OSO#23":"H"},"vietnamMtowClass":"LOAI_3","requiredPilotLicense":"CLASS_B","permitAuthority":"CUC_TAC_CHIEN","supervisionAuthority":"BO_TU_LENH_QUAN_KHU","permitExempt":false,"notes":[]}'::jsonb
+WHERE flight_number = 'FL-2026-009';
+
+UPDATE flight
+SET vlos_mode = 'VLOS',
+    operational_intent_state = 'ENDED',
+    authorization_uuid = 'a0000001-0001-4001-8001-000000000010',
+    activation_confirmed_at = actual_departure,
+    activation_confirmed_by = 'pilot_nam',
+    activation_deadline = scheduled_departure + interval '15 minutes'
+WHERE flight_number = 'FL-2026-010';
+
+UPDATE flight
+SET flight_type = 'EMERGENCY',
+    priority = 100,
+    special_operation = TRUE,
+    lost_c2_link_procedure = 'LAND_IMMEDIATELY',
+    operational_intent_state = 'CONTINGENT',
+    authorization_uuid = 'a0000001-0001-4001-8001-000000000011',
+    activation_confirmed_at = actual_departure,
+    activation_confirmed_by = 'pilot_nam',
+    activation_deadline = scheduled_departure + interval '15 minutes',
+    population_density_class = 'URBAN_UNDER_5000',
+    ground_mitigation_score = 1,
+    initial_grc = 6,
+    final_grc = 5,
+    sail_level = 'SAIL_IV',
+    risk_assessment = 'MEDIUM'
+WHERE flight_number = 'FL-2026-011';
+
+UPDATE flight
+SET operational_intent_state = 'ENDED'
+WHERE flight_number = 'FL-2026-012';
 
 INSERT INTO flight_conformance (
   id, flight_id, status, cross_track_error_m, vertical_error_m,

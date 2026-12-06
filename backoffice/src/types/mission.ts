@@ -95,6 +95,12 @@ export function getInitialMissionFormPayload(initialData?: Mission | null): Miss
         arrivalHubId: initialData?.arrivalHubId || "",
         scheduleType: initialData?.scheduleType || DEFAULT_MISSION_SCHEDULE_TYPE,
         scheduledAt: initialData?.scheduledAt ? initialData.scheduledAt.slice(0, 16) : "",
+        flightType: initialData?.flightType ?? "delivery",
+        operationCategory: initialData?.operationCategory ?? "specific",
+        vlosMode: initialData?.vlosMode ?? "bvlos",
+        lostC2LinkProcedure: initialData?.lostC2LinkProcedure ?? "return_to_home",
+        priority: initialData?.priority ?? 0,
+        specialOperation: initialData?.specialOperation ?? false,
     };
 }
 

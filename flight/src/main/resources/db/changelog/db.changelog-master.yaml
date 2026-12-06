@@ -17,3 +17,5 @@ databaseChangeLog:
       file: db/changelog/changes/09-multi-leg-turnaround-and-battery-gate.yaml
   - include:
       file: db/changelog/changes/10-add-conformance-sla-and-deviation-thresholds.yaml
+  - include:
+      file: db/changelog/changes/11-add-annex-iv-sora-and-activation-fields.yaml

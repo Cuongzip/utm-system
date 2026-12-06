@@ -24,13 +24,14 @@ import {
 import { useFlightBriefing } from "@/hooks";
 import { intelligenceService } from "@/services";
 import { translateStatusLabel, useAppLocale } from "@/i18n";
-import type { FlightAssessment } from "@/types";
+import type { Flight, FlightAssessment } from "@/types";
 import { formatDateTime, formatLocalizedMessage } from "@/utils";
 
 interface PreFlightBriefingModalProps {
     isOpen: boolean;
     flightId?: string | null;
     flightNumber?: string | null;
+    flight?: Flight | null;
     onClose: () => void;
 }
 
@@ -48,6 +49,7 @@ export function PreFlightBriefingModal({
     isOpen,
     flightId,
     flightNumber,
+    flight,
     onClose,
 }: PreFlightBriefingModalProps) {
     const t = useTranslations("flights.briefing");
@@ -195,6 +197,59 @@ export function PreFlightBriefingModal({
                             })}
                         />
                     </div>
+
+                    {flight &&
+                        (flight.operationalIntentState ||
+                            flight.authorizationUuid ||
+                            flight.activationDeadline ||
+                            flight.activationConfirmedAt) && (
+                            <div className="rounded-md border border-slate-200 bg-white px-3.5 py-2.5 grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs font-sans">
+                                {flight.operationalIntentState && (
+                                    <div className="flex items-center gap-2">
+                                        <span className="text-[var(--color-text-muted)]">
+                                            {t("intentState")}:
+                                        </span>
+                                        <StatusBadge
+                                            status={flight.operationalIntentState}
+                                            dotShape="circle"
+                                        />
+                                    </div>
+                                )}
+                                {flight.activationDeadline && (
+                                    <div>
+                                        <span className="text-[var(--color-text-muted)]">
+                                            {t("activationDeadline")}:{" "}
+                                        </span>
+                                        <span className="font-mono text-slate-900 tabular-nums">
+                                            {formatDateTime(flight.activationDeadline)}
+                                        </span>
+                                    </div>
+                                )}
+                                {flight.activationConfirmedAt && (
+                                    <div>
+                                        <span className="text-[var(--color-text-muted)]">
+                                            {t("activationConfirmed")}:{" "}
+                                        </span>
+                                        <span className="font-mono text-slate-900 tabular-nums">
+                                            {formatDateTime(flight.activationConfirmedAt)}
+                                        </span>
+                                    </div>
+                                )}
+                                {flight.authorizationUuid && (
+                                    <div
+                                        className="sm:col-span-2 truncate"
+                                        title={flight.authorizationUuid}
+                                    >
+                                        <span className="text-[var(--color-text-muted)]">
+                                            {t("authorizationUuid")}:{" "}
+                                        </span>
+                                        <span className="font-mono text-slate-900">
+                                            {flight.authorizationUuid}
+                                        </span>
+                                    </div>
+                                )}
+                            </div>
+                        )}
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-px bg-[var(--color-border-default)] border border-[var(--color-border-default)] rounded-md overflow-hidden">
                         <div className="bg-white p-3.5 flex flex-col gap-2">

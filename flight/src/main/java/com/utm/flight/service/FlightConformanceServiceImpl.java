@@ -715,7 +715,22 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
     }
 
     private void updateFlightStatusAndSave(Flight flight, FlightConformance conformance) {
-        if (flight.getConformanceStatus() != conformance.getStatus()) {
+        boolean conformanceChanged = flight.getConformanceStatus() != conformance.getStatus();
+        boolean operationalIntentChanged = false;
+        if (flight.getStatus() == com.utm.flight.model.enumeration.FlightStatus.ACTIVE
+                || flight.getStatus() == com.utm.flight.model.enumeration.FlightStatus.DIVERTED) {
+            com.utm.flight.model.enumeration.OperationalIntentState desiredState = switch (conformance.getStatus()) {
+                case CONFORMANT -> com.utm.flight.model.enumeration.OperationalIntentState.ACTIVATED;
+                case NON_CONFORMING -> com.utm.flight.model.enumeration.OperationalIntentState.NONCONFORMING;
+                case CONTINGENT -> com.utm.flight.model.enumeration.OperationalIntentState.CONTINGENT;
+                default -> flight.getOperationalIntentState();
+            };
+            if (desiredState != null && flight.getOperationalIntentState() != desiredState) {
+                flight.setOperationalIntentState(desiredState);
+                operationalIntentChanged = true;
+            }
+        }
+        if (conformanceChanged || operationalIntentChanged) {
             flight.setConformanceStatus(conformance.getStatus());
             flightRepository.save(flight);
         }

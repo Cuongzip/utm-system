@@ -5,7 +5,13 @@ import { useTranslations } from "next-intl";
 import { ChamferCard, type SelectOption } from "@/components/ui";
 import { translateStatusLabel, useAppLocale } from "@/i18n";
 import { cn } from "@/lib";
-import { DEFAULT_DRONE_STATUS, type Drone, type Hub, type FlightFormPayload } from "@/types";
+import {
+    DEFAULT_DRONE_STATUS,
+    type Drone,
+    type Flight,
+    type Hub,
+    type FlightFormPayload,
+} from "@/types";
 import type { FlightWaypoint } from "../useFlightRoute";
 import { FlightDetailsTab } from "./FlightDetailsTab";
 import { FlightRouteTab } from "./FlightRouteTab";
@@ -13,6 +19,7 @@ import { FlightScheduleTab } from "./FlightScheduleTab";
 
 interface FlightFormSidebarProps {
     flightId?: string;
+    flight?: Flight | null;
     formData: FlightFormPayload;
     onFormChange: <K extends keyof FlightFormPayload>(
         field: K,
@@ -42,6 +49,7 @@ interface FlightFormSidebarProps {
 
 export function FlightFormSidebar({
     flightId,
+    flight,
     formData,
     onFormChange,
     mode,
@@ -119,6 +127,19 @@ export function FlightFormSidebar({
         fieldErrors.cruisingAltitudeM ||
         fieldErrors.corridorRadiusM ||
         fieldErrors.altitudeBufferM ||
+        fieldErrors.flightType ||
+        fieldErrors.operationCategory ||
+        fieldErrors.vlosMode ||
+        fieldErrors.lostC2LinkProcedure ||
+        fieldErrors.identificationTechnology ||
+        fieldErrors.enduranceMinutes ||
+        fieldErrors.operatorRegistrationNumber ||
+        fieldErrors.aircraftSerialNumber ||
+        fieldErrors.priority ||
+        fieldErrors.populationDensityClass ||
+        fieldErrors.groundMitigationScore ||
+        fieldErrors.airspaceEncounterCategory ||
+        fieldErrors.arcStrategicMitigation ||
         fieldErrors.executionId ||
         fieldErrors.notes
     );
@@ -193,6 +214,7 @@ export function FlightFormSidebar({
                     {activeTab === "details" && (
                         <FlightDetailsTab
                             flightId={flightId}
+                            flight={flight}
                             formData={formData}
                             onFormChange={onFormChange}
                             mode={mode}
