@@ -42,7 +42,7 @@ public class TelemetryEmergencyDetectorConsumer extends BaseCdcConsumer<String, 
     private static final long MIN_OBSERVATION_SECONDS = 15L;
     private static final double RAPID_DISCHARGE_WARNING_PCT_PER_MIN = 2.0;
     private static final double RAPID_DISCHARGE_CRITICAL_PCT_PER_MIN = 5.0;
-    private static final double MIN_DROP_DELTA_PCT = 2.0;
+    private static final double MIN_DROP_DELTA_PCT = 2.5;
     private static final double AIRCRAFT_WARNING_DISTANCE_M = 1000.0;
     private static final double AIRCRAFT_CRITICAL_DISTANCE_M = 500.0;
     private static final double AIRCRAFT_VERTICAL_BUFFER_M = 150.0;
@@ -90,7 +90,7 @@ public class TelemetryEmergencyDetectorConsumer extends BaseCdcConsumer<String, 
         String mode = telemetry.flightMode() != null
                 ? telemetry.flightMode().trim().toUpperCase(Locale.ROOT)
                 : "";
-        if ("LANDED".equals(mode) || "IDLE".equals(mode) || "CHARGING".equals(mode)) {
+        if ("LANDED".equals(mode) || "IDLE".equals(mode) || "CHARGING".equals(mode) || "STANDBY".equals(mode)) {
             return;
         }
 
@@ -235,14 +235,18 @@ public class TelemetryEmergencyDetectorConsumer extends BaseCdcConsumer<String, 
         }
 
         Double vertSpeed = telemetry.verticalSpeed();
-        Double alt = telemetry.altitude();
+        Double alt = telemetry.getEffectiveAltitudeAgl();
         String mode = telemetry.flightMode() != null ? telemetry.flightMode().trim().toUpperCase() : "";
         boolean commandedDescent = "LANDING".equals(mode)
                 || "RTL".equals(mode)
                 || "DIVERT".equals(mode)
                 || "ALTITUDE_CHANGE".equals(mode)
                 || "EMERGENCY_STOP".equals(mode)
-                || "LANDED".equals(mode);
+                || "LANDED".equals(mode)
+                || "AUTO_LAND".equals(mode)
+                || "AUTO_PRECLAND".equals(mode)
+                || "AUTO_RTL".equals(mode)
+                || "STANDBY".equals(mode);
         if (!commandedDescent && vertSpeed != null && vertSpeed <= MOTOR_FAILURE_DESCENT_MPS && (alt == null || alt > 5.0)
                 && !isOnCooldown(droneId + ":MOTOR_FAILURE", sampleTime)) {
             Map<String, Object> motorData = buildSensorData(telemetry, "verticalSpeed", vertSpeed);
@@ -384,7 +388,7 @@ public class TelemetryEmergencyDetectorConsumer extends BaseCdcConsumer<String, 
                             enrichedData,
                             telemetry.latitude(),
                             telemetry.longitude(),
-                            telemetry.altitude()),
+                            telemetry.getEffectiveAltitudeAgl()),
                     "telemetry-detector");
         } catch (DuplicatedException dup) {
             log.debug("Skipping duplicate {} incident for drone {}: {}", type, droneId, dup.getMessage());

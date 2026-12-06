@@ -135,7 +135,9 @@ public class DroneCommandServiceImpl implements DroneCommandService {
             log.warn("Emergency stop command issued for drone {}, setting status to MAINTENANCE", droneId);
         } else if (postVm.commandType() == CommandType.TAKEOFF) {
             drone.setStatus(DroneStatus.IN_FLIGHT);
-            drone.setCurrentHubId(null);
+            if (postVm.flightId() == null || postVm.flightId().isBlank()) {
+                drone.setCurrentHubId(null);
+            }
             droneRepository.save(drone);
         }
 

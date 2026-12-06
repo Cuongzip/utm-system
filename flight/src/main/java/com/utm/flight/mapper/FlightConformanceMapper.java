@@ -55,7 +55,7 @@ public interface FlightConformanceMapper {
     @BeanMapping(nullValuePropertyMappingStrategy = NullValuePropertyMappingStrategy.IGNORE)
     @Mapping(target = "currentLatitude", source = "latitude")
     @Mapping(target = "currentLongitude", source = "longitude")
-    @Mapping(target = "currentAltitude", source = "altitude")
+    @Mapping(target = "currentAltitude", source = "effectiveAltitudeAgl")
     @Mapping(target = "currentSpeed", source = "speed")
     @Mapping(target = "currentHeading", source = "heading")
     @Mapping(target = "lastTelemetryTime", expression = "java(telemetry.getEffectiveTimestamp())")

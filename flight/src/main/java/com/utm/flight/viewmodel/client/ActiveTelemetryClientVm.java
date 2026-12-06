@@ -18,6 +18,7 @@ public record ActiveTelemetryClientVm(
         @JsonAlias({"timestamp", "createdOn"})
         ZonedDateTime timestamp,
         String flightMode,
-        Double verticalSpeed
+        Double verticalSpeed,
+        Double altitudeAgl
 ) {
 }

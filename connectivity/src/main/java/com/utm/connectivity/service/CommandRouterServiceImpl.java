@@ -32,6 +32,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -50,6 +51,9 @@ public class CommandRouterServiceImpl implements CommandRouterService {
             2, new CommandPriorityConfigVm(2, 2000, 2, List.of("takeoff", "land", "goto", "set_altitude", "resume")),
             3, new CommandPriorityConfigVm(3, 5000, 1, List.of("update_mission", "set_home", "configure"))
     );
+    private static final Set<String> MAVLINK_MISSION_COMMANDS = Set.of(
+            "rtl", "rth", "goto", "set_altitude", "climb", "descend", "resume", "update_mission");
+    private static final long MAVLINK_MISSION_MIN_TIMEOUT_MS = 5000L;
 
     private final DeviceRegistrationRepository deviceRegistrationRepository;
     private final AdaptiveRateService adaptiveRateService;
@@ -142,7 +146,8 @@ public class CommandRouterServiceImpl implements CommandRouterService {
                     routedByProtocol.computeIfAbsent(protocol.toLowerCase(Locale.ROOT), k -> new AtomicLong())
                             .incrementAndGet();
 
-                    long timeoutMs = effectiveTimeoutMs(prioConfig.timeoutMs());
+                    long timeoutMs = effectiveTimeoutMs(
+                            prioConfig.timeoutMs(), protocol, commandEvent.commandType());
                     PendingCommand pending = new PendingCommand(
                             commandEvent,
                             outbound,
@@ -333,10 +338,15 @@ public class CommandRouterServiceImpl implements CommandRouterService {
                 "Command timed out waiting for hardware ACK after " + pending.retryCount + " retries");
     }
 
-    private long effectiveTimeoutMs(int configuredTimeoutMs) {
+    private long effectiveTimeoutMs(int configuredTimeoutMs, String protocol, String commandType) {
         Long override = this.retryTimeoutOverrideMs;
         if (override != null && override > 0) {
             return override;
+        }
+        if ("mavlink".equalsIgnoreCase(protocol)
+                && commandType != null
+                && MAVLINK_MISSION_COMMANDS.contains(commandType.trim().toLowerCase(Locale.ROOT))) {
+            return Math.max(configuredTimeoutMs, MAVLINK_MISSION_MIN_TIMEOUT_MS);
         }
         return configuredTimeoutMs;
     }

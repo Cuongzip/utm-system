@@ -153,4 +153,29 @@ class CommandRouterRetryAndAckTest {
         assertThat(stats.totalRouted()).isZero();
         assertThat(stats.totalAcknowledged()).isZero();
     }
+
+    @Test
+    @DisplayName("Should apply 5s minimum timeout for MAVLink mission-upload commands such as RTL instead of retrying at 1s")
+    void routeCommand_rtlOverMavlink_usesMissionUploadMinimumTimeout() throws InterruptedException {
+        router.setRetryTimeoutOverrideMs(null);
+        when(deviceRegistrationRepository.findByDroneIdAndRegistrationStatusNot(
+                "drn-px4-1", DeviceRegistrationStatus.REVOKED)).thenReturn(Optional.of(device));
+        when(protocolGatewayService.isDeviceConnected("dev-px4-1")).thenReturn(true);
+        when(protocolGatewayService.sendCommand(eq("dev-px4-1"), any(OutboundDroneCommand.class)))
+                .thenReturn(Optional.of("mavlink"));
+
+        router.routeCommand(new DroneCommandEvent(
+                "cmd-rtl-5s", "drn-px4-1", "flt-1", "rtl", 1, null, "PENDING", ZonedDateTime.now()));
+        Thread.sleep(1200L);
+
+        verify(protocolGatewayService, times(1)).sendCommand(eq("dev-px4-1"), any());
+
+        router.handleAdapterAck(new NormalizedCommandAck(
+                "cmd-rtl-5s", "drn-px4-1", "dev-px4-1", "mavlink", "COMPLETED", "Mission upload MAV_MISSION_ACCEPTED", 0));
+
+        CommandStatsVm stats = router.getCommandStats();
+        assertThat(stats.pendingCount()).isZero();
+        assertThat(stats.totalAcknowledged()).isEqualTo(1L);
+        assertThat(stats.totalFailed()).isZero();
+    }
 }

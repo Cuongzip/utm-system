@@ -551,5 +551,40 @@ class ResponseExecutorServiceTest {
             double climbTarget = ((Number) highParamsCaptor.getValue().get("targetAltitude")).doubleValue();
             assertThat(climbTarget).isGreaterThanOrEqualTo(130.0);
         }
+
+        @Test
+        @DisplayName("executeResponse DIVERT hydrates missing altitude from telemetry altitudeAgl rather than MSL altitude")
+        void executeResponse_divert_hydratesIncidentAltitudeFromAgl() {
+            EmergencyIncident incident = EmergencyIncident.builder()
+                    .id("inc-divert-agl")
+                    .droneId("drone-px4-1")
+                    .flightId("fl-px4-1")
+                    .status(IncidentStatus.ACTIVE)
+                    .detectionData(Map.of("batteryPercentage", 90.0))
+                    .detectedAt(ZonedDateTime.now(ZoneOffset.UTC))
+                    .build();
+
+            TelemetryStreamVm liveTelemetry = new TelemetryStreamVm(
+                    "drone-px4-1", "fl-px4-1", 10.7769, 106.7009, 72.5, 15.0, 90.0, 90.0,
+                    ZonedDateTime.now(ZoneOffset.UTC), 98.0, 0.8, 12, 0.0, "AUTO_MISSION", 60.0);
+            when(telemetryClient.getLatestByDroneId("drone-px4-1")).thenReturn(Optional.of(liveTelemetry));
+            when(hubClient.getActiveHubs()).thenReturn(List.of(
+                    new HubLocationVm("hub-d1", "HUB1", "District 1 Hub", 10.7769, 106.7009, "active")));
+            when(droneClient.sendEmergencyCommand(any(), any(), any(), any(), any())).thenReturn(true);
+            BlackboxEntry entry = new BlackboxEntry();
+            when(blackboxMapper.toEmergencyEntity(incident, ResponseAction.DIVERT, liveTelemetry)).thenReturn(entry);
+            when(blackboxRepo.save(entry)).thenReturn(entry);
+
+            @SuppressWarnings("unchecked")
+            org.mockito.ArgumentCaptor<Map<String, Object>> paramsCaptor =
+                    org.mockito.ArgumentCaptor.forClass(Map.class);
+
+            responseExecutorService.executeResponse(incident, ResponseAction.DIVERT, ResponseAction.LAND);
+
+            verify(droneClient).sendEmergencyCommand(
+                    eq("drone-px4-1"), eq("DIVERT"), eq("fl-px4-1"), eq("inc-divert-agl"), paramsCaptor.capture());
+            assertThat(incident.getAltitude()).isEqualTo(60.0);
+            assertThat(((Number) paramsCaptor.getValue().get("altitude")).doubleValue()).isEqualTo(60.0);
+        }
     }
 }

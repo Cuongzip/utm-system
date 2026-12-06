@@ -2,6 +2,8 @@ package com.utm.flight.service;
 
 import com.utm.flight.viewmodel.flight.FlightConformanceVm;
 
+import java.util.List;
+
 public interface FlightConformanceService {
 
     FlightConformanceVm getConformance(String flightId);
@@ -18,6 +20,12 @@ public interface FlightConformanceService {
 
     default void releaseCommandedAltitudeOverrideWithGrace(String flightId, long graceSeconds) {
         clearCommandedAltitudeOverride(flightId);
+    }
+
+    default void recordContingencyCorridor(String flightId, List<List<Double>> corridorCoordinates) {
+    }
+
+    default void clearContingencyCorridor(String flightId) {
     }
 }
 

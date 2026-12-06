@@ -48,6 +48,7 @@ import com.utm.flight.viewmodel.flight.GeoJsonLineStringVm;
 import jakarta.persistence.criteria.Predicate;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -76,6 +77,7 @@ public class FlightServiceImpl implements FlightService {
     private static final double MIN_SLANT_LEG_DISTANCE_M = 80.0;
     private static final double MAX_WAYPOINT_SLANT_FRACTION = 0.45;
     private static final double MAX_DIRECT_HUB_SLANT_FRACTION = 0.38;
+    private static final long EXTERNAL_TELEMETRY_FRESHNESS_SEC = 30L;
     private static final List<FlightStatus> SCHEDULE_CONFLICT_STATUSES = List.of(
             FlightStatus.PLANNED,
             FlightStatus.SCHEDULED,
@@ -99,6 +101,20 @@ public class FlightServiceImpl implements FlightService {
     private final ConflictClientService conflictClientService;
     private final EnergyModelService energyModelService;
     private final TransactionTemplate transactionTemplate;
+
+    @Autowired(required = false)
+    private FlightConformanceService conformanceService;
+
+    void setConformanceService(FlightConformanceService conformanceService) {
+        this.conformanceService = conformanceService;
+    }
+
+    @Value("${utm.flight.departure-gps-max-distance-m:150.0}")
+    private double departureGpsMaxDistanceM = 150.0;
+
+    void setDepartureGpsMaxDistanceM(double departureGpsMaxDistanceM) {
+        this.departureGpsMaxDistanceM = Math.max(10.0, departureGpsMaxDistanceM);
+    }
 
     public FlightServiceImpl(
             FlightRepository flightRepository,
@@ -626,6 +642,8 @@ public class FlightServiceImpl implements FlightService {
             }
         }
 
+        validateExternalDroneAtDepartureHub(flight);
+
         Flight savedFlight = runFlightMutation(id, flight, target -> {
             if (target.getStatus() != FlightStatus.AUTHORIZED
                     || target.getAuthorizationStatus() != FlightAuthorizationStatus.APPROVED) {
@@ -673,6 +691,9 @@ public class FlightServiceImpl implements FlightService {
             return flightRepository.saveAndFlush(target);
         });
         String effectiveLandingHub = trimmedLandingHub != null ? trimmedLandingHub : savedFlight.getArrivalHubId();
+        if (conformanceService != null) {
+            conformanceService.clearContingencyCorridor(id);
+        }
         publishEvent(FlightLifecycleEvent.FLIGHT_COMPLETED, savedFlight, effectiveLandingHub, null, null);
         if (conflictClientService != null) {
             conflictClientService.resolveConformanceConflicts(id, "Flight completed at hub " + effectiveLandingHub);
@@ -726,6 +747,9 @@ public class FlightServiceImpl implements FlightService {
         String eventType = savedFlight.getStatus() == FlightStatus.EMERGENCY_LANDING
                 ? FlightLifecycleEvent.FLIGHT_EMERGENCY_LANDING
                 : FlightLifecycleEvent.FLIGHT_CANCELLED;
+        if (conformanceService != null) {
+            conformanceService.clearContingencyCorridor(id);
+        }
         publishEvent(eventType, savedFlight, null, null, trimmedReason);
         if (conflictClientService != null) {
             conflictClientService.resolveConformanceConflicts(id,
@@ -758,6 +782,7 @@ public class FlightServiceImpl implements FlightService {
             }
         }
         Optional<HubBriefVm> resolvedDivertHub = divertHubOpt;
+        List<List<Double>> contingencyCorridor = new ArrayList<>();
 
         Flight savedFlight = runFlightMutation(id, flight, target -> {
             if (target.getStatus() != FlightStatus.ACTIVE && target.getStatus() != FlightStatus.DIVERTED) {
@@ -783,28 +808,15 @@ public class FlightServiceImpl implements FlightService {
 
                         Double curLat = latestTel.map(TelemetryBriefVm::latitude).orElse(fallbackLat);
                         Double curLon = latestTel.map(TelemetryBriefVm::longitude).orElse(fallbackLon);
-                        double curAlt = latestTel.map(TelemetryBriefVm::altitude).filter(a -> a > 0.0).orElse(cruiseAlt);
+                        double curAlt = latestTel.map(TelemetryBriefVm::getEffectiveAltitudeAgl).filter(a -> a > 0.0).orElse(cruiseAlt);
                         double safeDivertAlt = Math.max(curAlt, Math.max(cruiseAlt, 40.0));
                         double divertLat = divertHub.location().lat();
                         double divertLon = divertHub.location().lng();
 
                         if (curLat != null && curLon != null) {
-                            target.setPlannedRoute(GeoJsonLineString.of(List.of(
-                                    List.of(curLon, curLat, safeDivertAlt),
-                                    List.of(divertLon, divertLat, safeDivertAlt),
-                                    List.of(divertLon, divertLat, 0.0))));
-                        } else {
-                            List<List<Double>> updatedCoords = new ArrayList<>(existingCoords);
-                            List<Double> approachPoint = List.of(divertLon, divertLat, cruiseAlt);
-                            List<Double> touchdownPoint = List.of(divertLon, divertLat, 0.0);
-                            if (updatedCoords.size() >= 2) {
-                                updatedCoords.set(updatedCoords.size() - 1, approachPoint);
-                                updatedCoords.add(touchdownPoint);
-                            } else {
-                                updatedCoords.add(approachPoint);
-                                updatedCoords.add(touchdownPoint);
-                            }
-                            target.setPlannedRoute(GeoJsonLineString.of(updatedCoords));
+                            contingencyCorridor.clear();
+                            contingencyCorridor.addAll(buildTwoPhaseContingencyCorridor(
+                                    curLat, curLon, safeDivertAlt, divertLat, divertLon));
                         }
                     }
                 });
@@ -818,6 +830,9 @@ public class FlightServiceImpl implements FlightService {
             }
             return flightRepository.saveAndFlush(target);
         });
+        if (conformanceService != null && contingencyCorridor.size() >= 2) {
+            conformanceService.recordContingencyCorridor(id, contingencyCorridor);
+        }
         publishEvent(FlightLifecycleEvent.FLIGHT_DIVERTED, savedFlight, savedFlight.getArrivalHubId(), null, reason);
         if (conflictClientService != null) {
             conflictClientService.resolveConformanceConflicts(id, "Flight diverted along updated corridor");
@@ -847,6 +862,7 @@ public class FlightServiceImpl implements FlightService {
             }
         }
         Optional<HubBriefVm> resolvedDepHub = depHubOpt;
+        List<List<Double>> rthCorridor = new ArrayList<>();
 
         Flight savedFlight = runFlightMutation(id, flight, target -> {
             if (target.getStatus() != FlightStatus.ACTIVE && target.getStatus() != FlightStatus.DIVERTED) {
@@ -869,15 +885,12 @@ public class FlightServiceImpl implements FlightService {
 
             Double curLat = latestTel.map(TelemetryBriefVm::latitude).orElse(depLat);
             Double curLon = latestTel.map(TelemetryBriefVm::longitude).orElse(depLon);
-            double curAlt = latestTel.map(TelemetryBriefVm::altitude).filter(a -> a > 0.0).orElse(baseCruiseAlt);
+            double curAlt = latestTel.map(TelemetryBriefVm::getEffectiveAltitudeAgl).filter(a -> a > 0.0).orElse(baseCruiseAlt);
             double safeRtlAlt = Math.max(curAlt, Math.max(baseCruiseAlt, 40.0));
 
             if (depLat != null && depLon != null && curLat != null && curLon != null) {
-                List<List<Double>> rthCoords = new ArrayList<>();
-                rthCoords.add(List.of(curLon, curLat, safeRtlAlt));
-                rthCoords.add(List.of(depLon, depLat, safeRtlAlt));
-                rthCoords.add(List.of(depLon, depLat, 0.0));
-                target.setPlannedRoute(GeoJsonLineString.of(rthCoords));
+                rthCorridor.clear();
+                rthCorridor.addAll(buildTwoPhaseContingencyCorridor(curLat, curLon, safeRtlAlt, depLat, depLon));
             }
             target.setStatus(FlightStatus.DIVERTED);
             target.setConformanceStatus(ConformanceStatus.CONFORMANT);
@@ -888,6 +901,9 @@ public class FlightServiceImpl implements FlightService {
             }
             return flightRepository.saveAndFlush(target);
         });
+        if (conformanceService != null && rthCorridor.size() >= 2) {
+            conformanceService.recordContingencyCorridor(id, rthCorridor);
+        }
         publishEvent(FlightLifecycleEvent.FLIGHT_DIVERTED, savedFlight, savedFlight.getDepartureHubId(), null,
                 reason != null ? reason : "Return-to-home command initiated");
         if (conflictClientService != null) {
@@ -930,17 +946,7 @@ public class FlightServiceImpl implements FlightService {
                 return target;
             }
             List<List<Double>> existingCoords = parseRouteCoordinates(target.getPlannedRoute());
-            boolean endsAtArrivalHub = true;
-            if (resolvedArrHub.isPresent() && hasValidCoordinates(resolvedArrHub.get()) && !existingCoords.isEmpty()) {
-                List<Double> lastPt = existingCoords.getLast();
-                if (lastPt != null && lastPt.size() >= 2) {
-                    double distToArr = haversineMeters(
-                            lastPt.get(1), lastPt.get(0),
-                            resolvedArrHub.get().location().lat(), resolvedArrHub.get().location().lng());
-                    endsAtArrivalHub = distToArr <= HUB_ANCHOR_THRESHOLD_M;
-                }
-            }
-            if (existingCoords.size() < 2 || !endsAtArrivalHub) {
+            if (existingCoords.size() < 2) {
                 List<FlightWaypointVm> wps = target.getWaypoints() != null && flightMapper != null
                         ? flightMapper.toWaypointVms(target.getWaypoints())
                         : List.of();
@@ -957,6 +963,9 @@ public class FlightServiceImpl implements FlightService {
             target.setConformanceStatus(ConformanceStatus.CONFORMANT);
             return flightRepository.saveAndFlush(target);
         });
+        if (conformanceService != null) {
+            conformanceService.clearContingencyCorridor(id);
+        }
         if (conflictClientService != null) {
             conflictClientService.resolveConformanceConflicts(id, "Flight resumed planned corridor");
         }
@@ -1048,16 +1057,117 @@ public class FlightServiceImpl implements FlightService {
             return flightMapper.toVm(flight);
         }
 
+        Optional<TelemetryBriefVm> latestTel = telemetryClientService != null
+                ? telemetryClientService.getLatestFlightTelemetry(id)
+                : Optional.empty();
+
         Flight savedFlight = runFlightMutation(id, flight, target -> {
             if (target.getStatus() != FlightStatus.ACTIVE && target.getStatus() != FlightStatus.DIVERTED) {
                 return target;
             }
             target.setStatus(FlightStatus.DIVERTED);
+            target.setConformanceStatus(ConformanceStatus.CONFORMANT);
             return flightRepository.saveAndFlush(target);
         });
+        if (conformanceService != null) {
+            double cruiseAlt = savedFlight.getCruisingAltitudeM() != null && savedFlight.getCruisingAltitudeM() > 0
+                    ? savedFlight.getCruisingAltitudeM()
+                    : DEFAULT_CRUISING_ALT_AGL;
+            double gotoAlt = targetAltM != null && targetAltM > 0 ? targetAltM : cruiseAlt;
+            double curAlt = latestTel.map(TelemetryBriefVm::getEffectiveAltitudeAgl)
+                    .filter(a -> a > 0.0)
+                    .orElse(gotoAlt);
+            Double curLat = latestTel.map(TelemetryBriefVm::latitude).orElse(null);
+            Double curLon = latestTel.map(TelemetryBriefVm::longitude).orElse(null);
+            if (curLat != null && curLon != null) {
+                conformanceService.recordContingencyCorridor(id, List.of(
+                        List.of(curLon, curLat, curAlt),
+                        List.of(targetLon, targetLat, gotoAlt)));
+            }
+        }
         log.info("Flight ID: {} transitioned to DIVERTED for tactical GOTO [{}, {}] while preserving plannedRoute",
                 id, targetLat, targetLon);
         return flightMapper.toVm(savedFlight);
+    }
+
+    private List<List<Double>> buildTwoPhaseContingencyCorridor(
+            double curLat,
+            double curLon,
+            double safeAlt,
+            double destLat,
+            double destLon
+    ) {
+        List<List<Double>> corridor = new ArrayList<>(4);
+        corridor.add(List.of(curLon, curLat, safeAlt));
+        double hSafe = Math.min(TAKEOFF_SAFE_CLEARANCE_M, safeAlt);
+        double horizM = haversineMeters(curLat, curLon, destLat, destLon);
+        if (horizM >= MIN_SLANT_LEG_DISTANCE_M && safeAlt > hSafe + 0.5) {
+            double desiredSlantM = (safeAlt - hSafe) / SLANT_CLIMB_GRADIENT;
+            double todDistFromDestM = Math.min(desiredSlantM, horizM * MAX_DIRECT_HUB_SLANT_FRACTION);
+            double fracFromDest = todDistFromDestM / horizM;
+            double todLon = roundCoord(destLon + fracFromDest * (curLon - destLon));
+            double todLat = roundCoord(destLat + fracFromDest * (curLat - destLat));
+            corridor.add(List.of(todLon, todLat, safeAlt));
+        } else if (horizM > 2.0) {
+            corridor.add(List.of(destLon, destLat, safeAlt));
+        }
+        corridor.add(List.of(destLon, destLat, hSafe));
+        corridor.add(List.of(destLon, destLat, 0.0));
+        return corridor;
+    }
+
+    private void validateExternalDroneAtDepartureHub(Flight flight) {
+        if (telemetryClientService == null || flight.getDroneId() == null || flight.getDroneId().isBlank()) {
+            return;
+        }
+        Optional<TelemetryBriefVm> latestOpt = telemetryClientService.getLatestDroneTelemetry(flight.getDroneId().trim());
+        if (latestOpt.isEmpty()) {
+            return;
+        }
+        TelemetryBriefVm tel = latestOpt.get();
+        if (!tel.isExternalSource() || tel.latitude() == null || tel.longitude() == null || tel.timestamp() == null) {
+            return;
+        }
+        long ageSec = Duration.between(tel.timestamp(), ZonedDateTime.now()).abs().toSeconds();
+        if (ageSec > EXTERNAL_TELEMETRY_FRESHNESS_SEC) {
+            return;
+        }
+
+        Double depLat = null;
+        Double depLon = null;
+        if (flight.getDepartureHubId() != null && !flight.getDepartureHubId().isBlank() && hubClientService != null) {
+            try {
+                Optional<HubBriefVm> hubOpt = hubClientService.getHubById(flight.getDepartureHubId().trim());
+                if (hubOpt.isPresent() && hasValidCoordinates(hubOpt.get())) {
+                    depLat = hubOpt.get().location().lat();
+                    depLon = hubOpt.get().location().lng();
+                }
+            } catch (Exception ex) {
+                log.debug("Could not resolve departure hub {} for live GPS gate: {}", flight.getDepartureHubId(), ex.getMessage());
+            }
+        }
+        if (depLat == null || depLon == null) {
+            List<List<Double>> coords = parseRouteCoordinates(flight.getPlannedRoute());
+            if (!coords.isEmpty() && coords.getFirst() != null && coords.getFirst().size() >= 2) {
+                depLon = coords.getFirst().get(0);
+                depLat = coords.getFirst().get(1);
+            }
+        }
+        if (depLat == null || depLon == null) {
+            return;
+        }
+
+        double distanceM = haversineMeters(tel.latitude(), tel.longitude(), depLat, depLon);
+        if (distanceM > departureGpsMaxDistanceM) {
+            log.warn("Blocked startFlight for {} (drone={}): live external GPS [{}, {}] is {}m from departure hub {} (limit {}m)",
+                    flight.getFlightNumber(), flight.getDroneId(), tel.latitude(), tel.longitude(),
+                    Math.round(distanceM), flight.getDepartureHubId(), Math.round(departureGpsMaxDistanceM));
+            throw new BadRequestException(MessageCode.DRONE_NOT_AT_DEPARTURE_HUB,
+                    java.util.Map.of(
+                            "departureHubId", flight.getDepartureHubId() != null ? flight.getDepartureHubId() : "unknown",
+                            "actualDistanceMeters", String.valueOf(Math.round(distanceM)),
+                            "maxAllowedMeters", String.valueOf(Math.round(departureGpsMaxDistanceM))));
+        }
     }
 
     private void validateLiveBatteryForTakeoff(Flight flight, DroneBriefVm drone) {
@@ -1295,7 +1405,7 @@ public class FlightServiceImpl implements FlightService {
                 if (isRouteEmpty(flight.getActualRoute()) && track.size() >= 2) {
                     List<List<Double>> coords = track.stream()
                             .filter(t -> t.longitude() != null && t.latitude() != null)
-                            .map(t -> List.of(t.longitude(), t.latitude(), Objects.requireNonNullElse(t.altitude(), 0.0)))
+                            .map(t -> List.of(t.longitude(), t.latitude(), Objects.requireNonNullElse(t.getEffectiveAltitudeAgl(), 0.0)))
                             .toList();
                     if (coords.size() >= 2) {
                         computedRoute = GeoJsonLineString.of(coords);

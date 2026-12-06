@@ -236,7 +236,15 @@ public class ProtocolGatewayService {
                 || FlightLifecycleEvent.FLIGHT_EMERGENCY_LANDING.equals(eventType)) {
             activeFlightByDrone.remove(droneId);
             flightLookupEmptyAt.remove(droneId);
+            clearFlightMissionForDrone(droneId);
         }
+    }
+
+    private void clearFlightMissionForDrone(String droneId) {
+        deviceRegistrationRepository
+                .findByDroneIdAndRegistrationStatusNot(droneId, DeviceRegistrationStatus.REVOKED)
+                .ifPresent(reg -> findAdapterForDevice(reg.getId())
+                        .ifPresent(adapter -> adapter.clearFlightMission(reg.getId())));
     }
 
     public List<ConnectedAdapterSession> getAllConnectedSessions() {
@@ -304,17 +312,6 @@ public class ProtocolGatewayService {
                 ? flight.cruisingAltitudeM()
                 : 50.0;
         List<double[]> points = new ArrayList<>();
-        if (flight.waypoints() != null && !flight.waypoints().isEmpty()) {
-            for (FlightWaypointBriefVm wp : flight.waypoints()) {
-                if (wp != null && wp.latitude() != null && wp.longitude() != null) {
-                    double alt = wp.altitude() != null ? wp.altitude() : defaultAlt;
-                    points.add(new double[]{wp.latitude(), wp.longitude(), alt});
-                }
-            }
-            if (!points.isEmpty()) {
-                return points;
-            }
-        }
         if (flight.plannedRoute() != null && flight.plannedRoute().coordinates() != null) {
             for (List<Double> coord : flight.plannedRoute().coordinates()) {
                 if (coord != null && coord.size() >= 2 && coord.get(0) != null && coord.get(1) != null) {
@@ -324,8 +321,37 @@ public class ProtocolGatewayService {
                     points.add(new double[]{lat, lon, alt});
                 }
             }
+            if (points.size() >= 2
+                    && points.get(0)[2] <= 1.0
+                    && points.get(1)[2] > 2.0
+                    && horizontalDistanceMeters(points.get(0)[0], points.get(0)[1], points.get(1)[0], points.get(1)[1]) <= 5.0) {
+                points.removeFirst();
+            }
+            if (points.size() >= 2) {
+                return points;
+            }
+            points.clear();
+        }
+        if (flight.waypoints() != null && !flight.waypoints().isEmpty()) {
+            for (FlightWaypointBriefVm wp : flight.waypoints()) {
+                if (wp != null && wp.latitude() != null && wp.longitude() != null) {
+                    double alt = wp.altitude() != null && wp.altitude() > 0.0 ? wp.altitude() : defaultAlt;
+                    points.add(new double[]{wp.latitude(), wp.longitude(), alt});
+                }
+            }
         }
         return points;
+    }
+
+    private static double horizontalDistanceMeters(double lat1, double lon1, double lat2, double lon2) {
+        double earthRadiusM = 6_371_000.0;
+        double dLat = Math.toRadians(lat2 - lat1);
+        double dLon = Math.toRadians(lon2 - lon1);
+        double a = Math.sin(dLat / 2.0) * Math.sin(dLat / 2.0)
+                + Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2))
+                * Math.sin(dLon / 2.0) * Math.sin(dLon / 2.0);
+        double c = 2.0 * Math.atan2(Math.sqrt(a), Math.sqrt(1.0 - a));
+        return earthRadiusM * c;
     }
 
     private boolean claimIfDue(Map<String, Instant> tracker, String deviceId, Instant now, long intervalMs) {
@@ -391,8 +417,7 @@ public class ProtocolGatewayService {
         long floor = Math.max(0L, mavlinkProperties.getTelemetryMinIntervalMs());
         return switch (mode) {
             case IDLE -> Math.max(floor, 5000L);
-            case NORMAL -> Math.max(floor, 1000L);
-            case ENHANCED -> Math.max(floor, 500L);
+            case NORMAL, ENHANCED -> Math.max(floor, 500L);
             case EMERGENCY -> 100L;
         };
     }

@@ -29,14 +29,20 @@ public record TelemetryBriefVm(
         Double batteryPercentage,
 
         @Schema(description = "Telemetry timestamp")
-        @JsonAlias({"timestamp", "createdOn"})
+        @JsonAlias({"timestamp", "recordedAt", "createdOn"})
         ZonedDateTime timestamp,
 
         @Schema(description = "Autopilot flight mode", example = "AUTONOMOUS")
         String flightMode,
 
         @Schema(description = "Vertical climb/descent speed in m/s", example = "-3.5")
-        Double verticalSpeed
+        Double verticalSpeed,
+
+        @Schema(description = "Altitude AGL in meters", example = "50.0")
+        Double altitudeAgl,
+
+        @Schema(description = "Telemetry origin source", example = "mavlink")
+        String source
 ) {
     public TelemetryBriefVm(
             Double latitude,
@@ -46,7 +52,46 @@ public record TelemetryBriefVm(
             Double heading,
             Double batteryPercentage,
             ZonedDateTime timestamp) {
-        this(latitude, longitude, altitude, speed, heading, batteryPercentage, timestamp, null, null);
+        this(latitude, longitude, altitude, speed, heading, batteryPercentage, timestamp, null, null, null, null);
+    }
+
+    public TelemetryBriefVm(
+            Double latitude,
+            Double longitude,
+            Double altitude,
+            Double speed,
+            Double heading,
+            Double batteryPercentage,
+            ZonedDateTime timestamp,
+            String flightMode,
+            Double verticalSpeed) {
+        this(latitude, longitude, altitude, speed, heading, batteryPercentage, timestamp, flightMode, verticalSpeed, null, null);
+    }
+
+    public TelemetryBriefVm(
+            Double latitude,
+            Double longitude,
+            Double altitude,
+            Double speed,
+            Double heading,
+            Double batteryPercentage,
+            ZonedDateTime timestamp,
+            String flightMode,
+            Double verticalSpeed,
+            Double altitudeAgl) {
+        this(latitude, longitude, altitude, speed, heading, batteryPercentage, timestamp, flightMode, verticalSpeed, altitudeAgl, null);
+    }
+
+    public boolean isExternalSource() {
+        if (source == null || source.isBlank()) {
+            return false;
+        }
+        String normalized = source.trim();
+        return !"simulation".equalsIgnoreCase(normalized) && !"simulator".equalsIgnoreCase(normalized);
+    }
+
+    public Double getEffectiveAltitudeAgl() {
+        return altitudeAgl != null ? altitudeAgl : altitude;
     }
 
     public ZonedDateTime getEffectiveTimestamp() {

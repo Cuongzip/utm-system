@@ -256,8 +256,9 @@ public class ResponseExecutorServiceImpl implements ResponseExecutorService {
                     if (latest.latitude() != null && latest.longitude() != null) {
                         incident.setLatitude(latest.latitude());
                         incident.setLongitude(latest.longitude());
-                        if (incident.getAltitude() == null && latest.altitude() != null) {
-                            incident.setAltitude(latest.altitude());
+                        Double latestAlt = latest.getEffectiveAltitudeAgl();
+                        if (incident.getAltitude() == null && latestAlt != null) {
+                            incident.setAltitude(latestAlt);
                         }
                     }
                 });

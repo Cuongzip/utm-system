@@ -26,6 +26,7 @@ import io.dronefleet.mavlink.common.MavMissionType;
 import io.dronefleet.mavlink.common.MavResult;
 import io.dronefleet.mavlink.common.MissionAck;
 import io.dronefleet.mavlink.common.MissionCount;
+import io.dronefleet.mavlink.common.MissionCurrent;
 import io.dronefleet.mavlink.common.MissionItemInt;
 import io.dronefleet.mavlink.common.MissionRequestInt;
 import io.dronefleet.mavlink.common.SysStatus;
@@ -313,6 +314,336 @@ class MavlinkProtocolAdapterTest {
 
         awaitCondition(() -> receivedAcks.stream()
                 .anyMatch(a -> "cmd-msn".equals(a.commandId()) && "COMPLETED".equals(a.status())), 2000L);
+    }
+
+    @Test
+    @DisplayName("Should auto-configure cruise speed, switch to AUTO_MISSION and arm after auto-uploaded mission ACCEPTED")
+    void uploadFlightMission_onMissionAccepted_autoStartsMissionAtCruiseSpeed() throws Exception {
+        sendInitialHeartbeatAndPosition(false, 10.7769, 106.7009, 12500, 0);
+        awaitCondition(() -> adapter.isDeviceConnected("dev-px4-1"), 2000L);
+
+        List<double[]> waypoints = List.of(
+                new double[]{10.7769, 106.7009, 20.0},
+                new double[]{10.7772, 106.7021, 60.0},
+                new double[]{10.7847, 106.7338, 60.0},
+                new double[]{10.7850, 106.7350, 20.0},
+                new double[]{10.7850, 106.7350, 0.0}
+        );
+        boolean started = adapter.uploadFlightMission("dev-px4-1", waypoints);
+        assertThat(started).isTrue();
+
+        CommandLong setHomeCmd = (CommandLong) receiveNextAtMockPx4().getPayload();
+        assertThat(setHomeCmd.command().entry()).isEqualTo(MavCmd.MAV_CMD_DO_SET_HOME);
+        assertThat(setHomeCmd.param1()).isEqualTo(0.0f);
+        assertThat(setHomeCmd.param5()).isCloseTo(10.7769f, org.assertj.core.data.Offset.offset(0.0002f));
+        assertThat(setHomeCmd.param6()).isCloseTo(106.7009f, org.assertj.core.data.Offset.offset(0.0002f));
+
+        MavlinkMessage<?> countMsg = receiveNextAtMockPx4();
+        assertThat(countMsg.getPayload()).isInstanceOf(MissionCount.class);
+        assertThat(((MissionCount) countMsg.getPayload()).count()).isEqualTo(5);
+
+        for (int seq = 0; seq < 5; seq++) {
+            sendFromMockPx4(MissionRequestInt.builder()
+                    .targetSystem(255).targetComponent(190).seq(seq)
+                    .missionType(MavMissionType.MAV_MISSION_TYPE_MISSION).build());
+            MavlinkMessage<?> itemMsg = receiveNextAtMockPx4();
+            assertThat(itemMsg.getPayload()).isInstanceOf(MissionItemInt.class);
+        }
+
+        sendFromMockPx4(MissionAck.builder()
+                .targetSystem(255).targetComponent(190)
+                .type(MavMissionResult.MAV_MISSION_ACCEPTED)
+                .missionType(MavMissionType.MAV_MISSION_TYPE_MISSION).build());
+
+        MavlinkMessage<?> speedMsg = receiveNextAtMockPx4();
+        assertThat(speedMsg.getPayload()).isInstanceOf(CommandLong.class);
+        CommandLong speedCmd = (CommandLong) speedMsg.getPayload();
+        assertThat(speedCmd.command().entry()).isEqualTo(MavCmd.MAV_CMD_DO_CHANGE_SPEED);
+        assertThat(speedCmd.param2()).isEqualTo(15.0f);
+
+        MavlinkMessage<?> modeMsg = receiveNextAtMockPx4();
+        assertThat(modeMsg.getPayload()).isInstanceOf(CommandLong.class);
+        CommandLong modeCmd = (CommandLong) modeMsg.getPayload();
+        assertThat(modeCmd.command().entry()).isEqualTo(MavCmd.MAV_CMD_DO_SET_MODE);
+        assertThat(modeCmd.param1()).isEqualTo(1.0f);
+        assertThat(modeCmd.param2()).isEqualTo(4.0f);
+        assertThat(modeCmd.param3()).isEqualTo(4.0f);
+
+        MavlinkMessage<?> armMsg = receiveNextAtMockPx4();
+        assertThat(armMsg.getPayload()).isInstanceOf(CommandLong.class);
+        CommandLong armCmd = (CommandLong) armMsg.getPayload();
+        assertThat(armCmd.command().entry()).isEqualTo(MavCmd.MAV_CMD_COMPONENT_ARM_DISARM);
+        assertThat(armCmd.param1()).isEqualTo(1.0f);
+    }
+
+    @Test
+    @DisplayName("SET_ALTITUDE on airborne mission updates remaining cruise altitudes without NAV_TAKEOFF and resumes AUTO_MISSION")
+    void setAltitude_whileOnActiveMission_reuploadsRemainingAndResumesAutoMission() throws Exception {
+        sendInitialHeartbeatAndPosition(true, 10.7769, 106.7009, 12500, 20000);
+        awaitCondition(() -> adapter.isDeviceConnected("dev-px4-1"), 2000L);
+
+        List<double[]> waypoints = List.of(
+                new double[]{10.7769, 106.7009, 20.0},
+                new double[]{10.7790, 106.7100, 120.0},
+                new double[]{10.7840, 106.7300, 120.0},
+                new double[]{10.7850, 106.7350, 20.0},
+                new double[]{10.7850, 106.7350, 0.0}
+        );
+        assertThat(adapter.uploadFlightMission("dev-px4-1", waypoints)).isTrue();
+        drainSetHomeCommand();
+        completeMissionUploadHandshake(5, MavCmd.MAV_CMD_DO_CHANGE_SPEED);
+        drainMissionStartCommands();
+
+        int beforeTelCount = receivedTelemetry.size();
+        sendFromMockPx4(
+                MissionCurrent.builder().seq(2).build(),
+                Heartbeat.builder()
+                        .type(MavType.MAV_TYPE_QUADROTOR)
+                        .autopilot(MavAutopilot.MAV_AUTOPILOT_PX4)
+                        .baseMode(EnumValue.of(MavModeFlag.MAV_MODE_FLAG_SAFETY_ARMED))
+                        .customMode(((long) 4 << 16) | ((long) 4 << 24))
+                        .systemStatus(MavState.MAV_STATE_ACTIVE)
+                        .mavlinkVersion(3)
+                        .build(),
+                GlobalPositionInt.builder()
+                        .timeBootMs(600L)
+                        .lat((int) Math.round(10.7805 * 1e7))
+                        .lon((int) Math.round(106.7150 * 1e7))
+                        .alt(132500)
+                        .relativeAlt(120000)
+                        .vx(0).vy(0).vz(0).hdg(0)
+                        .build()
+        );
+        awaitCondition(() -> receivedTelemetry.size() > beforeTelCount, 2000L);
+
+        boolean speedSent = adapter.sendCommand("dev-px4-1", new OutboundDroneCommand(
+                "cmd-spd", "drn-px4-1", "flt-1", "configure", "{\"targetSpeedMps\": 11.5}", 3, 5000));
+        assertThat(speedSent).isTrue();
+        CommandLong spdCmd = (CommandLong) receiveNextAtMockPx4().getPayload();
+        assertThat(spdCmd.command().entry()).isEqualTo(MavCmd.MAV_CMD_DO_CHANGE_SPEED);
+        assertThat(spdCmd.param2()).isCloseTo(11.5f, org.assertj.core.data.Offset.offset(0.01f));
+
+        boolean altSent = adapter.sendCommand("dev-px4-1", new OutboundDroneCommand(
+                "cmd-alt", "drn-px4-1", "flt-1", "set_altitude", "{\"targetAltitude\": 80}", 2, 2000));
+        assertThat(altSent).isTrue();
+
+        MissionCount count = (MissionCount) receiveNextAtMockPx4().getPayload();
+        assertThat(count.count()).isEqualTo(3);
+
+        List<MissionItemInt> uploaded = new ArrayList<>();
+        for (int seq = 0; seq < 3; seq++) {
+            sendFromMockPx4(MissionRequestInt.builder()
+                    .targetSystem(255).targetComponent(190).seq(seq)
+                    .missionType(MavMissionType.MAV_MISSION_TYPE_MISSION).build());
+            uploaded.add((MissionItemInt) receiveNextAtMockPx4().getPayload());
+        }
+        assertThat(uploaded.get(0).command().entry()).isEqualTo(MavCmd.MAV_CMD_NAV_WAYPOINT);
+        assertThat(uploaded.get(0).z()).isCloseTo(80.0f, org.assertj.core.data.Offset.offset(0.1f));
+        assertThat(uploaded.get(1).command().entry()).isEqualTo(MavCmd.MAV_CMD_NAV_WAYPOINT);
+        assertThat(uploaded.get(1).z()).isCloseTo(20.0f, org.assertj.core.data.Offset.offset(0.1f));
+        assertThat(uploaded.get(2).command().entry()).isEqualTo(MavCmd.MAV_CMD_NAV_LAND);
+        assertThat(uploaded.get(2).z()).isCloseTo(0.0f, org.assertj.core.data.Offset.offset(0.1f));
+
+        sendFromMockPx4(MissionAck.builder()
+                .targetSystem(255).targetComponent(190)
+                .type(MavMissionResult.MAV_MISSION_ACCEPTED)
+                .missionType(MavMissionType.MAV_MISSION_TYPE_MISSION).build());
+
+        CommandLong resumeSpd = (CommandLong) receiveNextAtMockPx4().getPayload();
+        assertThat(resumeSpd.command().entry()).isEqualTo(MavCmd.MAV_CMD_DO_CHANGE_SPEED);
+        assertThat(resumeSpd.param2()).isCloseTo(11.5f, org.assertj.core.data.Offset.offset(0.01f));
+
+        CommandLong modeCmd = (CommandLong) receiveNextAtMockPx4().getPayload();
+        assertThat(modeCmd.command().entry()).isEqualTo(MavCmd.MAV_CMD_DO_SET_MODE);
+        assertThat(modeCmd.param2()).isEqualTo(4.0f);
+        assertThat(modeCmd.param3()).isEqualTo(4.0f);
+
+        awaitCondition(() -> receivedAcks.stream()
+                .anyMatch(a -> "cmd-alt".equals(a.commandId()) && "COMPLETED".equals(a.status())), 2000L);
+    }
+
+    @Test
+    @DisplayName("Divert GOTO with targetHubId uploads landing mission and RESUME after Tactical GOTO rejoins forward waypoints")
+    void divertGotoAndResumeAfterTacticalGoto_behavePerFlightOperationsSpec() throws Exception {
+        sendInitialHeartbeatAndPosition(true, 10.7769, 106.7009, 12500, 0);
+        awaitCondition(() -> adapter.isDeviceConnected("dev-px4-1"), 2000L);
+
+        List<double[]> waypoints = List.of(
+                new double[]{10.7769, 106.7009, 20.0},
+                new double[]{10.7790, 106.7100, 120.0},
+                new double[]{10.7820, 106.7220, 120.0},
+                new double[]{10.7850, 106.7350, 20.0},
+                new double[]{10.7850, 106.7350, 0.0}
+        );
+        assertThat(adapter.uploadFlightMission("dev-px4-1", waypoints)).isTrue();
+        drainSetHomeCommand();
+        completeMissionUploadHandshake(5, MavCmd.MAV_CMD_DO_CHANGE_SPEED);
+        drainMissionStartCommands();
+
+        int beforeDivertTel = receivedTelemetry.size();
+        sendInitialHeartbeatAndPosition(true, 10.7805, 106.7160, 132500, 120000);
+        awaitCondition(() -> receivedTelemetry.size() > beforeDivertTel, 2000L);
+
+        boolean tacticalSent = adapter.sendCommand("dev-px4-1", new OutboundDroneCommand(
+                "cmd-tactical-goto", "drn-px4-1", "flt-1", "goto",
+                "{\"latitude\": 10.7810, \"longitude\": 106.7170, \"altitude\": 90}", 2, 2000));
+        assertThat(tacticalSent).isTrue();
+        CommandInt reposCmd = (CommandInt) receiveNextAtMockPx4().getPayload();
+        assertThat(reposCmd.command().entry()).isEqualTo(MavCmd.MAV_CMD_DO_REPOSITION);
+
+        boolean resumeSent = adapter.sendCommand("dev-px4-1", new OutboundDroneCommand(
+                "cmd-resume", "drn-px4-1", "flt-1", "resume", null, 2, 2000));
+        assertThat(resumeSent).isTrue();
+
+        MissionCount rejoinCount = (MissionCount) receiveNextAtMockPx4().getPayload();
+        assertThat(rejoinCount.count()).isEqualTo(3);
+
+        List<MissionItemInt> rejoined = new ArrayList<>();
+        for (int seq = 0; seq < 3; seq++) {
+            sendFromMockPx4(MissionRequestInt.builder()
+                    .targetSystem(255).targetComponent(190).seq(seq)
+                    .missionType(MavMissionType.MAV_MISSION_TYPE_MISSION).build());
+            rejoined.add((MissionItemInt) receiveNextAtMockPx4().getPayload());
+        }
+        assertThat(rejoined.get(0).x()).isEqualTo(107820000);
+        assertThat(rejoined.get(0).command().entry()).isEqualTo(MavCmd.MAV_CMD_NAV_WAYPOINT);
+        assertThat(rejoined.get(2).command().entry()).isEqualTo(MavCmd.MAV_CMD_NAV_LAND);
+
+        sendFromMockPx4(MissionAck.builder()
+                .targetSystem(255).targetComponent(190)
+                .type(MavMissionResult.MAV_MISSION_ACCEPTED)
+                .missionType(MavMissionType.MAV_MISSION_TYPE_MISSION).build());
+        drainMissionStartCommands();
+        awaitCondition(() -> receivedAcks.stream()
+                .anyMatch(a -> "cmd-resume".equals(a.commandId()) && "COMPLETED".equals(a.status())), 2000L);
+
+        boolean divertSent = adapter.sendCommand("dev-px4-1", new OutboundDroneCommand(
+                "cmd-divert", "drn-px4-1", "flt-1", "goto",
+                "{\"latitude\": 10.7700, \"longitude\": 106.7100, \"altitude\": 80, \"targetHubId\": \"hub-alt\"}", 2, 2000));
+        assertThat(divertSent).isTrue();
+        MissionCount divertCount = (MissionCount) receiveNextAtMockPx4().getPayload();
+        assertThat(divertCount.count()).isEqualTo(3);
+        List<MissionItemInt> divertItems = new ArrayList<>();
+        for (int seq = 0; seq < 3; seq++) {
+            sendFromMockPx4(MissionRequestInt.builder()
+                    .targetSystem(255).targetComponent(190).seq(seq)
+                    .missionType(MavMissionType.MAV_MISSION_TYPE_MISSION).build());
+            divertItems.add((MissionItemInt) receiveNextAtMockPx4().getPayload());
+        }
+        assertThat(divertItems.get(0).command().entry()).isEqualTo(MavCmd.MAV_CMD_NAV_WAYPOINT);
+        assertThat(divertItems.get(2).command().entry()).isEqualTo(MavCmd.MAV_CMD_NAV_LAND);
+        sendFromMockPx4(MissionAck.builder()
+                .targetSystem(255).targetComponent(190)
+                .type(MavMissionResult.MAV_MISSION_ACCEPTED)
+                .missionType(MavMissionType.MAV_MISSION_TYPE_MISSION).build());
+        drainMissionStartCommands();
+        awaitCondition(() -> receivedAcks.stream()
+                .anyMatch(a -> "cmd-divert".equals(a.commandId()) && "COMPLETED".equals(a.status())), 2000L);
+
+        adapter.clearFlightMission("dev-px4-1");
+    }
+
+    @Test
+    @DisplayName("RTL/RTH uploads landing mission toward flight Departure Hub instead of stale onboard PX4 HOME_POSITION")
+    void rtlCommand_afterMissionUpload_returnsToDepartureHubAndLands() throws Exception {
+        sendInitialHeartbeatAndPosition(true, 10.7850, 106.7350, 12500, 0);
+        awaitCondition(() -> adapter.isDeviceConnected("dev-px4-1"), 2000L);
+
+        List<double[]> waypoints = List.of(
+                new double[]{10.7850, 106.7350, 20.0},
+                new double[]{10.7985, 106.7042, 120.0},
+                new double[]{10.8185, 106.6588, 20.0},
+                new double[]{10.8185, 106.6588, 0.0}
+        );
+        assertThat(adapter.uploadFlightMission("dev-px4-1", waypoints)).isTrue();
+        CommandLong initSetHome = (CommandLong) receiveNextAtMockPx4().getPayload();
+        assertThat(initSetHome.command().entry()).isEqualTo(MavCmd.MAV_CMD_DO_SET_HOME);
+        assertThat(initSetHome.param5()).isCloseTo(10.7850f, org.assertj.core.data.Offset.offset(0.0002f));
+        assertThat(initSetHome.param6()).isCloseTo(106.7350f, org.assertj.core.data.Offset.offset(0.0002f));
+        completeMissionUploadHandshake(4, MavCmd.MAV_CMD_DO_CHANGE_SPEED);
+        drainMissionStartCommands();
+
+        int beforeRtlTel = receivedTelemetry.size();
+        sendInitialHeartbeatAndPosition(true, 10.7985, 106.7042, 132500, 120000);
+        awaitCondition(() -> receivedTelemetry.size() > beforeRtlTel, 2000L);
+
+        boolean rtlSent = adapter.sendCommand("dev-px4-1", new OutboundDroneCommand(
+                "cmd-rth-dep", "drn-px4-1", "flt-c58g", "rtl", null, 1, 2000));
+        assertThat(rtlSent).isTrue();
+
+        CommandLong rtlSetHome = (CommandLong) receiveNextAtMockPx4().getPayload();
+        assertThat(rtlSetHome.command().entry()).isEqualTo(MavCmd.MAV_CMD_DO_SET_HOME);
+        assertThat(rtlSetHome.param5()).isCloseTo(10.7850f, org.assertj.core.data.Offset.offset(0.0002f));
+        assertThat(rtlSetHome.param6()).isCloseTo(106.7350f, org.assertj.core.data.Offset.offset(0.0002f));
+
+        MissionCount rthCount = (MissionCount) receiveNextAtMockPx4().getPayload();
+        assertThat(rthCount.count()).isEqualTo(3);
+
+        List<MissionItemInt> rthItems = new ArrayList<>();
+        for (int seq = 0; seq < 3; seq++) {
+            sendFromMockPx4(MissionRequestInt.builder()
+                    .targetSystem(255).targetComponent(190).seq(seq)
+                    .missionType(MavMissionType.MAV_MISSION_TYPE_MISSION).build());
+            rthItems.add((MissionItemInt) receiveNextAtMockPx4().getPayload());
+        }
+        assertThat(rthItems.get(0).command().entry()).isEqualTo(MavCmd.MAV_CMD_NAV_WAYPOINT);
+        assertThat(rthItems.get(0).z()).isCloseTo(120.0f, org.assertj.core.data.Offset.offset(0.5f));
+        assertThat(rthItems.get(1).command().entry()).isEqualTo(MavCmd.MAV_CMD_NAV_WAYPOINT);
+        assertThat(rthItems.get(1).x()).isEqualTo(107850000);
+        assertThat(rthItems.get(1).y()).isEqualTo(1067350000);
+        assertThat(rthItems.get(2).command().entry()).isEqualTo(MavCmd.MAV_CMD_NAV_LAND);
+        assertThat(rthItems.get(2).x()).isEqualTo(107850000);
+        assertThat(rthItems.get(2).y()).isEqualTo(1067350000);
+
+        sendFromMockPx4(MissionAck.builder()
+                .targetSystem(255).targetComponent(190)
+                .type(MavMissionResult.MAV_MISSION_ACCEPTED)
+                .missionType(MavMissionType.MAV_MISSION_TYPE_MISSION).build());
+        drainMissionStartCommands();
+
+        awaitCondition(() -> receivedAcks.stream()
+                .anyMatch(a -> "cmd-rth-dep".equals(a.commandId()) && "COMPLETED".equals(a.status())), 2000L);
+    }
+
+    @Test
+    @DisplayName("RTL falls back to MAV_CMD_NAV_RETURN_TO_LAUNCH when no departure home or params exist")
+    void rtlCommand_withoutMissionOrParams_fallsBackToNavReturnToLaunch() throws Exception {
+        sendInitialHeartbeatAndPosition(true, 10.7769, 106.7009, 62500, 50000);
+        awaitCondition(() -> adapter.isDeviceConnected("dev-px4-1"), 2000L);
+
+        boolean rtlSent = adapter.sendCommand("dev-px4-1", new OutboundDroneCommand(
+                "cmd-rth-fallback", "drn-px4-1", "flt-fallback", "rtl", null, 1, 2000));
+        assertThat(rtlSent).isTrue();
+
+        CommandLong cmd = (CommandLong) receiveNextAtMockPx4().getPayload();
+        assertThat(cmd.command().entry()).isEqualTo(MavCmd.MAV_CMD_NAV_RETURN_TO_LAUNCH);
+    }
+
+    private void drainSetHomeCommand() throws IOException {
+        CommandLong setHome = (CommandLong) receiveNextAtMockPx4().getPayload();
+        assertThat(setHome.command().entry()).isEqualTo(MavCmd.MAV_CMD_DO_SET_HOME);
+    }
+
+    private void completeMissionUploadHandshake(int itemCount, MavCmd ignored) throws IOException {
+        MissionCount count = (MissionCount) receiveNextAtMockPx4().getPayload();
+        assertThat(count.count()).isEqualTo(itemCount);
+        for (int seq = 0; seq < itemCount; seq++) {
+            sendFromMockPx4(MissionRequestInt.builder()
+                    .targetSystem(255).targetComponent(190).seq(seq)
+                    .missionType(MavMissionType.MAV_MISSION_TYPE_MISSION).build());
+            assertThat(receiveNextAtMockPx4().getPayload()).isInstanceOf(MissionItemInt.class);
+        }
+        sendFromMockPx4(MissionAck.builder()
+                .targetSystem(255).targetComponent(190)
+                .type(MavMissionResult.MAV_MISSION_ACCEPTED)
+                .missionType(MavMissionType.MAV_MISSION_TYPE_MISSION).build());
+    }
+
+    private void drainMissionStartCommands() throws IOException {
+        assertThat(((CommandLong) receiveNextAtMockPx4().getPayload()).command().entry())
+                .isEqualTo(MavCmd.MAV_CMD_DO_CHANGE_SPEED);
+        assertThat(((CommandLong) receiveNextAtMockPx4().getPayload()).command().entry())
+                .isEqualTo(MavCmd.MAV_CMD_DO_SET_MODE);
     }
 
     private void sendInitialHeartbeatAndPosition(boolean armed, double lat, double lon, int altMslMm, int altAglMm)

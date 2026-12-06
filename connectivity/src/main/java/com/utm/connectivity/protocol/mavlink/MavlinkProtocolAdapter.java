@@ -28,7 +28,9 @@ import io.dronefleet.mavlink.common.MavMissionType;
 import io.dronefleet.mavlink.common.MavResult;
 import io.dronefleet.mavlink.common.MissionAck;
 import io.dronefleet.mavlink.common.MissionCount;
+import io.dronefleet.mavlink.common.MissionCurrent;
 import io.dronefleet.mavlink.common.MissionItemInt;
+import io.dronefleet.mavlink.common.MissionItemReached;
 import io.dronefleet.mavlink.common.MissionRequestInt;
 import io.dronefleet.mavlink.common.Statustext;
 import io.dronefleet.mavlink.common.SysStatus;
@@ -80,6 +82,7 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
     private static final int UDP_BUFFER_SIZE = 4096;
     private static final int DEFAULT_MAV_COMPONENT = 1;
     private static final float PX4_DEFAULT_TAKEOFF_ALT_M = 20.0f;
+    private static final float PX4_DEFAULT_CRUISE_SPEED_MS = 15.0f;
     private static final float PX4_FORCE_DISARM_MAGIC = 21196.0f;
     private static final long RESOLUTION_RETRY_INTERVAL_MS = 5_000L;
 
@@ -254,17 +257,28 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
         JsonNode params = parseParams(command.parametersJson());
 
         return switch (cmdType) {
-            case "TAKEOFF" -> sendTakeoff(peer, command, params);
-            case "LAND" -> sendSimpleCommandLong(peer, command, MavCmd.MAV_CMD_NAV_LAND,
-                    0f, 0f, 0f, Float.NaN, Float.NaN, Float.NaN, Float.NaN);
-            case "RTL", "RTH" -> sendSimpleCommandLong(peer, command, MavCmd.MAV_CMD_NAV_RETURN_TO_LAUNCH,
-                    0f, 0f, 0f, 0f, 0f, 0f, 0f);
-            case "HOVER", "PAUSE" -> sendSetModeCommand(peer, command, true);
-            case "RESUME" -> sendSetModeCommand(peer, command, false);
-            case "GOTO" -> sendGotoReposition(peer, command, params);
-            case "SET_ALTITUDE", "CLIMB", "DESCEND" -> sendSetAltitudeReposition(peer, command, params);
-            case "EMERGENCY_STOP" -> sendSimpleCommandLong(peer, command, MavCmd.MAV_CMD_COMPONENT_ARM_DISARM,
-                    0f, PX4_FORCE_DISARM_MAGIC, 0f, 0f, 0f, 0f, 0f);
+            case "TAKEOFF" -> {
+                peer.holdingByOperator = false;
+                yield sendTakeoff(peer, command, params);
+            }
+            case "LAND" -> {
+                peer.holdingByOperator = false;
+                yield sendSimpleCommandLong(peer, command, MavCmd.MAV_CMD_NAV_LAND,
+                        0f, 0f, 0f, Float.NaN, Float.NaN, Float.NaN, Float.NaN);
+            }
+            case "RTL", "RTH" -> handleRtlCommand(peer, command, params);
+            case "HOVER", "PAUSE" -> {
+                peer.holdingByOperator = true;
+                yield sendSetModeCommand(peer, command, true);
+            }
+            case "RESUME" -> handleResumeCommand(peer, command);
+            case "GOTO" -> handleGotoCommand(peer, command, params);
+            case "SET_ALTITUDE", "CLIMB", "DESCEND" -> handleSetAltitudeCommand(peer, command, cmdType, params);
+            case "EMERGENCY_STOP" -> {
+                peer.holdingByOperator = false;
+                yield sendSimpleCommandLong(peer, command, MavCmd.MAV_CMD_COMPONENT_ARM_DISARM,
+                        0f, PX4_FORCE_DISARM_MAGIC, 0f, 0f, 0f, 0f, 0f);
+            }
             case "SET_HOME" -> sendSetHome(peer, command, params);
             case "CONFIGURE" -> sendConfigureSpeed(peer, command, params);
             case "UPDATE_MISSION" -> handleUpdateMissionCommand(peer, command, params);
@@ -281,7 +295,12 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
         if (peer == null || peer.address == null) {
             return;
         }
-        float intervalUs = intervalMs > 0 ? intervalMs * 1000.0f : (rateHz > 0 ? (float) (1_000_000.0 / rateHz) : 1_000_000.0f);
+        long effectiveIntervalMs = intervalMs > 0
+                ? (intervalMs <= 2000L ? Math.min(intervalMs, 500L) : intervalMs)
+                : 0L;
+        float intervalUs = effectiveIntervalMs > 0
+                ? effectiveIntervalMs * 1000.0f
+                : (rateHz > 0 ? (float) (1_000_000.0 / rateHz) : 1_000_000.0f);
         try {
             sendMavlink2(peer.address, CommandLong.builder()
                     .targetSystem(peer.systemId)
@@ -306,7 +325,43 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
 
     @Override
     public boolean uploadFlightMission(String deviceId, List<double[]> waypointsLatLonAlt) {
-        return startMissionUpload(findPeerByDeviceId(deviceId), waypointsLatLonAlt, null);
+        MavlinkPeerState peer = findPeerByDeviceId(deviceId);
+        if (peer == null || peer.address == null || waypointsLatLonAlt == null || waypointsLatLonAlt.isEmpty()) {
+            return false;
+        }
+        List<double[]> snapshot = copyWaypoints(waypointsLatLonAlt);
+        if (snapshot.isEmpty()) {
+            return false;
+        }
+        peer.originalMissionWaypoints = snapshot;
+        peer.departureHomeLat = snapshot.getFirst()[0];
+        peer.departureHomeLon = snapshot.getFirst()[1];
+        peer.hasDepartureHome = true;
+        peer.missionModifiedByCommand = false;
+        peer.holdingByOperator = false;
+
+        double groundMsl = peer.hasPosition ? (peer.altitudeMsl - peer.altitudeAgl) : 0.0;
+        sendFireAndForgetCommandLong(peer, MavCmd.MAV_CMD_DO_SET_HOME,
+                0f, 0f, 0f, 0f,
+                (float) peer.departureHomeLat, (float) peer.departureHomeLon, (float) groundMsl);
+        return startMissionUpload(peer, snapshot, null, true, false);
+    }
+
+    @Override
+    public void clearFlightMission(String deviceId) {
+        MavlinkPeerState peer = findPeerByDeviceId(deviceId);
+        if (peer == null) {
+            return;
+        }
+        peer.originalMissionWaypoints = List.of();
+        peer.activeMissionWaypoints = List.of();
+        peer.hasDepartureHome = false;
+        peer.departureHomeLat = 0.0;
+        peer.departureHomeLon = 0.0;
+        peer.currentMissionSeq = 0;
+        peer.missionModifiedByCommand = false;
+        peer.holdingByOperator = false;
+        peer.cruiseSpeedMs = PX4_DEFAULT_CRUISE_SPEED_MS;
     }
 
     @Scheduled(fixedRate = 1000)
@@ -467,6 +522,10 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
             recordStatusText(peer, st);
         } else if (payload instanceof CommandAck ack) {
             handleCommandAck(peer, ack);
+        } else if (payload instanceof MissionCurrent missionCurrent) {
+            peer.currentMissionSeq = Math.max(0, missionCurrent.seq());
+        } else if (payload instanceof MissionItemReached itemReached) {
+            peer.currentMissionSeq = Math.max(peer.currentMissionSeq, itemReached.seq() + 1);
         } else if (payload instanceof MissionRequestInt reqInt) {
             handleMissionRequest(peer, reqInt.seq());
         } else if (payload instanceof MissionAck missionAck) {
@@ -631,7 +690,25 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
         }
     }
 
+    private boolean handleResumeCommand(MavlinkPeerState peer, OutboundDroneCommand command) {
+        peer.holdingByOperator = false;
+        List<double[]> original = peer.originalMissionWaypoints;
+        if (peer.missionModifiedByCommand && original != null && !original.isEmpty()) {
+            List<double[]> rejoined = selectForwardRejoinWaypoints(peer, original);
+            if (!rejoined.isEmpty()) {
+                peer.missionModifiedByCommand = false;
+                return startMissionUpload(peer, rejoined, command.commandId(), true, true);
+            }
+        }
+        peer.missionModifiedByCommand = false;
+        return sendSetModeCommand(peer, command, false);
+    }
+
     private boolean sendSetModeCommand(MavlinkPeerState peer, OutboundDroneCommand command, boolean loiterMode) {
+        if (!loiterMode) {
+            sendFireAndForgetCommandLong(peer, MavCmd.MAV_CMD_DO_CHANGE_SPEED,
+                    1.0f, peer.cruiseSpeedMs, -1.0f, 0f, 0f, 0f, 0f);
+        }
         if (peer.autopilotType == MessageNormalizerService.MAV_AUTOPILOT_ARDUPILOTMEGA) {
             float arduMode = loiterMode ? 5.0f : 3.0f;
             return sendSimpleCommandLong(peer, command, MavCmd.MAV_CMD_DO_SET_MODE,
@@ -642,35 +719,135 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
                 1.0f, 4.0f, subMode, 0f, 0f, 0f, 0f);
     }
 
-    private boolean sendGotoReposition(MavlinkPeerState peer, OutboundDroneCommand command, JsonNode params) {
+    private boolean handleGotoCommand(MavlinkPeerState peer, OutboundDroneCommand command, JsonNode params) {
         Double lat = extractDouble(params, "latitude", "lat");
         Double lon = extractDouble(params, "longitude", "lon", "lng");
         if (lat == null || lon == null) {
             log.warn("MAVLink GOTO command {} missing latitude/longitude", command.commandId());
             return false;
         }
+        peer.holdingByOperator = false;
+        peer.missionModifiedByCommand = true;
+
         Double reqAltAgl = extractDouble(params, "altitude", "alt", "targetAltitude", "targetAltitudeM");
+        String targetHubId = extractString(params, "targetHubId");
+        if (targetHubId != null && !targetHubId.isBlank()) {
+            double requestedAlt = reqAltAgl != null && reqAltAgl > 10.0 ? reqAltAgl : 50.0;
+            double currentAgl = peer.hasPosition ? peer.altitudeAgl : 0.0;
+            double safeAlt = Math.max(currentAgl, Math.max(requestedAlt, 40.0));
+            List<double[]> divertWaypoints = new ArrayList<>(4);
+            if (peer.hasPosition && currentAgl < safeAlt - 3.0) {
+                divertWaypoints.add(new double[]{peer.latitude, peer.longitude, safeAlt});
+            }
+            divertWaypoints.add(new double[]{lat, lon, safeAlt});
+            divertWaypoints.add(new double[]{lat, lon, Math.min(20.0, safeAlt)});
+            divertWaypoints.add(new double[]{lat, lon, 0.0});
+            log.info("Executing MAVLink Hub Divert mission to hub '{}' [{}, {}] via {}m AGL -> LAND for sysId={}",
+                    targetHubId.trim(), lat, lon, Math.round(safeAlt), peer.systemId);
+            return startMissionUpload(peer, divertWaypoints, command.commandId(), true, true);
+        }
+
         double groundMsl = peer.hasPosition ? (peer.altitudeMsl - peer.altitudeAgl) : 0.0;
         float targetMsl = reqAltAgl != null
                 ? (float) (groundMsl + reqAltAgl)
                 : (peer.hasPosition ? (float) peer.altitudeMsl : 50.0f);
-        Double reqSpeed = extractDouble(params, "speed");
+        Double reqSpeed = extractDouble(params, "speed", "targetSpeedMps");
         float speed = reqSpeed != null && reqSpeed > 0 ? reqSpeed.floatValue() : -1.0f;
 
         return sendRepositionCommandInt(peer, command, lat, lon, targetMsl, speed);
     }
 
-    private boolean sendSetAltitudeReposition(MavlinkPeerState peer, OutboundDroneCommand command, JsonNode params) {
+    private boolean handleRtlCommand(MavlinkPeerState peer, OutboundDroneCommand command, JsonNode params) {
+        peer.holdingByOperator = false;
+        peer.missionModifiedByCommand = true;
+
+        Double homeLat = extractDouble(params, "latitude", "lat");
+        Double homeLon = extractDouble(params, "longitude", "lon", "lng");
+        if (homeLat == null || homeLon == null) {
+            if (peer.hasDepartureHome) {
+                homeLat = peer.departureHomeLat;
+                homeLon = peer.departureHomeLon;
+            } else if (peer.originalMissionWaypoints != null && !peer.originalMissionWaypoints.isEmpty()) {
+                homeLat = peer.originalMissionWaypoints.getFirst()[0];
+                homeLon = peer.originalMissionWaypoints.getFirst()[1];
+            }
+        }
+
+        if (homeLat == null || homeLon == null) {
+            return sendSimpleCommandLong(peer, command, MavCmd.MAV_CMD_NAV_RETURN_TO_LAUNCH,
+                    0f, 0f, 0f, 0f, 0f, 0f, 0f);
+        }
+
+        double groundMsl = peer.hasPosition ? (peer.altitudeMsl - peer.altitudeAgl) : 0.0;
+        sendFireAndForgetCommandLong(peer, MavCmd.MAV_CMD_DO_SET_HOME,
+                0f, 0f, 0f, 0f,
+                homeLat.floatValue(), homeLon.floatValue(), (float) groundMsl);
+
+        Double reqAltAgl = extractDouble(params, "altitude", "alt", "targetAltitude", "targetAltitudeM");
+        double fallbackAlt = reqAltAgl != null && reqAltAgl > 10.0 ? reqAltAgl : 60.0;
+        double currentAgl = peer.hasPosition ? peer.altitudeAgl : 0.0;
+        double safeRtlAlt = Math.max(20.0, Math.min(400.0, Math.max(currentAgl, Math.max(fallbackAlt, 40.0))));
+        double safeHoverAlt = Math.min(20.0, safeRtlAlt);
+
+        List<double[]> rtlWaypoints = new ArrayList<>(4);
+        if (peer.hasPosition) {
+            double horizM = horizontalDistanceMeters(peer.latitude, peer.longitude, homeLat, homeLon);
+            if (horizM >= 80.0 && safeRtlAlt > safeHoverAlt + 0.5) {
+                double todDistM = Math.min((safeRtlAlt - safeHoverAlt) / 0.3, horizM * 0.38);
+                double frac = todDistM / horizM;
+                double todLat = homeLat + frac * (peer.latitude - homeLat);
+                double todLon = homeLon + frac * (peer.longitude - homeLon);
+                rtlWaypoints.add(new double[]{todLat, todLon, safeRtlAlt});
+            } else if (horizM > 2.0) {
+                rtlWaypoints.add(new double[]{homeLat, homeLon, safeRtlAlt});
+            }
+        } else {
+            rtlWaypoints.add(new double[]{homeLat, homeLon, safeRtlAlt});
+        }
+        rtlWaypoints.add(new double[]{homeLat, homeLon, safeHoverAlt});
+        rtlWaypoints.add(new double[]{homeLat, homeLon, 0.0});
+
+        log.info("Executing MAVLink Departure-Hub RTH mission toward [{}, {}] at {}m AGL -> LAND for sysId={}",
+                homeLat, homeLon, Math.round(safeRtlAlt), peer.systemId);
+        return startMissionUpload(peer, rtlWaypoints, command.commandId(), true, true);
+    }
+
+    private boolean handleSetAltitudeCommand(
+            MavlinkPeerState peer,
+            OutboundDroneCommand command,
+            String cmdType,
+            JsonNode params) {
+        Double reqAltAgl = extractDouble(params, "targetAltitude", "targetAltitudeM", "altitude", "alt");
+        if (reqAltAgl == null) {
+            double fallbackBaseAgl = peer.hasPosition ? peer.altitudeAgl : 50.0;
+            if ("CLIMB".equals(cmdType)) {
+                reqAltAgl = Math.min(150.0, fallbackBaseAgl + 30.0);
+            } else if ("DESCEND".equals(cmdType)) {
+                reqAltAgl = Math.max(25.0, fallbackBaseAgl - 30.0);
+            } else {
+                return false;
+            }
+        }
+        double clampedAlt = Math.max(10.0, Math.min(500.0, reqAltAgl));
+
+        List<double[]> active = peer.activeMissionWaypoints;
+        boolean hasActiveMission = active != null && !active.isEmpty();
+        if (!peer.holdingByOperator && hasActiveMission && (peer.armed || peer.altitudeAgl >= 2.0)) {
+            List<double[]> updatedRemaining = buildRemainingAltitudeAdjustedWaypoints(peer, active, clampedAlt);
+            if (!updatedRemaining.isEmpty()) {
+                peer.missionModifiedByCommand = true;
+                log.info("Updating MAVLink remaining mission ({} wps) altitude to {}m AGL for sysId={}",
+                        updatedRemaining.size(), Math.round(clampedAlt), peer.systemId);
+                return startMissionUpload(peer, updatedRemaining, command.commandId(), true, true);
+            }
+        }
+
         if (!peer.hasPosition) {
             log.warn("Cannot send SET_ALTITUDE to sysId={}: position not yet known", peer.systemId);
             return false;
         }
-        Double reqAltAgl = extractDouble(params, "targetAltitude", "targetAltitudeM", "altitude", "alt");
-        if (reqAltAgl == null) {
-            return false;
-        }
         double groundMsl = peer.altitudeMsl - peer.altitudeAgl;
-        float targetMsl = (float) (groundMsl + reqAltAgl);
+        float targetMsl = (float) (groundMsl + clampedAlt);
         return sendRepositionCommandInt(peer, command, peer.latitude, peer.longitude, targetMsl, -1.0f);
     }
 
@@ -723,8 +900,11 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
     }
 
     private boolean sendConfigureSpeed(MavlinkPeerState peer, OutboundDroneCommand command, JsonNode params) {
-        Double speed = extractDouble(params, "cruiseSpeed", "speed", "targetSpeed");
-        float targetSpeed = speed != null && speed > 0 ? speed.floatValue() : 15.0f;
+        Double speed = extractDouble(params, "targetSpeedMps", "cruiseSpeedMs", "cruiseSpeed", "speed", "targetSpeed");
+        float targetSpeed = speed != null && speed > 0
+                ? (float) Math.max(2.0, Math.min(30.0, speed))
+                : PX4_DEFAULT_CRUISE_SPEED_MS;
+        peer.cruiseSpeedMs = targetSpeed;
         return sendSimpleCommandLong(peer, command, MavCmd.MAV_CMD_DO_CHANGE_SPEED,
                 1.0f, targetSpeed, -1.0f, 0f, 0f, 0f, 0f);
     }
@@ -742,28 +922,51 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
                 waypoints.add(new double[]{lat, lon, alt != null ? alt : 50.0});
             }
         }
-        return startMissionUpload(peer, waypoints, command.commandId());
+        if (waypoints.isEmpty()) {
+            return false;
+        }
+        List<double[]> snapshot = copyWaypoints(waypoints);
+        peer.originalMissionWaypoints = snapshot;
+        peer.missionModifiedByCommand = false;
+        peer.holdingByOperator = false;
+        boolean airborneReupload = peer.armed && peer.altitudeAgl >= 2.0;
+        return startMissionUpload(peer, snapshot, command.commandId(), true, airborneReupload);
     }
 
     private boolean startMissionUpload(
             MavlinkPeerState peer,
             List<double[]> waypointsLatLonAlt,
-            String utmCommandId) {
+            String utmCommandId,
+            boolean autoStartMission,
+            boolean airborneReupload) {
         if (peer == null || peer.address == null || waypointsLatLonAlt == null || waypointsLatLonAlt.isEmpty()) {
             return false;
         }
-        List<MissionItemInt> items = new ArrayList<>(waypointsLatLonAlt.size());
-        for (int i = 0; i < waypointsLatLonAlt.size(); i++) {
-            double[] wp = waypointsLatLonAlt.get(i);
+        List<double[]> activeSnapshot = copyWaypoints(waypointsLatLonAlt);
+        List<MissionItemInt> items = new ArrayList<>(activeSnapshot.size());
+        boolean groundTakeoff = !airborneReupload && (!peer.armed || peer.altitudeAgl < 2.0);
+        for (int i = 0; i < activeSnapshot.size(); i++) {
+            double[] wp = activeSnapshot.get(i);
             double lat = wp[0];
             double lon = wp[1];
             float altRel = wp.length >= 3 ? (float) wp[2] : 50.0f;
             MavCmd cmd = MavCmd.MAV_CMD_NAV_WAYPOINT;
-            if (i == 0 && (!peer.armed || peer.altitudeAgl < 2.0)) {
+            if (i == 0 && groundTakeoff) {
                 cmd = MavCmd.MAV_CMD_NAV_TAKEOFF;
-            } else if (i == waypointsLatLonAlt.size() - 1 && altRel <= 2.0f) {
+                if (altRel < 5.0f) {
+                    altRel = PX4_DEFAULT_TAKEOFF_ALT_M;
+                }
+                if (peer.hasPosition && horizontalDistanceMeters(peer.latitude, peer.longitude, lat, lon) <= 150.0) {
+                    lat = peer.latitude;
+                    lon = peer.longitude;
+                }
+            } else if (i == activeSnapshot.size() - 1 && altRel <= 2.0f) {
                 cmd = MavCmd.MAV_CMD_NAV_LAND;
             }
+            boolean isTerminalOrTakeoff = cmd == MavCmd.MAV_CMD_NAV_TAKEOFF
+                    || cmd == MavCmd.MAV_CMD_NAV_LAND
+                    || i == activeSnapshot.size() - 1;
+            float acceptRadiusM = isTerminalOrTakeoff ? 2.0f : 5.0f;
             items.add(MissionItemInt.builder()
                     .targetSystem(peer.systemId)
                     .targetComponent(peer.componentId)
@@ -773,7 +976,7 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
                     .current(i == 0 ? 1 : 0)
                     .autocontinue(1)
                     .param1(0f)
-                    .param2(2.0f)
+                    .param2(acceptRadiusM)
                     .param3(0f)
                     .param4(Float.NaN)
                     .x((int) Math.round(lat * 1e7))
@@ -783,7 +986,21 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
                     .build());
         }
 
-        missionUploadsBySysId.put(peer.systemId, new MissionUploadState(utmCommandId, items));
+        if (utmCommandId != null) {
+            MissionUploadState existing = missionUploadsBySysId.get(peer.systemId);
+            if (existing != null
+                    && utmCommandId.equals(existing.utmCommandId())
+                    && (System.currentTimeMillis() - existing.startedAtMs()) < 4500L) {
+                log.debug("MAVLink mission upload already in progress for command {} on sysId={}; skipping duplicate MISSION_COUNT",
+                        utmCommandId, peer.systemId);
+                return true;
+            }
+        }
+        peer.activeMissionWaypoints = activeSnapshot;
+        peer.currentMissionSeq = 0;
+        missionUploadsBySysId.put(
+                peer.systemId,
+                new MissionUploadState(utmCommandId, items, autoStartMission, System.currentTimeMillis()));
         try {
             sendMavlink2(peer.address, MissionCount.builder()
                     .targetSystem(peer.systemId)
@@ -830,6 +1047,24 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
         log.info("MAVLink MISSION_ACK from sysId={}: {} (items={})",
                 peer.systemId, resultName, upload != null ? upload.items.size() : 0);
 
+        if (accepted && upload != null && upload.autoStartMission) {
+            float speedMs = peer.cruiseSpeedMs;
+            sendFireAndForgetCommandLong(peer, MavCmd.MAV_CMD_DO_CHANGE_SPEED,
+                    1.0f, speedMs, -1.0f, 0f, 0f, 0f, 0f);
+            if (peer.autopilotType == MessageNormalizerService.MAV_AUTOPILOT_ARDUPILOTMEGA) {
+                sendFireAndForgetCommandLong(peer, MavCmd.MAV_CMD_DO_SET_MODE,
+                        1.0f, 3.0f, 0f, 0f, 0f, 0f, 0f);
+            } else {
+                sendFireAndForgetCommandLong(peer, MavCmd.MAV_CMD_DO_SET_MODE,
+                        1.0f, 4.0f, 4.0f, 0f, 0f, 0f, 0f);
+            }
+            if (!peer.armed) {
+                sendFireAndForgetCommandLong(peer, MavCmd.MAV_CMD_COMPONENT_ARM_DISARM,
+                        1.0f, 0f, 0f, 0f, 0f, 0f, 0f);
+            }
+            log.info("Auto-started AUTO_MISSION at {} m/s for sysId={}", speedMs, peer.systemId);
+        }
+
         if (upload != null && upload.utmCommandId != null) {
             Consumer<NormalizedCommandAck> handler = this.ackHandler;
             if (handler != null) {
@@ -843,6 +1078,33 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
                         resultCode
                 ));
             }
+        }
+    }
+
+    private void sendFireAndForgetCommandLong(
+            MavlinkPeerState peer,
+            MavCmd mavCmd,
+            float p1, float p2, float p3, float p4, float p5, float p6, float p7) {
+        if (peer == null || peer.address == null) {
+            return;
+        }
+        try {
+            sendMavlink2(peer.address, CommandLong.builder()
+                    .targetSystem(peer.systemId)
+                    .targetComponent(peer.componentId)
+                    .command(mavCmd)
+                    .confirmation(0)
+                    .param1(p1)
+                    .param2(p2)
+                    .param3(p3)
+                    .param4(p4)
+                    .param5(p5)
+                    .param6(p6)
+                    .param7(p7)
+                    .build());
+            messagesRoutedCount.incrementAndGet();
+        } catch (IOException ex) {
+            log.debug("Failed to send MAVLink CommandLong {} to sysId={}: {}", mavCmd, peer.systemId, ex.getMessage());
         }
     }
 
@@ -1006,6 +1268,139 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
         }
     }
 
+    private List<double[]> buildRemainingAltitudeAdjustedWaypoints(
+            MavlinkPeerState peer,
+            List<double[]> active,
+            double targetAltAgl) {
+        if (active == null || active.isEmpty()) {
+            return List.of();
+        }
+        int size = active.size();
+        int startIdx = Math.min(Math.max(0, peer.currentMissionSeq), size - 1);
+        if (startIdx == 0 && size >= 2 && active.get(0)[2] <= 25.0 && peer.hasPosition
+                && horizontalDistanceMeters(peer.latitude, peer.longitude, active.get(0)[0], active.get(0)[1]) < 30.0) {
+            startIdx = 1;
+        }
+
+        boolean hasFinalLand = active.getLast()[2] <= 2.0;
+        int landIdx = hasFinalLand ? size - 1 : -1;
+        boolean hasPadApproach = hasFinalLand && size >= 2 && active.get(size - 2)[2] <= 25.0
+                && horizontalDistanceMeters(active.get(size - 2)[0], active.get(size - 2)[1],
+                        active.getLast()[0], active.getLast()[1]) <= 5.0;
+        int approachIdx = hasPadApproach ? size - 2 : -1;
+
+        List<double[]> updated = new ArrayList<>(size - startIdx + 1);
+        boolean cruiseModified = false;
+        for (int i = startIdx; i < size; i++) {
+            double[] wp = active.get(i);
+            if (i == landIdx) {
+                updated.add(new double[]{wp[0], wp[1], wp[2]});
+            } else if (i == approachIdx) {
+                updated.add(new double[]{wp[0], wp[1], Math.min(20.0, targetAltAgl)});
+            } else {
+                updated.add(new double[]{wp[0], wp[1], targetAltAgl});
+                cruiseModified = true;
+            }
+        }
+        if (!cruiseModified && peer.hasPosition) {
+            updated.addFirst(new double[]{peer.latitude, peer.longitude, targetAltAgl});
+        }
+        return updated;
+    }
+
+    private List<double[]> selectForwardRejoinWaypoints(MavlinkPeerState peer, List<double[]> original) {
+        int size = original.size();
+        if (size <= 1) {
+            return copyWaypoints(original);
+        }
+        int rejoinIdx;
+        if (!peer.hasPosition) {
+            rejoinIdx = Math.min(Math.max(1, peer.currentMissionSeq), size - 1);
+        } else {
+            double bestDistSq = Double.MAX_VALUE;
+            int bestSegIdx = 0;
+            for (int i = 0; i < size - 1; i++) {
+                double[] a = original.get(i);
+                double[] b = original.get(i + 1);
+                double dSq = pointToSegmentDistanceSqMeters(peer.latitude, peer.longitude, a[0], a[1], b[0], b[1]);
+                if (dSq < bestDistSq) {
+                    bestDistSq = dSq;
+                    bestSegIdx = i;
+                }
+            }
+            rejoinIdx = Math.min(bestSegIdx + 1, size - 1);
+            boolean hasPadApproach = size >= 3 && original.get(size - 1)[2] <= 2.0 && original.get(size - 2)[2] <= 25.0
+                    && horizontalDistanceMeters(original.get(size - 2)[0], original.get(size - 2)[1],
+                            original.get(size - 1)[0], original.get(size - 1)[1]) <= 5.0;
+            if (hasPadApproach && rejoinIdx == size - 1
+                    && horizontalDistanceMeters(peer.latitude, peer.longitude,
+                            original.get(size - 1)[0], original.get(size - 1)[1]) > 30.0) {
+                rejoinIdx = size - 2;
+            }
+        }
+        return copyWaypoints(original.subList(rejoinIdx, size));
+    }
+
+    private static List<double[]> copyWaypoints(List<double[]> waypoints) {
+        if (waypoints == null || waypoints.isEmpty()) {
+            return List.of();
+        }
+        List<double[]> copy = new ArrayList<>(waypoints.size());
+        for (double[] wp : waypoints) {
+            if (wp != null && wp.length >= 2) {
+                copy.add(new double[]{wp[0], wp[1], wp.length >= 3 ? wp[2] : 50.0});
+            }
+        }
+        return List.copyOf(copy);
+    }
+
+    private static double horizontalDistanceMeters(double lat1, double lon1, double lat2, double lon2) {
+        double earthRadiusM = 6_371_000.0;
+        double dLat = Math.toRadians(lat2 - lat1);
+        double dLon = Math.toRadians(lon2 - lon1);
+        double a = Math.sin(dLat / 2.0) * Math.sin(dLat / 2.0)
+                + Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2))
+                * Math.sin(dLon / 2.0) * Math.sin(dLon / 2.0);
+        double c = 2.0 * Math.atan2(Math.sqrt(a), Math.sqrt(1.0 - a));
+        return earthRadiusM * c;
+    }
+
+    private static double pointToSegmentDistanceSqMeters(
+            double pLat, double pLon,
+            double aLat, double aLon,
+            double bLat, double bLon) {
+        double cosLat = Math.cos(Math.toRadians(pLat));
+        double metersPerDegLat = 111_320.0;
+        double metersPerDegLon = 111_320.0 * Math.max(0.1, cosLat);
+        double ax = (aLon - pLon) * metersPerDegLon;
+        double ay = (aLat - pLat) * metersPerDegLat;
+        double bx = (bLon - pLon) * metersPerDegLon;
+        double by = (bLat - pLat) * metersPerDegLat;
+        double dx = bx - ax;
+        double dy = by - ay;
+        double lenSq = dx * dx + dy * dy;
+        double t = lenSq > 1e-6 ? Math.max(0.0, Math.min(1.0, -(ax * dx + ay * dy) / lenSq)) : 0.0;
+        double projX = ax + t * dx;
+        double projY = ay + t * dy;
+        return projX * projX + projY * projY;
+    }
+
+    private static String extractString(JsonNode node, String... keys) {
+        if (node == null || keys == null) {
+            return null;
+        }
+        for (String key : keys) {
+            JsonNode val = node.get(key);
+            if (val != null && !val.isNull()) {
+                String text = val.asText();
+                if (text != null && !text.isBlank()) {
+                    return text.trim();
+                }
+            }
+        }
+        return null;
+    }
+
     private static Double extractDouble(JsonNode node, String... keys) {
         if (node == null || keys == null) {
             return null;
@@ -1039,7 +1434,11 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
     private record PendingMavCommand(String utmCommandId, String utmCommandType) {
     }
 
-    private record MissionUploadState(String utmCommandId, List<MissionItemInt> items) {
+    private record MissionUploadState(
+            String utmCommandId,
+            List<MissionItemInt> items,
+            boolean autoStartMission,
+            long startedAtMs) {
     }
 
     private static final class MavlinkPeerState {
@@ -1059,6 +1458,15 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
         volatile boolean armed = false;
         volatile String flightMode = "STANDBY";
         volatile String systemStatus = "STANDBY";
+        volatile float cruiseSpeedMs = PX4_DEFAULT_CRUISE_SPEED_MS;
+        volatile int currentMissionSeq = 0;
+        volatile boolean missionModifiedByCommand = false;
+        volatile boolean holdingByOperator = false;
+        volatile List<double[]> originalMissionWaypoints = List.of();
+        volatile List<double[]> activeMissionWaypoints = List.of();
+        volatile boolean hasDepartureHome = false;
+        volatile double departureHomeLat = 0.0;
+        volatile double departureHomeLon = 0.0;
 
         volatile boolean hasPosition = false;
         volatile double latitude;

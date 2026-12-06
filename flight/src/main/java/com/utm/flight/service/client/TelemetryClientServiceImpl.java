@@ -46,6 +46,29 @@ public class TelemetryClientServiceImpl implements TelemetryClientService {
     }
 
     @Override
+    public Optional<TelemetryBriefVm> getLatestDroneTelemetry(String droneId) {
+        if (droneId == null || droneId.isBlank()) {
+            return Optional.empty();
+        }
+
+        try {
+            TelemetryBriefVm record = restClient.get()
+                    .uri(serviceUrlConfig.getTelemetryUrl() + "/api/v1/telemetry/drone/{droneId}/latest",
+                            droneId.trim())
+                    .retrieve()
+                    .onStatus(HttpStatusCode::is4xxClientError, (req, res) -> {
+                    })
+                    .body(TelemetryBriefVm.class);
+            return (record != null && record.latitude() != null && record.longitude() != null)
+                    ? Optional.of(record)
+                    : Optional.empty();
+        } catch (Exception ex) {
+            log.debug("Drone telemetry not found or unavailable for drone '{}': {}", droneId, ex.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    @Override
     public Map<String, TelemetryBriefVm> getActiveTelemetryByFlight() {
         String endpoint = serviceUrlConfig.getTelemetryUrl() + "/api/v1/telemetry/active";
         try {
@@ -71,7 +94,8 @@ public class TelemetryClientServiceImpl implements TelemetryClientService {
                             item.batteryPercentage(),
                             item.timestamp(),
                             item.flightMode(),
-                            item.verticalSpeed()));
+                            item.verticalSpeed(),
+                            item.altitudeAgl()));
                 }
             }
             return byFlight;

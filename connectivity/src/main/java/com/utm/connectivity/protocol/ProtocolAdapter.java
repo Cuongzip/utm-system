@@ -26,6 +26,9 @@ public interface ProtocolAdapter {
         return false;
     }
 
+    default void clearFlightMission(String deviceId) {
+    }
+
     default void disconnectDevice(String deviceId) {
     }
 

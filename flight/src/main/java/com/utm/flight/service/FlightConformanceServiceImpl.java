@@ -74,6 +74,7 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
     private final Map<String, Integer> lastReachedWaypointIndex = new ConcurrentHashMap<>();
     private final Map<String, Double> lastKnownBatteryPct = new ConcurrentHashMap<>();
     private final Map<String, AltitudeOverrideState> commandedAltitudeOverrides = new ConcurrentHashMap<>();
+    private final Map<String, List<List<Double>>> contingencyCorridors = new ConcurrentHashMap<>();
 
     private record AltitudeOverrideState(double targetAltitudeM, Instant expiresAt) {
     }
@@ -148,6 +149,7 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
             lastReachedWaypointIndex.clear();
             lastKnownBatteryPct.clear();
             commandedAltitudeOverrides.clear();
+            contingencyCorridors.clear();
             return;
         }
 
@@ -161,6 +163,7 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
         lastReachedWaypointIndex.keySet().retainAll(activeIds);
         lastKnownBatteryPct.keySet().retainAll(activeIds);
         commandedAltitudeOverrides.keySet().retainAll(activeIds);
+        contingencyCorridors.keySet().retainAll(activeIds);
 
         Map<String, TelemetryBriefVm> activeTelemetry = telemetryClientService.getActiveTelemetryByFlight();
         log.debug("Running 4D conformance watchdog for {} active/diverted flight(s)", activeFlights.size());
@@ -220,6 +223,34 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
                 new AltitudeOverrideState(existing.targetAltitudeM(), Instant.now().plusSeconds(clampedSec)));
     }
 
+    @Override
+    public void recordContingencyCorridor(String flightId, List<List<Double>> corridorCoordinates) {
+        if (flightId == null || flightId.isBlank() || corridorCoordinates == null || corridorCoordinates.size() < 2) {
+            return;
+        }
+        List<List<Double>> sanitized = new ArrayList<>(corridorCoordinates.size());
+        for (List<Double> pt : corridorCoordinates) {
+            if (pt != null && pt.size() >= 2 && pt.get(0) != null && pt.get(1) != null) {
+                if (pt.size() >= 3 && pt.get(2) != null) {
+                    sanitized.add(List.of(pt.get(0), pt.get(1), pt.get(2)));
+                } else {
+                    sanitized.add(List.of(pt.get(0), pt.get(1)));
+                }
+            }
+        }
+        if (sanitized.size() >= 2) {
+            contingencyCorridors.put(flightId.trim(), List.copyOf(sanitized));
+        }
+    }
+
+    @Override
+    public void clearContingencyCorridor(String flightId) {
+        if (flightId == null || flightId.isBlank()) {
+            return;
+        }
+        contingencyCorridors.remove(flightId.trim());
+    }
+
     private EvaluationOutcome evaluateAndPersist(Flight flight, Optional<TelemetryBriefVm> telemetryOpt) {
         FlightConformance conformance = conformanceRepository.findByFlightId(flight.getId())
                 .orElseGet(() -> conformanceMapper.toEntity(flight));
@@ -246,6 +277,7 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
         ZonedDateTime prevTime = conformance.getLastTelemetryTime();
         conformanceMapper.updateFromTelemetry(conformance, telemetry);
         TelemetryBriefVm effectiveTelemetry = resolveEffectiveTelemetry(flight, conformance, telemetry);
+        Double effectiveAlt = telemetry.getEffectiveAltitudeAgl();
 
         long ageSeconds = Math.max(0, Duration.between(telemetry.getEffectiveTimestamp(), now).getSeconds());
         if (ageSeconds > telemetryTimeoutContingentSec) {
@@ -278,22 +310,28 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
 
         String modeUpper = telemetry.flightMode() != null ? telemetry.flightMode().trim().toUpperCase() : "";
         boolean isTakeoffOrLandingPhase = "TAKEOFF".equals(modeUpper)
+                || "AUTO_TAKEOFF".equals(modeUpper)
                 || "LANDING".equals(modeUpper)
+                || "AUTO_LAND".equals(modeUpper)
+                || "AUTO_PRECLAND".equals(modeUpper)
                 || "LANDED".equals(modeUpper)
+                || "STANDBY".equals(modeUpper)
+                || "AUTO_READY".equals(modeUpper)
                 || "EMERGENCY_STOP".equals(modeUpper);
         boolean isCommandedVerticalPhase = isTakeoffOrLandingPhase
                 || "RTL".equals(modeUpper)
+                || "AUTO_RTL".equals(modeUpper)
                 || "DIVERT".equals(modeUpper)
                 || "ALTITUDE_CHANGE".equals(modeUpper);
 
-        if (!isCommandedVerticalPhase && telemetry.altitude() != null) {
+        if (!isCommandedVerticalPhase && effectiveAlt != null) {
             Double vz = null;
             if (telemetry.verticalSpeed() != null) {
                 vz = telemetry.verticalSpeed();
             } else if (prevAlt != null && prevTime != null) {
                 long dtMs = Duration.between(prevTime, telemetry.getEffectiveTimestamp()).toMillis();
                 if (dtMs >= 500 && dtMs <= 10000) {
-                    vz = (telemetry.altitude() - prevAlt) / (dtMs / 1000.0);
+                    vz = (effectiveAlt - prevAlt) / (dtMs / 1000.0);
                 }
             }
             if (vz != null && vz < -5.0) {
@@ -307,7 +345,7 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
                     if (prevAlt != null) {
                         detectionData.put("previousAltitude", prevAlt);
                     }
-                    detectionData.put("currentAltitude", telemetry.altitude());
+                    detectionData.put("currentAltitude", effectiveAlt);
                     emergencyNotices.add(new EmergencyNotice(
                             flight, "motor_failure", "critical", msg, effectiveTelemetry, detectionData));
                 }
@@ -344,29 +382,36 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
             }
         }
 
-        if (telemetry.latitude() == null || telemetry.longitude() == null || telemetry.altitude() == null) {
+        if (telemetry.latitude() == null || telemetry.longitude() == null || effectiveAlt == null) {
             updateFlightStatusAndSave(flight, conformance);
             FlightConformance saved = conformanceRepository.save(conformance);
             return new EvaluationOutcome(flight, saved, conflictNotices, emergencyNotices, null);
         }
 
         List<List<Double>> routeCoordinates = extractRouteCoordinates(flight.getPlannedRoute());
+        List<List<Double>> activeContingency = flight.getStatus() == FlightStatus.DIVERTED && flight.getId() != null
+                ? contingencyCorridors.get(flight.getId())
+                : null;
+        List<List<Double>> corridorCoordinates = (activeContingency != null && activeContingency.size() >= 2)
+                ? activeContingency
+                : routeCoordinates;
         Double cruisingAltitude = flight.getCruisingAltitudeM();
 
-        ReachedWaypointInfo reachedInfo = detectReachedWaypoint(
-                flight, telemetry.latitude(), telemetry.longitude(), routeCoordinates);
+        ReachedWaypointInfo reachedInfo = flight.getStatus() == FlightStatus.DIVERTED
+                ? null
+                : detectReachedWaypoint(flight, telemetry.latitude(), telemetry.longitude(), routeCoordinates);
         reachedWaypointIdx = reachedInfo != null ? reachedInfo.waypointSequence() : null;
         boolean holdForConfirmation = reachedInfo != null && reachedInfo.waitForConfirmation();
 
         CrossTrackResult result = calculateCrossTrackError(
                 telemetry.latitude(),
                 telemetry.longitude(),
-                telemetry.altitude(),
-                routeCoordinates,
+                effectiveAlt,
+                corridorCoordinates,
                 cruisingAltitude);
 
         double effectiveVerticalErrorM = computeEffectiveVerticalErrorM(
-                flight, telemetry.altitude(), isTakeoffOrLandingPhase, result, conformance.getAltitudeBufferM());
+                flight, effectiveAlt, isTakeoffOrLandingPhase, result, conformance.getAltitudeBufferM());
 
         conformance.setCrossTrackErrorM(Math.round(result.crossTrackDistanceM() * 10.0) / 10.0);
         conformance.setVerticalErrorM(Math.round(effectiveVerticalErrorM * 10.0) / 10.0);
@@ -375,12 +420,15 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
                 && !conformance.getViolations().isEmpty();
         List<String> violations = new ArrayList<>();
         boolean isLateralBreached = result.crossTrackDistanceM() > conformance.getCorridorRadiusM();
-        boolean isFloorBreached = !isTakeoffOrLandingPhase && telemetry.altitude() < minSafeAltitudeM;
+        boolean isPlannedTerminalRamp = !isLateralBreached
+                && result.expectedAltitudeM() < minSafeAltitudeM
+                && result.verticalErrorM() <= 2.0;
+        boolean isFloorBreached = !isTakeoffOrLandingPhase && !isPlannedTerminalRamp && effectiveAlt < minSafeAltitudeM;
         Double maxAuthorizedAlt = flight.getMaxAltitudeM() != null && flight.getMaxAltitudeM() > 0.0
                 ? flight.getMaxAltitudeM()
                 : null;
         boolean isCeilingBreached = maxAuthorizedAlt != null
-                && telemetry.altitude() > maxAuthorizedAlt + conformance.getAltitudeBufferM();
+                && effectiveAlt > maxAuthorizedAlt + conformance.getAltitudeBufferM();
         boolean isVerticalBreached = !isCommandedVerticalPhase
                 && effectiveVerticalErrorM > conformance.getAltitudeBufferM();
         boolean anyVerticalBreach = isVerticalBreached || isFloorBreached || isCeilingBreached;
@@ -394,11 +442,11 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
         }
         if (isFloorBreached) {
             violations.add(String.format("Altitude %.1fm falls below minimum safe altitude %.1fm",
-                    telemetry.altitude(), minSafeAltitudeM));
+                    effectiveAlt, minSafeAltitudeM));
         }
         if (isCeilingBreached) {
             violations.add(String.format("Altitude %.1fm exceeds maximum authorized ceiling %.1fm",
-                    telemetry.altitude(), maxAuthorizedAlt));
+                    effectiveAlt, maxAuthorizedAlt));
         }
         if (isVerticalBreached) {
             violations.add(String.format("Vertical deviation %.1fm exceeds altitude buffer %.1fm",
@@ -416,7 +464,8 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
             transitionStatus(flight, conformance, ConformanceStatus.CONTINGENT,
                     String.join("; ", violations), effectiveTelemetry,
                     "geofence_violation", corridorAlertType, conflictNotices, !hadPreviousTrajectoryViolations);
-            boolean criticalFloorBreach = !isTakeoffOrLandingPhase && telemetry.altitude() < (minSafeAltitudeM - 10.0);
+            boolean criticalFloorBreach = !isTakeoffOrLandingPhase && !isPlannedTerminalRamp
+                    && effectiveAlt < (minSafeAltitudeM - 10.0);
             boolean criticalVerticalBreach = !isCommandedVerticalPhase
                     && effectiveVerticalErrorM > VERTICAL_EMERGENCY_THRESHOLD_M;
             if ((result.crossTrackDistanceM() > 50.0 || criticalFloorBreach || criticalVerticalBreach)
@@ -424,7 +473,7 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
                 Map<String, Object> breachData = new LinkedHashMap<>();
                 breachData.put("crossTrackDistanceM", result.crossTrackDistanceM());
                 breachData.put("verticalErrorM", effectiveVerticalErrorM);
-                breachData.put("altitude", telemetry.altitude());
+                breachData.put("altitude", effectiveAlt);
                 emergencyNotices.add(new EmergencyNotice(flight, "geofence_breach", "critical",
                         "Severe 4D trajectory deviation: " + String.join("; ", violations), effectiveTelemetry,
                         breachData));
@@ -831,19 +880,37 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
                 segExpectedAlt = Math.max(minSegAlt, Math.min(maxSegAlt, pAlt));
             } else {
                 double fractionOnSegment;
+                double distToEnd = calculateHaversineDistance(w2Lat, w2Lon, pLat, pLon);
                 boolean isBehindStart = Math.cos(theta13 - theta12) < 0.0;
                 if (isBehindStart) {
                     distanceToSegment = d13;
                     fractionOnSegment = 0.0;
                 } else if (dat > d12) {
-                    distanceToSegment = calculateHaversineDistance(w2Lat, w2Lon, pLat, pLon);
+                    distanceToSegment = distToEnd;
                     fractionOnSegment = 1.0;
                 } else {
                     distanceToSegment = dxt;
                     fractionOnSegment = dat / d12;
                 }
-                segExpectedAlt = w1Alt + fractionOnSegment * (w2Alt - w1Alt);
-                segVerticalError = Math.abs(pAlt - segExpectedAlt);
+                if (Math.abs(w2Alt - w1Alt) > 1.0) {
+                    boolean isClimbingSeg = w2Alt > w1Alt;
+                    boolean inTransitionEnvelope = (!isBehindStart && dat <= d12)
+                            || (isClimbingSeg && isBehindStart && d13 <= 15.0)
+                            || (!isClimbingSeg && dat > d12 && distToEnd <= 15.0);
+                    if (inTransitionEnvelope) {
+                        double minSegAlt = Math.min(w1Alt, w2Alt);
+                        double maxSegAlt = Math.max(w1Alt, w2Alt);
+                        segVerticalError = pAlt < minSegAlt ? (minSegAlt - pAlt)
+                                : (pAlt > maxSegAlt ? (pAlt - maxSegAlt) : 0.0);
+                        segExpectedAlt = Math.max(minSegAlt, Math.min(maxSegAlt, pAlt));
+                    } else {
+                        segExpectedAlt = w1Alt + fractionOnSegment * (w2Alt - w1Alt);
+                        segVerticalError = Math.abs(pAlt - segExpectedAlt);
+                    }
+                } else {
+                    segExpectedAlt = w1Alt + fractionOnSegment * (w2Alt - w1Alt);
+                    segVerticalError = Math.abs(pAlt - segExpectedAlt);
+                }
             }
 
             double seg3dError = Math.hypot(distanceToSegment, segVerticalError);

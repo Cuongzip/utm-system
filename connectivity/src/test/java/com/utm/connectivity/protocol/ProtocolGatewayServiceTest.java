@@ -1,0 +1,120 @@
+package com.utm.connectivity.protocol;
+
+import com.utm.commonlibrary.kafka.event.FlightLifecycleEvent;
+import com.utm.connectivity.model.DeviceRegistration;
+import com.utm.connectivity.model.enumeration.DeviceRegistrationStatus;
+import com.utm.connectivity.protocol.mavlink.MavlinkProperties;
+import com.utm.connectivity.repository.DeviceRegistrationRepository;
+import com.utm.connectivity.service.client.FlightClientService;
+import com.utm.connectivity.service.client.TelemetryClientService;
+import com.utm.connectivity.viewmodel.client.FlightBriefVm;
+import com.utm.connectivity.viewmodel.client.FlightWaypointBriefVm;
+import com.utm.connectivity.viewmodel.client.GeoJsonLineStringBriefVm;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
+import org.springframework.beans.factory.ObjectProvider;
+
+import java.time.ZonedDateTime;
+import java.util.List;
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@DisplayName("Unit Tests: ProtocolGatewayService (Waypoint Extraction)")
+class ProtocolGatewayServiceTest {
+
+    @Test
+    @DisplayName("extractWaypoints - prefers plannedRoute over ground waypoints and strips redundant departure 0m anchor")
+    void extractWaypoints_prefersPlannedRouteAndStripsGroundDepartureAnchor() {
+        GeoJsonLineStringBriefVm plannedRoute = new GeoJsonLineStringBriefVm(
+                "LineString",
+                List.of(
+                        List.of(106.7009, 10.7769, 0.0),
+                        List.of(106.7009, 10.7769, 20.0),
+                        List.of(106.7021, 10.7772, 60.0),
+                        List.of(106.7338, 10.7847, 60.0),
+                        List.of(106.7350, 10.7850, 20.0),
+                        List.of(106.7350, 10.7850, 0.0)
+                )
+        );
+        List<FlightWaypointBriefVm> groundHubWaypoints = List.of(
+                new FlightWaypointBriefVm(1, "Departure: Saigon Central Vertiport", 10.7769, 106.7009, 12.5, null, null),
+                new FlightWaypointBriefVm(2, "Arrival: Thu Thiem Waterfront Vertiport", 10.7850, 106.7350, 8.0, null, null)
+        );
+        FlightBriefVm flight = new FlightBriefVm(
+                "flt-1", "FLT-20261205-TEST", "drn-1", "ACTIVE", 60.0, plannedRoute, groundHubWaypoints
+        );
+
+        List<double[]> extracted = ProtocolGatewayService.extractWaypoints(flight);
+
+        assertThat(extracted).hasSize(5);
+        assertThat(extracted.get(0)[0]).isCloseTo(10.7769, within(1e-6));
+        assertThat(extracted.get(0)[1]).isCloseTo(106.7009, within(1e-6));
+        assertThat(extracted.get(0)[2]).isCloseTo(20.0, within(1e-6));
+        assertThat(extracted.get(1)[2]).isCloseTo(60.0, within(1e-6));
+        assertThat(extracted.get(2)[2]).isCloseTo(60.0, within(1e-6));
+        assertThat(extracted.get(3)[2]).isCloseTo(20.0, within(1e-6));
+        assertThat(extracted.get(4)[0]).isCloseTo(10.7850, within(1e-6));
+        assertThat(extracted.get(4)[1]).isCloseTo(106.7350, within(1e-6));
+        assertThat(extracted.get(4)[2]).isCloseTo(0.0, within(1e-6));
+    }
+
+    @Test
+    @DisplayName("extractWaypoints - falls back to waypoints using cruisingAltitudeM when plannedRoute has fewer than 2 points")
+    void extractWaypoints_whenPlannedRouteMissing_fallsBackToWaypointsWithSafeDefaultAlt() {
+        List<FlightWaypointBriefVm> wps = List.of(
+                new FlightWaypointBriefVm(1, "WP1", 10.7769, 106.7009, 0.0, null, null),
+                new FlightWaypointBriefVm(2, "WP2", 10.7850, 106.7350, 45.0, null, null)
+        );
+        FlightBriefVm flight = new FlightBriefVm("flt-2", "FLT-2", "drn-2", "ACTIVE", 60.0, null, wps);
+
+        List<double[]> extracted = ProtocolGatewayService.extractWaypoints(flight);
+
+        assertThat(extracted).hasSize(2);
+        assertThat(extracted.get(0)[2]).isCloseTo(60.0, within(1e-6));
+        assertThat(extracted.get(1)[2]).isCloseTo(45.0, within(1e-6));
+    }
+
+    @Test
+    @DisplayName("onFlightLifecycleEvent clears cached flight mission on connected adapter when flight terminates")
+    @SuppressWarnings("unchecked")
+    void onFlightLifecycleEvent_flightCompleted_clearsAdapterMissionState() {
+        ProtocolAdapter adapter = mock(ProtocolAdapter.class);
+        when(adapter.getProtocolName()).thenReturn("mavlink");
+        when(adapter.isEnabled()).thenReturn(true);
+        when(adapter.isDeviceConnected("dev-1")).thenReturn(true);
+
+        DeviceRegistrationRepository regRepo = mock(DeviceRegistrationRepository.class);
+        DeviceRegistration reg = DeviceRegistration.builder()
+                .id("dev-1")
+                .droneId("drn-1")
+                .deviceIdentifier("PX4-1")
+                .registrationStatus(DeviceRegistrationStatus.ACTIVE)
+                .build();
+        when(regRepo.findByDroneIdAndRegistrationStatusNot("drn-1", DeviceRegistrationStatus.REVOKED))
+                .thenReturn(Optional.of(reg));
+
+        ProtocolGatewayService gateway = new ProtocolGatewayService(
+                List.of(adapter),
+                regRepo,
+                mock(TelemetryClientService.class),
+                mock(FlightClientService.class),
+                new MessageNormalizerService(),
+                new MavlinkProperties(),
+                Mockito.mock(ObjectProvider.class));
+
+        gateway.onFlightLifecycleEvent(new FlightLifecycleEvent(
+                FlightLifecycleEvent.FLIGHT_COMPLETED,
+                "flt-1", "FLT-1", null, null, null, null,
+                "drn-1", "hub-a", "hub-b", "hub-b", "COMPLETED",
+                null, 0.2, null, ZonedDateTime.now()));
+
+        verify(adapter).clearFlightMission("dev-1");
+        gateway.shutdown();
+    }
+}

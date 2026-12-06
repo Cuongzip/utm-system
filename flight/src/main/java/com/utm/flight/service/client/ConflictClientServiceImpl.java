@@ -52,8 +52,8 @@ public class ConflictClientServiceImpl implements ConflictClientService {
         Double lon = telemetry != null && telemetry.longitude() != null
                 ? telemetry.longitude()
                 : conformance.getCurrentLongitude();
-        Double alt = telemetry != null && telemetry.altitude() != null
-                ? telemetry.altitude()
+        Double alt = telemetry != null && telemetry.getEffectiveAltitudeAgl() != null
+                ? telemetry.getEffectiveAltitudeAgl()
                 : conformance.getCurrentAltitude();
 
         Double separationDist = conformance.getCrossTrackErrorM();

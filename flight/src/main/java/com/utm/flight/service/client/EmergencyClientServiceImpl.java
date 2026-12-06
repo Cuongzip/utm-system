@@ -27,7 +27,7 @@ public class EmergencyClientServiceImpl implements EmergencyClientService {
 
         Double lat = telemetry != null ? telemetry.latitude() : null;
         Double lon = telemetry != null ? telemetry.longitude() : null;
-        Double alt = telemetry != null ? telemetry.altitude() : null;
+        Double alt = telemetry != null ? telemetry.getEffectiveAltitudeAgl() : null;
 
         EmergencyIncidentPostVm postVm = new EmergencyIncidentPostVm(
                 flight.getDroneId() != null ? flight.getDroneId() : "unknown",

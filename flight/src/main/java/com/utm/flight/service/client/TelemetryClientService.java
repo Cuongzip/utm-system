@@ -9,6 +9,10 @@ import java.util.Optional;
 public interface TelemetryClientService {
     Optional<TelemetryBriefVm> getLatestFlightTelemetry(String flightId);
 
+    default Optional<TelemetryBriefVm> getLatestDroneTelemetry(String droneId) {
+        return Optional.empty();
+    }
+
     default Map<String, TelemetryBriefVm> getActiveTelemetryByFlight() {
         return Collections.emptyMap();
     }

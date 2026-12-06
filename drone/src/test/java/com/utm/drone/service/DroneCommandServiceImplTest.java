@@ -680,4 +680,66 @@ class DroneCommandServiceImplTest {
                 droneCommandService.markFailedIfUnacknowledged(configureCmd.getId());
                 assertThat(configureCmd.getStatus()).isEqualTo(CommandStatus.FAILED);
         }
+
+        @Test
+        @DisplayName("sendCommand TAKEOFF with flightId preserves currentHubId until FLIGHT_STARTED event clears it")
+        void sendCommand_takeoffWithFlightId_preservesCurrentHubId() {
+                sampleDrone.setCurrentHubId("hub-departure-1");
+                DroneCommandPostVm flightTakeoffVm = new DroneCommandPostVm(
+                                CommandType.TAKEOFF,
+                                "f1b2c3d4-e5f6-7890-abcd-ef1234567890",
+                                null,
+                                null,
+                                null);
+                DroneCommand takeoffCmd = DroneCommand.builder()
+                                .id("c6b2c3d4-e5f6-7890-abcd-ef1234567890")
+                                .droneId(sampleDrone.getId())
+                                .flightId("f1b2c3d4-e5f6-7890-abcd-ef1234567890")
+                                .commandType(CommandType.TAKEOFF)
+                                .status(CommandStatus.PENDING)
+                                .build();
+                DroneCommandVm takeoffVm = createCommandVm("c6b2c3d4-e5f6-7890-abcd-ef1234567890",
+                                CommandType.TAKEOFF, CommandStatus.PENDING, 2, 2000);
+
+                when(droneRepository.findById(sampleDrone.getId())).thenReturn(Optional.of(sampleDrone));
+                when(droneCommandMapper.toEntity(eq(flightTakeoffVm), eq(sampleDrone.getId()), anyString(),
+                                eq(2), eq(2000), eq(2))).thenReturn(takeoffCmd);
+                when(droneCommandRepository.save(takeoffCmd)).thenReturn(takeoffCmd);
+                when(droneCommandMapper.toVm(takeoffCmd)).thenReturn(takeoffVm);
+
+                droneCommandService.sendCommand(sampleDrone.getId(), flightTakeoffVm);
+
+                assertThat(sampleDrone.getCurrentHubId()).isEqualTo("hub-departure-1");
+        }
+
+        @Test
+        @DisplayName("sendCommand standalone TAKEOFF without flightId clears currentHubId")
+        void sendCommand_standaloneTakeoffWithoutFlightId_clearsCurrentHubId() {
+                sampleDrone.setCurrentHubId("hub-departure-1");
+                DroneCommandPostVm manualTakeoffVm = new DroneCommandPostVm(
+                                CommandType.TAKEOFF,
+                                null,
+                                null,
+                                null,
+                                null);
+                DroneCommand takeoffCmd = DroneCommand.builder()
+                                .id("c7b2c3d4-e5f6-7890-abcd-ef1234567890")
+                                .droneId(sampleDrone.getId())
+                                .commandType(CommandType.TAKEOFF)
+                                .status(CommandStatus.PENDING)
+                                .build();
+                DroneCommandVm takeoffVm = createCommandVm("c7b2c3d4-e5f6-7890-abcd-ef1234567890",
+                                CommandType.TAKEOFF, CommandStatus.PENDING, 2, 2000);
+
+                when(droneRepository.findById(sampleDrone.getId())).thenReturn(Optional.of(sampleDrone));
+                when(droneCommandMapper.toEntity(eq(manualTakeoffVm), eq(sampleDrone.getId()), anyString(),
+                                eq(2), eq(2000), eq(2))).thenReturn(takeoffCmd);
+                when(droneCommandRepository.save(takeoffCmd)).thenReturn(takeoffCmd);
+                when(droneCommandMapper.toVm(takeoffCmd)).thenReturn(takeoffVm);
+
+                droneCommandService.sendCommand(sampleDrone.getId(), manualTakeoffVm);
+
+                assertThat(sampleDrone.getCurrentHubId()).isNull();
+                assertThat(sampleDrone.getStatus()).isEqualTo(DroneStatus.IN_FLIGHT);
+        }
 }

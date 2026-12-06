@@ -614,4 +614,210 @@ class FlightConformanceServiceImplTest {
                 eq(testFlight), eq(testConformance), eq(lowBatteryDeviated), anyString(),
                 eq("geofence_violation"), anyString());
     }
+
+    @Test
+    @DisplayName("evaluateFlightConformance - evaluates MAVLink altitudeAgl against AGL plannedRoute rather than MSL altitude")
+    void evaluateFlightConformance_whenMavlinkHasMslAndAgl_usesAltitudeAgl() {
+        testFlight.setCruisingAltitudeM(60.0);
+        testFlight.setPlannedRoute(GeoJsonLineString.of(List.of(
+                List.of(106.7009, 10.7769, 60.0),
+                List.of(106.7350, 10.7850, 60.0)
+        )));
+        TelemetryBriefVm mavlinkCruise = new TelemetryBriefVm(
+                10.7769, 106.7009, 72.5, 15.0, 76.0, 95.0, ZonedDateTime.now(),
+                "AUTO_MISSION", 0.0, 60.0
+        );
+
+        when(flightRepository.findById(FLIGHT_ID)).thenReturn(Optional.of(testFlight));
+        when(conformanceRepository.findByFlightId(FLIGHT_ID)).thenReturn(Optional.of(testConformance));
+        when(telemetryClientService.getLatestFlightTelemetry(FLIGHT_ID)).thenReturn(Optional.of(mavlinkCruise));
+        when(conformanceRepository.save(testConformance)).thenReturn(testConformance);
+        when(conformanceMapper.toVm(testConformance)).thenReturn(testConformanceVm);
+
+        conformanceService.evaluateFlightConformance(FLIGHT_ID);
+
+        assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONFORMANT);
+        assertThat(testConformance.getVerticalErrorM()).isEqualTo(0.0);
+        verify(conflictClientService, never()).reportConformanceConflict(any(), any(), any(), anyString(), any(), any());
+        verify(emergencyClientService, never()).reportIncident(any(), anyString(), anyString(), anyString(), any(), any());
+    }
+
+    @Test
+    @DisplayName("evaluateFlightConformance - allows PX4 AUTO_MISSION climb below 25m on planned terminal ramp without floor breach")
+    void evaluateFlightConformance_whenAutoMissionOnPlannedDepartureRampBelow25m_staysConformant() {
+        testFlight.setCruisingAltitudeM(60.0);
+        testFlight.setPlannedRoute(GeoJsonLineString.of(List.of(
+                List.of(106.7009, 10.7769, 0.0),
+                List.of(106.7009, 10.7769, 20.0),
+                List.of(106.7021, 10.7772, 60.0),
+                List.of(106.7350, 10.7850, 0.0)
+        )));
+        TelemetryBriefVm rampClimb = new TelemetryBriefVm(
+                10.7769, 106.7009, 27.5, 1.0, 88.0, 99.0, ZonedDateTime.now(),
+                "AUTO_MISSION", 2.0, 15.0
+        );
+
+        when(flightRepository.findById(FLIGHT_ID)).thenReturn(Optional.of(testFlight));
+        when(conformanceRepository.findByFlightId(FLIGHT_ID)).thenReturn(Optional.of(testConformance));
+        when(telemetryClientService.getLatestFlightTelemetry(FLIGHT_ID)).thenReturn(Optional.of(rampClimb));
+        when(conformanceRepository.save(testConformance)).thenReturn(testConformance);
+        when(conformanceMapper.toVm(testConformance)).thenReturn(testConformanceVm);
+
+        conformanceService.evaluateFlightConformance(FLIGHT_ID);
+
+        assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONFORMANT);
+        verify(conflictClientService, never()).reportConformanceConflict(any(), any(), any(), anyString(), any(), any());
+        verify(emergencyClientService, never()).reportIncident(any(), anyString(), anyString(), anyString(), any(), any());
+    }
+
+    @Test
+    @DisplayName("evaluateFlightConformance - triggers CONTINGENT floor breach when dropping to 10m AGL mid-cruise")
+    void evaluateFlightConformance_whenMidCruiseDropsBelowSafeAltitudeAgl_reportsGeofenceBreach() {
+        testFlight.setCruisingAltitudeM(60.0);
+        testFlight.setPlannedRoute(GeoJsonLineString.of(List.of(
+                List.of(106.7009, 10.7769, 60.0),
+                List.of(106.7350, 10.7850, 60.0)
+        )));
+        TelemetryBriefVm midCruiseDrop = new TelemetryBriefVm(
+                10.78095, 106.71795, 22.5, 15.0, 76.0, 90.0, ZonedDateTime.now(),
+                "AUTO_MISSION", 0.0, 10.0
+        );
+
+        when(flightRepository.findById(FLIGHT_ID)).thenReturn(Optional.of(testFlight));
+        when(conformanceRepository.findByFlightId(FLIGHT_ID)).thenReturn(Optional.of(testConformance));
+        when(telemetryClientService.getLatestFlightTelemetry(FLIGHT_ID)).thenReturn(Optional.of(midCruiseDrop));
+        when(conformanceRepository.save(testConformance)).thenReturn(testConformance);
+        when(conformanceMapper.toVm(testConformance)).thenReturn(testConformanceVm);
+
+        conformanceService.evaluateFlightConformance(FLIGHT_ID);
+
+        assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONTINGENT);
+        verify(emergencyClientService).reportIncident(
+                eq(testFlight), eq("geofence_breach"), eq("critical"),
+                anyString(), eq(midCruiseDrop), any());
+    }
+
+    @Test
+    @DisplayName("evaluateFlightConformance - allows vertical climb and early cruise level-off within departure climb envelope")
+    void evaluateFlightConformance_whenPx4ClimbsVerticallyInsideDepartureEnvelope_staysConformant() {
+        testFlight.setCruisingAltitudeM(60.0);
+        testFlight.setPlannedRoute(GeoJsonLineString.of(List.of(
+                List.of(106.7009, 10.7769, 0.0),
+                List.of(106.7009, 10.7769, 20.0),
+                List.of(106.7021, 10.7772, 60.0),
+                List.of(106.7338, 10.7847, 60.0),
+                List.of(106.7350, 10.7850, 0.0)
+        )));
+        TelemetryBriefVm verticalClimb = new TelemetryBriefVm(
+                10.7769, 106.7009, 57.5, 0.1, 76.0, 99.0, ZonedDateTime.now(),
+                "AUTO_MISSION", 3.5, 45.0
+        );
+        TelemetryBriefVm earlyCruiseOnRamp = new TelemetryBriefVm(
+                10.77705, 106.7015, 72.5, 14.5, 76.0, 99.0, ZonedDateTime.now().plusSeconds(10),
+                "AUTO_MISSION", 0.0, 60.0
+        );
+
+        when(flightRepository.findById(FLIGHT_ID)).thenReturn(Optional.of(testFlight));
+        when(conformanceRepository.findByFlightId(FLIGHT_ID)).thenReturn(Optional.of(testConformance));
+        when(telemetryClientService.getLatestFlightTelemetry(FLIGHT_ID))
+                .thenReturn(Optional.of(verticalClimb))
+                .thenReturn(Optional.of(earlyCruiseOnRamp));
+        when(conformanceRepository.save(testConformance)).thenReturn(testConformance);
+        when(conformanceMapper.toVm(testConformance)).thenReturn(testConformanceVm);
+
+        conformanceService.evaluateFlightConformance(FLIGHT_ID);
+        assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONFORMANT);
+        assertThat(testConformance.getVerticalErrorM()).isEqualTo(0.0);
+
+        conformanceService.evaluateFlightConformance(FLIGHT_ID);
+        assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONFORMANT);
+        assertThat(testConformance.getVerticalErrorM()).isEqualTo(0.0);
+        verify(conflictClientService, never()).reportConformanceConflict(any(), any(), any(), anyString(), any(), any());
+        verify(emergencyClientService, never()).reportIncident(any(), anyString(), anyString(), anyString(), any(), any());
+    }
+
+    @Test
+    @DisplayName("evaluateFlightConformance - still flags below-floor drop during climb and vertical breach past TOC")
+    void evaluateFlightConformance_whenDroppingBelowSlantFloorOrPastTocCruise_reportsBreach() {
+        testFlight.setCruisingAltitudeM(60.0);
+        testFlight.setPlannedRoute(GeoJsonLineString.of(List.of(
+                List.of(106.7009, 10.7769, 0.0),
+                List.of(106.7009, 10.7769, 20.0),
+                List.of(106.7021, 10.7772, 60.0),
+                List.of(106.7338, 10.7847, 60.0),
+                List.of(106.7350, 10.7850, 0.0)
+        )));
+        TelemetryBriefVm dropBelowClimbFloor = new TelemetryBriefVm(
+                10.77705, 106.7015, 22.5, 8.0, 76.0, 99.0, ZonedDateTime.now(),
+                "AUTO_MISSION", -2.0, 10.0
+        );
+        TelemetryBriefVm dropPastTocCruise = new TelemetryBriefVm(
+                10.77721, 106.70215, 42.5, 15.0, 76.0, 99.0, ZonedDateTime.now().plusSeconds(10),
+                "AUTO_MISSION", 0.0, 30.0
+        );
+
+        when(flightRepository.findById(FLIGHT_ID)).thenReturn(Optional.of(testFlight));
+        when(conformanceRepository.findByFlightId(FLIGHT_ID)).thenReturn(Optional.of(testConformance));
+        when(telemetryClientService.getLatestFlightTelemetry(FLIGHT_ID))
+                .thenReturn(Optional.of(dropBelowClimbFloor))
+                .thenReturn(Optional.of(dropPastTocCruise));
+        when(conformanceRepository.save(testConformance)).thenReturn(testConformance);
+        when(conformanceMapper.toVm(testConformance)).thenReturn(testConformanceVm);
+
+        conformanceService.evaluateFlightConformance(FLIGHT_ID);
+        assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONTINGENT);
+        verify(emergencyClientService).reportIncident(
+                eq(testFlight), eq("geofence_breach"), eq("critical"),
+                anyString(), eq(dropBelowClimbFloor), any());
+
+        conformanceService.evaluateFlightConformance(FLIGHT_ID);
+        assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.NON_CONFORMING);
+        verify(conflictClientService).reportConformanceConflict(
+                eq(testFlight), eq(testConformance), eq(dropPastTocCruise), anyString(),
+                eq("geofence_violation"), eq("VERTICAL_ALTITUDE_BREACH"));
+    }
+
+    @Test
+    @DisplayName("evaluateFlightConformance - uses contingency corridor when DIVERTED without false breach and restores plannedRoute after clear")
+    void evaluateFlightConformance_whenDivertedWithContingencyCorridor_evaluatesAgainstContingencyUntilCleared() {
+        testFlight.setStatus(com.utm.flight.model.enumeration.FlightStatus.DIVERTED);
+        testFlight.setCruisingAltitudeM(120.0);
+        testFlight.setPlannedRoute(GeoJsonLineString.of(List.of(
+                List.of(106.7350, 10.7850, 120.0),
+                List.of(106.6588, 10.8185, 120.0)
+        )));
+
+        TelemetryBriefVm rthTelemetry = new TelemetryBriefVm(
+                10.7750, 106.7385, 132.5, 15.0, 170.0, 95.0, ZonedDateTime.now(),
+                "AUTO_MISSION", 0.0, 120.0
+        );
+
+        when(flightRepository.findById(FLIGHT_ID)).thenReturn(Optional.of(testFlight));
+        when(conformanceRepository.findByFlightId(FLIGHT_ID)).thenReturn(Optional.of(testConformance));
+        when(telemetryClientService.getLatestFlightTelemetry(FLIGHT_ID)).thenReturn(Optional.of(rthTelemetry));
+        when(conformanceRepository.save(testConformance)).thenReturn(testConformance);
+        when(conformanceMapper.toVm(testConformance)).thenReturn(testConformanceVm);
+
+        conformanceService.recordContingencyCorridor(FLIGHT_ID, List.of(
+                List.of(106.7420, 10.7650, 120.0),
+                List.of(106.7350, 10.7850, 120.0),
+                List.of(106.7350, 10.7850, 20.0),
+                List.of(106.7350, 10.7850, 0.0)
+        ));
+
+        conformanceService.evaluateFlightConformance(FLIGHT_ID);
+
+        assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONFORMANT);
+        verify(conflictClientService, never()).reportConformanceConflict(any(), any(), any(), anyString(), any(), any());
+
+        conformanceService.clearContingencyCorridor(FLIGHT_ID);
+        testFlight.setStatus(com.utm.flight.model.enumeration.FlightStatus.ACTIVE);
+
+        conformanceService.evaluateFlightConformance(FLIGHT_ID);
+
+        assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONTINGENT);
+        verify(conflictClientService).reportConformanceConflict(
+                eq(testFlight), eq(testConformance), eq(rthTelemetry), anyString(),
+                eq("geofence_violation"), eq("LATERAL_CORRIDOR_BREACH"));
+    }
 }

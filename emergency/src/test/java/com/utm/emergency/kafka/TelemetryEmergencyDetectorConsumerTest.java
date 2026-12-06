@@ -193,6 +193,48 @@ class TelemetryEmergencyDetectorConsumerTest {
         consumer.onTelemetryReceived("drone-gnd-3", new TelemetryStreamVm(
                 "drone-gnd-3", "flight-gnd-3", 10.77, 106.70, 0.0, 0.0, 0.0, 5.0, t0,
                 5.0, 10.0, 2, 0.0, "CHARGING"));
+        consumer.onTelemetryReceived("drone-gnd-4", new TelemetryStreamVm(
+                "drone-gnd-4", "flight-gnd-4", 10.77, 106.70, 12.5, 0.0, 0.0, 5.0, t0,
+                5.0, 10.0, 2, 0.0, "STANDBY", 0.0));
+        consumer.onTelemetryReceived("drone-px4-land", new TelemetryStreamVm(
+                "drone-px4-land", "flight-px4-land", 10.77, 106.70, 57.5, 0.0, 0.0, 85.0, t0,
+                95.0, 0.9, 14, -6.0, "AUTO_LAND", 45.0));
+        consumer.onTelemetryReceived("drone-px4-rtl", new TelemetryStreamVm(
+                "drone-px4-rtl", "flight-px4-rtl", 10.77, 106.70, 57.5, 0.0, 0.0, 85.0, t0,
+                95.0, 0.9, 14, -6.0, "AUTO_RTL", 45.0));
+
+        verify(emergencyIncidentService, never()).createIncident(any(), any());
+    }
+
+    @Test
+    @DisplayName("propagates altitudeAgl instead of MSL altitude into reported emergency incident")
+    void onTelemetryReceived_withAltitudeAglAndMsl_reportsIncidentWithAltitudeAgl() {
+        ZonedDateTime t0 = ZonedDateTime.parse("2026-11-23T10:35:00Z");
+
+        consumer.onTelemetryReceived("drone-agl-1", new TelemetryStreamVm(
+                "drone-agl-1", "flight-agl-1", 10.7769, 106.7009, 72.5, 15.0, 90.0, 18.0, t0,
+                95.0, 0.8, 12, 0.0, "AUTO_MISSION", 60.0));
+
+        ArgumentCaptor<EmergencyIncidentPostVm> captor = ArgumentCaptor.forClass(EmergencyIncidentPostVm.class);
+        verify(emergencyIncidentService, times(1)).createIncident(captor.capture(), eq("telemetry-detector"));
+        assertThat(captor.getValue().emergencyType()).isEqualTo(EmergencyType.BATTERY_LOW);
+        assertThat(captor.getValue().altitude()).isEqualTo(60.0);
+    }
+
+    @Test
+    @DisplayName("ignores 2% integer-quantized bounce inside 59s window below 2.5% minimum drop delta")
+    void onTelemetryReceived_integerQuantized2PctBounceIn59s_doesNotTriggerFalseRapidDischarge() {
+        ZonedDateTime t0 = ZonedDateTime.parse("2026-11-23T10:40:00Z");
+
+        consumer.onTelemetryReceived("drone-quant-1", new TelemetryStreamVm(
+                "drone-quant-1", "flight-quant-1", 10.7769, 106.7009, 72.5, 15.0, 76.0, 100.0, t0,
+                95.0, 0.8, 12, 0.0, "AUTO_MISSION", 60.0));
+        consumer.onTelemetryReceived("drone-quant-1", new TelemetryStreamVm(
+                "drone-quant-1", "flight-quant-1", 10.7775, 106.7030, 72.5, 15.0, 76.0, 99.0, t0.plusSeconds(30),
+                95.0, 0.8, 12, 0.0, "AUTO_MISSION", 60.0));
+        consumer.onTelemetryReceived("drone-quant-1", new TelemetryStreamVm(
+                "drone-quant-1", "flight-quant-1", 10.7782, 106.7055, 72.5, 15.0, 76.0, 98.0, t0.plusSeconds(59),
+                95.0, 0.8, 12, 0.0, "AUTO_MISSION", 60.0));
 
         verify(emergencyIncidentService, never()).createIncident(any(), any());
     }

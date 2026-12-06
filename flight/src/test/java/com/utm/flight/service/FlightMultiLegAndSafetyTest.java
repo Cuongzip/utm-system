@@ -19,6 +19,7 @@ import com.utm.flight.service.client.TelemetryClientService;
 import com.utm.flight.viewmodel.client.TelemetryBriefVm;
 import com.utm.flight.viewmodel.flight.FlightPostVm;
 import com.utm.flight.viewmodel.flight.FlightVm;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -59,9 +60,16 @@ class FlightMultiLegAndSafetyTest {
     private FeasibilityService feasibilityService;
     @Mock
     private FlightEventPublisher flightEventPublisher;
+    @Mock
+    private FlightConformanceService conformanceService;
 
     @InjectMocks
     private FlightServiceImpl flightService;
+
+    @BeforeEach
+    void injectOptionalConformanceService() {
+        flightService.setConformanceService(conformanceService);
+    }
 
     @Test
     @DisplayName("createFlight rejects overlapping schedule for the same drone")
@@ -259,8 +267,16 @@ class FlightMultiLegAndSafetyTest {
     }
 
     @Test
-    @DisplayName("returnToHome updates plannedRoute to 3D RTH corridor and completeFlight with departureHubId publishes actualLandingHubId")
-    void returnToHomeAndCompleteAtDepartureHub_updatesCorridorAndLandingHub() {
+    @DisplayName("returnToHome preserves immutable plannedRoute, records RTH contingency corridor, and completes cleanly at departureHubId")
+    void returnToHomeAndCompleteAtDepartureHub_preservesPlannedRouteAndRecordsCorridor() {
+        List<List<Double>> approvedCoords = List.of(
+                List.of(106.7000, 10.7700, 0.0),
+                List.of(106.7000, 10.7700, 20.0),
+                List.of(106.7010, 10.7713, 65.0),
+                List.of(106.7150, 10.7900, 65.0),
+                List.of(106.7290, 10.7713, 65.0),
+                List.of(106.7300, 10.7700, 20.0),
+                List.of(106.7300, 10.7700, 0.0));
         Flight activeFlight = Flight.builder()
                 .id("flt-rth-1")
                 .flightNumber("FLT-RTH-1")
@@ -269,10 +285,7 @@ class FlightMultiLegAndSafetyTest {
                 .arrivalHubId("hub-arr-bravo")
                 .cruisingAltitudeM(65.0)
                 .status(FlightStatus.ACTIVE)
-                .plannedRoute(GeoJsonLineString.of(List.of(
-                        List.of(106.7000, 10.7700, 65.0),
-                        List.of(106.7150, 10.7900, 65.0),
-                        List.of(106.7300, 10.7700, 65.0))))
+                .plannedRoute(GeoJsonLineString.of(approvedCoords))
                 .build();
 
         when(flightRepository.findById("flt-rth-1")).thenReturn(Optional.of(activeFlight));
@@ -287,14 +300,20 @@ class FlightMultiLegAndSafetyTest {
         flightService.returnToHome("flt-rth-1", "Operator C2 RTH command");
 
         assertThat(activeFlight.getStatus()).isEqualTo(FlightStatus.DIVERTED);
-        assertThat(activeFlight.getPlannedRoute().coordinates()).containsExactly(
-                List.of(106.7150, 10.7900, 65.0),
-                List.of(106.7000, 10.7700, 65.0),
-                List.of(106.7000, 10.7700, 0.0));
+        assertThat(activeFlight.getPlannedRoute().coordinates()).containsExactlyElementsOf(approvedCoords);
+
+        @SuppressWarnings("unchecked")
+        org.mockito.ArgumentCaptor<List<List<Double>>> corridorCaptor = org.mockito.ArgumentCaptor.forClass(List.class);
+        verify(conformanceService).recordContingencyCorridor(eq("flt-rth-1"), corridorCaptor.capture());
+        List<List<Double>> recorded = corridorCaptor.getValue();
+        assertThat(recorded).hasSizeGreaterThanOrEqualTo(3);
+        assertThat(recorded.getFirst()).containsExactly(106.7150, 10.7900, 65.0);
+        assertThat(recorded.getLast()).containsExactly(106.7000, 10.7700, 0.0);
 
         flightService.completeFlight("flt-rth-1", "hub-dep-alpha");
 
         assertThat(activeFlight.getStatus()).isEqualTo(FlightStatus.COMPLETED);
+        verify(conformanceService).clearContingencyCorridor("flt-rth-1");
         verify(flightEventPublisher).publish(eq(FlightLifecycleEvent.FLIGHT_COMPLETED), eq(activeFlight),
                 eq("hub-dep-alpha"), eq(null), eq(null));
     }
@@ -416,14 +435,21 @@ class FlightMultiLegAndSafetyTest {
     }
 
     @Test
-    @DisplayName("divertFlight with live telemetry builds 3D active diversion corridor from aircraft position to alternate hub touchdown")
-    void divertFlight_withLiveTelemetry_buildsActive3dCorridorToAlternateHub() {
+    @DisplayName("divertFlight preserves immutable plannedRoute and registers active 3D diversion corridor to alternate hub")
+    void divertFlight_withLiveTelemetry_preservesPlannedRouteAndRecordsDivertCorridor() {
         com.utm.flight.service.client.ConflictClientService conflictClient = mock(com.utm.flight.service.client.ConflictClientService.class);
+        FlightConformanceService localConformance = mock(FlightConformanceService.class);
         FlightServiceImpl serviceWithConflict = new FlightServiceImpl(
                 flightRepository, flightMapper, droneClientService, hubClientService,
                 airspaceClientService, telemetryClientService, null, feasibilityService,
                 flightEventPublisher, null, conflictClient, null);
+        serviceWithConflict.setConformanceService(localConformance);
 
+        List<List<Double>> approvedCoords = List.of(
+                List.of(106.7000, 10.7700, 0.0),
+                List.of(106.7000, 10.7700, 20.0),
+                List.of(106.7300, 10.8000, 20.0),
+                List.of(106.7300, 10.8000, 0.0));
         Flight activeFlight = Flight.builder()
                 .id("flt-divert-1")
                 .flightNumber("FLT-DIV-1")
@@ -432,9 +458,7 @@ class FlightMultiLegAndSafetyTest {
                 .arrivalHubId("hub-arr-bravo")
                 .cruisingAltitudeM(60.0)
                 .status(FlightStatus.ACTIVE)
-                .plannedRoute(GeoJsonLineString.of(List.of(
-                        List.of(106.7000, 10.7700, 60.0),
-                        List.of(106.7300, 10.8000, 60.0))))
+                .plannedRoute(GeoJsonLineString.of(approvedCoords))
                 .build();
 
         when(flightRepository.findById("flt-divert-1")).thenReturn(Optional.of(activeFlight));
@@ -452,10 +476,16 @@ class FlightMultiLegAndSafetyTest {
         assertThat(activeFlight.getArrivalHubId()).isEqualTo("hub-divert-charlie");
         assertThat(activeFlight.getConformanceStatus())
                 .isEqualTo(com.utm.flight.model.enumeration.ConformanceStatus.CONFORMANT);
-        assertThat(activeFlight.getPlannedRoute().coordinates()).containsExactly(
-                List.of(106.7120, 10.7850, 75.0),
-                List.of(106.6900, 10.7600, 75.0),
-                List.of(106.6900, 10.7600, 0.0));
+        assertThat(activeFlight.getPlannedRoute().coordinates()).containsExactlyElementsOf(approvedCoords);
+
+        @SuppressWarnings("unchecked")
+        org.mockito.ArgumentCaptor<List<List<Double>>> corridorCaptor = org.mockito.ArgumentCaptor.forClass(List.class);
+        verify(localConformance).recordContingencyCorridor(eq("flt-divert-1"), corridorCaptor.capture());
+        List<List<Double>> recorded = corridorCaptor.getValue();
+        assertThat(recorded).hasSizeGreaterThanOrEqualTo(3);
+        assertThat(recorded.getFirst()).containsExactly(106.7120, 10.7850, 75.0);
+        assertThat(recorded.getLast()).containsExactly(106.6900, 10.7600, 0.0);
+
         verify(flightEventPublisher).publish(
                 eq(FlightLifecycleEvent.FLIGHT_DIVERTED), eq(activeFlight), eq("hub-divert-charlie"),
                 eq(null), eq("Operator GOTO hub diversion command"));
@@ -586,5 +616,96 @@ class FlightMultiLegAndSafetyTest {
                 .reportConformanceConflict(any(), any(), any(), any(), any(), any());
         verify(emergencyClient, org.mockito.Mockito.never())
                 .reportIncident(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("startFlight blocks takeoff when external telemetry GPS is more than 150m away from departure hub")
+    void startFlight_whenExternalGpsFarFromDepartureHub_throwsDroneNotAtDepartureHub() {
+        Flight flight = Flight.builder()
+                .id("flt-ext-far")
+                .flightNumber("FLT-EXT-FAR")
+                .droneId("drone-ext-1")
+                .departureHubId("hub-cg")
+                .arrivalHubId("hub-tsn")
+                .status(FlightStatus.AUTHORIZED)
+                .authorizationStatus(FlightAuthorizationStatus.APPROVED)
+                .build();
+
+        com.utm.flight.viewmodel.client.DroneBriefVm matchingDbDrone = new com.utm.flight.viewmodel.client.DroneBriefVm(
+                "drone-ext-1", "VN-DEMO-FS1", "available", null, null, null, null, null,
+                100.0, 12.0, null, "hub-cg", "hub-cg", 95.0, null);
+        com.utm.flight.viewmodel.client.HubBriefVm canGioHub = new com.utm.flight.viewmodel.client.HubBriefVm(
+                "hub-cg", "HUB-SGN-CG", "Can Gio Coastal Relay Station",
+                new com.utm.flight.viewmodel.flight.LocationVm(10.4114, 106.9547), 5.0);
+        TelemetryBriefVm liveExternalTel = new TelemetryBriefVm(
+                10.7769, 106.7009, 12.5, 0.0, 0.0, 95.0,
+                ZonedDateTime.now().minusSeconds(2), "STANDBY", 0.0, 0.0, "mavlink");
+
+        when(flightRepository.findById("flt-ext-far")).thenReturn(Optional.of(flight));
+        when(droneClientService.getDroneById("drone-ext-1")).thenReturn(Optional.of(matchingDbDrone));
+        when(telemetryClientService.getLatestDroneTelemetry("drone-ext-1")).thenReturn(Optional.of(liveExternalTel));
+        when(hubClientService.getHubById("hub-cg")).thenReturn(Optional.of(canGioHub));
+
+        assertThatThrownBy(() -> flightService.startFlight("flt-ext-far"))
+                .isInstanceOf(BadRequestException.class)
+                .satisfies(ex -> {
+                    BadRequestException bre = (BadRequestException) ex;
+                    assertThat(bre.getErrorCode()).isEqualTo(MessageCode.DRONE_NOT_AT_DEPARTURE_HUB);
+                    assertThat(bre.getParams()).containsEntry("departureHubId", "hub-cg");
+                    assertThat(Long.parseLong(String.valueOf(bre.getParams().get("actualDistanceMeters"))))
+                            .isGreaterThan(40000L);
+                });
+    }
+
+    @Test
+    @DisplayName("startFlight allows takeoff when external telemetry GPS is within 150m of departure hub or source is simulation")
+    void startFlight_whenExternalGpsWithinRadiusOrSimulation_succeeds() {
+        Flight extFlight = Flight.builder()
+                .id("flt-ext-near")
+                .flightNumber("FLT-EXT-NEAR")
+                .droneId("drone-ext-1")
+                .departureHubId("hub-d1")
+                .arrivalHubId("hub-tt")
+                .status(FlightStatus.AUTHORIZED)
+                .authorizationStatus(FlightAuthorizationStatus.APPROVED)
+                .build();
+        com.utm.flight.viewmodel.client.HubBriefVm d1Hub = new com.utm.flight.viewmodel.client.HubBriefVm(
+                "hub-d1", "HUB-SGN-D1", "Saigon Central Vertiport",
+                new com.utm.flight.viewmodel.flight.LocationVm(10.7769, 106.7009), 12.5);
+        TelemetryBriefVm nearExternalTel = new TelemetryBriefVm(
+                10.7771, 106.7010, 12.5, 0.0, 0.0, 95.0,
+                ZonedDateTime.now().minusSeconds(1), "STANDBY", 0.0, 0.0, "mavlink");
+
+        when(flightRepository.findById("flt-ext-near")).thenReturn(Optional.of(extFlight));
+        when(droneClientService.getDroneById("drone-ext-1")).thenReturn(Optional.empty());
+        when(telemetryClientService.getLatestDroneTelemetry("drone-ext-1")).thenReturn(Optional.of(nearExternalTel));
+        when(hubClientService.getHubById("hub-d1")).thenReturn(Optional.of(d1Hub));
+        when(flightRepository.saveAndFlush(extFlight)).thenReturn(extFlight);
+        when(flightMapper.toVm(extFlight)).thenReturn(mock(FlightVm.class));
+
+        flightService.startFlight("flt-ext-near");
+        assertThat(extFlight.getStatus()).isEqualTo(FlightStatus.ACTIVE);
+
+        Flight simFlight = Flight.builder()
+                .id("flt-sim-1")
+                .flightNumber("FLT-SIM-1")
+                .droneId("drone-sim-1")
+                .departureHubId("hub-cg")
+                .arrivalHubId("hub-tt")
+                .status(FlightStatus.AUTHORIZED)
+                .authorizationStatus(FlightAuthorizationStatus.APPROVED)
+                .build();
+        TelemetryBriefVm simFarTel = new TelemetryBriefVm(
+                10.7769, 106.7009, 0.0, 0.0, 0.0, 100.0,
+                ZonedDateTime.now(), "STANDBY", 0.0, 0.0, "simulation");
+
+        when(flightRepository.findById("flt-sim-1")).thenReturn(Optional.of(simFlight));
+        when(droneClientService.getDroneById("drone-sim-1")).thenReturn(Optional.empty());
+        when(telemetryClientService.getLatestDroneTelemetry("drone-sim-1")).thenReturn(Optional.of(simFarTel));
+        when(flightRepository.saveAndFlush(simFlight)).thenReturn(simFlight);
+        when(flightMapper.toVm(simFlight)).thenReturn(mock(FlightVm.class));
+
+        flightService.startFlight("flt-sim-1");
+        assertThat(simFlight.getStatus()).isEqualTo(FlightStatus.ACTIVE);
     }
 }
