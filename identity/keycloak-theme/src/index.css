@@ -3,9 +3,9 @@
 @tailwind utilities;
 
 :root {
-  --utm-primary: #64748b;
-  --utm-primary-hover: #475569;
-  --utm-primary-active: #334155;
+  --utm-primary: #334155;
+  --utm-primary-hover: #1e293b;
+  --utm-primary-active: #0f172a;
   --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
 

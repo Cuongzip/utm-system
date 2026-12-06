@@ -6,8 +6,9 @@ import "./index.css";
 import { getKcContextMock } from "./login/KcPageStory";
 
 if (import.meta.env.DEV) {
+    const pageParam = new URLSearchParams(window.location.search).get("page");
     window.kcContext = getKcContextMock({
-        pageId: "login.ftl",
+        pageId: pageParam === "register.ftl" ? "register.ftl" : "login.ftl",
         overrides: {}
     });
 }
