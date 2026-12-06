@@ -1,0 +1,141 @@
+databaseChangeLog:
+  - changeSet:
+      id: 04-add-astm-f3411-remote-id-fields
+      author: utm-architecture
+      changes:
+        - dropNotNullConstraint:
+            tableName: telemetry_record
+            columnName: altitude
+            columnDataType: DOUBLE PRECISION
+        - addColumn:
+            tableName: telemetry_record
+            columns:
+              - column:
+                  name: operational_status
+                  type: VARCHAR(30)
+                  defaultValue: "UNDECLARED"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: horizontal_accuracy
+                  type: VARCHAR(20)
+                  defaultValue: "HA_UNKNOWN"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: vertical_accuracy
+                  type: VARCHAR(20)
+                  defaultValue: "VA_UNKNOWN"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: speed_accuracy
+                  type: VARCHAR(20)
+                  defaultValue: "SA_UNKNOWN"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: height_reference
+                  type: VARCHAR(20)
+                  defaultValue: "GROUND_LEVEL"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: timestamp_accuracy_s
+                  type: DOUBLE PRECISION
+              - column:
+                  name: operator_location
+                  type: JSONB
+        - sql:
+            splitStatements: false
+            sql: |
+              UPDATE telemetry_record
+              SET operational_status = CASE
+                  WHEN UPPER(COALESCE(system_status, '')) IN ('EMERGENCY', 'CRITICAL')
+                    OR UPPER(COALESCE(flight_mode, '')) = 'EMERGENCY_STOP' THEN 'EMERGENCY'
+                  WHEN UPPER(COALESCE(flight_mode, '')) IN ('LANDED', 'STANDBY', 'IDLE', 'AUTO_READY')
+                    OR (altitude_agl IS NOT NULL AND altitude_agl <= 0.5 AND COALESCE(speed, 0.0) < 0.5) THEN 'GROUND'
+                  WHEN flight_id IS NOT NULL
+                    OR (altitude_agl IS NOT NULL AND altitude_agl > 0.5)
+                    OR COALESCE(speed, 0.0) >= 0.5 THEN 'AIRBORNE'
+                  ELSE 'UNDECLARED'
+              END
+              WHERE operational_status IS NULL OR operational_status = 'UNDECLARED';
+
+              UPDATE telemetry_record
+              SET horizontal_accuracy = 'HA_UNKNOWN'
+              WHERE horizontal_accuracy IS NULL;
+
+              UPDATE telemetry_record
+              SET vertical_accuracy = 'VA_UNKNOWN'
+              WHERE vertical_accuracy IS NULL;
+
+              UPDATE telemetry_record
+              SET speed_accuracy = 'SA_UNKNOWN'
+              WHERE speed_accuracy IS NULL;
+
+              UPDATE telemetry_record
+              SET height_reference = 'GROUND_LEVEL'
+              WHERE height_reference IS NULL;
+
+              ALTER TABLE telemetry_record DROP CONSTRAINT IF EXISTS chk_telemetry_operational_status;
+              ALTER TABLE telemetry_record ADD CONSTRAINT chk_telemetry_operational_status
+                CHECK (operational_status IN ('UNDECLARED', 'GROUND', 'AIRBORNE', 'EMERGENCY', 'REMOTE_ID_SYSTEM_FAILURE'));
+
+              ALTER TABLE telemetry_record DROP CONSTRAINT IF EXISTS chk_telemetry_horizontal_accuracy;
+              ALTER TABLE telemetry_record ADD CONSTRAINT chk_telemetry_horizontal_accuracy
+                CHECK (horizontal_accuracy IN ('HA_UNKNOWN', 'HA_10NM_PLUS', 'HA_10NM', 'HA_4NM', 'HA_2NM', 'HA_1NM', 'HA_05NM', 'HA_03NM', 'HA_01NM', 'HA_005NM', 'HA_30M', 'HA_10M', 'HA_3M', 'HA_1M'));
+
+              ALTER TABLE telemetry_record DROP CONSTRAINT IF EXISTS chk_telemetry_vertical_accuracy;
+              ALTER TABLE telemetry_record ADD CONSTRAINT chk_telemetry_vertical_accuracy
+                CHECK (vertical_accuracy IN ('VA_UNKNOWN', 'VA_150M_PLUS', 'VA_150M', 'VA_45M', 'VA_25M', 'VA_10M', 'VA_3M', 'VA_1M'));
+
+              ALTER TABLE telemetry_record DROP CONSTRAINT IF EXISTS chk_telemetry_speed_accuracy;
+              ALTER TABLE telemetry_record ADD CONSTRAINT chk_telemetry_speed_accuracy
+                CHECK (speed_accuracy IN ('SA_UNKNOWN', 'SA_10MPS_PLUS', 'SA_10MPS', 'SA_3MPS', 'SA_1MPS', 'SA_03MPS'));
+
+              ALTER TABLE telemetry_record DROP CONSTRAINT IF EXISTS chk_telemetry_height_reference;
+              ALTER TABLE telemetry_record ADD CONSTRAINT chk_telemetry_height_reference
+                CHECK (height_reference IN ('TAKEOFF_LOCATION', 'GROUND_LEVEL'));
+
+              CREATE INDEX IF NOT EXISTS idx_telemetry_operational_status
+                ON telemetry_record (operational_status, recorded_at DESC);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              DROP INDEX IF EXISTS idx_telemetry_operational_status;
+              ALTER TABLE telemetry_record DROP CONSTRAINT IF EXISTS chk_telemetry_height_reference;
+              ALTER TABLE telemetry_record DROP CONSTRAINT IF EXISTS chk_telemetry_speed_accuracy;
+              ALTER TABLE telemetry_record DROP CONSTRAINT IF EXISTS chk_telemetry_vertical_accuracy;
+              ALTER TABLE telemetry_record DROP CONSTRAINT IF EXISTS chk_telemetry_horizontal_accuracy;
+              ALTER TABLE telemetry_record DROP CONSTRAINT IF EXISTS chk_telemetry_operational_status;
+        - dropColumn:
+            tableName: telemetry_record
+            columnName: operator_location
+        - dropColumn:
+            tableName: telemetry_record
+            columnName: timestamp_accuracy_s
+        - dropColumn:
+            tableName: telemetry_record
+            columnName: height_reference
+        - dropColumn:
+            tableName: telemetry_record
+            columnName: speed_accuracy
+        - dropColumn:
+            tableName: telemetry_record
+            columnName: vertical_accuracy
+        - dropColumn:
+            tableName: telemetry_record
+            columnName: horizontal_accuracy
+        - dropColumn:
+            tableName: telemetry_record
+            columnName: operational_status
+        - sql:
+            splitStatements: false
+            sql: |
+              UPDATE telemetry_record SET altitude = 0.0 WHERE altitude IS NULL;
+        - addNotNullConstraint:
+            tableName: telemetry_record
+            columnName: altitude
+            columnDataType: DOUBLE PRECISION

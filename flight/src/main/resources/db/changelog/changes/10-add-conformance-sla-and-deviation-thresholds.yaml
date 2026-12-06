@@ -1,0 +1,133 @@
+databaseChangeLog:
+  - changeSet:
+      id: 10-add-conformance-sla-and-deviation-thresholds
+      author: utm-architecture
+      changes:
+        - addColumn:
+            tableName: flight
+            columns:
+              - column:
+                  name: corridor_radius_m
+                  type: double precision
+                  defaultValueNumeric: 15.0
+                  constraints:
+                    nullable: false
+              - column:
+                  name: altitude_buffer_m
+                  type: double precision
+                  defaultValueNumeric: 10.0
+                  constraints:
+                    nullable: false
+        - addColumn:
+            tableName: flight_conformance
+            columns:
+              - column:
+                  name: non_conforming_since
+                  type: timestamp with time zone
+              - column:
+                  name: current_excursion_started_at
+                  type: timestamp with time zone
+              - column:
+                  name: excursion_count
+                  type: integer
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+              - column:
+                  name: total_evaluated_seconds
+                  type: bigint
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+              - column:
+                  name: total_non_conforming_seconds
+                  type: bigint
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+              - column:
+                  name: conformance_rate_pct
+                  type: double precision
+                  defaultValueNumeric: 100.0
+                  constraints:
+                    nullable: false
+              - column:
+                  name: last_time_sync_drift_s
+                  type: double precision
+              - column:
+                  name: operational_status
+                  type: varchar(30)
+        - sql:
+            splitStatements: false
+            sql: |
+              UPDATE flight SET corridor_radius_m = 15.0 WHERE corridor_radius_m IS NULL;
+              UPDATE flight SET altitude_buffer_m = 10.0 WHERE altitude_buffer_m IS NULL;
+
+              UPDATE flight_conformance SET excursion_count = 0 WHERE excursion_count IS NULL;
+              UPDATE flight_conformance SET total_evaluated_seconds = 0 WHERE total_evaluated_seconds IS NULL;
+              UPDATE flight_conformance SET total_non_conforming_seconds = 0 WHERE total_non_conforming_seconds IS NULL;
+              UPDATE flight_conformance SET conformance_rate_pct = 100.0 WHERE conformance_rate_pct IS NULL;
+
+              ALTER TABLE flight DROP CONSTRAINT IF EXISTS chk_flight_corridor_radius_m;
+              ALTER TABLE flight ADD CONSTRAINT chk_flight_corridor_radius_m
+                CHECK (corridor_radius_m > 0 AND corridor_radius_m <= 500.0);
+
+              ALTER TABLE flight DROP CONSTRAINT IF EXISTS chk_flight_altitude_buffer_m;
+              ALTER TABLE flight ADD CONSTRAINT chk_flight_altitude_buffer_m
+                CHECK (altitude_buffer_m > 0 AND altitude_buffer_m <= 150.0);
+
+              ALTER TABLE flight_conformance DROP CONSTRAINT IF EXISTS chk_flight_conformance_excursion_count;
+              ALTER TABLE flight_conformance ADD CONSTRAINT chk_flight_conformance_excursion_count
+                CHECK (excursion_count >= 0);
+
+              ALTER TABLE flight_conformance DROP CONSTRAINT IF EXISTS chk_flight_conformance_eval_seconds;
+              ALTER TABLE flight_conformance ADD CONSTRAINT chk_flight_conformance_eval_seconds
+                CHECK (total_evaluated_seconds >= 0 AND total_non_conforming_seconds >= 0);
+
+              ALTER TABLE flight_conformance DROP CONSTRAINT IF EXISTS chk_flight_conformance_rate_pct;
+              ALTER TABLE flight_conformance ADD CONSTRAINT chk_flight_conformance_rate_pct
+                CHECK (conformance_rate_pct >= 0.0 AND conformance_rate_pct <= 100.0);
+
+              ALTER TABLE flight_conformance DROP CONSTRAINT IF EXISTS chk_flight_conformance_operational_status;
+              ALTER TABLE flight_conformance ADD CONSTRAINT chk_flight_conformance_operational_status
+                CHECK (operational_status IS NULL OR operational_status IN ('UNDECLARED', 'GROUND', 'AIRBORNE', 'EMERGENCY', 'REMOTE_ID_SYSTEM_FAILURE'));
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              ALTER TABLE flight_conformance DROP CONSTRAINT IF EXISTS chk_flight_conformance_operational_status;
+              ALTER TABLE flight_conformance DROP CONSTRAINT IF EXISTS chk_flight_conformance_rate_pct;
+              ALTER TABLE flight_conformance DROP CONSTRAINT IF EXISTS chk_flight_conformance_eval_seconds;
+              ALTER TABLE flight_conformance DROP CONSTRAINT IF EXISTS chk_flight_conformance_excursion_count;
+              ALTER TABLE flight DROP CONSTRAINT IF EXISTS chk_flight_altitude_buffer_m;
+              ALTER TABLE flight DROP CONSTRAINT IF EXISTS chk_flight_corridor_radius_m;
+        - dropColumn:
+            tableName: flight_conformance
+            columnName: operational_status
+        - dropColumn:
+            tableName: flight_conformance
+            columnName: last_time_sync_drift_s
+        - dropColumn:
+            tableName: flight_conformance
+            columnName: conformance_rate_pct
+        - dropColumn:
+            tableName: flight_conformance
+            columnName: total_non_conforming_seconds
+        - dropColumn:
+            tableName: flight_conformance
+            columnName: total_evaluated_seconds
+        - dropColumn:
+            tableName: flight_conformance
+            columnName: excursion_count
+        - dropColumn:
+            tableName: flight_conformance
+            columnName: current_excursion_started_at
+        - dropColumn:
+            tableName: flight_conformance
+            columnName: non_conforming_since
+        - dropColumn:
+            tableName: flight
+            columnName: altitude_buffer_m
+        - dropColumn:
+            tableName: flight
+            columnName: corridor_radius_m

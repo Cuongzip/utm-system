@@ -5,13 +5,7 @@ import { useTranslations } from "next-intl";
 import { ChamferCard, type SelectOption } from "@/components/ui";
 import { translateStatusLabel, useAppLocale } from "@/i18n";
 import { cn } from "@/lib";
-import {
-    DEFAULT_DRONE_STATUS,
-    type Drone,
-    type Hub,
-    type FeasibilityVerdict,
-    type FlightFormPayload,
-} from "@/types";
+import { DEFAULT_DRONE_STATUS, type Drone, type Hub, type FlightFormPayload } from "@/types";
 import type { FlightWaypoint } from "../useFlightRoute";
 import { FlightDetailsTab } from "./FlightDetailsTab";
 import { FlightRouteTab } from "./FlightRouteTab";
@@ -36,8 +30,9 @@ interface FlightFormSidebarProps {
     onDeleteWaypoint: (id: string) => void;
     onMoveWaypointOrder: (fromIndex: number, toIndex: number) => void;
     totalDistanceM: number;
-    feasibilityVerdict: FeasibilityVerdict;
-    isFeasibilityWarning: boolean;
+    hasUnsavedFeasibilityChanges: boolean;
+    payloadWeightKg?: number;
+    expectedInitialBatteryPct?: number;
     activeTab: "details" | "waypoints" | "schedule";
     onTabChange: (tab: "details" | "waypoints" | "schedule") => void;
     fieldErrors: Record<string, string>;
@@ -61,8 +56,9 @@ export function FlightFormSidebar({
     onDeleteWaypoint,
     onMoveWaypointOrder,
     totalDistanceM = 0,
-    feasibilityVerdict,
-    isFeasibilityWarning = false,
+    hasUnsavedFeasibilityChanges = false,
+    payloadWeightKg,
+    expectedInitialBatteryPct,
     activeTab,
     onTabChange,
     fieldErrors = {},
@@ -121,9 +117,10 @@ export function FlightFormSidebar({
         fieldErrors.arrivalHubId ||
         fieldErrors.pilotId ||
         fieldErrors.cruisingAltitudeM ||
+        fieldErrors.corridorRadiusM ||
+        fieldErrors.altitudeBufferM ||
         fieldErrors.executionId ||
-        fieldErrors.notes ||
-        fieldErrors.feasibilityOverride
+        fieldErrors.notes
     );
 
     const hasRouteErrors = Boolean(
@@ -204,8 +201,9 @@ export function FlightFormSidebar({
                             droneOptions={droneOptions}
                             hubOptions={hubOptions}
                             totalDistanceM={totalDistanceM}
-                            feasibilityVerdict={feasibilityVerdict}
-                            isFeasibilityWarning={isFeasibilityWarning}
+                            hasUnsavedFeasibilityChanges={hasUnsavedFeasibilityChanges}
+                            payloadWeightKg={payloadWeightKg}
+                            expectedInitialBatteryPct={expectedInitialBatteryPct}
                             isReadOnly={isReadOnly}
                             fieldErrors={fieldErrors}
                             onClearFieldError={onClearFieldError}

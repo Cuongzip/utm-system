@@ -1,5 +1,10 @@
 package com.utm.telemetry.viewmodel.telemetry;
 
+import com.utm.telemetry.model.enumeration.HeightReferenceType;
+import com.utm.telemetry.model.enumeration.HorizontalAccuracy;
+import com.utm.telemetry.model.enumeration.RidOperationalStatus;
+import com.utm.telemetry.model.enumeration.SpeedAccuracy;
+import com.utm.telemetry.model.enumeration.VerticalAccuracy;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.time.ZonedDateTime;
@@ -86,7 +91,28 @@ public record TelemetryRecordVm(
         List<String> warnings,
 
         @Schema(description = "Active onboard errors")
-        List<String> errors
+        List<String> errors,
+
+        @Schema(description = "ASTM F3411 operational status", example = "airborne")
+        RidOperationalStatus operationalStatus,
+
+        @Schema(description = "Horizontal position accuracy enum", example = "HA3m")
+        HorizontalAccuracy horizontalAccuracy,
+
+        @Schema(description = "Vertical altitude accuracy enum", example = "VA10m")
+        VerticalAccuracy verticalAccuracy,
+
+        @Schema(description = "Ground speed accuracy enum", example = "SA1mps")
+        SpeedAccuracy speedAccuracy,
+
+        @Schema(description = "Relative height reference datum", example = "ground_level")
+        HeightReferenceType heightReference,
+
+        @Schema(description = "Timestamp accuracy in seconds", example = "0.1")
+        Double timestampAccuracyS,
+
+        @Schema(description = "Remote pilot / GCS operator location")
+        OperatorLocationVm operatorLocation
 ) {
     public TelemetryRecordVm(
             String id,
@@ -104,6 +130,42 @@ public record TelemetryRecordVm(
             ZonedDateTime timestamp
     ) {
         this(id, droneId, flightId, latitude, longitude, altitude, speed, heading, pitch, roll, yaw,
-                batteryPercentage, timestamp, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+                batteryPercentage, timestamp, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null);
+    }
+
+    public TelemetryRecordVm(
+            String id,
+            String droneId,
+            String flightId,
+            Double latitude,
+            Double longitude,
+            Double altitude,
+            Double speed,
+            Double heading,
+            Double pitch,
+            Double roll,
+            Double yaw,
+            Double batteryPercentage,
+            ZonedDateTime timestamp,
+            Double altitudeAgl,
+            Double verticalSpeed,
+            Double batteryVoltage,
+            Double batteryTemperature,
+            Double batteryDischargeRate,
+            Double signalStrength,
+            Double gpsHdop,
+            Integer gpsSatellites,
+            String flightMode,
+            String systemStatus,
+            String source,
+            List<Double> motorRpm,
+            List<String> warnings,
+            List<String> errors
+    ) {
+        this(id, droneId, flightId, latitude, longitude, altitude, speed, heading, pitch, roll, yaw,
+                batteryPercentage, timestamp, altitudeAgl, verticalSpeed, batteryVoltage, batteryTemperature,
+                batteryDischargeRate, signalStrength, gpsHdop, gpsSatellites, flightMode, systemStatus, source,
+                motorRpm, warnings, errors, null, null, null, null, null, null, null);
     }
 }

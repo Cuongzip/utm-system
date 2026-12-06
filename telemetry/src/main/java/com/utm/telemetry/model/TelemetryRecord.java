@@ -1,8 +1,15 @@
 package com.utm.telemetry.model;
 
 import com.utm.commonlibrary.model.AbstractAuditEntity;
+import com.utm.telemetry.model.enumeration.HeightReferenceType;
+import com.utm.telemetry.model.enumeration.HorizontalAccuracy;
+import com.utm.telemetry.model.enumeration.RidOperationalStatus;
+import com.utm.telemetry.model.enumeration.SpeedAccuracy;
+import com.utm.telemetry.model.enumeration.VerticalAccuracy;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -44,7 +51,7 @@ public class TelemetryRecord extends AbstractAuditEntity {
     @Column(name = "longitude", nullable = false)
     private Double longitude;
 
-    @Column(name = "altitude", nullable = false)
+    @Column(name = "altitude")
     private Double altitude;
 
     @Column(name = "altitude_agl")
@@ -109,6 +116,38 @@ public class TelemetryRecord extends AbstractAuditEntity {
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "errors", columnDefinition = "jsonb")
     private List<String> errors;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "operational_status", length = 30, nullable = false)
+    @Builder.Default
+    private RidOperationalStatus operationalStatus = RidOperationalStatus.UNDECLARED;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "horizontal_accuracy", length = 20, nullable = false)
+    @Builder.Default
+    private HorizontalAccuracy horizontalAccuracy = HorizontalAccuracy.HA_UNKNOWN;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "vertical_accuracy", length = 20, nullable = false)
+    @Builder.Default
+    private VerticalAccuracy verticalAccuracy = VerticalAccuracy.VA_UNKNOWN;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "speed_accuracy", length = 20, nullable = false)
+    @Builder.Default
+    private SpeedAccuracy speedAccuracy = SpeedAccuracy.SA_UNKNOWN;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "height_reference", length = 20, nullable = false)
+    @Builder.Default
+    private HeightReferenceType heightReference = HeightReferenceType.GROUND_LEVEL;
+
+    @Column(name = "timestamp_accuracy_s")
+    private Double timestampAccuracyS;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "operator_location", columnDefinition = "jsonb")
+    private OperatorLocation operatorLocation;
 
     @Column(name = "recorded_at", nullable = false)
     private ZonedDateTime recordedAt;

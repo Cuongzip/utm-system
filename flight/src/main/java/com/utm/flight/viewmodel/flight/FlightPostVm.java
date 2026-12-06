@@ -3,8 +3,9 @@ package com.utm.flight.viewmodel.flight;
 import com.utm.flight.model.enumeration.FlightOperationMode;
 import com.utm.flight.model.enumeration.FlightType;
 import com.utm.flight.model.enumeration.RiskAssessmentLevel;
-import com.utm.flight.model.enumeration.Verdict;
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
@@ -29,8 +30,6 @@ public record FlightPostVm(
         String notes,
         String executionId,
         GeoJsonLineStringVm plannedRoute,
-        String feasibilityOverride,
-        Verdict feasibilityVerdict,
         List<FlightWaypointVm> waypoints,
         String missionId,
         Integer legIndex,
@@ -46,42 +45,66 @@ public record FlightPostVm(
         Map<String, Object> missionData,
         Double expectedInitialBatteryPct,
         Integer minimumTurnaroundMinutes,
-        String arrivalStopoverType
+        String arrivalStopoverType,
+        @DecimalMin(value = "1.0", message = "Corridor radius must be >= 1.0 m")
+        @DecimalMax(value = "500.0", message = "Corridor radius must be <= 500.0 m")
+        Double corridorRadiusM,
+        @DecimalMin(value = "1.0", message = "Altitude buffer must be >= 1.0 m")
+        @DecimalMax(value = "150.0", message = "Altitude buffer must be <= 150.0 m")
+        Double altitudeBufferM
 ) {
     public FlightPostVm(
             String flightNumber, String droneId, String departureHubId, String arrivalHubId,
             String pilotId, ZonedDateTime scheduledDeparture, ZonedDateTime scheduledArrival,
             Double cruisingAltitudeM, String notes, String executionId,
-            GeoJsonLineStringVm plannedRoute, String feasibilityOverride, Verdict feasibilityVerdict) {
+            GeoJsonLineStringVm plannedRoute) {
         this(flightNumber, droneId, departureHubId, arrivalHubId, pilotId, scheduledDeparture,
                 scheduledArrival, cruisingAltitudeM, notes, executionId, plannedRoute,
-                feasibilityOverride, feasibilityVerdict, null, null, null, null, null, null,
-                null, null, null, null, null, null, null, null, 0, "none");
+                null, null, null, null, null, null, null, null, null, null, null, null,
+                null, null, 0, "none", null, null);
     }
 
     public FlightPostVm(
             String flightNumber, String droneId, String departureHubId, String arrivalHubId,
             String pilotId, ZonedDateTime scheduledDeparture, ZonedDateTime scheduledArrival,
             Double cruisingAltitudeM, String notes, String executionId,
-            GeoJsonLineStringVm plannedRoute, String feasibilityOverride, Verdict feasibilityVerdict,
+            GeoJsonLineStringVm plannedRoute,
             List<FlightWaypointVm> waypoints) {
         this(flightNumber, droneId, departureHubId, arrivalHubId, pilotId, scheduledDeparture,
                 scheduledArrival, cruisingAltitudeM, notes, executionId, plannedRoute,
-                feasibilityOverride, feasibilityVerdict, waypoints, null, null, null, null, null,
-                null, null, null, null, null, null, null, null, 0, "none");
+                waypoints, null, null, null, null, null, null, null, null, null, null, null,
+                null, null, 0, "none", null, null);
     }
 
     public FlightPostVm(
             String flightNumber, String droneId, String departureHubId, String arrivalHubId,
             String pilotId, ZonedDateTime scheduledDeparture, ZonedDateTime scheduledArrival,
             Double cruisingAltitudeM, String notes, String executionId,
-            GeoJsonLineStringVm plannedRoute, String feasibilityOverride, Verdict feasibilityVerdict,
+            GeoJsonLineStringVm plannedRoute,
             List<FlightWaypointVm> waypoints, String missionId, Integer legIndex,
             Integer totalLegs, String dependsOnFlightId, Double payloadWeightKg) {
         this(flightNumber, droneId, departureHubId, arrivalHubId, pilotId, scheduledDeparture,
                 scheduledArrival, cruisingAltitudeM, notes, executionId, plannedRoute,
-                feasibilityOverride, feasibilityVerdict, waypoints, missionId, legIndex,
-                totalLegs, dependsOnFlightId, payloadWeightKg,
-                null, null, null, null, null, null, null, null, 0, "none");
+                waypoints, missionId, legIndex, totalLegs, dependsOnFlightId, payloadWeightKg,
+                null, null, null, null, null, null, null, null, 0, "none", null, null);
+    }
+
+    public FlightPostVm(
+            String flightNumber, String droneId, String departureHubId, String arrivalHubId,
+            String pilotId, ZonedDateTime scheduledDeparture, ZonedDateTime scheduledArrival,
+            Double cruisingAltitudeM, String notes, String executionId,
+            GeoJsonLineStringVm plannedRoute,
+            List<FlightWaypointVm> waypoints, String missionId, Integer legIndex,
+            Integer totalLegs, String dependsOnFlightId, Double payloadWeightKg,
+            FlightType flightType, FlightOperationMode operationMode, Double minAltitudeM,
+            Double maxAltitudeM, RiskAssessmentLevel riskAssessment, String missionType,
+            Map<String, Object> missionData, Double expectedInitialBatteryPct,
+            Integer minimumTurnaroundMinutes, String arrivalStopoverType) {
+        this(flightNumber, droneId, departureHubId, arrivalHubId, pilotId, scheduledDeparture,
+                scheduledArrival, cruisingAltitudeM, notes, executionId, plannedRoute,
+                waypoints, missionId, legIndex, totalLegs, dependsOnFlightId, payloadWeightKg,
+                flightType, operationMode, minAltitudeM, maxAltitudeM, riskAssessment, missionType,
+                missionData, expectedInitialBatteryPct, minimumTurnaroundMinutes, arrivalStopoverType,
+                null, null);
     }
 }

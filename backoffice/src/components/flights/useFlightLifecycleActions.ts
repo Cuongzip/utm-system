@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { QUERY_KEYS } from "@/hooks";
 import { flightService } from "@/services/flightService";
+import { parseApiError, showApiError } from "@/utils";
 import type { Flight } from "@/types";
 
 interface FlightTarget {
@@ -14,6 +15,7 @@ interface FlightTarget {
 
 interface UseFlightLifecycleActionsOptions {
     onAborted?: () => void;
+    onOverrideRequired?: (flight: FlightTarget) => void;
 }
 
 export function useFlightLifecycleActions(options?: UseFlightLifecycleActionsOptions) {
@@ -22,6 +24,7 @@ export function useFlightLifecycleActions(options?: UseFlightLifecycleActionsOpt
 
     const invalidateFlightQueries = (flightId: string) => {
         queryClient.invalidateQueries({ queryKey: QUERY_KEYS.flightDetail(flightId) });
+        queryClient.invalidateQueries({ queryKey: QUERY_KEYS.flightFeasibility(flightId) });
         queryClient.invalidateQueries({ queryKey: QUERY_KEYS.flights });
         queryClient.invalidateQueries({ queryKey: QUERY_KEYS.flightsAll });
     };
@@ -36,7 +39,18 @@ export function useFlightLifecycleActions(options?: UseFlightLifecycleActionsOpt
             toast.success(t("toasts.authorized", { flight: getLabel(flight, label) }));
             invalidateFlightQueries(flight.id);
         },
-        meta: { defaultErrorMessage: t("toasts.authorizeFailed") },
+        onError: (err, { flight }) => {
+            if (!options?.onOverrideRequired) return;
+            if (parseApiError(err).errorCode === "FLIGHT_FEASIBILITY_OVERRIDE_REQUIRED") {
+                options.onOverrideRequired(flight);
+                return;
+            }
+            showApiError(err, t("toasts.authorizeFailed"));
+        },
+        meta: {
+            suppressGlobalToast: Boolean(options?.onOverrideRequired),
+            defaultErrorMessage: t("toasts.authorizeFailed"),
+        },
     });
 
     const startFlightMutation = useMutation({

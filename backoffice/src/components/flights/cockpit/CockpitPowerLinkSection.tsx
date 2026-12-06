@@ -3,7 +3,7 @@
 import { useLocale, useTranslations } from "next-intl";
 import { CloudSun } from "lucide-react";
 import { StatusBadge } from "@/components/ui";
-import type { AppLocale } from "@/i18n";
+import { translateStatusLabel, type AppLocale } from "@/i18n";
 import { cn } from "@/lib";
 import { formatCoordinates, formatLocalizedMessage } from "@/utils";
 import {
@@ -48,6 +48,23 @@ export function CockpitPowerLinkSection({
 }: CockpitPowerLinkSectionProps) {
     const t = useTranslations("flights.deck");
     const locale = useLocale() as AppLocale;
+
+    const accuracySummary = [
+        telemetry?.horizontalAccuracy,
+        telemetry?.verticalAccuracy,
+        telemetry?.speedAccuracy,
+    ]
+        .filter(Boolean)
+        .join(" · ");
+    const heightRefLabel = telemetry?.heightReference
+        ? (translateStatusLabel(telemetry.heightReference, locale) ?? telemetry.heightReference)
+        : null;
+    const hasOperatorCoords =
+        telemetry?.operatorLocation?.latitude != null &&
+        telemetry?.operatorLocation?.longitude != null;
+    const hasRemoteIdSection = Boolean(
+        telemetry?.operationalStatus || accuracySummary || heightRefLabel || hasOperatorCoords
+    );
 
     return (
         <>
@@ -137,6 +154,38 @@ export function CockpitPowerLinkSection({
                     </div>
                 </div>
             </div>
+
+            {hasRemoteIdSection && (
+                <div className="px-2.5 py-2 space-y-1 font-mono text-[10px]">
+                    <div className="flex items-center justify-between gap-2">
+                        <span className="font-sans font-bold uppercase text-slate-300 truncate">
+                            {t("remoteIdTitle")}
+                        </span>
+                        {telemetry?.operationalStatus && (
+                            <StatusBadge status={telemetry.operationalStatus} tone="dark" />
+                        )}
+                    </div>
+                    {(accuracySummary || heightRefLabel) && (
+                        <div className="flex items-center justify-between gap-2 text-slate-300 tabular-nums">
+                            <span className="truncate">{accuracySummary || "--"}</span>
+                            {heightRefLabel && (
+                                <span className="shrink-0 text-slate-200">{heightRefLabel}</span>
+                            )}
+                        </div>
+                    )}
+                    {hasOperatorCoords && telemetry?.operatorLocation && (
+                        <div className="flex items-center justify-between gap-2 text-slate-300 tabular-nums">
+                            <span className="font-sans shrink-0">{t("operatorPosLabel")}</span>
+                            <span className="truncate">
+                                {formatCoordinates({
+                                    latitude: telemetry.operatorLocation.latitude!,
+                                    longitude: telemetry.operatorLocation.longitude!,
+                                })}
+                            </span>
+                        </div>
+                    )}
+                </div>
+            )}
 
             {arrivalHub && (
                 <div className="px-2.5 py-2 flex items-center justify-between gap-2 font-mono text-[11px]">

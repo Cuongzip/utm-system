@@ -185,6 +185,18 @@ export function parseApiError(err: unknown, defaultMessage = "An error occurred"
                 ? Object.values(fieldErrors)[0]
                 : translateError("VALIDATION_MULTIPLE_FIELDS") ||
                   "Please check the highlighted form fields.";
+    } else if (
+        errorCode === "AIRSPACE_VIOLATION" &&
+        typeof params.zones === "string" &&
+        params.zones.trim()
+    ) {
+        description = params.zones.trim();
+    } else if (
+        errorCode === "TRAJECTORY_CONFLICT_DETECTED" &&
+        typeof params.recommendation === "string" &&
+        params.recommendation.trim()
+    ) {
+        description = params.recommendation.trim();
     }
 
     return {

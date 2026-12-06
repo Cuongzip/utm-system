@@ -1,5 +1,6 @@
 package com.utm.flight.service;
 
+import com.utm.commonlibrary.constants.MessageCode;
 import com.utm.commonlibrary.exception.BadRequestException;
 import com.utm.commonlibrary.exception.DuplicatedException;
 import com.utm.commonlibrary.exception.NotFoundException;
@@ -108,7 +109,9 @@ class FlightServiceImplTest {
             when(flightRepository.findById("flight-123")).thenReturn(Optional.of(testFlight));
 
             assertThatThrownBy(() -> flightService.authorizeFlight("flight-123"))
-                    .isInstanceOf(BadRequestException.class);
+                    .isInstanceOf(BadRequestException.class)
+                    .satisfies(ex -> assertThat(((BadRequestException) ex).getErrorCode())
+                            .isEqualTo(MessageCode.INVALID_FLIGHT_STATE));
         }
 
         @Test
@@ -118,7 +121,9 @@ class FlightServiceImplTest {
             when(flightRepository.findById("flight-123")).thenReturn(Optional.of(testFlight));
 
             assertThatThrownBy(() -> flightService.authorizeFlight("flight-123"))
-                    .isInstanceOf(BadRequestException.class);
+                    .isInstanceOf(BadRequestException.class)
+                    .satisfies(ex -> assertThat(((BadRequestException) ex).getErrorCode())
+                            .isEqualTo(MessageCode.INVALID_FLIGHT_STATE));
         }
 
         @Test
@@ -129,7 +134,12 @@ class FlightServiceImplTest {
             when(flightRepository.findById("flight-123")).thenReturn(Optional.of(testFlight));
 
             assertThatThrownBy(() -> flightService.authorizeFlight("flight-123"))
-                    .isInstanceOf(BadRequestException.class);
+                    .isInstanceOf(BadRequestException.class)
+                    .satisfies(ex -> {
+                        BadRequestException bre = (BadRequestException) ex;
+                        assertThat(bre.getErrorCode()).isEqualTo(MessageCode.FLIGHT_FEASIBILITY_OVERRIDE_REQUIRED);
+                        assertThat(bre.getParams()).containsEntry("verdict", Verdict.NO_GO.getValue());
+                    });
         }
 
         @Test
@@ -396,7 +406,7 @@ class FlightServiceImplTest {
             testFlight.setStatus(FlightStatus.ACTIVE);
             when(flightRepository.findById("flight-123")).thenReturn(Optional.of(testFlight));
 
-            FlightPutVm putVm = new FlightPutVm(null, null, null, null, null, null, null, null, null, null, null, null);
+            FlightPutVm putVm = new FlightPutVm(null, null, null, null, null, null, null, null, null, null);
             assertThatThrownBy(() -> flightService.updateFlight("flight-123", putVm))
                     .isInstanceOf(BadRequestException.class);
         }
@@ -407,7 +417,7 @@ class FlightServiceImplTest {
             testFlight.setStatus(FlightStatus.COMPLETED);
             when(flightRepository.findById("flight-123")).thenReturn(Optional.of(testFlight));
 
-            FlightPutVm putVm = new FlightPutVm(null, null, null, null, null, null, null, null, null, null, null, null);
+            FlightPutVm putVm = new FlightPutVm(null, null, null, null, null, null, null, null, null, null);
             assertThatThrownBy(() -> flightService.updateFlight("flight-123", putVm))
                     .isInstanceOf(BadRequestException.class);
         }
@@ -418,7 +428,7 @@ class FlightServiceImplTest {
             testFlight.setStatus(FlightStatus.CANCELLED);
             when(flightRepository.findById("flight-123")).thenReturn(Optional.of(testFlight));
 
-            FlightPutVm putVm = new FlightPutVm(null, null, null, null, null, null, null, null, null, null, null, null);
+            FlightPutVm putVm = new FlightPutVm(null, null, null, null, null, null, null, null, null, null);
             assertThatThrownBy(() -> flightService.updateFlight("flight-123", putVm))
                     .isInstanceOf(BadRequestException.class);
         }
@@ -429,7 +439,7 @@ class FlightServiceImplTest {
             testFlight.setStatus(FlightStatus.EMERGENCY_LANDING);
             when(flightRepository.findById("flight-123")).thenReturn(Optional.of(testFlight));
 
-            FlightPutVm putVm = new FlightPutVm(null, null, null, null, null, null, null, null, null, null, null, null);
+            FlightPutVm putVm = new FlightPutVm(null, null, null, null, null, null, null, null, null, null);
             assertThatThrownBy(() -> flightService.updateFlight("flight-123", putVm))
                     .isInstanceOf(BadRequestException.class);
         }
@@ -440,7 +450,7 @@ class FlightServiceImplTest {
             testFlight.setStatus(FlightStatus.DIVERTED);
             when(flightRepository.findById("flight-123")).thenReturn(Optional.of(testFlight));
 
-            FlightPutVm putVm = new FlightPutVm(null, null, null, null, null, null, null, null, null, null, null, null);
+            FlightPutVm putVm = new FlightPutVm(null, null, null, null, null, null, null, null, null, null);
             assertThatThrownBy(() -> flightService.updateFlight("flight-123", putVm))
                     .isInstanceOf(BadRequestException.class);
         }
@@ -455,7 +465,7 @@ class FlightServiceImplTest {
             when(flightRepository.saveAndFlush(any(Flight.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
             FlightPutVm putVm = new FlightPutVm(null, null, null, null, null, null, 150.0, "Updated altitude", null,
-                    null, null, null);
+                    null);
             flightService.updateFlight("flight-123", putVm);
 
             assertThat(testFlight.getStatus()).isEqualTo(FlightStatus.SCHEDULED);
@@ -474,7 +484,7 @@ class FlightServiceImplTest {
                     new com.utm.flight.viewmodel.flight.FlightWaypointVm(1, "WP-1", 10.77, 106.70, 60.0, null, null),
                     new com.utm.flight.viewmodel.flight.FlightWaypointVm(2, "WP-2", 10.78, 106.71, 70.0, null, null));
             FlightPutVm putVm = new FlightPutVm(null, null, null, null, null, null, null, null, null, null,
-                    null, null, updatedWaypoints);
+                    updatedWaypoints);
 
             flightService.updateFlight("flight-123", putVm);
 
@@ -485,13 +495,44 @@ class FlightServiceImplTest {
         }
 
         @Test
+        @DisplayName("Should clear existing feasibilityOverride when feasibility-impacting fields change")
+        void updateFlight_feasibilityImpactingChange_clearsExistingOverride() {
+            testFlight.setFeasibilityOverride("Override by atc_hanoi: Urgent");
+            when(flightRepository.findById("flight-123")).thenReturn(Optional.of(testFlight));
+            when(droneClientService.checkDroneExists("drone-456")).thenReturn(true);
+            when(flightRepository.saveAndFlush(any(Flight.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+            FlightPutVm putVm = new FlightPutVm("drone-456", null, null, null, null, null, null, null, null, null);
+            flightService.updateFlight("flight-123", putVm);
+
+            assertThat(testFlight.getFeasibilityOverride()).isNull();
+            verify(flightRepository).saveAndFlush(testFlight);
+        }
+
+        @Test
+        @DisplayName("Should preserve existing feasibilityOverride when only non-feasibility fields change")
+        void updateFlight_nonFeasibilityChange_preservesExistingOverride() {
+            testFlight.setCruisingAltitudeM(100.0);
+            testFlight.setFeasibilityOverride("Override by atc_hanoi: Urgent");
+            when(flightRepository.findById("flight-123")).thenReturn(Optional.of(testFlight));
+            when(droneClientService.checkDroneExists("drone-123")).thenReturn(true);
+            when(flightRepository.saveAndFlush(any(Flight.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+            FlightPutVm putVm = new FlightPutVm("drone-123", null, null, null, null, null, 100.0, "Updated notes",
+                    null, null);
+            flightService.updateFlight("flight-123", putVm);
+
+            assertThat(testFlight.getFeasibilityOverride()).isEqualTo("Override by atc_hanoi: Urgent");
+            verify(flightRepository).saveAndFlush(testFlight);
+        }
+
+        @Test
         @DisplayName("Should throw NotFoundException when updated drone does not exist")
         void updateFlight_droneNotFound_throwsNotFoundException() {
             when(flightRepository.findById("flight-123")).thenReturn(Optional.of(testFlight));
             when(droneClientService.checkDroneExists("unknown-drone")).thenReturn(false);
 
-            FlightPutVm putVm = new FlightPutVm("unknown-drone", null, null, null, null, null, null, null, null, null,
-                    null, null);
+            FlightPutVm putVm = new FlightPutVm("unknown-drone", null, null, null, null, null, null, null, null, null);
             assertThatThrownBy(() -> flightService.updateFlight("flight-123", putVm))
                     .isInstanceOf(NotFoundException.class);
         }
@@ -502,8 +543,8 @@ class FlightServiceImplTest {
             when(flightRepository.findById("flight-123")).thenReturn(Optional.of(testFlight));
             when(hubClientService.getHubById("unknown-dep-hub")).thenReturn(Optional.empty());
 
-            FlightPutVm putVm = new FlightPutVm(null, "unknown-dep-hub", null, null, null, null, null, null, null, null,
-                    null, null);
+            FlightPutVm putVm = new FlightPutVm(null, "unknown-dep-hub", null, null, null, null, null, null, null,
+                    null);
             assertThatThrownBy(() -> flightService.updateFlight("flight-123", putVm))
                     .isInstanceOf(NotFoundException.class);
         }
@@ -514,8 +555,8 @@ class FlightServiceImplTest {
             when(flightRepository.findById("flight-123")).thenReturn(Optional.of(testFlight));
             when(hubClientService.getHubById("unknown-arr-hub")).thenReturn(Optional.empty());
 
-            FlightPutVm putVm = new FlightPutVm(null, null, "unknown-arr-hub", null, null, null, null, null, null, null,
-                    null, null);
+            FlightPutVm putVm = new FlightPutVm(null, null, "unknown-arr-hub", null, null, null, null, null, null,
+                    null);
             assertThatThrownBy(() -> flightService.updateFlight("flight-123", putVm))
                     .isInstanceOf(NotFoundException.class);
         }
@@ -542,7 +583,7 @@ class FlightServiceImplTest {
             FlightPostVm postVm = new FlightPostVm(
                     "FL-001", "drone-123", "hub-dep", "hub-arr", "PILOT-1",
                     ZonedDateTime.now().plusHours(1), ZonedDateTime.now().plusHours(2),
-                    100.0, "Notes", null, null, null, null);
+                    100.0, "Notes", null, null);
             when(flightRepository.existsByFlightNumber("FL-001")).thenReturn(true);
 
             assertThatThrownBy(() -> flightService.createFlight(postVm))
@@ -557,7 +598,7 @@ class FlightServiceImplTest {
             FlightPostVm postVm = new FlightPostVm(
                     "FL-NEW", "drone-unknown", "hub-dep", "hub-arr", "PILOT-1",
                     ZonedDateTime.now().plusHours(1), ZonedDateTime.now().plusHours(2),
-                    100.0, "Notes", null, null, null, null);
+                    100.0, "Notes", null, null);
             when(flightRepository.existsByFlightNumber("FL-NEW")).thenReturn(false);
             when(droneClientService.checkDroneExists("drone-unknown")).thenReturn(false);
 
@@ -571,7 +612,7 @@ class FlightServiceImplTest {
             FlightPostVm postVm = new FlightPostVm(
                     "FL-NEW", "drone-123", "hub-unknown", "hub-arr", "PILOT-1",
                     ZonedDateTime.now().plusHours(1), ZonedDateTime.now().plusHours(2),
-                    100.0, "Notes", null, null, null, null);
+                    100.0, "Notes", null, null);
             when(flightRepository.existsByFlightNumber("FL-NEW")).thenReturn(false);
             when(droneClientService.checkDroneExists("drone-123")).thenReturn(true);
             when(hubClientService.getHubById("hub-unknown")).thenReturn(Optional.empty());
@@ -586,7 +627,7 @@ class FlightServiceImplTest {
             FlightPostVm postVm = new FlightPostVm(
                     "FL-NEW", "drone-123", "hub-dep", "hub-unknown", "PILOT-1",
                     ZonedDateTime.now().plusHours(1), ZonedDateTime.now().plusHours(2),
-                    100.0, "Notes", null, null, null, null);
+                    100.0, "Notes", null, null);
             when(flightRepository.existsByFlightNumber("FL-NEW")).thenReturn(false);
             when(droneClientService.checkDroneExists("drone-123")).thenReturn(true);
             when(hubClientService.getHubById("hub-dep")).thenReturn(Optional.of(depHub));
@@ -605,7 +646,7 @@ class FlightServiceImplTest {
             FlightPostVm postVm = new FlightPostVm(
                     "FL-NEW", "drone-123", "hub-dep", "hub-arr", "PILOT-1",
                     ZonedDateTime.now().plusHours(1), ZonedDateTime.now().plusHours(2),
-                    100.0, "Notes", "exec-uuid-999", route, null, null);
+                    100.0, "Notes", "exec-uuid-999", route);
 
             when(flightRepository.existsByFlightNumber("FL-NEW")).thenReturn(false);
             when(droneClientService.checkDroneExists("drone-123")).thenReturn(true);
@@ -637,7 +678,7 @@ class FlightServiceImplTest {
                     null,
                     "drone-123", "hub-dep", "hub-arr", "PILOT-1",
                     ZonedDateTime.now().plusHours(1), ZonedDateTime.now().plusHours(2),
-                    100.0, "Notes", null, null, null, null);
+                    100.0, "Notes", null, null);
 
             when(flightRepository.existsByFlightNumber(anyString())).thenReturn(false);
             when(droneClientService.checkDroneExists("drone-123")).thenReturn(true);
@@ -668,7 +709,7 @@ class FlightServiceImplTest {
             FlightPostVm postVm = new FlightPostVm(
                     "FL-2PHASE", "drone-123", "hub-dep", "hub-arr", "PILOT-1",
                     ZonedDateTime.now().plusHours(1), ZonedDateTime.now().plusHours(2),
-                    100.0, "Two-phase route", null, null, null, Verdict.GO, wps);
+                    100.0, "Two-phase route", null, null, wps);
 
             when(flightRepository.existsByFlightNumber("FL-2PHASE")).thenReturn(false);
             when(droneClientService.checkDroneExists("drone-123")).thenReturn(true);

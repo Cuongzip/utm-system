@@ -44,6 +44,8 @@ Trọng tâm vận hành của hệ thống UTM: Chuyển đổi từ Kế hoạ
 | `operation_mode` | `varchar(50)` | `OperationMode` | NOT NULL, Default: `'AUTONOMOUS'` | Chế độ vận hành (`AUTONOMOUS`, `REMOTE_PILOT`, `SUPERVISED`, `BVLOS`, `VLOS`) |
 | `min_altitude_m` | `double precision` | `number` | NULLABLE | Độ cao tối thiểu đăng ký (mét) |
 | `max_altitude_m` | `double precision` | `number` | NULLABLE | Độ cao trần tối đa đăng ký (mét) |
+| `corridor_radius_m` | `double precision` | `number` | NOT NULL, Default: `15.0` | Ngưỡng sai lệch ngang hành lang cấp phép (`1.0` - `500.0` m, EU 2021/664 Art. 10(2)(d)) |
+| `altitude_buffer_m` | `double precision` | `number` | NOT NULL, Default: `10.0` | Ngưỡng đệm cao độ cấp phép (`1.0` - `150.0` m, EU 2021/664 Art. 10(2)(d)) |
 | `authorization_number` | `varchar(100)` | `string` | NULLABLE, **UNIQUE** | Số hiệu giấy phép phê duyệt không lưu (`AUTH-YYYYMMDD-XXXX`) |
 | `authorized_by` | `varchar(100)` | `string` | NULLABLE | Định danh ATC phê duyệt |
 | `authorized_at` | `timestamptz` | `string (ISO 8601)` | NULLABLE | Thời điểm cấp phép |
@@ -74,6 +76,14 @@ Trọng tâm vận hành của hệ thống UTM: Chuyển đổi từ Kế hoạ
 | `current_heading` | `double precision` | `number` | NULLABLE | Hướng mũi bay hiện tại (độ 0 - 360) |
 | `last_telemetry_time` | `timestamptz` | `string (ISO 8601)` | NULLABLE | Thời điểm gói telemetry gần nhất |
 | `last_evaluated_at` | `timestamptz` | `string (ISO 8601)` | NULLABLE | Thời điểm đánh giá conformance gần nhất |
+| `non_conforming_since` | `timestamptz` | `string (ISO 8601)` | NULLABLE | Mốc bắt đầu duy trì trạng thái `NON_CONFORMING` chưa phục hồi (phục vụ chốt chặn 60s ASTM F3548) |
+| `current_excursion_started_at` | `timestamptz` | `string (ISO 8601)` | NULLABLE | Mốc bắt đầu đợt lệch hành lang hiện tại (`OiMaxDurationPerExcursionSeconds = 10`) |
+| `excursion_count` | `integer` | `number` | NOT NULL, Default: `0` | Tổng số đợt lệch hành lang ghi nhận (giới hạn `18` đợt/giờ bay) |
+| `total_evaluated_seconds` | `bigint` | `number` | NOT NULL, Default: `0` | Tổng thời lượng giám sát hợp lệ (giây) |
+| `total_non_conforming_seconds` | `bigint` | `number` | NOT NULL, Default: `0` | Tổng thời lượng nằm ngoài hành lang cấp phép (giây) |
+| `conformance_rate_pct` | `double precision` | `number` | NOT NULL, Default: `100.0` | Tỷ lệ tuân thủ tích lũy (`%`; ngưỡng SLA tối thiểu `95.0%`) |
+| `last_time_sync_drift_s` | `double precision` | `number` | NULLABLE | Độ lệch đồng bộ thời gian của gói telemetry nguồn ngoài (giây; ngưỡng `5.0 s`) |
+| `operational_status` | `varchar(30)` | `string` | NULLABLE | Trạng thái Remote ID gần nhất (`UNDECLARED`, `GROUND`, `AIRBORNE`, `EMERGENCY`, `REMOTE_ID_SYSTEM_FAILURE`) |
 | `violations_json` | `jsonb` | `ConformanceViolation[]` | NULLABLE | Chi tiết vi phạm hành lang dạng JSONB |
 
 ---
@@ -121,9 +131,9 @@ export type FlightAuthorizationStatus =
   | "REJECTED"; // Bị ATC từ chối
 
 export type ConformanceStatus =
-  | "CONFORMANT"     // Bay đúng tâm hành lang và trần bay (JSON: "conformant"; tương thích ngược nhận "conforming")
-  | "NON_CONFORMING" // Lệch vượt ngưỡng đệm hành lang (> 15m ngang / > 10m dọc) hoặc mất tín hiệu > 30s
-  | "CONTINGENT"     // Mất kiểm soát nghiêm trọng / mất tín hiệu > 90s, kích hoạt cứu hộ khẩn cấp
+  | "CONFORMANT"     // Bay đúng tâm hành lang, trần bay và cửa sổ thời gian cấp phép (JSON: "conformant"; tương thích ngược nhận "conforming")
+  | "NON_CONFORMING" // Lệch hành lang/độ cao, lệch time-sync > 5s (nguồn ngoài), quá giờ hạ cánh, lỗi Remote ID, mất tín hiệu > 10s, hoặc tụt SLA (< 95%, > 10s/đợt, > 18 đợt/giờ)
+  | "CONTINGENT"     // Mất tín hiệu > 25s, không phục hồi NON_CONFORMING sau > 60s, Remote ID báo EMERGENCY, rơi độ cao mất kiểm soát hoặc vi phạm 3D nghiêm trọng
   | "UNKNOWN";       // Chưa có dữ liệu viễn trắc
 
 export type Verdict =
@@ -224,6 +234,7 @@ Cập nhật thông số chuyến bay khi chưa cất cánh.
 - **Ràng buộc nghiệp vụ**:
   - Không cho phép chỉnh sửa khi chuyến bay ở trạng thái `ACTIVE`, `COMPLETED`, `CANCELLED`, `EMERGENCY_LANDING`, hoặc `DIVERTED` $\rightarrow$ `400 Bad Request`.
   - Nếu chuyến bay trước đó đã được ATC duyệt (`status == AUTHORIZED`), việc sửa đổi sẽ **tự động reset** trạng thái về `status = SCHEDULED` và `authorizationStatus = PENDING` để ATC phê duyệt lại.
+  - `FlightPostVm` và `FlightPutVm` không nhận `feasibilityOverride` hay `feasibilityVerdict` (phán quyết khả thi do hệ thống tự đánh giá và ngoại lệ chỉ được ghi qua `POST /api/v1/flights/{flightId}/feasibility/override`). Nếu `PUT` làm thay đổi thông số ảnh hưởng khả thi (`droneId`, `departureHubId`, `arrivalHubId`, `plannedRoute`, `waypoints`, `payloadWeightKg`, `cruisingAltitudeM`, `expectedInitialBatteryPct`), hệ thống **tự động xóa** `feasibilityOverride` cũ và chạy lại đánh giá khả thi.
 - **Input (Request Body)** - Model: `FlightPutVm`.
 - **Phản hồi thành công**: `200 OK` - Model: `FlightVm`.
 
@@ -318,7 +329,15 @@ Lấy trạng thái giám sát tuân thủ hành lang 4D hiện tại của chuy
     "currentSpeed": 14.8,
     "currentHeading": 85.0,
     "lastTelemetryTime": "2026-10-01T08:15:30Z",
-    "lastEvaluatedAt": "2026-10-01T08:15:35Z"
+    "lastEvaluatedAt": "2026-10-01T08:15:35Z",
+    "nonConformingSince": null,
+    "currentExcursionStartedAt": null,
+    "excursionCount": 0,
+    "totalEvaluatedSeconds": 120,
+    "totalNonConformingSeconds": 0,
+    "conformanceRatePct": 100.0,
+    "lastTimeSyncDriftS": 0.2,
+    "operationalStatus": "AIRBORNE"
   }
   ```
 
@@ -328,12 +347,15 @@ Lấy trạng thái giám sát tuân thủ hành lang 4D hiện tại của chuy
 Kích hoạt đánh giá tức thời mức độ tuân thủ hành lang 4D từ gói dữ liệu viễn trắc telemetry mới nhất của Drone.
 
 - **Chỉ định role**: `admin, hub_operator, pilot`
-- **Logic đánh giá**:
+- **Logic đánh giá (ASTM F3548-21 & EU 2021/664 Art. 13)**:
+  - Đồng bộ ngưỡng sai lệch theo chuyến bay (`flight.corridorRadiusM`, `flight.altitudeBufferM`, fallback `15.0 m` / `10.0 m`).
   - Truy vấn telemetry mới nhất qua `TelemetryClientService`.
+  - **Ưu tiên khẩn cấp Remote ID**: nếu `operationalStatus` là `EMERGENCY`, chuyển ngay sang `CONTINGENT` và kích hoạt sự cố khẩn cấp `rid_emergency`. Nếu `REMOTE_ID_SYSTEM_FAILURE`, đánh dấu `NON_CONFORMING`.
+  - **Kiểm tra đồng bộ thời gian & cửa sổ phép bay**: với nguồn telemetry ngoài (`!simulator`), nếu chênh lệch timestamp vượt `TimeSyncMaxDifferentialSeconds = 5 s` đánh dấu `NON_CONFORMING`; nếu tàu bay vẫn trên không quá thời điểm `scheduledArrival` (`AMC3 Art. 13(1)`), đánh dấu `NON_CONFORMING`.
   - Tính toán sai số vuông góc ngang (`crossTrackErrorM`) và sai số cao độ (`verticalErrorM`) so với Polyline kế hoạch bằng lựa chọn phân đoạn 3D (`Math.hypot(distanceToSegment, segVerticalError)`), đảm bảo trục leo/hạ thẳng đứng tại Vertiport thắng phân đoạn bay bằng khi có nhiễu GPS ngang nhỏ.
   - Khi kiểm tra rớt độ cao đột ngột (`motor_failure`), ưu tiên sử dụng `telemetry.verticalSpeed` (nếu có) thay vì chênh lệch cao độ theo đồng hồ thực để không phát cảnh báo giả khi tua nhanh thời gian giả lập (`timeScale > 1x`).
-  - Phân loại trạng thái: `CONFORMANT`, `NON_CONFORMING` (lệch ngang > 15m / dọc > 10m, pin <= 20% hoặc telemetry trễ > 10s), `CONTINGENT` (mất tín hiệu > 25s, rớt độ cao mất kiểm soát hoặc pin <= 10%).
-  - Chỉ gửi vi phạm không gian 4D (`geofence_violation`) sang `ConflictClientService`; các sự cố thân tàu / đường truyền C2 (`battery_low`, `battery_critical`, `motor_failure`, `signal_weak`, `signal_lost`) chuyển thẳng sang `EmergencyClientService`.
+  - **Bộ đếm SLA & leo thang 60s**: theo dõi `excursionCount` (`OiMaxExcursionsPerFlightHour = 18`), thời lượng mỗi đợt lệch (`OiMaxDurationPerExcursionSeconds = 10 s`), tỷ lệ tuân thủ `conformanceRatePct` (`OiMinConformancePercent = 95%` khi tổng thời gian đánh giá `>= 20 s`), và leo thang từ `NON_CONFORMING` sang `CONTINGENT` kèm sự cố `conformance_timeout` nếu chưa phục hồi quá `MaxRecoverableTimeInNonconformingStateSeconds = 60 s`.
+  - Chỉ gửi vi phạm không gian 4D (`geofence_violation`) sang `ConflictClientService`; các sự cố thân tàu / đường truyền C2 / Remote ID / timeout SLA (`battery_low`, `battery_critical`, `motor_failure`, `signal_weak`, `signal_lost`, `rid_emergency`, `conformance_timeout`) chuyển thẳng sang `EmergencyClientService`.
 - **Phản hồi thành công**: `200 OK` - Model: `FlightConformanceVm`.
 
 ---

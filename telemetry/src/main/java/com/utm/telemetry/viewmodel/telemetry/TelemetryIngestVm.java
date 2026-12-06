@@ -1,6 +1,12 @@
 package com.utm.telemetry.viewmodel.telemetry;
 
+import com.utm.telemetry.model.enumeration.HeightReferenceType;
+import com.utm.telemetry.model.enumeration.HorizontalAccuracy;
+import com.utm.telemetry.model.enumeration.RidOperationalStatus;
+import com.utm.telemetry.model.enumeration.SpeedAccuracy;
+import com.utm.telemetry.model.enumeration.VerticalAccuracy;
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
@@ -31,7 +37,7 @@ public record TelemetryIngestVm(
         @DecimalMax(value = "180.0", message = "Longitude must be <= 180")
         Double longitude,
 
-        @Schema(description = "Current altitude above mean sea level in meters (m)", example = "85.2")
+        @Schema(description = "Current altitude above mean sea level in meters (m; sentinel -1000 normalizes to null)", example = "85.2")
         @NotNull(message = "Altitude is required")
         Double altitude,
 
@@ -101,7 +107,30 @@ public record TelemetryIngestVm(
         List<String> warnings,
 
         @Schema(description = "Active onboard error codes/messages")
-        List<String> errors
+        List<String> errors,
+
+        @Schema(description = "ASTM F3411 operational status (emergency takes precedence)", example = "airborne")
+        RidOperationalStatus operationalStatus,
+
+        @Schema(description = "Horizontal position accuracy enum per ASTM F3411-22a", example = "HA3m")
+        HorizontalAccuracy horizontalAccuracy,
+
+        @Schema(description = "Vertical altitude accuracy enum per ASTM F3411-22a", example = "VA10m")
+        VerticalAccuracy verticalAccuracy,
+
+        @Schema(description = "Ground speed accuracy enum per ASTM F3411-22a", example = "SA1mps")
+        SpeedAccuracy speedAccuracy,
+
+        @Schema(description = "Relative height reference datum", example = "ground_level")
+        HeightReferenceType heightReference,
+
+        @Schema(description = "Timestamp accuracy resolution in seconds (>= 0.0)", example = "0.1")
+        @DecimalMin(value = "0.0", message = "Timestamp accuracy must be >= 0")
+        Double timestampAccuracyS,
+
+        @Schema(description = "Remote pilot / GCS operator location")
+        @Valid
+        OperatorLocationVm operatorLocation
 ) {
     public TelemetryIngestVm(
             String droneId,
@@ -117,6 +146,41 @@ public record TelemetryIngestVm(
             Double batteryPercentage
     ) {
         this(droneId, flightId, latitude, longitude, altitude, speed, heading, pitch, roll, yaw, batteryPercentage,
-                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null);
+    }
+
+    public TelemetryIngestVm(
+            String droneId,
+            String flightId,
+            Double latitude,
+            Double longitude,
+            Double altitude,
+            Double speed,
+            Double heading,
+            Double pitch,
+            Double roll,
+            Double yaw,
+            Double batteryPercentage,
+            ZonedDateTime recordedAt,
+            Double altitudeAgl,
+            Double verticalSpeed,
+            Double batteryVoltage,
+            Double batteryTemperature,
+            Double batteryDischargeRate,
+            Double signalStrength,
+            Double gpsHdop,
+            Integer gpsSatellites,
+            String flightMode,
+            String systemStatus,
+            String source,
+            List<Double> motorRpm,
+            List<String> warnings,
+            List<String> errors
+    ) {
+        this(droneId, flightId, latitude, longitude, altitude, speed, heading, pitch, roll, yaw, batteryPercentage,
+                recordedAt, altitudeAgl, verticalSpeed, batteryVoltage, batteryTemperature, batteryDischargeRate,
+                signalStrength, gpsHdop, gpsSatellites, flightMode, systemStatus, source, motorRpm, warnings, errors,
+                null, null, null, null, null, null, null);
     }
 }

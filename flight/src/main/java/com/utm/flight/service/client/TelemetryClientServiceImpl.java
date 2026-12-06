@@ -95,7 +95,14 @@ public class TelemetryClientServiceImpl implements TelemetryClientService {
                             item.timestamp(),
                             item.flightMode(),
                             item.verticalSpeed(),
-                            item.altitudeAgl()));
+                            item.altitudeAgl(),
+                            item.source(),
+                            item.operationalStatus(),
+                            item.horizontalAccuracy(),
+                            item.verticalAccuracy(),
+                            item.speedAccuracy(),
+                            item.heightReference(),
+                            item.timestampAccuracyS()));
                 }
             }
             return byFlight;

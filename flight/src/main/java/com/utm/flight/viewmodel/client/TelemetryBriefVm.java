@@ -42,7 +42,25 @@ public record TelemetryBriefVm(
         Double altitudeAgl,
 
         @Schema(description = "Telemetry origin source", example = "mavlink")
-        String source
+        String source,
+
+        @Schema(description = "ASTM F3411 operational status", example = "airborne")
+        String operationalStatus,
+
+        @Schema(description = "Horizontal accuracy enum", example = "HA3m")
+        String horizontalAccuracy,
+
+        @Schema(description = "Vertical accuracy enum", example = "VA10m")
+        String verticalAccuracy,
+
+        @Schema(description = "Speed accuracy enum", example = "SA1mps")
+        String speedAccuracy,
+
+        @Schema(description = "Height reference type", example = "ground_level")
+        String heightReference,
+
+        @Schema(description = "Timestamp accuracy in seconds", example = "0.1")
+        Double timestampAccuracyS
 ) {
     public TelemetryBriefVm(
             Double latitude,
@@ -52,7 +70,8 @@ public record TelemetryBriefVm(
             Double heading,
             Double batteryPercentage,
             ZonedDateTime timestamp) {
-        this(latitude, longitude, altitude, speed, heading, batteryPercentage, timestamp, null, null, null, null);
+        this(latitude, longitude, altitude, speed, heading, batteryPercentage, timestamp,
+                null, null, null, null, null, null, null, null, null, null);
     }
 
     public TelemetryBriefVm(
@@ -65,7 +84,8 @@ public record TelemetryBriefVm(
             ZonedDateTime timestamp,
             String flightMode,
             Double verticalSpeed) {
-        this(latitude, longitude, altitude, speed, heading, batteryPercentage, timestamp, flightMode, verticalSpeed, null, null);
+        this(latitude, longitude, altitude, speed, heading, batteryPercentage, timestamp,
+                flightMode, verticalSpeed, null, null, null, null, null, null, null, null);
     }
 
     public TelemetryBriefVm(
@@ -79,7 +99,24 @@ public record TelemetryBriefVm(
             String flightMode,
             Double verticalSpeed,
             Double altitudeAgl) {
-        this(latitude, longitude, altitude, speed, heading, batteryPercentage, timestamp, flightMode, verticalSpeed, altitudeAgl, null);
+        this(latitude, longitude, altitude, speed, heading, batteryPercentage, timestamp,
+                flightMode, verticalSpeed, altitudeAgl, null, null, null, null, null, null, null);
+    }
+
+    public TelemetryBriefVm(
+            Double latitude,
+            Double longitude,
+            Double altitude,
+            Double speed,
+            Double heading,
+            Double batteryPercentage,
+            ZonedDateTime timestamp,
+            String flightMode,
+            Double verticalSpeed,
+            Double altitudeAgl,
+            String source) {
+        this(latitude, longitude, altitude, speed, heading, batteryPercentage, timestamp,
+                flightMode, verticalSpeed, altitudeAgl, source, null, null, null, null, null, null);
     }
 
     public boolean isExternalSource() {

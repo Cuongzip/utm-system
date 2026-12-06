@@ -51,6 +51,53 @@ public record FlightConformanceVm(
         ZonedDateTime createdOn,
 
         @Schema(description = "Last modification timestamp")
-        ZonedDateTime lastModifiedOn
-) {}
+        ZonedDateTime lastModifiedOn,
+
+        @Schema(description = "Timestamp when continuous NON_CONFORMING state started")
+        ZonedDateTime nonConformingSince,
+
+        @Schema(description = "Timestamp when current excursion started")
+        ZonedDateTime currentExcursionStartedAt,
+
+        @Schema(description = "Total excursion count during active monitoring")
+        Integer excursionCount,
+
+        @Schema(description = "Total evaluated flight time in seconds")
+        Long totalEvaluatedSeconds,
+
+        @Schema(description = "Total non-conforming flight time in seconds")
+        Long totalNonConformingSeconds,
+
+        @Schema(description = "Cumulative conformance percentage (0-100)")
+        Double conformanceRatePct,
+
+        @Schema(description = "Last measured telemetry timestamp drift in seconds")
+        Double lastTimeSyncDriftS,
+
+        @Schema(description = "Latest normalized Remote ID operational status")
+        String operationalStatus
+) {
+    public FlightConformanceVm(
+            String flightId,
+            String status,
+            Double crossTrackErrorM,
+            Double verticalErrorM,
+            Double corridorRadiusM,
+            Double altitudeBufferM,
+            Double currentLatitude,
+            Double currentLongitude,
+            Double currentAltitude,
+            Double currentSpeed,
+            Double currentHeading,
+            ZonedDateTime lastTelemetryTime,
+            ZonedDateTime lastEvaluatedAt,
+            String violationsJson,
+            ZonedDateTime createdOn,
+            ZonedDateTime lastModifiedOn) {
+        this(flightId, status, crossTrackErrorM, verticalErrorM, corridorRadiusM, altitudeBufferM,
+                currentLatitude, currentLongitude, currentAltitude, currentSpeed, currentHeading,
+                lastTelemetryTime, lastEvaluatedAt, violationsJson, createdOn, lastModifiedOn,
+                null, null, 0, 0L, 0L, 100.0, null, null);
+    }
+}
 

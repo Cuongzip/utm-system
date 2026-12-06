@@ -9,4 +9,5 @@ export * from "./routeProgressUtils";
 export * from "./flightUtils";
 export * from "./useFlightRoute";
 export * from "./FlightFeasibilityCard";
+export * from "./FeasibilityOverrideModal";
 export * from "./PreFlightBriefingModal";

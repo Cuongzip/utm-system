@@ -26,6 +26,8 @@ interface FlightEditorHeaderActionsProps {
     isAuthorizing: boolean;
     isStarting: boolean;
     canAuthorizeNow: boolean;
+    authorizeDisabled?: boolean;
+    authorizeTitle?: string;
     canStartNow: boolean;
     canCompleteOrAbortNow: boolean;
     onBackToReplay?: () => void;
@@ -48,6 +50,8 @@ export function FlightEditorHeaderActions({
     isAuthorizing,
     isStarting,
     canAuthorizeNow,
+    authorizeDisabled = false,
+    authorizeTitle,
     canStartNow,
     canCompleteOrAbortNow,
     onBackToReplay,
@@ -95,7 +99,8 @@ export function FlightEditorHeaderActions({
                     size="sm"
                     clip="xs"
                     onClick={onAuthorize}
-                    disabled={isLifecyclePending || submitting}
+                    title={authorizeTitle}
+                    disabled={isLifecyclePending || submitting || authorizeDisabled}
                 >
                     <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
                     <span>{isAuthorizing ? t("editor.authorizing") : t("editor.authorize")}</span>

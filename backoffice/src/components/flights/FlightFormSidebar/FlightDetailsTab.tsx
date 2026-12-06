@@ -2,11 +2,8 @@
 
 import { useEffect, useMemo, useRef } from "react";
 import { useTranslations } from "next-intl";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
 import { Check } from "lucide-react";
 import {
-    ChamferButton,
     CustomSelect,
     FormInput,
     AutoGenInput,
@@ -14,24 +11,16 @@ import {
     type SelectOption,
 } from "@/components/ui";
 import {
-    QUERY_KEYS,
     useCurrentUser,
     useFlightConformance,
     useFlightFeasibility,
     useFlightsAll,
     usePermissions,
 } from "@/hooks";
-import { flightService } from "@/services/flightService";
 import { cn } from "@/lib";
 import { FlightFeasibilityCard } from "../FlightFeasibilityCard";
-import {
-    CONFORMANCE_STATUS,
-    FEASIBILITY_VERDICT,
-    type Drone,
-    type FeasibilityVerdict,
-    type FlightFormPayload,
-    type Hub,
-} from "@/types";
+import { estimateRouteFeasibility } from "../flightUtils";
+import { CONFORMANCE_STATUS, type Drone, type FlightFormPayload, type Hub } from "@/types";
 
 interface FlightDetailsTabProps {
     flightId?: string;
@@ -46,8 +35,9 @@ interface FlightDetailsTabProps {
     droneOptions: SelectOption[];
     hubOptions: SelectOption[];
     totalDistanceM: number;
-    feasibilityVerdict: FeasibilityVerdict;
-    isFeasibilityWarning: boolean;
+    hasUnsavedFeasibilityChanges?: boolean;
+    payloadWeightKg?: number;
+    expectedInitialBatteryPct?: number;
     isReadOnly: boolean;
     fieldErrors: Record<string, string>;
     onClearFieldError: (field: string) => void;
@@ -63,18 +53,21 @@ export function FlightDetailsTab({
     droneOptions,
     hubOptions,
     totalDistanceM,
-    feasibilityVerdict,
-    isFeasibilityWarning = false,
+    hasUnsavedFeasibilityChanges = false,
+    payloadWeightKg,
+    expectedInitialBatteryPct,
     isReadOnly = false,
     fieldErrors = {},
     onClearFieldError,
 }: FlightDetailsTabProps) {
     const t = useTranslations("flights");
-    const queryClient = useQueryClient();
     const { data: currentUser } = useCurrentUser();
     const { isPilot } = usePermissions();
     const { data: allFlights = [] } = useFlightsAll();
-    const selectedDrone = drones.find((d) => d.id === formData.droneId) || null;
+    const selectedDrone = useMemo(
+        () => drones.find((d) => d.id === formData.droneId) || null,
+        [drones, formData.droneId]
+    );
     const droneCurrentHub = selectedDrone?.currentHubId
         ? hubs.find((h) => h.id === selectedDrone.currentHubId) || null
         : null;
@@ -127,48 +120,32 @@ export function FlightDetailsTab({
         mode === "edit" && Boolean(flightId) && totalDistanceM > 0
     );
 
-    const rawLiveVerdict = liveFeasibility?.verdict;
-    const effectiveVerdict: FeasibilityVerdict =
-        rawLiveVerdict === FEASIBILITY_VERDICT.GO ||
-        rawLiveVerdict === FEASIBILITY_VERDICT.MARGINAL ||
-        rawLiveVerdict === FEASIBILITY_VERDICT.NO_GO
-            ? rawLiveVerdict
-            : feasibilityVerdict;
-    const effectiveIsWarning =
-        isFeasibilityWarning ||
-        (totalDistanceM > 0 &&
-            (effectiveVerdict === FEASIBILITY_VERDICT.MARGINAL ||
-                effectiveVerdict === FEASIBILITY_VERDICT.NO_GO));
-
-    const overrideMutation = useMutation({
-        mutationFn: (reason: string) =>
-            flightService.overrideFeasibility(flightId!, {
-                reason,
-                approvedBy: currentUser?.username || currentUser?.email || "atc-operator",
+    const useLiveFeasibility =
+        mode === "edit" && Boolean(liveFeasibility) && !hasUnsavedFeasibilityChanges;
+    const previewWindSpeedMs = useLiveFeasibility ? liveFeasibility?.windUsed?.speedMs : undefined;
+    const localEstimate = useMemo(
+        () =>
+            estimateRouteFeasibility(totalDistanceM, selectedDrone, {
+                payloadKg: payloadWeightKg,
+                expectedInitialBatteryPct,
+                windSpeedMs: previewWindSpeedMs,
             }),
-        onSuccess: () => {
-            toast.success(t("toasts.overrideAuthorized"));
-            if (flightId) {
-                queryClient.invalidateQueries({ queryKey: QUERY_KEYS.flightDetail(flightId) });
-                queryClient.invalidateQueries({ queryKey: QUERY_KEYS.flightFeasibility(flightId) });
-            }
-            queryClient.invalidateQueries({ queryKey: QUERY_KEYS.flights });
-        },
-        meta: { defaultErrorMessage: t("toasts.overrideFailed") },
-    });
-
-    const overrideReasonText = (formData.feasibilityOverride || "").trim();
-    const canSubmitLiveOverride = Boolean(
-        mode === "edit" && flightId && !isReadOnly && overrideReasonText.length >= 10
+        [
+            totalDistanceM,
+            selectedDrone,
+            payloadWeightKg,
+            expectedInitialBatteryPct,
+            previewWindSpeedMs,
+        ]
     );
 
     const showLiveConformance = Boolean(
         conformance?.status && conformance.status !== CONFORMANCE_STATUS.UNKNOWN
     );
     const lateralErr = conformance?.crossTrackErrorM;
-    const lateralLimit = conformance?.corridorRadiusM ?? 15;
+    const lateralLimit = conformance?.corridorRadiusM ?? formData.corridorRadiusM ?? 15;
     const verticalErr = conformance?.verticalErrorM;
-    const verticalLimit = conformance?.altitudeBufferM ?? 10;
+    const verticalLimit = conformance?.altitudeBufferM ?? formData.altitudeBufferM ?? 10;
 
     return (
         <div className="space-y-4">
@@ -321,6 +298,48 @@ export function FlightDetailsTab({
                 </div>
             </div>
 
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="form-group">
+                    <FormInput
+                        id="corridorRadiusM"
+                        label={t("details.corridorRadius")}
+                        type="number"
+                        min={1}
+                        max={500}
+                        step="0.5"
+                        value={formData.corridorRadiusM ?? 15}
+                        disabled={isReadOnly}
+                        onChange={(e) => {
+                            const val = e.target.value;
+                            onFormChange("corridorRadiusM", val === "" ? undefined : Number(val));
+                            onClearFieldError("corridorRadiusM");
+                        }}
+                        placeholder="15"
+                        error={fieldErrors.corridorRadiusM}
+                    />
+                </div>
+
+                <div className="form-group">
+                    <FormInput
+                        id="altitudeBufferM"
+                        label={t("details.altitudeBuffer")}
+                        type="number"
+                        min={1}
+                        max={150}
+                        step="0.5"
+                        value={formData.altitudeBufferM ?? 10}
+                        disabled={isReadOnly}
+                        onChange={(e) => {
+                            const val = e.target.value;
+                            onFormChange("altitudeBufferM", val === "" ? undefined : Number(val));
+                            onClearFieldError("altitudeBufferM");
+                        }}
+                        placeholder="10"
+                        error={fieldErrors.altitudeBufferM}
+                    />
+                </div>
+            </div>
+
             <div className="form-group">
                 <label className="form-label" htmlFor="flightNotes">
                     {t("details.notesLabel")}
@@ -340,19 +359,21 @@ export function FlightDetailsTab({
                 flightId={flightId}
                 distanceM={totalDistanceM}
                 drone={selectedDrone}
-                overrideReason={
-                    isReadOnly || !effectiveIsWarning ? formData.feasibilityOverride : undefined
-                }
+                localEstimate={localEstimate}
+                liveResult={useLiveFeasibility ? liveFeasibility : undefined}
+                windSpeedMs={previewWindSpeedMs}
+                useLiveResult={useLiveFeasibility}
+                overrideReason={formData.feasibilityOverride}
             />
 
             {showLiveConformance && conformance && (
-                <div className="px-3 py-2.5 border border-[var(--color-border-default)] rounded-md bg-[var(--color-surface-subtle)] flex items-center justify-between gap-2 text-xs">
-                    <div className="font-mono min-w-0">
-                        <span className="text-[11px] font-bold uppercase tracking-wider text-slate-800 block">
+                <div className="px-3 py-2.5 border border-[var(--color-border-default)] rounded-md bg-white flex items-center justify-between gap-2 text-xs">
+                    <div className="min-w-0">
+                        <span className="text-[11px] font-sans font-bold uppercase tracking-wider text-[var(--color-text-primary)] block">
                             {t("details.corridor4d")}
                         </span>
                         {(lateralErr != null || verticalErr != null) && (
-                            <span className="text-[11px] text-slate-500 mt-0.5 block tabular-nums truncate">
+                            <span className="text-[11px] font-sans text-[var(--color-text-secondary)] mt-0.5 block tabular-nums truncate">
                                 {t("details.corridorMetrics", {
                                     lat: (lateralErr ?? 0).toFixed(1),
                                     latLimit: lateralLimit,
@@ -361,60 +382,18 @@ export function FlightDetailsTab({
                                 })}
                             </span>
                         )}
-                    </div>
-                    <StatusBadge
-                        status={conformance.status!}
-                        label={
-                            conformance.status === CONFORMANCE_STATUS.NON_CONFORMING
-                                ? t("details.breach")
-                                : undefined
-                        }
-                    />
-                </div>
-            )}
-
-            {effectiveIsWarning && !isReadOnly && (
-                <div className="form-group pt-1">
-                    <label className="form-label" htmlFor="feasibilityOverride">
-                        {t("details.overrideReasonLabel", {
-                            verdict:
-                                effectiveVerdict === FEASIBILITY_VERDICT.NO_GO
-                                    ? t("feasibility.noGo")
-                                    : t("feasibility.marginal"),
-                        })}{" "}
-                        <span className="text-red-500">*</span>
-                    </label>
-                    <textarea
-                        id="feasibilityOverride"
-                        rows={2}
-                        value={formData.feasibilityOverride || ""}
-                        placeholder={t("details.overrideReasonPlaceholder")}
-                        onChange={(e) => {
-                            onFormChange("feasibilityOverride", e.target.value);
-                            onClearFieldError("feasibilityOverride");
-                        }}
-                        className={cn(
-                            "form-input utm-scroll resize-none text-xs",
-                            fieldErrors.feasibilityOverride && "form-input-error"
+                        {conformance.conformanceRatePct != null && (
+                            <span className="text-[11px] font-sans text-[var(--color-text-secondary)] mt-0.5 block tabular-nums truncate">
+                                {t("details.conformanceSla", {
+                                    rate: conformance.conformanceRatePct.toFixed(1),
+                                    count: conformance.excursionCount ?? 0,
+                                })}
+                            </span>
                         )}
-                    />
-                    {fieldErrors.feasibilityOverride && (
-                        <span className="form-error-msg">{fieldErrors.feasibilityOverride}</span>
-                    )}
-                    {mode === "edit" && flightId && (
-                        <div className="flex justify-end pt-1">
-                            <ChamferButton
-                                size="xs"
-                                variant="outline"
-                                disabled={!canSubmitLiveOverride || overrideMutation.isPending}
-                                onClick={() => overrideMutation.mutate(overrideReasonText)}
-                            >
-                                {overrideMutation.isPending
-                                    ? t("details.authorizingOverride")
-                                    : t("details.authorizeOverride")}
-                            </ChamferButton>
-                        </div>
-                    )}
+                    </div>
+                    <span className="shrink-0">
+                        <StatusBadge status={conformance.status!} />
+                    </span>
                 </div>
             )}
         </div>

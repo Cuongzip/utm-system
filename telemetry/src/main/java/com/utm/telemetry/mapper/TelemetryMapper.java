@@ -1,6 +1,8 @@
 package com.utm.telemetry.mapper;
 
+import com.utm.telemetry.model.OperatorLocation;
 import com.utm.telemetry.model.TelemetryRecord;
+import com.utm.telemetry.viewmodel.telemetry.OperatorLocationVm;
 import com.utm.telemetry.viewmodel.telemetry.TelemetryIngestVm;
 import com.utm.telemetry.viewmodel.telemetry.TelemetryRecordVm;
 import org.mapstruct.Builder;
@@ -36,6 +38,10 @@ public interface TelemetryMapper {
     TelemetryRecordVm toVm(TelemetryRecord entity);
 
     List<TelemetryRecordVm> toVmList(List<TelemetryRecord> entities);
+
+    OperatorLocation toOperatorLocation(OperatorLocationVm vm);
+
+    OperatorLocationVm toOperatorLocationVm(OperatorLocation entity);
 
     @Named("trimBlankToNull")
     default String trimBlankToNull(String value) {

@@ -359,6 +359,23 @@ export function useFlightRoute({
         return convertWaypointsToLineString(waypoints, departureHub, arrivalHub, cruisingAltitude);
     }, [waypoints, departureHub, arrivalHub, cruisingAltitude]);
 
+    const isRouteModified = useMemo(() => {
+        if (waypoints.length !== parsedInitial.length) {
+            return true;
+        }
+        return waypoints.some((wp, idx) => {
+            const initWp = parsedInitial[idx];
+            if (!initWp) return true;
+            return (
+                Math.abs(wp.latitude - initWp.latitude) > 1e-6 ||
+                Math.abs(wp.longitude - initWp.longitude) > 1e-6 ||
+                Math.abs(
+                    (wp.altitude ?? cruisingAltitude) - (initWp.altitude ?? cruisingAltitude)
+                ) > 0.1
+            );
+        });
+    }, [waypoints, parsedInitial, cruisingAltitude]);
+
     return {
         waypoints,
         setWaypoints,
@@ -374,5 +391,6 @@ export function useFlightRoute({
         clearWaypoints,
         totalDistanceM,
         computedGeoJsonLineString,
+        isRouteModified,
     };
 }

@@ -15,6 +15,7 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 import jakarta.persistence.Transient;
 import jakarta.persistence.Version;
@@ -90,6 +91,12 @@ public class Flight extends AbstractAuditEntity {
 
     @Column(name = "max_altitude_m")
     private Double maxAltitudeM;
+
+    @Column(name = "corridor_radius_m", nullable = false)
+    private Double corridorRadiusM;
+
+    @Column(name = "altitude_buffer_m", nullable = false)
+    private Double altitudeBufferM;
 
     @Column(name = "authorization_number", length = 100, unique = true)
     private String authorizationNumber;
@@ -192,4 +199,14 @@ public class Flight extends AbstractAuditEntity {
     @Version
     @Column(name = "version", nullable = false)
     private Long version;
+
+    @PrePersist
+    void applyDeviationDefaults() {
+        if (corridorRadiusM == null) {
+            corridorRadiusM = 15.0;
+        }
+        if (altitudeBufferM == null) {
+            altitudeBufferM = 10.0;
+        }
+    }
 }

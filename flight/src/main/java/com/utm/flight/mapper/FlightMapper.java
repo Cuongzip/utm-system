@@ -66,6 +66,8 @@ public interface FlightMapper {
     @Mapping(target = "payloadWeightKg", defaultValue = "0.0")
     @Mapping(target = "minimumTurnaroundMinutes", defaultValue = "0")
     @Mapping(target = "arrivalStopoverType", defaultValue = "none")
+    @Mapping(target = "corridorRadiusM", defaultValue = "15.0")
+    @Mapping(target = "altitudeBufferM", defaultValue = "10.0")
     @Mapping(target = "endingBatteryPct", ignore = true)
     @Mapping(target = "flightType", defaultValue = "DELIVERY")
     @Mapping(target = "operationMode", defaultValue = "AUTONOMOUS")

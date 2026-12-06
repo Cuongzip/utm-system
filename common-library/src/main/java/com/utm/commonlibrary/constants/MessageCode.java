@@ -113,6 +113,8 @@ public final class MessageCode {
     public static final String INVALID_BENCHMARK_PARAMETERS = "INVALID_BENCHMARK_PARAMETERS";
     public static final String BENCHMARK_ALREADY_RUNNING = "BENCHMARK_ALREADY_RUNNING";
     public static final String BENCHMARK_JOB_NOT_FOUND = "BENCHMARK_JOB_NOT_FOUND";
+    public static final String INVALID_TELEMETRY_VALUE = "INVALID_TELEMETRY_VALUE";
+    public static final String FLIGHT_FEASIBILITY_OVERRIDE_REQUIRED = "FLIGHT_FEASIBILITY_OVERRIDE_REQUIRED";
 
     private MessageCode() {
     }

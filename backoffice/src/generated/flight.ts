@@ -170,6 +170,8 @@ export const getFlightByIdResponse = zod
         expectedInitialBatteryPct: zod.number().optional(),
         minimumTurnaroundMinutes: zod.number().optional(),
         arrivalStopoverType: zod.string().optional(),
+        corridorRadiusM: zod.number().optional(),
+        altitudeBufferM: zod.number().optional(),
     })
     .describe("Detailed profile and telemetry status of a Flight Plan / Operation");
 
@@ -180,6 +182,9 @@ export const getFlightByIdResponse = zod
 export const updateFlightParams = zod.object({
     id: zod.string().describe("Unique UUID identifier of the flight"),
 });
+
+export const updateFlightBodyCorridorRadiusMMax = 500;
+export const updateFlightBodyAltitudeBufferMMax = 150;
 
 export const updateFlightBody = zod
     .object({
@@ -215,8 +220,6 @@ export const updateFlightBody = zod
             })
             .optional()
             .describe("GeoJSON LineString representation for 2D/3D flight route coordinates"),
-        feasibilityOverride: zod.string().optional(),
-        feasibilityVerdict: zod.enum(["go", "marginal", "no_go", "unknown"]).optional(),
         waypoints: zod
             .array(
                 zod
@@ -304,6 +307,8 @@ export const updateFlightBody = zod
         expectedInitialBatteryPct: zod.number().optional(),
         minimumTurnaroundMinutes: zod.number().optional(),
         arrivalStopoverType: zod.string().optional(),
+        corridorRadiusM: zod.number().min(1).max(updateFlightBodyCorridorRadiusMMax).optional(),
+        altitudeBufferM: zod.number().min(1).max(updateFlightBodyAltitudeBufferMMax).optional(),
     })
     .describe("Request payload for updating an existing Flight Plan before departure");
 
@@ -462,6 +467,8 @@ export const updateFlightResponse = zod
         expectedInitialBatteryPct: zod.number().optional(),
         minimumTurnaroundMinutes: zod.number().optional(),
         arrivalStopoverType: zod.string().optional(),
+        corridorRadiusM: zod.number().optional(),
+        altitudeBufferM: zod.number().optional(),
     })
     .describe("Detailed profile and telemetry status of a Flight Plan / Operation");
 
@@ -699,6 +706,8 @@ export const getFlightsResponse = zod
                         expectedInitialBatteryPct: zod.number().optional(),
                         minimumTurnaroundMinutes: zod.number().optional(),
                         arrivalStopoverType: zod.string().optional(),
+                        corridorRadiusM: zod.number().optional(),
+                        altitudeBufferM: zod.number().optional(),
                     })
                     .describe("Detailed profile and telemetry status of a Flight Plan / Operation")
             )
@@ -715,6 +724,8 @@ export const getFlightsResponse = zod
 export const createFlightBodyFlightNumberMin = 3;
 export const createFlightBodyFlightNumberMax = 50;
 export const createFlightBodyFlightNumberRegExp = new RegExp("^[A-Za-z0-9_-]+$");
+export const createFlightBodyCorridorRadiusMMax = 500;
+export const createFlightBodyAltitudeBufferMMax = 150;
 
 export const createFlightBody = zod
     .object({
@@ -745,8 +756,6 @@ export const createFlightBody = zod
             })
             .optional()
             .describe("GeoJSON LineString representation for 2D/3D flight route coordinates"),
-        feasibilityOverride: zod.string().optional(),
-        feasibilityVerdict: zod.enum(["go", "marginal", "no_go", "unknown"]).optional(),
         waypoints: zod
             .array(
                 zod
@@ -837,6 +846,8 @@ export const createFlightBody = zod
         expectedInitialBatteryPct: zod.number().optional(),
         minimumTurnaroundMinutes: zod.number().optional(),
         arrivalStopoverType: zod.string().optional(),
+        corridorRadiusM: zod.number().min(1).max(createFlightBodyCorridorRadiusMMax).optional(),
+        altitudeBufferM: zod.number().min(1).max(createFlightBodyAltitudeBufferMMax).optional(),
     })
     .describe("Request payload for registering a new Flight Plan");
 
@@ -1003,6 +1014,8 @@ export const startFlightResponse = zod
         expectedInitialBatteryPct: zod.number().optional(),
         minimumTurnaroundMinutes: zod.number().optional(),
         arrivalStopoverType: zod.string().optional(),
+        corridorRadiusM: zod.number().optional(),
+        altitudeBufferM: zod.number().optional(),
     })
     .describe("Detailed profile and telemetry status of a Flight Plan / Operation");
 
@@ -1175,6 +1188,8 @@ export const rejectFlightResponse = zod
         expectedInitialBatteryPct: zod.number().optional(),
         minimumTurnaroundMinutes: zod.number().optional(),
         arrivalStopoverType: zod.string().optional(),
+        corridorRadiusM: zod.number().optional(),
+        altitudeBufferM: zod.number().optional(),
     })
     .describe("Detailed profile and telemetry status of a Flight Plan / Operation");
 
@@ -1348,6 +1363,8 @@ export const completeFlightResponse = zod
         expectedInitialBatteryPct: zod.number().optional(),
         minimumTurnaroundMinutes: zod.number().optional(),
         arrivalStopoverType: zod.string().optional(),
+        corridorRadiusM: zod.number().optional(),
+        altitudeBufferM: zod.number().optional(),
     })
     .describe("Detailed profile and telemetry status of a Flight Plan / Operation");
 
@@ -1514,6 +1531,8 @@ export const authorizeFlightResponse = zod
         expectedInitialBatteryPct: zod.number().optional(),
         minimumTurnaroundMinutes: zod.number().optional(),
         arrivalStopoverType: zod.string().optional(),
+        corridorRadiusM: zod.number().optional(),
+        altitudeBufferM: zod.number().optional(),
     })
     .describe("Detailed profile and telemetry status of a Flight Plan / Operation");
 
@@ -1689,6 +1708,8 @@ export const abortFlightResponse = zod
         expectedInitialBatteryPct: zod.number().optional(),
         minimumTurnaroundMinutes: zod.number().optional(),
         arrivalStopoverType: zod.string().optional(),
+        corridorRadiusM: zod.number().optional(),
+        altitudeBufferM: zod.number().optional(),
     })
     .describe("Detailed profile and telemetry status of a Flight Plan / Operation");
 
@@ -1865,6 +1886,8 @@ export const overrideFeasibilityResponse = zod
         expectedInitialBatteryPct: zod.number().optional(),
         minimumTurnaroundMinutes: zod.number().optional(),
         arrivalStopoverType: zod.string().optional(),
+        corridorRadiusM: zod.number().optional(),
+        altitudeBufferM: zod.number().optional(),
     })
     .describe("Detailed profile and telemetry status of a Flight Plan / Operation");
 
@@ -2089,6 +2112,38 @@ export const evaluateConformanceResponse = zod
             .describe("JSON details of active breach violations"),
         createdOn: zod.iso.datetime({}).optional().describe("Creation timestamp"),
         lastModifiedOn: zod.iso.datetime({}).optional().describe("Last modification timestamp"),
+        nonConformingSince: zod.iso
+            .datetime({})
+            .optional()
+            .describe("Timestamp when continuous NON_CONFORMING state started"),
+        currentExcursionStartedAt: zod.iso
+            .datetime({})
+            .optional()
+            .describe("Timestamp when current excursion started"),
+        excursionCount: zod
+            .number()
+            .optional()
+            .describe("Total excursion count during active monitoring"),
+        totalEvaluatedSeconds: zod
+            .number()
+            .optional()
+            .describe("Total evaluated flight time in seconds"),
+        totalNonConformingSeconds: zod
+            .number()
+            .optional()
+            .describe("Total non-conforming flight time in seconds"),
+        conformanceRatePct: zod
+            .number()
+            .optional()
+            .describe("Cumulative conformance percentage (0-100)"),
+        lastTimeSyncDriftS: zod
+            .number()
+            .optional()
+            .describe("Last measured telemetry timestamp drift in seconds"),
+        operationalStatus: zod
+            .string()
+            .optional()
+            .describe("Latest normalized Remote ID operational status"),
     })
     .describe("Instantaneous 4D flight conformance evaluation details");
 
@@ -2305,6 +2360,38 @@ export const getConformanceResponse = zod
             .describe("JSON details of active breach violations"),
         createdOn: zod.iso.datetime({}).optional().describe("Creation timestamp"),
         lastModifiedOn: zod.iso.datetime({}).optional().describe("Last modification timestamp"),
+        nonConformingSince: zod.iso
+            .datetime({})
+            .optional()
+            .describe("Timestamp when continuous NON_CONFORMING state started"),
+        currentExcursionStartedAt: zod.iso
+            .datetime({})
+            .optional()
+            .describe("Timestamp when current excursion started"),
+        excursionCount: zod
+            .number()
+            .optional()
+            .describe("Total excursion count during active monitoring"),
+        totalEvaluatedSeconds: zod
+            .number()
+            .optional()
+            .describe("Total evaluated flight time in seconds"),
+        totalNonConformingSeconds: zod
+            .number()
+            .optional()
+            .describe("Total non-conforming flight time in seconds"),
+        conformanceRatePct: zod
+            .number()
+            .optional()
+            .describe("Cumulative conformance percentage (0-100)"),
+        lastTimeSyncDriftS: zod
+            .number()
+            .optional()
+            .describe("Last measured telemetry timestamp drift in seconds"),
+        operationalStatus: zod
+            .string()
+            .optional()
+            .describe("Latest normalized Remote ID operational status"),
     })
     .describe("Instantaneous 4D flight conformance evaluation details");
 

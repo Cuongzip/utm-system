@@ -64,7 +64,9 @@ const DOT_COLOR_MAP: Record<string, string> = {
     error: "bg-red-600",
     failed: "bg-red-600",
     aborted: "bg-red-600",
-    non_conforming: "bg-red-600",
+    contingent: "bg-red-600",
+    rid_emergency: "bg-red-600",
+    conformance_timeout: "bg-red-600",
     cancelled: "bg-red-600",
     no_fly_zone: "bg-red-600",
     nfz: "bg-red-600",
@@ -98,7 +100,8 @@ const DOT_COLOR_MAP: Record<string, string> = {
     mvfr: "bg-amber-600",
     moderate: "bg-amber-600",
     suspended: "bg-amber-600",
-    contingent: "bg-amber-600",
+    non_conforming: "bg-amber-600",
+    remote_id_system_failure: "bg-amber-600",
     restricted: "bg-amber-600",
     high: "bg-amber-600",
     medium: "bg-amber-600",
@@ -127,6 +130,7 @@ const DOT_COLOR_MAP: Record<string, string> = {
     authorized: "bg-[#334155]",
     ready: "bg-[#334155]",
     corridor_transit: "bg-slate-600",
+    ground: "bg-slate-600",
     acknowledged: "bg-slate-600",
     hub_corridor: "bg-slate-600",
     no_restriction: "bg-slate-600",
@@ -141,6 +145,7 @@ const DOT_COLOR_MAP: Record<string, string> = {
     retired: "bg-slate-500",
     low: "bg-slate-500",
     info: "bg-slate-500",
+    undeclared: "bg-slate-500",
 };
 
 export function StatusBadge({

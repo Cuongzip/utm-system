@@ -416,8 +416,6 @@ public class IntelligenceInteropClientServiceImpl implements IntelligenceInterop
             flightBody.put("scheduledDeparture", depTime.toString());
             flightBody.put("scheduledArrival", arrTime.toString());
             flightBody.put("cruisingAltitudeM", spec.cruisingAltitudeM());
-            flightBody.put("feasibilityOverride",
-                    "FORESIGHT_4D_DEMO: Authorized controlled 4D converging traffic scenario");
             flightBody.put("notes", "4D Foresight live conflict demonstration flight");
             flightBody.put("waypoints", waypointPayloads);
 

@@ -76,9 +76,10 @@ function determineActiveTabFromFlightErrors(
         errors.arrivalHubId ||
         errors.pilotId ||
         errors.cruisingAltitudeM ||
+        errors.corridorRadiusM ||
+        errors.altitudeBufferM ||
         errors.executionId ||
-        errors.notes ||
-        errors.feasibilityOverride
+        errors.notes
     ) {
         return "details";
     }
@@ -91,7 +92,7 @@ function determineActiveTabFromFlightErrors(
     return "details";
 }
 
-interface RouteFeasibilityEstimate {
+export interface RouteFeasibilityEstimate {
     distanceM: number;
     requiredWh: number;
     usableWh: number;
@@ -100,41 +101,69 @@ interface RouteFeasibilityEstimate {
     estimatedDurationMin: number;
 }
 
+export interface RouteFeasibilityOptions {
+    payloadKg?: number | null;
+    windSpeedMs?: number | null;
+    hoverTimeS?: number | null;
+    expectedInitialBatteryPct?: number | null;
+}
+
+// Mirrors EnergyModelServiceImpl and FeasibilityConfig constants so Create/Update previews match backend checks.
 export function estimateRouteFeasibility(
     distanceM: number,
-    drone?: Drone | null
+    drone?: Drone | null,
+    options?: RouteFeasibilityOptions
 ): RouteFeasibilityEstimate {
     const batteryCapacityWh =
         drone?.batteryCapacityWh != null && drone.batteryCapacityWh > 0
             ? drone.batteryCapacityWh
-            : 400;
-    const batteryHealthRatio =
+            : 500;
+    const batteryHealthPct =
         drone?.batteryHealthPct != null && drone.batteryHealthPct > 0
-            ? Math.min(1, drone.batteryHealthPct / 100)
-            : 1.0;
-    const usableWh = batteryCapacityWh * batteryHealthRatio * 0.8;
+            ? drone.batteryHealthPct
+            : 100;
+    const rawBatteryPct =
+        options?.expectedInitialBatteryPct != null && options.expectedInitialBatteryPct > 0
+            ? options.expectedInitialBatteryPct
+            : drone?.currentBatteryPct;
+    const currentBatteryPct =
+        rawBatteryPct != null && rawBatteryPct > 0 ? Math.min(100, rawBatteryPct) : 100;
+    const usableWh = batteryCapacityWh * (batteryHealthPct / 100) * (currentBatteryPct / 100) * 0.8;
 
-    const cruisePowerW =
-        drone?.cruisePowerW != null && drone.cruisePowerW > 0 ? drone.cruisePowerW : 280;
     const hoverPowerW =
-        drone?.hoverPowerW != null && drone.hoverPowerW > 0 ? drone.hoverPowerW : 350;
+        drone?.hoverPowerW != null && drone.hoverPowerW > 0 ? drone.hoverPowerW : 250;
+    const cruisePowerW =
+        drone?.cruisePowerW != null && drone.cruisePowerW > 0 ? drone.cruisePowerW : 200;
     const cruiseSpeedMs =
-        drone?.cruiseSpeedMs != null && drone.cruiseSpeedMs > 0 ? drone.cruiseSpeedMs : 15;
-    const hoverTimeS = 60;
+        drone?.cruiseSpeedMs != null && drone.cruiseSpeedMs > 0 ? drone.cruiseSpeedMs : 12;
+    const windToleranceMs =
+        drone?.windToleranceMs != null && drone.windToleranceMs > 0 ? drone.windToleranceMs : 12;
+    const maxPayloadKg = drone?.maxPayload != null && drone.maxPayload > 0 ? drone.maxPayload : 5;
+
+    const payloadKg = options?.payloadKg != null && options.payloadKg > 0 ? options.payloadKg : 0;
+    const hoverTimeS =
+        options?.hoverTimeS != null && options.hoverTimeS >= 0 ? options.hoverTimeS : 60;
+    const payloadFactor = 1 + 0.5 * (payloadKg / maxPayloadKg);
+
+    const windSpeedMs =
+        options?.windSpeedMs != null && options.windSpeedMs > 0 ? options.windSpeedMs : 0;
+    const windFactor = windSpeedMs > 0 ? 1 + 0.4 * (windSpeedMs / windToleranceMs) : 1;
+    const windExceeded = windSpeedMs > windToleranceMs;
+    const payloadExceeded = payloadKg > maxPayloadKg;
 
     const cruiseTimeHours = distanceM / cruiseSpeedMs / 3600;
-    const cruiseWh = cruisePowerW * cruiseTimeHours;
+    const cruiseWh = cruisePowerW * cruiseTimeHours * payloadFactor * windFactor;
     const hoverTimeHours = hoverTimeS / 3600;
-    const hoverWh = hoverPowerW * hoverTimeHours;
-    const climbWh = (cruiseWh + hoverWh) * 0.05;
+    const hoverWh = hoverPowerW * hoverTimeHours * payloadFactor;
+    const climbWh = (cruiseWh + hoverWh) * 0.15;
     const requiredWh = cruiseWh + hoverWh + climbWh;
 
     const marginPct = usableWh > 0 ? ((usableWh - requiredWh) / usableWh) * 100 : -100;
 
     let verdict: FeasibilityVerdict = FEASIBILITY_VERDICT.GO;
-    if (marginPct < 0) {
+    if (windExceeded || payloadExceeded || marginPct < 0) {
         verdict = FEASIBILITY_VERDICT.NO_GO;
-    } else if (marginPct < 20) {
+    } else if (marginPct < 15) {
         verdict = FEASIBILITY_VERDICT.MARGINAL;
     }
 
@@ -170,7 +199,6 @@ interface BuildFlightSavePayloadParams {
     computedGeoJsonLineString: { type: string; coordinates: number[][] } | null;
     departureHub: Hub | null;
     arrivalHub: Hub | null;
-    feasibilityVerdict: FeasibilityVerdict;
     labels: {
         departureWpName: (hub: string) => string;
         arrivalWpName: (hub: string) => string;
@@ -196,7 +224,6 @@ export function buildFlightSavePayload({
     computedGeoJsonLineString,
     departureHub,
     arrivalHub,
-    feasibilityVerdict,
     labels,
 }: BuildFlightSavePayloadParams): BuildFlightSavePayloadResult {
     const alt = formData.cruisingAltitudeM ?? 120;
@@ -212,12 +239,12 @@ export function buildFlightSavePayload({
         arrivalHubId: formData.arrivalHubId?.trim() || undefined,
         pilotId: formData.pilotId?.trim() || undefined,
         cruisingAltitudeM: alt,
+        corridorRadiusM: formData.corridorRadiusM ?? 15,
+        altitudeBufferM: formData.altitudeBufferM ?? 10,
         notes: formData.notes?.trim() || undefined,
         scheduledDeparture: formatIsoSafe(formData.scheduledDeparture) || undefined,
         scheduledArrival: formatIsoSafe(formData.scheduledArrival) || undefined,
         plannedRoute: plannedRoute ?? undefined,
-        feasibilityOverride: formData.feasibilityOverride?.trim() || undefined,
-        feasibilityVerdict,
     };
 
     const isCreate = mode === "create";

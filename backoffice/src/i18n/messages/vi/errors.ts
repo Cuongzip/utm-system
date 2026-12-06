@@ -48,6 +48,7 @@ export const viErrors: typeof enErrors = {
         MISSION_NOT_IN_DRAFT_STATUS: "Nhiệm vụ không ở trạng thái nháp",
         INVALID_COORDINATES: "Tọa độ GPS phải hợp lệ: vĩ độ (-90 đến 90) và kinh độ (-180 đến 180)",
         INVALID_ALTITUDE: "Độ cao bay phải lớn hơn 0",
+        INVALID_TELEMETRY_VALUE: "Giá trị viễn trắc nằm ngoài giới hạn tiêu chuẩn ASTM F3411.",
         WAYPOINT_REORDER_INVALID:
             "Danh sách sắp xếp lại phải chứa đầy đủ các điểm bay với thứ tự duy nhất",
         WAYPOINT_NOT_FOUND: "Không tìm thấy điểm hành trình (Waypoint)",
@@ -147,6 +148,8 @@ export const viErrors: typeof enErrors = {
         BENCHMARK_JOB_NOT_FOUND:
             "Không tìm thấy lượt chạy benchmark hoặc đã bị xóa khỏi bộ nhớ tạm.",
         INVALID_BENCHMARK_MODE: "Chế độ kiểm chứng benchmark không hợp lệ.",
+        FLIGHT_FEASIBILITY_OVERRIDE_REQUIRED:
+            "Không thể cấp phép chuyến bay có thẩm định KHÔNG ĐẠT (NO_GO) khi chưa duyệt ngoại lệ. Mở tab Chi tiết để duyệt ngoại lệ hoặc điều chỉnh lộ trình/drone.",
     },
     validation: {
         invalidValue: "Giá trị không hợp lệ",

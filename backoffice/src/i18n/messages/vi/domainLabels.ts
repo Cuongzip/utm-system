@@ -83,6 +83,8 @@ export const viDomainLabels: typeof enDomainLabels = {
             EMERGENCY_LAND_ACTIVE: "Đang hạ cánh khẩn cấp",
             HIGH_WIND: "Gió lớn vượt ngưỡng",
             LOW_VISIBILITY: "Tầm nhìn hạn chế",
+            RID_EMERGENCY: "Khẩn cấp Remote ID",
+            CONFORMANCE_TIMEOUT: "Quá hạn khắc phục lệch hành lang",
         },
         alertTypeTitles: {
             MOTOR_FAILURE: "LỖI ĐỘNG CƠ",
@@ -126,6 +128,8 @@ export const viDomainLabels: typeof enDomainLabels = {
             HIGH_WIND: "GIÓ LỚN VƯỢT NGƯỠNG",
             WEATHER_VISIBILITY: "TẦM NHÌN HẠN CHẾ",
             LOW_VISIBILITY: "TẦM NHÌN HẠN CHẾ",
+            RID_EMERGENCY: "KHẨN CẤP REMOTE ID",
+            CONFORMANCE_TIMEOUT: "QUÁ HẠN LỆCH HÀNH LANG",
             FLEET: "ĐỘI BAY",
         },
         simEventTypes: {

@@ -81,6 +81,8 @@ export const enDomainLabels = {
             EMERGENCY_LAND_ACTIVE: "Emergency Landing Active",
             HIGH_WIND: "Sustained High Wind",
             LOW_VISIBILITY: "Low Visibility",
+            RID_EMERGENCY: "Remote ID Emergency",
+            CONFORMANCE_TIMEOUT: "Unrecovered Conformance Timeout",
         },
         alertTypeTitles: {
             MOTOR_FAILURE: "MOTOR FAILURE",
@@ -124,6 +126,8 @@ export const enDomainLabels = {
             HIGH_WIND: "HIGH WIND",
             WEATHER_VISIBILITY: "WEATHER VISIBILITY",
             LOW_VISIBILITY: "LOW VISIBILITY",
+            RID_EMERGENCY: "RID EMERGENCY",
+            CONFORMANCE_TIMEOUT: "CONFORMANCE TIMEOUT",
             FLEET: "FLEET",
         },
         simEventTypes: {

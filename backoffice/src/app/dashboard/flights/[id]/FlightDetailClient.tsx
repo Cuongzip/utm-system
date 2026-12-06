@@ -35,6 +35,7 @@ export function FlightDetailClient() {
             toast.success(t("toasts.updated"));
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.flights });
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.flightDetail(flightId) });
+            queryClient.invalidateQueries({ queryKey: QUERY_KEYS.flightFeasibility(flightId) });
         },
         meta: { defaultErrorMessage: t("toasts.updateFailed") },
     });

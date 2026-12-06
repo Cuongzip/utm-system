@@ -4,15 +4,24 @@ import { useMemo } from "react";
 import { useTranslations } from "next-intl";
 import { StatusBadge } from "@/components/ui";
 import { useFlightFeasibility } from "@/hooks";
-import { useAppLocale } from "@/i18n";
-import { formatDistance, formatLocalizedMessage } from "@/utils";
-import { FEASIBILITY_VERDICT, type Drone, type FeasibilityVerdict } from "@/types";
-import { estimateRouteFeasibility } from "./flightUtils";
+import { cn } from "@/lib";
+import { formatDistance } from "@/utils";
+import {
+    FEASIBILITY_VERDICT,
+    type Drone,
+    type FeasibilityResult,
+    type FeasibilityVerdict,
+} from "@/types";
+import { estimateRouteFeasibility, type RouteFeasibilityEstimate } from "./flightUtils";
 
 interface FlightFeasibilityCardProps {
     flightId?: string;
     distanceM: number;
-    drone: Drone | null;
+    drone?: Drone | null;
+    localEstimate?: RouteFeasibilityEstimate;
+    liveResult?: FeasibilityResult;
+    windSpeedMs?: number;
+    useLiveResult?: boolean;
     overrideReason?: string;
 }
 
@@ -20,31 +29,39 @@ export function FlightFeasibilityCard({
     flightId,
     distanceM = 0,
     drone = null,
+    localEstimate: passedEstimate,
+    liveResult: passedLiveResult,
+    windSpeedMs: passedWindSpeedMs,
+    useLiveResult = true,
     overrideReason,
 }: FlightFeasibilityCardProps) {
     const t = useTranslations("flights.feasibility");
-    const locale = useAppLocale();
-    const { data: liveResult } = useFlightFeasibility(flightId, Boolean(flightId) && distanceM > 0);
+    const shouldFetchInternal =
+        useLiveResult && passedLiveResult === undefined && Boolean(flightId) && distanceM > 0;
+    const { data: fetchedLiveResult } = useFlightFeasibility(flightId, shouldFetchInternal);
+    const activeLiveResult = useLiveResult ? (passedLiveResult ?? fetchedLiveResult) : undefined;
 
-    const localEstimate = useMemo(() => {
-        return estimateRouteFeasibility(distanceM, drone);
-    }, [distanceM, drone]);
+    const computedEstimate = useMemo(() => {
+        return (
+            passedEstimate ??
+            estimateRouteFeasibility(distanceM, drone, { windSpeedMs: passedWindSpeedMs })
+        );
+    }, [passedEstimate, distanceM, drone, passedWindSpeedMs]);
 
     if (distanceM <= 0) {
         return null;
     }
 
-    const requiredWh = liveResult?.requiredWh ?? localEstimate.requiredWh;
-    const usableWh = liveResult?.usableWh ?? localEstimate.usableWh;
-    const marginPct = liveResult?.marginPct ?? localEstimate.marginPct;
-    const rawVerdict = liveResult?.verdict;
+    const requiredWh = activeLiveResult?.requiredWh ?? computedEstimate.requiredWh;
+    const usableWh = activeLiveResult?.usableWh ?? computedEstimate.usableWh;
+    const marginPct = activeLiveResult?.marginPct ?? computedEstimate.marginPct;
+    const rawVerdict = activeLiveResult?.verdict;
     const verdict: FeasibilityVerdict =
         rawVerdict === FEASIBILITY_VERDICT.GO || rawLiveVerdictIsMarginalOrNoGo(rawVerdict)
             ? rawVerdict
-            : localEstimate.verdict;
-    const estimatedDurationMin = localEstimate.estimatedDurationMin;
-    const windSpeedMs = liveResult?.windUsed?.speedMs;
-    const solutions = liveResult?.solutions ?? [];
+            : computedEstimate.verdict;
+    const estimatedDurationMin = computedEstimate.estimatedDurationMin;
+    const windSpeedMs = activeLiveResult?.windUsed?.speedMs ?? passedWindSpeedMs;
 
     const energyPct = usableWh > 0 ? Math.min(100, Math.round((requiredWh / usableWh) * 100)) : 100;
     const trimmedOverride = overrideReason?.trim();
@@ -57,9 +74,9 @@ export function FlightFeasibilityCard({
               : "bg-[var(--color-accent)]";
 
     return (
-        <div className="p-3 border border-[var(--color-border-default)] rounded-md bg-[var(--color-surface-subtle)] text-xs space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-                <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-slate-800">
+        <div className="rounded-md border border-[var(--color-border-default)] bg-white overflow-hidden">
+            <div className="px-3 py-2 bg-[var(--color-surface-panel)] border-b border-[var(--color-border-subtle)] flex items-center justify-between gap-2">
+                <span className="font-sans text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-primary)]">
                     {t("title")}
                 </span>
                 <StatusBadge
@@ -74,46 +91,64 @@ export function FlightFeasibilityCard({
                 />
             </div>
 
-            <div className="grid grid-cols-3 divide-x divide-[var(--color-border-default)] py-1.5 font-mono text-[11px] border-t border-b border-[var(--color-border-default)] text-[var(--color-text-secondary)]">
-                <div className="pr-2">
-                    <span className="text-[var(--color-text-muted)] text-[10px] uppercase block">
+            <div className="grid grid-cols-3 divide-x divide-[var(--color-border-subtle)] border-b border-[var(--color-border-subtle)]">
+                <div className="px-3 py-2.5">
+                    <span className="text-[11px] font-sans font-medium text-[var(--color-text-muted)] block">
                         {t("distance")}
                     </span>
-                    <span className="font-bold text-[var(--color-text-primary)] tabular-nums">
+                    <span className="font-mono text-[13px] font-bold text-[var(--color-text-primary)] tabular-nums mt-0.5 block">
                         {formatDistance(distanceM, 2)}
                     </span>
                 </div>
-                <div className="px-2">
-                    <span className="text-[var(--color-text-muted)] text-[10px] uppercase block">
+                <div className="px-3 py-2.5">
+                    <span className="text-[11px] font-sans font-medium text-[var(--color-text-muted)] block">
                         {t("estTime")}
                     </span>
-                    <span className="font-bold text-[var(--color-text-primary)] tabular-nums">
+                    <span className="font-sans text-[13px] font-bold text-[var(--color-text-primary)] tabular-nums mt-0.5 block">
                         {t("minutesShort", { count: estimatedDurationMin })}
                     </span>
                 </div>
-                <div className="pl-2">
-                    <span className="text-[var(--color-text-muted)] text-[10px] uppercase block">
+                <div className="px-3 py-2.5">
+                    <span className="text-[11px] font-sans font-medium text-[var(--color-text-muted)] block">
                         {t("margin")}
                     </span>
-                    <span className="font-bold text-[var(--color-text-primary)] tabular-nums">
+                    <span
+                        className={cn(
+                            "font-mono text-[13px] font-bold tabular-nums mt-0.5 block",
+                            verdict === FEASIBILITY_VERDICT.NO_GO
+                                ? "text-red-600"
+                                : verdict === FEASIBILITY_VERDICT.MARGINAL
+                                  ? "text-amber-700"
+                                  : "text-emerald-700"
+                        )}
+                    >
                         {marginPct >= 0 ? `+${marginPct.toFixed(1)}%` : `${marginPct.toFixed(1)}%`}
                     </span>
                 </div>
             </div>
 
-            <div className="space-y-1">
-                <div className="flex items-center justify-between font-mono text-[10px] text-[var(--color-text-muted)] tabular-nums">
-                    <span>
-                        {t("energyUsage", {
-                            required: Math.round(requiredWh),
-                            usable: Math.round(usableWh),
-                        })}
+            <div className="px-3 py-2.5 space-y-1.5">
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="font-sans text-[var(--color-text-secondary)]">
+                        {t("energyLabel")}{" "}
+                        <span
+                            className={cn(
+                                "font-mono font-semibold tabular-nums",
+                                requiredWh > usableWh
+                                    ? "text-red-600"
+                                    : "text-[var(--color-text-primary)]"
+                            )}
+                        >
+                            {Math.round(requiredWh)} / {Math.round(usableWh)} Wh
+                        </span>
                     </span>
                     {windSpeedMs != null && (
-                        <span>{t("wind", { speed: windSpeedMs.toFixed(1) })}</span>
+                        <span className="font-sans text-[var(--color-text-muted)] tabular-nums shrink-0">
+                            {t("wind", { speed: windSpeedMs.toFixed(1) })}
+                        </span>
                     )}
                 </div>
-                <div className="w-full h-1 bg-slate-200 rounded-full overflow-hidden">
+                <div className="w-full h-1 bg-slate-100 rounded-full overflow-hidden">
                     <div
                         className={`h-full transition-all duration-300 ${barColorClass}`}
                         style={{ width: `${Math.min(100, energyPct)}%` }}
@@ -121,32 +156,12 @@ export function FlightFeasibilityCard({
                 </div>
             </div>
 
-            {verdict !== FEASIBILITY_VERDICT.GO && solutions.length > 0 && (
-                <ul className="space-y-1 pt-1.5 border-t border-[var(--color-border-default)] text-[11px] text-slate-600">
-                    {solutions.slice(0, 2).map((sol, idx) => (
-                        <li key={idx}>
-                            <span className="font-semibold text-slate-800">
-                                {formatLocalizedMessage(sol.labelMessage, locale, {
-                                    fallbackText: sol.label,
-                                })}
-                                :{" "}
-                            </span>
-                            <span>
-                                {formatLocalizedMessage(sol.detailMessage, locale, {
-                                    fallbackText: sol.detail,
-                                })}
-                            </span>
-                        </li>
-                    ))}
-                </ul>
-            )}
-
             {trimmedOverride && (
-                <div className="pt-2 border-t border-[var(--color-border-default)]">
-                    <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--color-text-muted)] block">
+                <div className="px-3 py-2.5 border-t border-[var(--color-border-subtle)] bg-[var(--color-surface-panel)]">
+                    <span className="text-[11px] font-sans font-medium text-[var(--color-text-muted)] block">
                         {t("overrideNote")}
                     </span>
-                    <p className="text-[11px] font-mono text-[var(--color-text-primary)] mt-0.5 leading-relaxed">
+                    <p className="text-xs font-sans text-[var(--color-text-primary)] mt-0.5 leading-relaxed">
                         {trimmedOverride}
                     </p>
                 </div>

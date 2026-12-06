@@ -100,9 +100,15 @@ export const CockpitTopBar = memo(function CockpitTopBar({
     const conformanceStatus =
         conformance?.status ?? flight.conformanceStatus ?? CONFORMANCE_STATUS.UNKNOWN;
     const xteM = conformance?.crossTrackErrorM ?? 0;
-    const corridorM = conformance?.corridorRadiusM ?? 15;
+    const corridorM = conformance?.corridorRadiusM ?? flight.corridorRadiusM ?? 15;
     const vertErrM = conformance?.verticalErrorM ?? 0;
-    const vertBufM = conformance?.altitudeBufferM ?? 10;
+    const vertBufM = conformance?.altitudeBufferM ?? flight.altitudeBufferM ?? 10;
+    const slaRate = conformance?.conformanceRatePct;
+    const excCount = conformance?.excursionCount ?? 0;
+    const slaSummary =
+        slaRate != null
+            ? `SLA ${slaRate.toFixed(1)}% · ${td("excursionsShort", { count: excCount })}`
+            : null;
 
     const linkStatus = isFresh
         ? "live"
@@ -156,13 +162,13 @@ export const CockpitTopBar = memo(function CockpitTopBar({
             <div className="hidden lg:flex items-center gap-1.5 font-mono text-[11px] shrink-0">
                 <div
                     className="h-7 px-2 rounded border border-slate-700/90 bg-slate-800/75 inline-flex items-center gap-1.5 whitespace-nowrap"
-                    title={`XTE ${xteM.toFixed(1)}/${Math.round(corridorM)}m · ΔAlt ${vertErrM.toFixed(1)}/${Math.round(vertBufM)}m`}
+                    title={`XTE ${xteM.toFixed(1)}/${Math.round(corridorM)}m · ΔAlt ${vertErrM.toFixed(1)}/${Math.round(vertBufM)}m${slaSummary ? ` · ${slaSummary}` : ""}`}
                 >
                     <span className="text-[10px] font-bold uppercase text-slate-300">4D</span>
                     <StatusBadge status={conformanceStatus} tone="dark" />
                     <span className="hidden 2xl:inline text-slate-200 tabular-nums">
                         {xteM.toFixed(1)}/{Math.round(corridorM)}m · Δ{vertErrM.toFixed(1)}/
-                        {Math.round(vertBufM)}m
+                        {Math.round(vertBufM)}m{slaSummary ? ` · ${slaSummary}` : ""}
                     </span>
                     <button
                         type="button"

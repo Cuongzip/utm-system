@@ -34,6 +34,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -50,6 +51,15 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
     private static final double VERTICAL_CONTINGENT_THRESHOLD_M = 35.0;
     private static final double VERTICAL_EMERGENCY_THRESHOLD_M = 50.0;
     private static final double WAYPOINT_REACHED_THRESHOLD_M = 35.0;
+    private static final double DEFAULT_CORRIDOR_RADIUS_M = 15.0;
+    private static final double DEFAULT_ALTITUDE_BUFFER_M = 10.0;
+    private static final double OI_MIN_CONFORMANCE_PERCENT = 95.0;
+    private static final long OI_MAX_DURATION_PER_EXCURSION_SEC = 10L;
+    private static final int OI_MAX_EXCURSIONS_PER_FLIGHT_HOUR = 18;
+    private static final long MAX_RECOVERABLE_NON_CONFORMING_SEC = 60L;
+    private static final double TIME_SYNC_MAX_DIFFERENTIAL_SEC = 5.0;
+    private static final long MIN_EVALUATED_SECONDS_FOR_RATE_BREACH = 20L;
+    private static final long MAX_EVAL_DELTA_SEC = 300L;
 
     @Value("${utm.conformance.telemetry-warning-timeout-sec:10}")
     private long telemetryTimeoutNonConformingSec = DEFAULT_TELEMETRY_TIMEOUT_NON_CONFORMING_SEC;
@@ -260,10 +270,13 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
         Integer reachedWaypointIdx = null;
 
         ZonedDateTime now = ZonedDateTime.now();
+        ZonedDateTime previousEvaluatedAt = conformance.getLastEvaluatedAt();
+        long evalDeltaSec = computeEvalDeltaSeconds(previousEvaluatedAt, now);
         conformance.setLastEvaluatedAt(now);
+        syncPerFlightThresholds(flight, conformance);
 
         if (telemetryOpt.isEmpty()) {
-            handleMissingTelemetry(flight, conformance, now, conflictNotices, emergencyNotices);
+            handleMissingTelemetry(flight, conformance, now, evalDeltaSec, conflictNotices, emergencyNotices);
             updateFlightStatusAndSave(flight, conformance);
             FlightConformance saved = conformanceRepository.save(conformance);
             return new EvaluationOutcome(flight, saved, conflictNotices, emergencyNotices, null);
@@ -276,6 +289,17 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
         Double prevAlt = conformance.getCurrentAltitude();
         ZonedDateTime prevTime = conformance.getLastTelemetryTime();
         conformanceMapper.updateFromTelemetry(conformance, telemetry);
+        String normalizedOpStatus = normalizeOperationalStatus(telemetry.operationalStatus());
+        if (normalizedOpStatus != null) {
+            conformance.setOperationalStatus(normalizedOpStatus);
+        }
+        Double rawDriftSec = telemetry.timestamp() != null
+                ? Math.abs(Duration.between(telemetry.timestamp(), now).toMillis()) / 1000.0
+                : null;
+        if (rawDriftSec != null) {
+            conformance.setLastTimeSyncDriftS(Math.round(rawDriftSec * 100.0) / 100.0);
+        }
+
         TelemetryBriefVm effectiveTelemetry = resolveEffectiveTelemetry(flight, conformance, telemetry);
         Double effectiveAlt = telemetry.getEffectiveAltitudeAgl();
 
@@ -283,6 +307,7 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
         if (ageSeconds > telemetryTimeoutContingentSec) {
             String msg = String.format("Telemetry lost for %d seconds (exceeded %ds emergency threshold)",
                     ageSeconds, telemetryTimeoutContingentSec);
+            recordNonNominalSla(conformance, ConformanceStatus.CONTINGENT, evalDeltaSec, now, List.of(msg));
             transitionStatus(flight, conformance, ConformanceStatus.CONTINGENT, msg,
                     effectiveTelemetry, null, null, conflictNotices);
             if (markEmergencyReported(flight.getId(), "signal_lost")) {
@@ -297,11 +322,32 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
         if (ageSeconds > telemetryTimeoutNonConformingSec) {
             String msg = String.format("Telemetry lost for %d seconds (exceeded %ds warning threshold)",
                     ageSeconds, telemetryTimeoutNonConformingSec);
-            transitionStatus(flight, conformance, ConformanceStatus.NON_CONFORMING,
-                    msg, effectiveTelemetry, null, null, conflictNotices);
+            List<String> staleViolations = new ArrayList<>();
+            staleViolations.add(msg);
+            ConformanceStatus finalStaleStatus = resolveRecoverableTimeoutAndSla(
+                    flight, conformance, ConformanceStatus.NON_CONFORMING, staleViolations,
+                    evalDeltaSec, now, effectiveTelemetry, emergencyNotices);
+            transitionStatus(flight, conformance, finalStaleStatus,
+                    String.join("; ", staleViolations), effectiveTelemetry, null, null, conflictNotices);
             if (markEmergencyReported(flight.getId(), "signal_weak")) {
                 emergencyNotices.add(new EmergencyNotice(flight, "signal_weak", "warning", msg, effectiveTelemetry,
                         buildSignalLostDetectionData(ageSeconds, effectiveTelemetry)));
+            }
+            updateFlightStatusAndSave(flight, conformance);
+            FlightConformance saved = conformanceRepository.save(conformance);
+            return new EvaluationOutcome(flight, saved, conflictNotices, emergencyNotices, null);
+        }
+
+        if ("EMERGENCY".equals(normalizedOpStatus)) {
+            String msg = "Remote ID emergency operational status declared";
+            List<String> ridEmergencyViolations = new ArrayList<>();
+            ridEmergencyViolations.add(msg);
+            recordNonNominalSla(conformance, ConformanceStatus.CONTINGENT, evalDeltaSec, now, ridEmergencyViolations);
+            transitionStatus(flight, conformance, ConformanceStatus.CONTINGENT, msg,
+                    effectiveTelemetry, null, null, conflictNotices);
+            if (markEmergencyReported(flight.getId(), "rid_emergency")) {
+                emergencyNotices.add(new EmergencyNotice(flight, "rid_emergency", "critical", msg,
+                        effectiveTelemetry, Map.of("operationalStatus", "EMERGENCY")));
             }
             updateFlightStatusAndSave(flight, conformance);
             FlightConformance saved = conformanceRepository.save(conformance);
@@ -337,6 +383,7 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
             if (vz != null && vz < -5.0) {
                 String msg = String.format(
                         "Rapid descent rate %.1f m/s detected! Suspected motor or propulsion failure", vz);
+                recordNonNominalSla(conformance, ConformanceStatus.CONTINGENT, evalDeltaSec, now, List.of(msg));
                 transitionStatus(flight, conformance, ConformanceStatus.CONTINGENT, msg,
                         effectiveTelemetry, null, null, conflictNotices);
                 if (markEmergencyReported(flight.getId(), "motor_failure")) {
@@ -360,6 +407,7 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
             if (battery <= 10.0) {
                 String msg = String.format(
                         "Critical battery depletion: %.1f%%! Immediate failsafe landing or RTH required", battery);
+                recordNonNominalSla(conformance, ConformanceStatus.CONTINGENT, evalDeltaSec, now, List.of(msg));
                 transitionStatus(flight, conformance, ConformanceStatus.CONTINGENT, msg,
                         effectiveTelemetry, null, null, conflictNotices);
                 if (markEmergencyReported(flight.getId(), "battery_critical")) {
@@ -382,7 +430,42 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
             }
         }
 
+        boolean isRidFailure = "REMOTE_ID_SYSTEM_FAILURE".equals(normalizedOpStatus);
+        boolean isTimeSyncBreached = telemetry.isExternalSource()
+                && rawDriftSec != null
+                && rawDriftSec > TIME_SYNC_MAX_DIFFERENTIAL_SEC;
+        boolean isScheduleOverrun = isAirborneBeyondSchedule(flight, normalizedOpStatus, modeUpper, effectiveAlt, now);
+
         if (telemetry.latitude() == null || telemetry.longitude() == null || effectiveAlt == null) {
+            List<String> nonSpatialViolations = new ArrayList<>();
+            appendRegulatoryViolations(nonSpatialViolations, isRidFailure, isTimeSyncBreached, rawDriftSec, isScheduleOverrun);
+            if (!nonSpatialViolations.isEmpty() || (battery != null && battery <= 20.0)) {
+                ConformanceStatus candidateStatus = ConformanceStatus.NON_CONFORMING;
+                ConformanceStatus finalStatus = resolveRecoverableTimeoutAndSla(
+                        flight, conformance, candidateStatus, nonSpatialViolations,
+                        evalDeltaSec, now, effectiveTelemetry, emergencyNotices);
+                String summary = nonSpatialViolations.isEmpty()
+                        ? "Low battery level requires return to base"
+                        : String.join("; ", nonSpatialViolations);
+                transitionStatus(flight, conformance, finalStatus, summary,
+                        effectiveTelemetry, null, null, conflictNotices);
+            } else {
+                conformance.setViolations(null);
+                ConformanceStatus preservedStatus = conformance.getStatus() != null
+                        ? conformance.getStatus()
+                        : ConformanceStatus.UNKNOWN;
+                if (preservedStatus == ConformanceStatus.NON_CONFORMING || preservedStatus == ConformanceStatus.CONTINGENT) {
+                    ConformanceStatus finalStatus = resolveRecoverableTimeoutAndSla(
+                            flight, conformance, preservedStatus, nonSpatialViolations,
+                            evalDeltaSec, now, effectiveTelemetry, emergencyNotices);
+                    if (finalStatus != preservedStatus) {
+                        transitionStatus(flight, conformance, finalStatus,
+                                String.join("; ", nonSpatialViolations), effectiveTelemetry, null, null, conflictNotices);
+                    }
+                } else {
+                    recordNominalSla(conformance, evalDeltaSec, false);
+                }
+            }
             updateFlightStatusAndSave(flight, conformance);
             FlightConformance saved = conformanceRepository.save(conformance);
             return new EvaluationOutcome(flight, saved, conflictNotices, emergencyNotices, null);
@@ -452,18 +535,38 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
             violations.add(String.format("Vertical deviation %.1fm exceeds altitude buffer %.1fm",
                     effectiveVerticalErrorM, conformance.getAltitudeBufferM()));
         }
+        appendRegulatoryViolations(violations, isRidFailure, isTimeSyncBreached, rawDriftSec, isScheduleOverrun);
 
-        conformance.setViolations(violations.isEmpty() ? null : new ArrayList<>(violations));
+        boolean hasTrajectoryBreach = isLateralBreached || anyVerticalBreach;
+        boolean isLowBattery = battery != null && battery <= 20.0;
+
+        ConformanceStatus tentativeStatus;
+        if (result.crossTrackDistanceM() > 30.0 || severeVerticalBreach || (isLateralBreached && anyVerticalBreach)) {
+            tentativeStatus = ConformanceStatus.CONTINGENT;
+        } else if (hasTrajectoryBreach || isRidFailure || isTimeSyncBreached || isScheduleOverrun || isLowBattery) {
+            tentativeStatus = ConformanceStatus.NON_CONFORMING;
+        } else {
+            tentativeStatus = ConformanceStatus.CONFORMANT;
+        }
+
+        ConformanceStatus finalStatus = resolveRecoverableTimeoutAndSla(
+                flight, conformance, tentativeStatus, violations, evalDeltaSec, now,
+                effectiveTelemetry, emergencyNotices);
 
         boolean recoveredToConformant = false;
         String corridorAlertType = (isLateralBreached && anyVerticalBreach)
                 ? "3D_VOLUME_BREACH"
                 : (isLateralBreached ? "LATERAL_CORRIDOR_BREACH" : "VERTICAL_ALTITUDE_BREACH");
+        String conflictType = hasTrajectoryBreach ? "geofence_violation" : null;
+        String alertType = hasTrajectoryBreach ? corridorAlertType : null;
 
-        if (result.crossTrackDistanceM() > 30.0 || severeVerticalBreach || (isLateralBreached && anyVerticalBreach)) {
+        if (finalStatus == ConformanceStatus.CONTINGENT) {
+            String message = violations.isEmpty()
+                    ? "Contingency conformance state triggered"
+                    : String.join("; ", violations);
             transitionStatus(flight, conformance, ConformanceStatus.CONTINGENT,
-                    String.join("; ", violations), effectiveTelemetry,
-                    "geofence_violation", corridorAlertType, conflictNotices, !hadPreviousTrajectoryViolations);
+                    message, effectiveTelemetry, conflictType, alertType, conflictNotices,
+                    hasTrajectoryBreach && !hadPreviousTrajectoryViolations);
             boolean criticalFloorBreach = !isTakeoffOrLandingPhase && !isPlannedTerminalRamp
                     && effectiveAlt < (minSafeAltitudeM - 10.0);
             boolean criticalVerticalBreach = !isCommandedVerticalPhase
@@ -478,11 +581,16 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
                         "Severe 4D trajectory deviation: " + String.join("; ", violations), effectiveTelemetry,
                         breachData));
             }
-        } else if (isLateralBreached || anyVerticalBreach) {
-            transitionStatus(flight, conformance, ConformanceStatus.NON_CONFORMING,
-                    String.join("; ", violations), effectiveTelemetry,
-                    "geofence_violation", corridorAlertType, conflictNotices, !hadPreviousTrajectoryViolations);
-        } else if (battery == null || battery > 20.0) {
+        } else if (finalStatus == ConformanceStatus.NON_CONFORMING) {
+            if (!violations.isEmpty() || hasTrajectoryBreach) {
+                String message = violations.isEmpty()
+                        ? "Non-conforming flight parameters detected"
+                        : String.join("; ", violations);
+                transitionStatus(flight, conformance, ConformanceStatus.NON_CONFORMING,
+                        message, effectiveTelemetry, conflictType, alertType, conflictNotices,
+                        hasTrajectoryBreach && !hadPreviousTrajectoryViolations);
+            }
+        } else {
             ConformanceStatus prevStatus = conformance.getStatus();
             transitionStatus(flight, conformance, ConformanceStatus.CONFORMANT,
                     "Drone on planned 4D corridor trajectory", effectiveTelemetry,
@@ -711,7 +819,7 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
     }
 
     private void handleMissingTelemetry(Flight flight, FlightConformance conformance, ZonedDateTime now,
-            List<ConflictNotice> conflictNotices, List<EmergencyNotice> emergencyNotices) {
+            long evalDeltaSec, List<ConflictNotice> conflictNotices, List<EmergencyNotice> emergencyNotices) {
         if (flight.getStatus() == FlightStatus.ACTIVE || flight.getStatus() == FlightStatus.DIVERTED) {
             ZonedDateTime referenceTime = conformance.getLastTelemetryTime() != null
                     ? conformance.getLastTelemetryTime()
@@ -723,6 +831,7 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
             if (missingSec > telemetryTimeoutContingentSec) {
                 String msg = String.format("Telemetry stream absent for %d seconds (exceeded %ds emergency threshold)",
                         missingSec, telemetryTimeoutContingentSec);
+                recordNonNominalSla(conformance, ConformanceStatus.CONTINGENT, evalDeltaSec, now, List.of(msg));
                 transitionStatus(flight, conformance, ConformanceStatus.CONTINGENT, msg,
                         effectiveTelemetry, null, null, conflictNotices);
                 if (markEmergencyReported(flight.getId(), "signal_lost")) {
@@ -731,14 +840,238 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
                 }
             } else if (missingSec > telemetryTimeoutNonConformingSec) {
                 String msg = "Telemetry lost for " + missingSec + " seconds";
-                transitionStatus(flight, conformance, ConformanceStatus.NON_CONFORMING,
-                        msg, effectiveTelemetry, null, null, conflictNotices);
+                List<String> staleViolations = new ArrayList<>();
+                staleViolations.add(msg);
+                ConformanceStatus finalStatus = resolveRecoverableTimeoutAndSla(
+                        flight, conformance, ConformanceStatus.NON_CONFORMING, staleViolations,
+                        evalDeltaSec, now, effectiveTelemetry, emergencyNotices);
+                transitionStatus(flight, conformance, finalStatus,
+                        String.join("; ", staleViolations), effectiveTelemetry, null, null, conflictNotices);
                 if (markEmergencyReported(flight.getId(), "signal_weak")) {
                     emergencyNotices.add(new EmergencyNotice(flight, "signal_weak", "warning", msg,
                             effectiveTelemetry, buildSignalLostDetectionData(missingSec, effectiveTelemetry)));
                 }
+            } else {
+                recordNominalSla(conformance, evalDeltaSec, false);
             }
         }
+    }
+
+    private void syncPerFlightThresholds(Flight flight, FlightConformance conformance) {
+        if (flight != null && flight.getCorridorRadiusM() != null) {
+            conformance.setCorridorRadiusM(flight.getCorridorRadiusM());
+        } else if (conformance.getCorridorRadiusM() == null) {
+            conformance.setCorridorRadiusM(DEFAULT_CORRIDOR_RADIUS_M);
+        }
+        if (flight != null && flight.getAltitudeBufferM() != null) {
+            conformance.setAltitudeBufferM(flight.getAltitudeBufferM());
+        } else if (conformance.getAltitudeBufferM() == null) {
+            conformance.setAltitudeBufferM(DEFAULT_ALTITUDE_BUFFER_M);
+        }
+    }
+
+    private String normalizeOperationalStatus(String rawStatus) {
+        if (rawStatus == null || rawStatus.isBlank()) {
+            return null;
+        }
+        String compact = rawStatus.trim().replace("_", "").replace("-", "");
+        return switch (compact.toUpperCase(Locale.ROOT)) {
+            case "UNDECLARED" -> "UNDECLARED";
+            case "GROUND" -> "GROUND";
+            case "AIRBORNE" -> "AIRBORNE";
+            case "EMERGENCY" -> "EMERGENCY";
+            case "REMOTEIDSYSTEMFAILURE" -> "REMOTE_ID_SYSTEM_FAILURE";
+            default -> rawStatus.trim().toUpperCase(Locale.ROOT).replace('-', '_');
+        };
+    }
+
+    private long computeEvalDeltaSeconds(ZonedDateTime previousEvaluatedAt, ZonedDateTime now) {
+        if (previousEvaluatedAt == null || now == null) {
+            return 0L;
+        }
+        long diff = Duration.between(previousEvaluatedAt, now).getSeconds();
+        return Math.max(0L, Math.min(diff, MAX_EVAL_DELTA_SEC));
+    }
+
+    private boolean isAirborneBeyondSchedule(
+            Flight flight,
+            String normalizedOpStatus,
+            String modeUpper,
+            Double effectiveAlt,
+            ZonedDateTime now) {
+        if (flight == null || flight.getScheduledArrival() == null || !now.isAfter(flight.getScheduledArrival())) {
+            return false;
+        }
+        if (flight.getStatus() != FlightStatus.ACTIVE && flight.getStatus() != FlightStatus.DIVERTED) {
+            return false;
+        }
+        boolean isGrounded = "GROUND".equals(normalizedOpStatus)
+                || "LANDED".equals(modeUpper)
+                || "STANDBY".equals(modeUpper)
+                || "AUTO_READY".equals(modeUpper)
+                || (effectiveAlt != null && effectiveAlt <= 1.0 && !"AIRBORNE".equals(normalizedOpStatus));
+        return !isGrounded;
+    }
+
+    private void appendRegulatoryViolations(
+            List<String> violations,
+            boolean isRidFailure,
+            boolean isTimeSyncBreached,
+            Double rawDriftSec,
+            boolean isScheduleOverrun) {
+        if (isRidFailure) {
+            violations.add("Remote ID broadcast failure reported (REMOTE_ID_SYSTEM_FAILURE)");
+        }
+        if (isTimeSyncBreached && rawDriftSec != null) {
+            violations.add(String.format("Telemetry time-sync drift %.2fs exceeds %.1fs limit",
+                    rawDriftSec, TIME_SYNC_MAX_DIFFERENTIAL_SEC));
+        }
+        if (isScheduleOverrun) {
+            violations.add("Flight airborne past authorized scheduled arrival time");
+        }
+    }
+
+    private void recordNominalSla(FlightConformance conformance, long evalDeltaSec, boolean resetExcursion) {
+        long prevTotal = conformance.getTotalEvaluatedSeconds() != null ? conformance.getTotalEvaluatedSeconds() : 0L;
+        long totalEval = prevTotal + evalDeltaSec;
+        long totalNonConf = conformance.getTotalNonConformingSeconds() != null
+                ? conformance.getTotalNonConformingSeconds()
+                : 0L;
+        conformance.setTotalEvaluatedSeconds(totalEval);
+        conformance.setTotalNonConformingSeconds(totalNonConf);
+        updateConformanceRate(conformance, totalEval, totalNonConf);
+        if (resetExcursion) {
+            conformance.setNonConformingSince(null);
+            conformance.setCurrentExcursionStartedAt(null);
+        }
+    }
+
+    private void beginExcursionIfNeeded(
+            FlightConformance conformance,
+            ConformanceStatus status,
+            ZonedDateTime now) {
+        if (conformance.getCurrentExcursionStartedAt() == null) {
+            conformance.setCurrentExcursionStartedAt(now);
+            int prevCount = conformance.getExcursionCount() != null ? conformance.getExcursionCount() : 0;
+            conformance.setExcursionCount(prevCount + 1);
+        }
+        if (status == ConformanceStatus.NON_CONFORMING && conformance.getNonConformingSince() == null) {
+            conformance.setNonConformingSince(now);
+        }
+    }
+
+    private void recordNonNominalSla(
+            FlightConformance conformance,
+            ConformanceStatus status,
+            long evalDeltaSec,
+            ZonedDateTime now,
+            List<String> violations) {
+        beginExcursionIfNeeded(conformance, status, now);
+        long prevTotal = conformance.getTotalEvaluatedSeconds() != null ? conformance.getTotalEvaluatedSeconds() : 0L;
+        long prevNonConf = conformance.getTotalNonConformingSeconds() != null
+                ? conformance.getTotalNonConformingSeconds()
+                : 0L;
+        long totalEval = prevTotal + evalDeltaSec;
+        long totalNonConf = prevNonConf + evalDeltaSec;
+        conformance.setTotalEvaluatedSeconds(totalEval);
+        conformance.setTotalNonConformingSeconds(totalNonConf);
+        updateConformanceRate(conformance, totalEval, totalNonConf);
+        conformance.setViolations(violations == null || violations.isEmpty() ? null : new ArrayList<>(violations));
+    }
+
+    private ConformanceStatus resolveRecoverableTimeoutAndSla(
+            Flight flight,
+            FlightConformance conformance,
+            ConformanceStatus tentativeStatus,
+            List<String> violations,
+            long evalDeltaSec,
+            ZonedDateTime now,
+            TelemetryBriefVm effectiveTelemetry,
+            List<EmergencyNotice> emergencyNotices) {
+        ConformanceStatus resolved = tentativeStatus;
+        if (resolved == ConformanceStatus.NON_CONFORMING || resolved == ConformanceStatus.CONTINGENT) {
+            beginExcursionIfNeeded(conformance, resolved, now);
+            long excursionDurationSec = Math.max(0L,
+                    Duration.between(conformance.getCurrentExcursionStartedAt(), now).getSeconds());
+            if (excursionDurationSec > OI_MAX_DURATION_PER_EXCURSION_SEC) {
+                violations.add(String.format("Excursion duration %ds exceeded %ds ASTM F3548 limit",
+                        excursionDurationSec, OI_MAX_DURATION_PER_EXCURSION_SEC));
+            }
+        }
+
+        long prevTotal = conformance.getTotalEvaluatedSeconds() != null ? conformance.getTotalEvaluatedSeconds() : 0L;
+        long prevNonConf = conformance.getTotalNonConformingSeconds() != null
+                ? conformance.getTotalNonConformingSeconds()
+                : 0L;
+        long totalEval = prevTotal + evalDeltaSec;
+        boolean currentlyNonNominal = resolved == ConformanceStatus.NON_CONFORMING
+                || resolved == ConformanceStatus.CONTINGENT;
+        long totalNonConf = prevNonConf + (currentlyNonNominal ? evalDeltaSec : 0L);
+        conformance.setTotalEvaluatedSeconds(totalEval);
+        conformance.setTotalNonConformingSeconds(totalNonConf);
+        double rate = updateConformanceRate(conformance, totalEval, totalNonConf);
+
+        int excursionCount = conformance.getExcursionCount() != null ? conformance.getExcursionCount() : 0;
+        double flightHours = Math.max(1.0, totalEval / 3600.0);
+        double excursionsPerHour = excursionCount / flightHours;
+        if (excursionsPerHour > OI_MAX_EXCURSIONS_PER_FLIGHT_HOUR) {
+            violations.add(String.format("Excursion rate %.1f/hr exceeded %d/hr ASTM F3548 budget",
+                    excursionsPerHour, OI_MAX_EXCURSIONS_PER_FLIGHT_HOUR));
+            if (resolved == ConformanceStatus.CONFORMANT) {
+                resolved = ConformanceStatus.NON_CONFORMING;
+                if (conformance.getNonConformingSince() == null) {
+                    conformance.setNonConformingSince(now);
+                }
+            }
+        }
+
+        if (totalEval >= MIN_EVALUATED_SECONDS_FOR_RATE_BREACH && rate < OI_MIN_CONFORMANCE_PERCENT) {
+            violations.add(String.format("Conformance rate %.1f%% below %.1f%% ASTM F3548 minimum",
+                    rate, OI_MIN_CONFORMANCE_PERCENT));
+            if (resolved == ConformanceStatus.CONFORMANT) {
+                resolved = ConformanceStatus.NON_CONFORMING;
+                if (conformance.getNonConformingSince() == null) {
+                    conformance.setNonConformingSince(now);
+                }
+            }
+        }
+
+        if (resolved == ConformanceStatus.NON_CONFORMING && conformance.getNonConformingSince() != null) {
+            long unrecoveredSec = Math.max(0L,
+                    Duration.between(conformance.getNonConformingSince(), now).getSeconds());
+            if (unrecoveredSec > MAX_RECOVERABLE_NON_CONFORMING_SEC) {
+                resolved = ConformanceStatus.CONTINGENT;
+                String timeoutMsg = String.format(
+                        "Unrecovered non-conformance lasted %ds (exceeded %ds limit)",
+                        unrecoveredSec, MAX_RECOVERABLE_NON_CONFORMING_SEC);
+                violations.add(timeoutMsg);
+                if (markEmergencyReported(flight.getId(), "conformance_timeout")) {
+                    emergencyNotices.add(new EmergencyNotice(flight, "conformance_timeout", "critical",
+                            timeoutMsg, effectiveTelemetry,
+                            Map.of("nonConformingSeconds", unrecoveredSec)));
+                }
+            }
+        }
+
+        if (resolved == ConformanceStatus.CONFORMANT) {
+            conformance.setNonConformingSince(null);
+            conformance.setCurrentExcursionStartedAt(null);
+        }
+
+        conformance.setViolations(violations.isEmpty() ? null : new ArrayList<>(violations));
+        return resolved;
+    }
+
+    private double updateConformanceRate(FlightConformance conformance, long totalEval, long totalNonConf) {
+        double rate;
+        if (totalEval <= 0L) {
+            rate = conformance.getConformanceRatePct() != null ? conformance.getConformanceRatePct() : 100.0;
+        } else {
+            long compliantSec = Math.max(0L, totalEval - totalNonConf);
+            rate = Math.round(((double) compliantSec / (double) totalEval) * 1000.0) / 10.0;
+        }
+        conformance.setConformanceRatePct(rate);
+        return rate;
     }
 
     private List<List<Double>> extractRouteCoordinates(GeoJsonLineString plannedRoute) {

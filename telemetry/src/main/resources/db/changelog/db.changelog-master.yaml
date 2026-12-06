@@ -5,3 +5,5 @@ databaseChangeLog:
       file: db/changelog/changes/02-standardize-telemetry-schema.yaml
   - include:
       file: db/changelog/changes/03-align-telemetry-drops-utm-fields.yaml
+  - include:
+      file: db/changelog/changes/04-add-astm-f3411-remote-id-fields.yaml

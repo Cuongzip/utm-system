@@ -1569,28 +1569,40 @@ VALUES
    'Standalone pre-flight feasibility check for Saigon Central -> Phu My Hung 3.8 kg cargo run. Verdict: GO.',
    'deterministic', NOW() - interval '25 minutes', 'operator');
 
+UPDATE flight
+SET corridor_radius_m = 20.0,
+    altitude_buffer_m = 12.0
+WHERE flight_number = 'FL-2026-007';
+
 INSERT INTO flight_conformance (
   id, flight_id, status, cross_track_error_m, vertical_error_m,
   corridor_radius_m, altitude_buffer_m, current_latitude, current_longitude,
   current_altitude, current_speed, current_heading, last_telemetry_time,
-  last_evaluated_at, violations_json, created_on, created_by
+  last_evaluated_at, non_conforming_since, current_excursion_started_at,
+  excursion_count, total_evaluated_seconds, total_non_conforming_seconds,
+  conformance_rate_pct, last_time_sync_drift_s, operational_status,
+  violations_json, created_on, created_by
 )
 VALUES
   ('fc111111-1111-4111-8111-111111111111', '2babe10b-d5b1-42a0-9c7b-f65f7473b566',
    'UNKNOWN', 0.0, 0.0, 15.0, 10.0, 10.7769000, 106.7009000, 0.0, 0.0, 75.0,
-   NULL, NOW() - interval '5 minutes', '[]'::jsonb, NOW() - interval '5 minutes', 'system'),
+   NULL, NOW() - interval '5 minutes', NULL, NULL, 0, 0, 0, 100.0, NULL, 'UNDECLARED',
+   '[]'::jsonb, NOW() - interval '5 minutes', 'system'),
 
   ('fc222222-2222-4222-8222-222222222222', '30000000-0000-4000-8000-00000000002a',
    'CONFORMANT', 2.4, 0.6, 15.0, 10.0, 10.7850000, 106.7350000, 0.0, 0.0, 74.0,
-   NOW() - interval '45 minutes', NOW() - interval '45 minutes', '[]'::jsonb, NOW() - interval '45 minutes', 'system'),
+   NOW() - interval '45 minutes', NOW() - interval '45 minutes', NULL, NULL, 0, 1380, 0, 100.0, 0.25, 'GROUND',
+   '[]'::jsonb, NOW() - interval '45 minutes', 'system'),
 
   ('fc333333-3333-4333-8333-333333333333', '6fdf054f-19f5-47e4-db1f-0c0cb8b7f9aa',
    'CONFORMANT', 1.9, 0.5, 15.0, 10.0, 10.7850000, 106.7350000, 0.0, 0.0, 74.0,
-   NOW() - interval '90 minutes', NOW() - interval '90 minutes', '[]'::jsonb, NOW() - interval '90 minutes', 'system'),
+   NOW() - interval '90 minutes', NOW() - interval '90 minutes', NULL, NULL, 0, 900, 0, 100.0, 0.18, 'GROUND',
+   '[]'::jsonb, NOW() - interval '90 minutes', 'system'),
 
   ('fc444444-4444-4444-8444-444444444444', '4dbde32d-f7d3-45c2-b99d-8a8a9695d788',
    'NON_CONFORMING', 22.5, 16.0, 15.0, 10.0, 10.7535000, 106.7137000, 0.0, 0.0, 185.0,
    NOW() - interval '115 minutes', NOW() - interval '115 minutes',
+   NOW() - interval '119 minutes', NOW() - interval '119 minutes', 1, 900, 240, 73.3, 0.42, 'EMERGENCY',
    '["Cross-track deviation 22.5m exceeds corridor radius 15.0m","Vertical deviation 16.0m exceeds altitude buffer 10.0m","Critical battery depletion: 14.2%! Immediate failsafe landing or RTH required"]'::jsonb,
    NOW() - interval '115 minutes', 'system');
 
@@ -1652,6 +1664,23 @@ VALUES
   ('d3000000-0010-4000-8000-000000000010', 'd4e5f601-1122-3344-5566-778899aabbcc', '4dbde32d-f7d3-45c2-b99d-8a8a9695d788', 10.75360, 106.71370,  42.0,  42.0,  1.2, -3.5, 185.0, -0.2,  0.1, 185.0, 13.1, 40.5, 44.3, 390.0, 92.0, 0.8, 16, 'LANDING',    'CRITICAL', 'MAVLINK', '[4020,4035,4015,4025]'::jsonb, '["BATTERY_CRITICAL"]'::jsonb, '["EMERGENCY_LAND_ACTIVE"]'::jsonb, NOW() - interval '116 minutes', NOW() - interval '116 minutes', 'system'),
   ('d3000000-0011-4000-8000-000000000011', 'd4e5f601-1122-3344-5566-778899aabbcc', '4dbde32d-f7d3-45c2-b99d-8a8a9695d788', 10.75350, 106.71370,  10.0,  10.0,  0.2, -2.0, 185.0,  0.0,  0.0, 185.0, 12.8, 40.4, 43.9, 340.0, 93.0, 0.8, 16, 'LANDING',    'CRITICAL', 'MAVLINK', '[3650,3660,3645,3655]'::jsonb, '["BATTERY_CRITICAL"]'::jsonb, '["EMERGENCY_LAND_ACTIVE"]'::jsonb, NOW() - interval '115 minutes 30 seconds', NOW() - interval '115 minutes 30 seconds', 'system'),
   ('d3000000-0012-4000-8000-000000000012', 'd4e5f601-1122-3344-5566-778899aabbcc', '4dbde32d-f7d3-45c2-b99d-8a8a9695d788', 10.75350, 106.71370,   0.0,   0.0,  0.0,  0.0, 185.0,  0.0,  0.0, 185.0, 12.6, 40.4, 43.1,  18.0, 93.0, 0.8, 16, 'LANDED',     'WARNING',  'MAVLINK', '[0,0,0,0]'::jsonb,             '["BATTERY_CRITICAL"]'::jsonb, '[]'::jsonb, NOW() - interval '115 minutes', NOW() - interval '115 minutes', 'system');
+
+UPDATE telemetry_record
+SET operational_status = CASE
+      WHEN system_status = 'CRITICAL' THEN 'EMERGENCY'
+      WHEN flight_mode = 'LANDED' OR (COALESCE(altitude_agl, 0.0) <= 0.5 AND COALESCE(speed, 0.0) < 0.5) THEN 'GROUND'
+      ELSE 'AIRBORNE'
+    END,
+    horizontal_accuracy = CASE WHEN source = 'DJI_SDK' THEN 'HA_1M' ELSE 'HA_3M' END,
+    vertical_accuracy = CASE WHEN source = 'DJI_SDK' THEN 'VA_3M' ELSE 'VA_10M' END,
+    speed_accuracy = CASE WHEN source = 'DJI_SDK' THEN 'SA_03MPS' ELSE 'SA_1MPS' END,
+    height_reference = CASE WHEN source = 'MAVLINK' THEN 'TAKEOFF_LOCATION' ELSE 'GROUND_LEVEL' END,
+    timestamp_accuracy_s = CASE
+      WHEN source = 'DJI_SDK' THEN 0.1
+      WHEN source = 'MAVLINK' THEN 0.2
+      ELSE 0.5
+    END,
+    operator_location = '{"latitude": 10.7769, "longitude": 106.7009, "altitudeM": 12.0, "altitudeType": "takeoff"}'::jsonb;
 
 -- ------------------------------------------------------------------------------
 -- 9. utm_conflict (5 conflicts across 5 types & 4 statuses + 9 conflict_snapshots)

@@ -820,4 +820,224 @@ class FlightConformanceServiceImplTest {
                 eq(testFlight), eq(testConformance), eq(rthTelemetry), anyString(),
                 eq("geofence_violation"), eq("LATERAL_CORRIDOR_BREACH"));
     }
+
+    @Test
+    @DisplayName("evaluateFlightConformance - syncs and evaluates against per-flight custom deviation thresholds")
+    void evaluateFlightConformance_whenCustomDeviationThresholdsConfigured_usesPerFlightThresholds() {
+        testFlight.setCorridorRadiusM(25.0);
+        testFlight.setAltitudeBufferM(15.0);
+
+        TelemetryBriefVm telemetry = new TelemetryBriefVm(
+                10.7769, 106.7009, 112.0, 15.0, 45.0, 85.0, ZonedDateTime.now()
+        );
+
+        when(flightRepository.findById(FLIGHT_ID)).thenReturn(Optional.of(testFlight));
+        when(conformanceRepository.findByFlightId(FLIGHT_ID)).thenReturn(Optional.of(testConformance));
+        when(telemetryClientService.getLatestFlightTelemetry(FLIGHT_ID)).thenReturn(Optional.of(telemetry));
+        when(conformanceRepository.save(testConformance)).thenReturn(testConformance);
+        when(conformanceMapper.toVm(testConformance)).thenReturn(testConformanceVm);
+
+        conformanceService.evaluateFlightConformance(FLIGHT_ID);
+
+        assertThat(testConformance.getCorridorRadiusM()).isEqualTo(25.0);
+        assertThat(testConformance.getAltitudeBufferM()).isEqualTo(15.0);
+        assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONFORMANT);
+    }
+
+    @Test
+    @DisplayName("evaluateFlightConformance - marks CONTINGENT and reports rid_emergency when operationalStatus is EMERGENCY")
+    void evaluateFlightConformance_whenOperationalStatusEmergency_marksContingentAndReportsEmergency() {
+        TelemetryBriefVm emergencyTelemetry = new TelemetryBriefVm(
+                10.7769, 106.7009, 100.0, 15.0, 45.0, 85.0, ZonedDateTime.now(),
+                "AUTONOMOUS", 0.0, 100.0, "mavlink", "EMERGENCY",
+                "HA3m", "VA10m", "SA1mps", "ground_level", 0.1
+        );
+
+        when(flightRepository.findById(FLIGHT_ID)).thenReturn(Optional.of(testFlight));
+        when(conformanceRepository.findByFlightId(FLIGHT_ID)).thenReturn(Optional.of(testConformance));
+        when(telemetryClientService.getLatestFlightTelemetry(FLIGHT_ID)).thenReturn(Optional.of(emergencyTelemetry));
+        when(conformanceRepository.save(testConformance)).thenReturn(testConformance);
+        when(conformanceMapper.toVm(testConformance)).thenReturn(testConformanceVm);
+
+        conformanceService.evaluateFlightConformance(FLIGHT_ID);
+
+        assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONTINGENT);
+        assertThat(testConformance.getOperationalStatus()).isEqualTo("EMERGENCY");
+        assertThat(testConformance.getExcursionCount()).isEqualTo(1);
+        verify(emergencyClientService).reportIncident(
+                eq(testFlight), eq("rid_emergency"), eq("critical"), anyString(), eq(emergencyTelemetry), any());
+    }
+
+    @Test
+    @DisplayName("evaluateFlightConformance - marks NON_CONFORMING when RemoteIDSystemFailure reported")
+    void evaluateFlightConformance_whenRemoteIdSystemFailure_marksNonConforming() {
+        TelemetryBriefVm ridFailureTelemetry = new TelemetryBriefVm(
+                10.7769, 106.7009, 100.0, 15.0, 45.0, 85.0, ZonedDateTime.now(),
+                "AUTONOMOUS", 0.0, 100.0, "mavlink", "RemoteIDSystemFailure",
+                "HA3m", "VA10m", "SA1mps", "ground_level", 0.1
+        );
+
+        when(flightRepository.findById(FLIGHT_ID)).thenReturn(Optional.of(testFlight));
+        when(conformanceRepository.findByFlightId(FLIGHT_ID)).thenReturn(Optional.of(testConformance));
+        when(telemetryClientService.getLatestFlightTelemetry(FLIGHT_ID)).thenReturn(Optional.of(ridFailureTelemetry));
+        when(conformanceRepository.save(testConformance)).thenReturn(testConformance);
+        when(conformanceMapper.toVm(testConformance)).thenReturn(testConformanceVm);
+
+        conformanceService.evaluateFlightConformance(FLIGHT_ID);
+
+        assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.NON_CONFORMING);
+        assertThat(testConformance.getOperationalStatus()).isEqualTo("REMOTE_ID_SYSTEM_FAILURE");
+        assertThat(testConformance.getViolations()).anySatisfy(v -> assertThat(v.toString()).contains("Remote ID"));
+        verify(conflictClientService, never()).reportConformanceConflict(any(), any(), any(), anyString(), any(), any());
+    }
+
+    @Test
+    @DisplayName("evaluateFlightConformance - marks NON_CONFORMING when external telemetry drift exceeds 5 seconds")
+    void evaluateFlightConformance_whenExternalTimeSyncDriftExceedsFiveSeconds_marksNonConforming() {
+        TelemetryBriefVm driftedTelemetry = new TelemetryBriefVm(
+                10.7769, 106.7009, 100.0, 15.0, 45.0, 85.0, ZonedDateTime.now().plusSeconds(8),
+                "AUTONOMOUS", 0.0, 100.0, "mavlink", "AIRBORNE",
+                "HA3m", "VA10m", "SA1mps", "ground_level", 0.1
+        );
+
+        when(flightRepository.findById(FLIGHT_ID)).thenReturn(Optional.of(testFlight));
+        when(conformanceRepository.findByFlightId(FLIGHT_ID)).thenReturn(Optional.of(testConformance));
+        when(telemetryClientService.getLatestFlightTelemetry(FLIGHT_ID)).thenReturn(Optional.of(driftedTelemetry));
+        when(conformanceRepository.save(testConformance)).thenReturn(testConformance);
+        when(conformanceMapper.toVm(testConformance)).thenReturn(testConformanceVm);
+
+        conformanceService.evaluateFlightConformance(FLIGHT_ID);
+
+        assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.NON_CONFORMING);
+        assertThat(testConformance.getLastTimeSyncDriftS()).isGreaterThan(5.0);
+        assertThat(testConformance.getViolations()).anySatisfy(v -> assertThat(v.toString()).contains("time-sync drift"));
+    }
+
+    @Test
+    @DisplayName("evaluateFlightConformance - marks NON_CONFORMING when airborne beyond scheduledArrival")
+    void evaluateFlightConformance_whenAirbornePastScheduledArrival_marksNonConforming() {
+        testFlight.setScheduledArrival(ZonedDateTime.now().minusMinutes(5));
+        TelemetryBriefVm overrunTelemetry = new TelemetryBriefVm(
+                10.7769, 106.7009, 100.0, 15.0, 45.0, 85.0, ZonedDateTime.now(),
+                "AUTONOMOUS", 0.0, 100.0, "mavlink", "AIRBORNE",
+                "HA3m", "VA10m", "SA1mps", "ground_level", 0.1
+        );
+
+        when(flightRepository.findById(FLIGHT_ID)).thenReturn(Optional.of(testFlight));
+        when(conformanceRepository.findByFlightId(FLIGHT_ID)).thenReturn(Optional.of(testConformance));
+        when(telemetryClientService.getLatestFlightTelemetry(FLIGHT_ID)).thenReturn(Optional.of(overrunTelemetry));
+        when(conformanceRepository.save(testConformance)).thenReturn(testConformance);
+        when(conformanceMapper.toVm(testConformance)).thenReturn(testConformanceVm);
+
+        conformanceService.evaluateFlightConformance(FLIGHT_ID);
+
+        assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.NON_CONFORMING);
+        assertThat(testConformance.getViolations()).anySatisfy(v -> assertThat(v.toString()).contains("scheduled arrival"));
+    }
+
+    @Test
+    @DisplayName("evaluateFlightConformance - logs duration violation when continuous excursion exceeds 10 seconds without double incrementing excursionCount")
+    void evaluateFlightConformance_whenContinuousExcursionExceedsTenSeconds_logsViolationWithoutDoubleCounting() {
+        testConformance.setCurrentExcursionStartedAt(ZonedDateTime.now().minusSeconds(13));
+        testConformance.setExcursionCount(1);
+        testConformance.setNonConformingSince(ZonedDateTime.now().minusSeconds(13));
+
+        TelemetryBriefVm offAltTelemetry = new TelemetryBriefVm(
+                10.7769, 106.7009, 115.0, 15.0, 45.0, 85.0, ZonedDateTime.now()
+        );
+
+        when(flightRepository.findById(FLIGHT_ID)).thenReturn(Optional.of(testFlight));
+        when(conformanceRepository.findByFlightId(FLIGHT_ID)).thenReturn(Optional.of(testConformance));
+        when(telemetryClientService.getLatestFlightTelemetry(FLIGHT_ID)).thenReturn(Optional.of(offAltTelemetry));
+        when(conformanceRepository.save(testConformance)).thenReturn(testConformance);
+        when(conformanceMapper.toVm(testConformance)).thenReturn(testConformanceVm);
+
+        conformanceService.evaluateFlightConformance(FLIGHT_ID);
+
+        assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.NON_CONFORMING);
+        assertThat(testConformance.getExcursionCount()).isEqualTo(1);
+        assertThat(testConformance.getViolations()).anySatisfy(v -> assertThat(v.toString()).contains("Excursion duration"));
+    }
+
+    @Test
+    @DisplayName("evaluateFlightConformance - marks NON_CONFORMING when excursion count exceeds 18 per hour budget")
+    void evaluateFlightConformance_whenExcursionBudgetExceeded_marksNonConforming() {
+        testConformance.setExcursionCount(19);
+        TelemetryBriefVm nominalTelemetry = new TelemetryBriefVm(
+                10.7769, 106.7009, 100.0, 15.0, 45.0, 85.0, ZonedDateTime.now()
+        );
+
+        when(flightRepository.findById(FLIGHT_ID)).thenReturn(Optional.of(testFlight));
+        when(conformanceRepository.findByFlightId(FLIGHT_ID)).thenReturn(Optional.of(testConformance));
+        when(telemetryClientService.getLatestFlightTelemetry(FLIGHT_ID)).thenReturn(Optional.of(nominalTelemetry));
+        when(conformanceRepository.save(testConformance)).thenReturn(testConformance);
+        when(conformanceMapper.toVm(testConformance)).thenReturn(testConformanceVm);
+
+        conformanceService.evaluateFlightConformance(FLIGHT_ID);
+
+        assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.NON_CONFORMING);
+        assertThat(testConformance.getViolations()).anySatisfy(v -> assertThat(v.toString()).contains("Excursion rate"));
+    }
+
+    @Test
+    @DisplayName("evaluateFlightConformance - marks NON_CONFORMING when conformance rate drops below 95% after minimum window")
+    void evaluateFlightConformance_whenConformanceRateBelow95Percent_marksNonConforming() {
+        testConformance.setTotalEvaluatedSeconds(90L);
+        testConformance.setTotalNonConformingSeconds(10L);
+        testConformance.setLastEvaluatedAt(ZonedDateTime.now().minusSeconds(10));
+
+        TelemetryBriefVm nominalTelemetry = new TelemetryBriefVm(
+                10.7769, 106.7009, 100.0, 15.0, 45.0, 85.0, ZonedDateTime.now()
+        );
+
+        when(flightRepository.findById(FLIGHT_ID)).thenReturn(Optional.of(testFlight));
+        when(conformanceRepository.findByFlightId(FLIGHT_ID)).thenReturn(Optional.of(testConformance));
+        when(telemetryClientService.getLatestFlightTelemetry(FLIGHT_ID)).thenReturn(Optional.of(nominalTelemetry));
+        when(conformanceRepository.save(testConformance)).thenReturn(testConformance);
+        when(conformanceMapper.toVm(testConformance)).thenReturn(testConformanceVm);
+
+        conformanceService.evaluateFlightConformance(FLIGHT_ID);
+
+        assertThat(testConformance.getTotalEvaluatedSeconds()).isGreaterThanOrEqualTo(99L);
+        assertThat(testConformance.getConformanceRatePct()).isLessThan(95.0);
+        assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.NON_CONFORMING);
+        assertThat(testConformance.getViolations()).anySatisfy(v -> assertThat(v.toString()).contains("Conformance rate"));
+    }
+
+    @Test
+    @DisplayName("evaluateFlightConformance - escalates unrecovered NON_CONFORMING beyond 60s to CONTINGENT and resets timestamps on recovery")
+    void evaluateFlightConformance_whenUnrecoveredNonConformingExceedsSixtySeconds_escalatesAndResetsOnRecovery() {
+        testConformance.setStatus(ConformanceStatus.NON_CONFORMING);
+        testConformance.setNonConformingSince(ZonedDateTime.now().minusSeconds(65));
+        testConformance.setCurrentExcursionStartedAt(ZonedDateTime.now().minusSeconds(65));
+        testConformance.setExcursionCount(1);
+
+        TelemetryBriefVm offAltTelemetry = new TelemetryBriefVm(
+                10.7769, 106.7009, 115.0, 15.0, 45.0, 85.0, ZonedDateTime.now()
+        );
+
+        when(flightRepository.findById(FLIGHT_ID)).thenReturn(Optional.of(testFlight));
+        when(conformanceRepository.findByFlightId(FLIGHT_ID)).thenReturn(Optional.of(testConformance));
+        when(telemetryClientService.getLatestFlightTelemetry(FLIGHT_ID)).thenReturn(Optional.of(offAltTelemetry));
+        when(conformanceRepository.save(testConformance)).thenReturn(testConformance);
+        when(conformanceMapper.toVm(testConformance)).thenReturn(testConformanceVm);
+
+        conformanceService.evaluateFlightConformance(FLIGHT_ID);
+
+        assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONTINGENT);
+        verify(emergencyClientService).reportIncident(
+                eq(testFlight), eq("conformance_timeout"), eq("critical"), anyString(), eq(offAltTelemetry), any());
+
+        TelemetryBriefVm recoveredTelemetry = new TelemetryBriefVm(
+                10.7769, 106.7009, 100.0, 15.0, 45.0, 85.0, ZonedDateTime.now()
+        );
+        when(telemetryClientService.getLatestFlightTelemetry(FLIGHT_ID)).thenReturn(Optional.of(recoveredTelemetry));
+
+        conformanceService.evaluateFlightConformance(FLIGHT_ID);
+
+        assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONFORMANT);
+        assertThat(testConformance.getNonConformingSince()).isNull();
+        assertThat(testConformance.getCurrentExcursionStartedAt()).isNull();
+        verify(conflictClientService).resolveConformanceConflicts(eq(FLIGHT_ID), anyString());
+    }
 }

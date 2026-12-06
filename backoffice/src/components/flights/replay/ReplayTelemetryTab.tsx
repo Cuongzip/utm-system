@@ -55,9 +55,27 @@ export function ReplayTelemetryTab({
     const conformanceStatus =
         conformance?.status ?? flight.conformanceStatus ?? CONFORMANCE_STATUS.UNKNOWN;
     const xteM = conformance?.crossTrackErrorM ?? 0;
-    const corridorM = conformance?.corridorRadiusM ?? 15;
+    const corridorM = conformance?.corridorRadiusM ?? flight.corridorRadiusM ?? 15;
     const vertErrM = conformance?.verticalErrorM ?? 0;
-    const vertBufM = conformance?.altitudeBufferM ?? 10;
+    const vertBufM = conformance?.altitudeBufferM ?? flight.altitudeBufferM ?? 10;
+
+    const accuracySummary = [
+        activeRecord?.horizontalAccuracy,
+        activeRecord?.verticalAccuracy,
+        activeRecord?.speedAccuracy,
+    ]
+        .filter(Boolean)
+        .join(" · ");
+    const heightRefLabel = activeRecord?.heightReference
+        ? (translateStatusLabel(activeRecord.heightReference, locale) ??
+          activeRecord.heightReference)
+        : null;
+    const hasOperatorCoords =
+        activeRecord?.operatorLocation?.latitude != null &&
+        activeRecord?.operatorLocation?.longitude != null;
+    const hasRemoteIdDetails = Boolean(
+        activeRecord?.operationalStatus || accuracySummary || heightRefLabel || hasOperatorCoords
+    );
 
     const altMsl = activeRecord?.altitude ?? null;
     const altAgl = activeRecord?.altitudeAgl ?? altMsl;
@@ -158,6 +176,35 @@ export function ReplayTelemetryTab({
                         <div className="font-bold text-slate-900 tabular-nums truncate mt-0.5">
                             {xteM.toFixed(1)}/{Math.round(corridorM)}m · {vertErrM.toFixed(1)}/
                             {Math.round(vertBufM)}m
+                        </div>
+                    </div>
+
+                    <div className="bg-white px-3 py-2">
+                        <div className="text-[10px] text-[var(--color-text-muted)] uppercase">
+                            {td("debriefConformanceSla")}
+                        </div>
+                        <div className="font-bold text-slate-900 tabular-nums truncate mt-0.5">
+                            {conformance?.conformanceRatePct != null
+                                ? `${conformance.conformanceRatePct.toFixed(1)}% · ${td("excursionsShort", { count: conformance.excursionCount ?? 0 })}`
+                                : "--"}
+                        </div>
+                    </div>
+
+                    <div className="bg-white px-3 py-2">
+                        <div className="text-[10px] text-[var(--color-text-muted)] uppercase">
+                            {td("debriefRidSync")}
+                        </div>
+                        <div className="font-bold text-slate-900 tabular-nums mt-0.5 flex items-center gap-1.5 flex-wrap">
+                            {conformance?.operationalStatus ? (
+                                <StatusBadge status={conformance.operationalStatus} />
+                            ) : (
+                                <span>--</span>
+                            )}
+                            {conformance?.lastTimeSyncDriftS != null && (
+                                <span className="text-[10px] font-normal text-slate-600">
+                                    ±{conformance.lastTimeSyncDriftS.toFixed(2)}s
+                                </span>
+                            )}
                         </div>
                     </div>
                 </div>
@@ -341,6 +388,46 @@ export function ReplayTelemetryTab({
                         </div>
                     </div>
                 </div>
+                {hasRemoteIdDetails && (
+                    <div className="border-t border-slate-200 px-3 py-2 space-y-1 text-[10px] text-slate-700">
+                        <div className="flex items-center justify-between gap-2">
+                            <span className="font-sans font-semibold text-slate-600">
+                                {td("remoteIdTitle")}
+                            </span>
+                            <div className="flex items-center gap-2 shrink-0">
+                                {activeRecord?.operationalStatus && (
+                                    <StatusBadge status={activeRecord.operationalStatus} />
+                                )}
+                                {heightRefLabel && (
+                                    <span className="text-slate-600">{heightRefLabel}</span>
+                                )}
+                            </div>
+                        </div>
+                        {accuracySummary && (
+                            <div className="flex items-center justify-between gap-2 tabular-nums">
+                                <span className="font-sans text-slate-600 shrink-0">
+                                    {td("accuracyLabel")}
+                                </span>
+                                <span className="font-semibold text-slate-900 truncate">
+                                    {accuracySummary}
+                                </span>
+                            </div>
+                        )}
+                        {hasOperatorCoords && activeRecord?.operatorLocation && (
+                            <div className="flex items-center justify-between gap-2 tabular-nums">
+                                <span className="font-sans text-slate-600 shrink-0">
+                                    {td("operatorPosLabel")}
+                                </span>
+                                <span className="text-slate-900 truncate">
+                                    {formatCoordinates({
+                                        latitude: activeRecord.operatorLocation.latitude!,
+                                        longitude: activeRecord.operatorLocation.longitude!,
+                                    })}
+                                </span>
+                            </div>
+                        )}
+                    </div>
+                )}
             </section>
         </>
     );

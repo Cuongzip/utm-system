@@ -1,9 +1,16 @@
 package com.utm.telemetry.service;
 
 import com.utm.commonlibrary.constants.MessageCode;
+import com.utm.commonlibrary.exception.BadRequestException;
 import com.utm.commonlibrary.exception.NotFoundException;
 import com.utm.telemetry.mapper.TelemetryMapper;
+import com.utm.telemetry.model.OperatorLocation;
 import com.utm.telemetry.model.TelemetryRecord;
+import com.utm.telemetry.model.enumeration.HeightReferenceType;
+import com.utm.telemetry.model.enumeration.HorizontalAccuracy;
+import com.utm.telemetry.model.enumeration.RidOperationalStatus;
+import com.utm.telemetry.model.enumeration.SpeedAccuracy;
+import com.utm.telemetry.model.enumeration.VerticalAccuracy;
 import com.utm.telemetry.repository.TelemetryRecordRepository;
 import com.utm.telemetry.viewmodel.telemetry.TelemetryIngestVm;
 import com.utm.telemetry.viewmodel.telemetry.TelemetryRecordVm;
@@ -38,6 +45,14 @@ public class TelemetryServiceImpl implements TelemetryService {
     private static final int MAX_LATEST_CACHE_ENTRIES = 2000;
     private static final long CACHE_STALE_MINUTES = 30L;
 
+    private static final double SENTINEL_EPSILON = 1e-6;
+    private static final double ASTM_UNKNOWN_HEIGHT_M = -1000.0;
+    private static final double ASTM_UNKNOWN_SPEED_MS = 255.0;
+    private static final double ASTM_MAX_SPEED_MS = 254.25;
+    private static final double ASTM_UNKNOWN_VERTICAL_SPEED_MS = 63.0;
+    private static final double ASTM_MAX_ABS_VERTICAL_SPEED_MS = 62.0;
+    private static final double ASTM_UNKNOWN_HEADING_DEG = 361.0;
+
     private final TelemetryRecordRepository telemetryRecordRepository;
     private final TelemetryMapper telemetryMapper;
     private final SimpMessagingTemplate messagingTemplate;
@@ -57,7 +72,9 @@ public class TelemetryServiceImpl implements TelemetryService {
         TelemetryRecord saved = telemetryRecordRepository.saveAndFlush(record);
         TelemetryRecordVm vm = telemetryMapper.toVm(saved);
 
-        scheduleSideEffects(List.of(vm));
+        if (vm != null) {
+            scheduleSideEffects(List.of(vm));
+        }
         return vm;
     }
 
@@ -125,7 +142,107 @@ public class TelemetryServiceImpl implements TelemetryService {
         if (record.getRecordedAt() == null) {
             record.setRecordedAt(ingestVm.recordedAt() != null ? ingestVm.recordedAt() : ZonedDateTime.now());
         }
+
+        normalizeAstmSentinelsAndBounds(record);
+        record.setOperationalStatus(resolveOperationalStatus(ingestVm, record));
+        if (record.getHorizontalAccuracy() == null) {
+            record.setHorizontalAccuracy(HorizontalAccuracy.HA_UNKNOWN);
+        }
+        if (record.getVerticalAccuracy() == null) {
+            record.setVerticalAccuracy(VerticalAccuracy.VA_UNKNOWN);
+        }
+        if (record.getSpeedAccuracy() == null) {
+            record.setSpeedAccuracy(SpeedAccuracy.SA_UNKNOWN);
+        }
+        if (record.getHeightReference() == null) {
+            record.setHeightReference(HeightReferenceType.GROUND_LEVEL);
+        }
         return record;
+    }
+
+    private void normalizeAstmSentinelsAndBounds(TelemetryRecord record) {
+        if (record.getAltitude() != null && Math.abs(record.getAltitude() - ASTM_UNKNOWN_HEIGHT_M) < SENTINEL_EPSILON) {
+            record.setAltitude(null);
+        }
+        if (record.getAltitudeAgl() != null && Math.abs(record.getAltitudeAgl() - ASTM_UNKNOWN_HEIGHT_M) < SENTINEL_EPSILON) {
+            record.setAltitudeAgl(null);
+        }
+        OperatorLocation operatorLoc = record.getOperatorLocation();
+        if (operatorLoc != null && operatorLoc.getAltitudeM() != null
+                && Math.abs(operatorLoc.getAltitudeM() - ASTM_UNKNOWN_HEIGHT_M) < SENTINEL_EPSILON) {
+            operatorLoc.setAltitudeM(null);
+        }
+
+        Double speed = record.getSpeed();
+        if (speed != null) {
+            if (Math.abs(speed - ASTM_UNKNOWN_SPEED_MS) < SENTINEL_EPSILON) {
+                record.setSpeed(null);
+            } else if (speed < 0.0 || speed > ASTM_MAX_SPEED_MS) {
+                throw new BadRequestException(MessageCode.INVALID_TELEMETRY_VALUE, Map.of("field", "speed", "value", speed));
+            }
+        }
+
+        Double verticalSpeed = record.getVerticalSpeed();
+        if (verticalSpeed != null) {
+            if (Math.abs(Math.abs(verticalSpeed) - ASTM_UNKNOWN_VERTICAL_SPEED_MS) < SENTINEL_EPSILON) {
+                record.setVerticalSpeed(null);
+            } else if (Math.abs(verticalSpeed) > ASTM_MAX_ABS_VERTICAL_SPEED_MS) {
+                throw new BadRequestException(MessageCode.INVALID_TELEMETRY_VALUE,
+                        Map.of("field", "verticalSpeed", "value", verticalSpeed));
+            }
+        }
+
+        Double heading = record.getHeading();
+        if (heading != null) {
+            if (Math.abs(heading - ASTM_UNKNOWN_HEADING_DEG) < SENTINEL_EPSILON) {
+                record.setHeading(null);
+            } else if (Math.abs(heading - 360.0) < SENTINEL_EPSILON) {
+                record.setHeading(0.0);
+            } else if (heading < 0.0 || heading > 360.0) {
+                throw new BadRequestException(MessageCode.INVALID_TELEMETRY_VALUE,
+                        Map.of("field", "heading", "value", heading));
+            }
+        }
+
+        Double timestampAccuracyS = record.getTimestampAccuracyS();
+        if (timestampAccuracyS != null && timestampAccuracyS < 0.0) {
+            throw new BadRequestException(MessageCode.INVALID_TELEMETRY_VALUE,
+                    Map.of("field", "timestampAccuracyS", "value", timestampAccuracyS));
+        }
+    }
+
+    private RidOperationalStatus resolveOperationalStatus(TelemetryIngestVm ingestVm, TelemetryRecord record) {
+        RidOperationalStatus explicit = ingestVm != null ? ingestVm.operationalStatus() : null;
+        String systemStatusUpper = record.getSystemStatus() != null ? record.getSystemStatus().trim().toUpperCase() : "";
+        String flightModeUpper = record.getFlightMode() != null ? record.getFlightMode().trim().toUpperCase() : "";
+
+        // ASTM F3411-22a emergency status overrides all other operational modes.
+        if (explicit == RidOperationalStatus.EMERGENCY
+                || "EMERGENCY".equals(systemStatusUpper)
+                || "CRITICAL".equals(systemStatusUpper)
+                || "EMERGENCY_STOP".equals(flightModeUpper)) {
+            return RidOperationalStatus.EMERGENCY;
+        }
+        if (explicit != null) {
+            return explicit;
+        }
+        if ("LANDED".equals(flightModeUpper)
+                || "STANDBY".equals(flightModeUpper)
+                || "IDLE".equals(flightModeUpper)
+                || "AUTO_READY".equals(flightModeUpper)) {
+            return RidOperationalStatus.GROUND;
+        }
+        Double altAgl = record.getAltitudeAgl();
+        Double speed = record.getSpeed();
+        if (altAgl != null && altAgl <= 0.5 && (speed == null || speed < 0.5)) {
+            return RidOperationalStatus.GROUND;
+        }
+        if ((record.getFlightId() != null && !record.getFlightId().isBlank())
+                || (altAgl != null && altAgl > 0.5)
+                || (speed != null && speed >= 0.5)) {
+            return RidOperationalStatus.AIRBORNE;
+        }
+        return RidOperationalStatus.UNDECLARED;
     }
 
     private void scheduleSideEffects(List<TelemetryRecordVm> vms) {

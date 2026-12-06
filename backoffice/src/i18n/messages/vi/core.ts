@@ -252,6 +252,7 @@ export const viCore: typeof enCore = {
         position: "TỌA ĐỘ",
         awaitingFix: "Chờ tín hiệu GPS",
         corridorTooltip: "Lệch ngang: {lat}m · Lệch cao: {vert}m",
+        corridorTooltipWithSla: "Lệch ngang: {lat}m · Lệch cao: {vert}m · SLA: {rate}%",
         flightControl: "LỆNH ĐIỀU KHIỂN",
         noTarget: "CHƯA CHỌN UAV",
         linkStandby: "CHỜ KẾT NỐI",

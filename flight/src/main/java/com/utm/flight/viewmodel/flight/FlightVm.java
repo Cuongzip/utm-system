@@ -58,7 +58,9 @@ public record FlightVm(
         Map<String, Object> weatherConditions,
         Double expectedInitialBatteryPct,
         Integer minimumTurnaroundMinutes,
-        String arrivalStopoverType
+        String arrivalStopoverType,
+        Double corridorRadiusM,
+        Double altitudeBufferM
 ) {
     public FlightVm(
             String id, String flightNumber, String droneId, String departureHubId, String arrivalHubId,
@@ -75,7 +77,7 @@ public record FlightVm(
                 feasibilityVerdict, feasibilityOverride, notes, createdOn, createdBy,
                 lastModifiedOn, lastModifiedBy, null, null, null, null, null, 0.0,
                 FlightType.DELIVERY, FlightOperationMode.AUTONOMOUS, null, null, null, null, null, null, null, null, null,
-                null, 0, "none");
+                null, 0, "none", 15.0, 10.0);
     }
 
     public FlightVm(
@@ -93,7 +95,7 @@ public record FlightVm(
                 feasibilityVerdict, feasibilityOverride, notes, createdOn, createdBy,
                 lastModifiedOn, lastModifiedBy, waypoints, null, null, null, null, 0.0,
                 FlightType.DELIVERY, FlightOperationMode.AUTONOMOUS, null, null, null, null, null, null, null, null, null,
-                null, 0, "none");
+                null, 0, "none", 15.0, 10.0);
     }
 
     public FlightVm(
@@ -112,6 +114,33 @@ public record FlightVm(
                 feasibilityVerdict, feasibilityOverride, notes, createdOn, createdBy,
                 lastModifiedOn, lastModifiedBy, waypoints, missionId, legIndex, totalLegs, dependsOnFlightId, payloadWeightKg,
                 FlightType.DELIVERY, FlightOperationMode.AUTONOMOUS, null, null, null, null, null, null, null, null, null,
-                null, 0, "none");
+                null, 0, "none", 15.0, 10.0);
+    }
+
+    public FlightVm(
+            String id, String flightNumber, String droneId, String departureHubId, String arrivalHubId,
+            String pilotId, ZonedDateTime scheduledDeparture, ZonedDateTime scheduledArrival,
+            ZonedDateTime actualDeparture, ZonedDateTime actualArrival, Double cruisingAltitudeM,
+            String executionId, GeoJsonLineStringVm plannedRoute, GeoJsonLineStringVm actualRoute,
+            FlightAuthorizationStatus authorizationStatus, ConformanceStatus conformanceStatus,
+            FlightStatus status, Verdict feasibilityVerdict, String feasibilityOverride,
+            String notes, ZonedDateTime createdOn, String createdBy, ZonedDateTime lastModifiedOn,
+            String lastModifiedBy, List<FlightWaypointVm> waypoints, String missionId,
+            Integer legIndex, Integer totalLegs, String dependsOnFlightId, Double payloadWeightKg,
+            FlightType flightType, FlightOperationMode operationMode, Double minAltitudeM,
+            Double maxAltitudeM, String authorizationNumber, String authorizedBy,
+            ZonedDateTime authorizedAt, RiskAssessmentLevel riskAssessment, String missionType,
+            Map<String, Object> missionData, Map<String, Object> weatherConditions,
+            Double expectedInitialBatteryPct, Integer minimumTurnaroundMinutes,
+            String arrivalStopoverType) {
+        this(id, flightNumber, droneId, departureHubId, arrivalHubId, pilotId, scheduledDeparture,
+                scheduledArrival, actualDeparture, actualArrival, cruisingAltitudeM, executionId,
+                plannedRoute, actualRoute, authorizationStatus, conformanceStatus, status,
+                feasibilityVerdict, feasibilityOverride, notes, createdOn, createdBy,
+                lastModifiedOn, lastModifiedBy, waypoints, missionId, legIndex, totalLegs,
+                dependsOnFlightId, payloadWeightKg, flightType, operationMode, minAltitudeM,
+                maxAltitudeM, authorizationNumber, authorizedBy, authorizedAt, riskAssessment,
+                missionType, missionData, weatherConditions, expectedInitialBatteryPct,
+                minimumTurnaroundMinutes, arrivalStopoverType, 15.0, 10.0);
     }
 }

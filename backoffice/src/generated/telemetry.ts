@@ -23,6 +23,11 @@ export const ingestTelemetryBodySystemStatusMin = 0;
 export const ingestTelemetryBodySystemStatusMax = 50;
 export const ingestTelemetryBodySourceMin = 0;
 export const ingestTelemetryBodySourceMax = 50;
+export const ingestTelemetryBodyTimestampAccuracySMin = 0;
+export const ingestTelemetryBodyOperatorLocationLatitudeMin = -90;
+export const ingestTelemetryBodyOperatorLocationLatitudeMax = 90;
+export const ingestTelemetryBodyOperatorLocationLongitudeMin = -180;
+export const ingestTelemetryBodyOperatorLocationLongitudeMax = 180;
 
 export const ingestTelemetryBody = zod
     .object({
@@ -41,7 +46,11 @@ export const ingestTelemetryBody = zod
             .min(ingestTelemetryBodyLongitudeMin)
             .max(ingestTelemetryBodyLongitudeMax)
             .describe("Instantaneous WGS84 Longitude"),
-        altitude: zod.number().describe("Current altitude above mean sea level in meters (m)"),
+        altitude: zod
+            .number()
+            .describe(
+                "Current altitude above mean sea level in meters (m; sentinel -1000 normalizes to null)"
+            ),
         speed: zod.number().optional().describe("Current ground speed in meters per second (m/s)"),
         heading: zod.number().optional().describe("Compass heading angle in degrees (0-360)"),
         pitch: zod.number().optional().describe("Pitch angle in degrees"),
@@ -100,6 +109,73 @@ export const ingestTelemetryBody = zod
             .optional()
             .describe("Active onboard warning codes/messages"),
         errors: zod.array(zod.string()).optional().describe("Active onboard error codes/messages"),
+        operationalStatus: zod
+            .enum(["undeclared", "ground", "airborne", "emergency", "remote_id_system_failure"])
+            .optional()
+            .describe("ASTM F3411 operational status (emergency takes precedence)"),
+        horizontalAccuracy: zod
+            .enum([
+                "HAUnknown",
+                "HA10NMPlus",
+                "HA10NM",
+                "HA4NM",
+                "HA2NM",
+                "HA1NM",
+                "HA05NM",
+                "HA03NM",
+                "HA01NM",
+                "HA005NM",
+                "HA30m",
+                "HA10m",
+                "HA3m",
+                "HA1m",
+            ])
+            .optional()
+            .describe("Horizontal position accuracy enum per ASTM F3411-22a"),
+        verticalAccuracy: zod
+            .enum(["VAUnknown", "VA150mPlus", "VA150m", "VA45m", "VA25m", "VA10m", "VA3m", "VA1m"])
+            .optional()
+            .describe("Vertical altitude accuracy enum per ASTM F3411-22a"),
+        speedAccuracy: zod
+            .enum(["SAUnknown", "SA10mpsPlus", "SA10mps", "SA3mps", "SA1mps", "SA03mps"])
+            .optional()
+            .describe("Ground speed accuracy enum per ASTM F3411-22a"),
+        heightReference: zod
+            .enum(["takeoff_location", "ground_level"])
+            .optional()
+            .describe("Relative height reference datum"),
+        timestampAccuracyS: zod
+            .number()
+            .min(ingestTelemetryBodyTimestampAccuracySMin)
+            .optional()
+            .describe("Timestamp accuracy resolution in seconds (>= 0.0)"),
+        operatorLocation: zod
+            .object({
+                latitude: zod
+                    .number()
+                    .min(ingestTelemetryBodyOperatorLocationLatitudeMin)
+                    .max(ingestTelemetryBodyOperatorLocationLatitudeMax)
+                    .optional()
+                    .describe("Operator WGS84 latitude"),
+                longitude: zod
+                    .number()
+                    .min(ingestTelemetryBodyOperatorLocationLongitudeMin)
+                    .max(ingestTelemetryBodyOperatorLocationLongitudeMax)
+                    .optional()
+                    .describe("Operator WGS84 longitude"),
+                altitudeM: zod
+                    .number()
+                    .optional()
+                    .describe(
+                        "Operator WGS84 altitude HAE in meters (sentinel -1000 normalizes to null)"
+                    ),
+                altitudeType: zod
+                    .enum(["takeoff", "dynamic", "fixed"])
+                    .optional()
+                    .describe("Operator altitude reference source"),
+            })
+            .optional()
+            .describe("Remote pilot / operator position per ASTM F3411-22a"),
     })
     .describe("Payload for ingesting high-frequency drone telemetry data");
 
@@ -119,6 +195,11 @@ export const ingestTelemetryBatchBodySystemStatusMin = 0;
 export const ingestTelemetryBatchBodySystemStatusMax = 50;
 export const ingestTelemetryBatchBodySourceMin = 0;
 export const ingestTelemetryBatchBodySourceMax = 50;
+export const ingestTelemetryBatchBodyTimestampAccuracySMin = 0;
+export const ingestTelemetryBatchBodyOperatorLocationLatitudeMin = -90;
+export const ingestTelemetryBatchBodyOperatorLocationLatitudeMax = 90;
+export const ingestTelemetryBatchBodyOperatorLocationLongitudeMin = -180;
+export const ingestTelemetryBatchBodyOperatorLocationLongitudeMax = 180;
 
 export const ingestTelemetryBatchBodyItem = zod
     .object({
@@ -137,7 +218,11 @@ export const ingestTelemetryBatchBodyItem = zod
             .min(ingestTelemetryBatchBodyLongitudeMin)
             .max(ingestTelemetryBatchBodyLongitudeMax)
             .describe("Instantaneous WGS84 Longitude"),
-        altitude: zod.number().describe("Current altitude above mean sea level in meters (m)"),
+        altitude: zod
+            .number()
+            .describe(
+                "Current altitude above mean sea level in meters (m; sentinel -1000 normalizes to null)"
+            ),
         speed: zod.number().optional().describe("Current ground speed in meters per second (m/s)"),
         heading: zod.number().optional().describe("Compass heading angle in degrees (0-360)"),
         pitch: zod.number().optional().describe("Pitch angle in degrees"),
@@ -196,6 +281,73 @@ export const ingestTelemetryBatchBodyItem = zod
             .optional()
             .describe("Active onboard warning codes/messages"),
         errors: zod.array(zod.string()).optional().describe("Active onboard error codes/messages"),
+        operationalStatus: zod
+            .enum(["undeclared", "ground", "airborne", "emergency", "remote_id_system_failure"])
+            .optional()
+            .describe("ASTM F3411 operational status (emergency takes precedence)"),
+        horizontalAccuracy: zod
+            .enum([
+                "HAUnknown",
+                "HA10NMPlus",
+                "HA10NM",
+                "HA4NM",
+                "HA2NM",
+                "HA1NM",
+                "HA05NM",
+                "HA03NM",
+                "HA01NM",
+                "HA005NM",
+                "HA30m",
+                "HA10m",
+                "HA3m",
+                "HA1m",
+            ])
+            .optional()
+            .describe("Horizontal position accuracy enum per ASTM F3411-22a"),
+        verticalAccuracy: zod
+            .enum(["VAUnknown", "VA150mPlus", "VA150m", "VA45m", "VA25m", "VA10m", "VA3m", "VA1m"])
+            .optional()
+            .describe("Vertical altitude accuracy enum per ASTM F3411-22a"),
+        speedAccuracy: zod
+            .enum(["SAUnknown", "SA10mpsPlus", "SA10mps", "SA3mps", "SA1mps", "SA03mps"])
+            .optional()
+            .describe("Ground speed accuracy enum per ASTM F3411-22a"),
+        heightReference: zod
+            .enum(["takeoff_location", "ground_level"])
+            .optional()
+            .describe("Relative height reference datum"),
+        timestampAccuracyS: zod
+            .number()
+            .min(ingestTelemetryBatchBodyTimestampAccuracySMin)
+            .optional()
+            .describe("Timestamp accuracy resolution in seconds (>= 0.0)"),
+        operatorLocation: zod
+            .object({
+                latitude: zod
+                    .number()
+                    .min(ingestTelemetryBatchBodyOperatorLocationLatitudeMin)
+                    .max(ingestTelemetryBatchBodyOperatorLocationLatitudeMax)
+                    .optional()
+                    .describe("Operator WGS84 latitude"),
+                longitude: zod
+                    .number()
+                    .min(ingestTelemetryBatchBodyOperatorLocationLongitudeMin)
+                    .max(ingestTelemetryBatchBodyOperatorLocationLongitudeMax)
+                    .optional()
+                    .describe("Operator WGS84 longitude"),
+                altitudeM: zod
+                    .number()
+                    .optional()
+                    .describe(
+                        "Operator WGS84 altitude HAE in meters (sentinel -1000 normalizes to null)"
+                    ),
+                altitudeType: zod
+                    .enum(["takeoff", "dynamic", "fixed"])
+                    .optional()
+                    .describe("Operator altitude reference source"),
+            })
+            .optional()
+            .describe("Remote pilot / operator position per ASTM F3411-22a"),
     })
     .describe("Payload for ingesting high-frequency drone telemetry data");
 export const ingestTelemetryBatchBody = zod.array(ingestTelemetryBatchBodyItem);
@@ -212,6 +364,11 @@ export const getFlightTelemetryHistoryQueryParams = zod.object({
     from: zod.iso.datetime({}).optional().describe("Start timestamp (ISO-8601 UTC)"),
     to: zod.iso.datetime({}).optional().describe("End timestamp (ISO-8601 UTC)"),
 });
+
+export const getFlightTelemetryHistoryResponseOperatorLocationLatitudeMin = -90;
+export const getFlightTelemetryHistoryResponseOperatorLocationLatitudeMax = 90;
+export const getFlightTelemetryHistoryResponseOperatorLocationLongitudeMin = -180;
+export const getFlightTelemetryHistoryResponseOperatorLocationLongitudeMax = 180;
 
 export const getFlightTelemetryHistoryResponseItem = zod
     .object({
@@ -251,6 +408,69 @@ export const getFlightTelemetryHistoryResponseItem = zod
         motorRpm: zod.array(zod.number()).optional().describe("Per-motor rotational speed in RPM"),
         warnings: zod.array(zod.string()).optional().describe("Active onboard warnings"),
         errors: zod.array(zod.string()).optional().describe("Active onboard errors"),
+        operationalStatus: zod
+            .enum(["undeclared", "ground", "airborne", "emergency", "remote_id_system_failure"])
+            .optional()
+            .describe("ASTM F3411 operational status"),
+        horizontalAccuracy: zod
+            .enum([
+                "HAUnknown",
+                "HA10NMPlus",
+                "HA10NM",
+                "HA4NM",
+                "HA2NM",
+                "HA1NM",
+                "HA05NM",
+                "HA03NM",
+                "HA01NM",
+                "HA005NM",
+                "HA30m",
+                "HA10m",
+                "HA3m",
+                "HA1m",
+            ])
+            .optional()
+            .describe("Horizontal position accuracy enum"),
+        verticalAccuracy: zod
+            .enum(["VAUnknown", "VA150mPlus", "VA150m", "VA45m", "VA25m", "VA10m", "VA3m", "VA1m"])
+            .optional()
+            .describe("Vertical altitude accuracy enum"),
+        speedAccuracy: zod
+            .enum(["SAUnknown", "SA10mpsPlus", "SA10mps", "SA3mps", "SA1mps", "SA03mps"])
+            .optional()
+            .describe("Ground speed accuracy enum"),
+        heightReference: zod
+            .enum(["takeoff_location", "ground_level"])
+            .optional()
+            .describe("Relative height reference datum"),
+        timestampAccuracyS: zod.number().optional().describe("Timestamp accuracy in seconds"),
+        operatorLocation: zod
+            .object({
+                latitude: zod
+                    .number()
+                    .min(getFlightTelemetryHistoryResponseOperatorLocationLatitudeMin)
+                    .max(getFlightTelemetryHistoryResponseOperatorLocationLatitudeMax)
+                    .optional()
+                    .describe("Operator WGS84 latitude"),
+                longitude: zod
+                    .number()
+                    .min(getFlightTelemetryHistoryResponseOperatorLocationLongitudeMin)
+                    .max(getFlightTelemetryHistoryResponseOperatorLocationLongitudeMax)
+                    .optional()
+                    .describe("Operator WGS84 longitude"),
+                altitudeM: zod
+                    .number()
+                    .optional()
+                    .describe(
+                        "Operator WGS84 altitude HAE in meters (sentinel -1000 normalizes to null)"
+                    ),
+                altitudeType: zod
+                    .enum(["takeoff", "dynamic", "fixed"])
+                    .optional()
+                    .describe("Operator altitude reference source"),
+            })
+            .optional()
+            .describe("Remote pilot / operator position per ASTM F3411-22a"),
     })
     .describe("Telemetry record representation");
 export const getFlightTelemetryHistoryResponse = zod.array(getFlightTelemetryHistoryResponseItem);
@@ -262,6 +482,11 @@ export const getFlightTelemetryHistoryResponse = zod.array(getFlightTelemetryHis
 export const getLatestFlightTelemetryParams = zod.object({
     flightId: zod.string(),
 });
+
+export const getLatestFlightTelemetryResponseOperatorLocationLatitudeMin = -90;
+export const getLatestFlightTelemetryResponseOperatorLocationLatitudeMax = 90;
+export const getLatestFlightTelemetryResponseOperatorLocationLongitudeMin = -180;
+export const getLatestFlightTelemetryResponseOperatorLocationLongitudeMax = 180;
 
 export const getLatestFlightTelemetryResponse = zod
     .object({
@@ -301,6 +526,69 @@ export const getLatestFlightTelemetryResponse = zod
         motorRpm: zod.array(zod.number()).optional().describe("Per-motor rotational speed in RPM"),
         warnings: zod.array(zod.string()).optional().describe("Active onboard warnings"),
         errors: zod.array(zod.string()).optional().describe("Active onboard errors"),
+        operationalStatus: zod
+            .enum(["undeclared", "ground", "airborne", "emergency", "remote_id_system_failure"])
+            .optional()
+            .describe("ASTM F3411 operational status"),
+        horizontalAccuracy: zod
+            .enum([
+                "HAUnknown",
+                "HA10NMPlus",
+                "HA10NM",
+                "HA4NM",
+                "HA2NM",
+                "HA1NM",
+                "HA05NM",
+                "HA03NM",
+                "HA01NM",
+                "HA005NM",
+                "HA30m",
+                "HA10m",
+                "HA3m",
+                "HA1m",
+            ])
+            .optional()
+            .describe("Horizontal position accuracy enum"),
+        verticalAccuracy: zod
+            .enum(["VAUnknown", "VA150mPlus", "VA150m", "VA45m", "VA25m", "VA10m", "VA3m", "VA1m"])
+            .optional()
+            .describe("Vertical altitude accuracy enum"),
+        speedAccuracy: zod
+            .enum(["SAUnknown", "SA10mpsPlus", "SA10mps", "SA3mps", "SA1mps", "SA03mps"])
+            .optional()
+            .describe("Ground speed accuracy enum"),
+        heightReference: zod
+            .enum(["takeoff_location", "ground_level"])
+            .optional()
+            .describe("Relative height reference datum"),
+        timestampAccuracyS: zod.number().optional().describe("Timestamp accuracy in seconds"),
+        operatorLocation: zod
+            .object({
+                latitude: zod
+                    .number()
+                    .min(getLatestFlightTelemetryResponseOperatorLocationLatitudeMin)
+                    .max(getLatestFlightTelemetryResponseOperatorLocationLatitudeMax)
+                    .optional()
+                    .describe("Operator WGS84 latitude"),
+                longitude: zod
+                    .number()
+                    .min(getLatestFlightTelemetryResponseOperatorLocationLongitudeMin)
+                    .max(getLatestFlightTelemetryResponseOperatorLocationLongitudeMax)
+                    .optional()
+                    .describe("Operator WGS84 longitude"),
+                altitudeM: zod
+                    .number()
+                    .optional()
+                    .describe(
+                        "Operator WGS84 altitude HAE in meters (sentinel -1000 normalizes to null)"
+                    ),
+                altitudeType: zod
+                    .enum(["takeoff", "dynamic", "fixed"])
+                    .optional()
+                    .describe("Operator altitude reference source"),
+            })
+            .optional()
+            .describe("Remote pilot / operator position per ASTM F3411-22a"),
     })
     .describe("Telemetry record representation");
 
@@ -316,6 +604,11 @@ export const getDroneTelemetryHistoryQueryParams = zod.object({
     from: zod.iso.datetime({}).optional().describe("Start timestamp (ISO-8601 UTC)"),
     to: zod.iso.datetime({}).optional().describe("End timestamp (ISO-8601 UTC)"),
 });
+
+export const getDroneTelemetryHistoryResponseOperatorLocationLatitudeMin = -90;
+export const getDroneTelemetryHistoryResponseOperatorLocationLatitudeMax = 90;
+export const getDroneTelemetryHistoryResponseOperatorLocationLongitudeMin = -180;
+export const getDroneTelemetryHistoryResponseOperatorLocationLongitudeMax = 180;
 
 export const getDroneTelemetryHistoryResponseItem = zod
     .object({
@@ -355,6 +648,69 @@ export const getDroneTelemetryHistoryResponseItem = zod
         motorRpm: zod.array(zod.number()).optional().describe("Per-motor rotational speed in RPM"),
         warnings: zod.array(zod.string()).optional().describe("Active onboard warnings"),
         errors: zod.array(zod.string()).optional().describe("Active onboard errors"),
+        operationalStatus: zod
+            .enum(["undeclared", "ground", "airborne", "emergency", "remote_id_system_failure"])
+            .optional()
+            .describe("ASTM F3411 operational status"),
+        horizontalAccuracy: zod
+            .enum([
+                "HAUnknown",
+                "HA10NMPlus",
+                "HA10NM",
+                "HA4NM",
+                "HA2NM",
+                "HA1NM",
+                "HA05NM",
+                "HA03NM",
+                "HA01NM",
+                "HA005NM",
+                "HA30m",
+                "HA10m",
+                "HA3m",
+                "HA1m",
+            ])
+            .optional()
+            .describe("Horizontal position accuracy enum"),
+        verticalAccuracy: zod
+            .enum(["VAUnknown", "VA150mPlus", "VA150m", "VA45m", "VA25m", "VA10m", "VA3m", "VA1m"])
+            .optional()
+            .describe("Vertical altitude accuracy enum"),
+        speedAccuracy: zod
+            .enum(["SAUnknown", "SA10mpsPlus", "SA10mps", "SA3mps", "SA1mps", "SA03mps"])
+            .optional()
+            .describe("Ground speed accuracy enum"),
+        heightReference: zod
+            .enum(["takeoff_location", "ground_level"])
+            .optional()
+            .describe("Relative height reference datum"),
+        timestampAccuracyS: zod.number().optional().describe("Timestamp accuracy in seconds"),
+        operatorLocation: zod
+            .object({
+                latitude: zod
+                    .number()
+                    .min(getDroneTelemetryHistoryResponseOperatorLocationLatitudeMin)
+                    .max(getDroneTelemetryHistoryResponseOperatorLocationLatitudeMax)
+                    .optional()
+                    .describe("Operator WGS84 latitude"),
+                longitude: zod
+                    .number()
+                    .min(getDroneTelemetryHistoryResponseOperatorLocationLongitudeMin)
+                    .max(getDroneTelemetryHistoryResponseOperatorLocationLongitudeMax)
+                    .optional()
+                    .describe("Operator WGS84 longitude"),
+                altitudeM: zod
+                    .number()
+                    .optional()
+                    .describe(
+                        "Operator WGS84 altitude HAE in meters (sentinel -1000 normalizes to null)"
+                    ),
+                altitudeType: zod
+                    .enum(["takeoff", "dynamic", "fixed"])
+                    .optional()
+                    .describe("Operator altitude reference source"),
+            })
+            .optional()
+            .describe("Remote pilot / operator position per ASTM F3411-22a"),
     })
     .describe("Telemetry record representation");
 export const getDroneTelemetryHistoryResponse = zod.array(getDroneTelemetryHistoryResponseItem);
@@ -366,6 +722,11 @@ export const getDroneTelemetryHistoryResponse = zod.array(getDroneTelemetryHisto
 export const getLatestDroneTelemetryParams = zod.object({
     droneId: zod.string(),
 });
+
+export const getLatestDroneTelemetryResponseOperatorLocationLatitudeMin = -90;
+export const getLatestDroneTelemetryResponseOperatorLocationLatitudeMax = 90;
+export const getLatestDroneTelemetryResponseOperatorLocationLongitudeMin = -180;
+export const getLatestDroneTelemetryResponseOperatorLocationLongitudeMax = 180;
 
 export const getLatestDroneTelemetryResponse = zod
     .object({
@@ -405,6 +766,69 @@ export const getLatestDroneTelemetryResponse = zod
         motorRpm: zod.array(zod.number()).optional().describe("Per-motor rotational speed in RPM"),
         warnings: zod.array(zod.string()).optional().describe("Active onboard warnings"),
         errors: zod.array(zod.string()).optional().describe("Active onboard errors"),
+        operationalStatus: zod
+            .enum(["undeclared", "ground", "airborne", "emergency", "remote_id_system_failure"])
+            .optional()
+            .describe("ASTM F3411 operational status"),
+        horizontalAccuracy: zod
+            .enum([
+                "HAUnknown",
+                "HA10NMPlus",
+                "HA10NM",
+                "HA4NM",
+                "HA2NM",
+                "HA1NM",
+                "HA05NM",
+                "HA03NM",
+                "HA01NM",
+                "HA005NM",
+                "HA30m",
+                "HA10m",
+                "HA3m",
+                "HA1m",
+            ])
+            .optional()
+            .describe("Horizontal position accuracy enum"),
+        verticalAccuracy: zod
+            .enum(["VAUnknown", "VA150mPlus", "VA150m", "VA45m", "VA25m", "VA10m", "VA3m", "VA1m"])
+            .optional()
+            .describe("Vertical altitude accuracy enum"),
+        speedAccuracy: zod
+            .enum(["SAUnknown", "SA10mpsPlus", "SA10mps", "SA3mps", "SA1mps", "SA03mps"])
+            .optional()
+            .describe("Ground speed accuracy enum"),
+        heightReference: zod
+            .enum(["takeoff_location", "ground_level"])
+            .optional()
+            .describe("Relative height reference datum"),
+        timestampAccuracyS: zod.number().optional().describe("Timestamp accuracy in seconds"),
+        operatorLocation: zod
+            .object({
+                latitude: zod
+                    .number()
+                    .min(getLatestDroneTelemetryResponseOperatorLocationLatitudeMin)
+                    .max(getLatestDroneTelemetryResponseOperatorLocationLatitudeMax)
+                    .optional()
+                    .describe("Operator WGS84 latitude"),
+                longitude: zod
+                    .number()
+                    .min(getLatestDroneTelemetryResponseOperatorLocationLongitudeMin)
+                    .max(getLatestDroneTelemetryResponseOperatorLocationLongitudeMax)
+                    .optional()
+                    .describe("Operator WGS84 longitude"),
+                altitudeM: zod
+                    .number()
+                    .optional()
+                    .describe(
+                        "Operator WGS84 altitude HAE in meters (sentinel -1000 normalizes to null)"
+                    ),
+                altitudeType: zod
+                    .enum(["takeoff", "dynamic", "fixed"])
+                    .optional()
+                    .describe("Operator altitude reference source"),
+            })
+            .optional()
+            .describe("Remote pilot / operator position per ASTM F3411-22a"),
     })
     .describe("Telemetry record representation");
 
@@ -412,6 +836,11 @@ export const getLatestDroneTelemetryResponse = zod
  * Returns latest telemetry snapshots across active drones from cache, falling back to DB records within the last 5 minutes.
  * @summary Get active drone telemetry snapshots
  */
+export const getActiveTelemetryResponseOperatorLocationLatitudeMin = -90;
+export const getActiveTelemetryResponseOperatorLocationLatitudeMax = 90;
+export const getActiveTelemetryResponseOperatorLocationLongitudeMin = -180;
+export const getActiveTelemetryResponseOperatorLocationLongitudeMax = 180;
+
 export const getActiveTelemetryResponseItem = zod
     .object({
         id: zod.string().optional().describe("Unique ID of the telemetry record"),
@@ -450,6 +879,69 @@ export const getActiveTelemetryResponseItem = zod
         motorRpm: zod.array(zod.number()).optional().describe("Per-motor rotational speed in RPM"),
         warnings: zod.array(zod.string()).optional().describe("Active onboard warnings"),
         errors: zod.array(zod.string()).optional().describe("Active onboard errors"),
+        operationalStatus: zod
+            .enum(["undeclared", "ground", "airborne", "emergency", "remote_id_system_failure"])
+            .optional()
+            .describe("ASTM F3411 operational status"),
+        horizontalAccuracy: zod
+            .enum([
+                "HAUnknown",
+                "HA10NMPlus",
+                "HA10NM",
+                "HA4NM",
+                "HA2NM",
+                "HA1NM",
+                "HA05NM",
+                "HA03NM",
+                "HA01NM",
+                "HA005NM",
+                "HA30m",
+                "HA10m",
+                "HA3m",
+                "HA1m",
+            ])
+            .optional()
+            .describe("Horizontal position accuracy enum"),
+        verticalAccuracy: zod
+            .enum(["VAUnknown", "VA150mPlus", "VA150m", "VA45m", "VA25m", "VA10m", "VA3m", "VA1m"])
+            .optional()
+            .describe("Vertical altitude accuracy enum"),
+        speedAccuracy: zod
+            .enum(["SAUnknown", "SA10mpsPlus", "SA10mps", "SA3mps", "SA1mps", "SA03mps"])
+            .optional()
+            .describe("Ground speed accuracy enum"),
+        heightReference: zod
+            .enum(["takeoff_location", "ground_level"])
+            .optional()
+            .describe("Relative height reference datum"),
+        timestampAccuracyS: zod.number().optional().describe("Timestamp accuracy in seconds"),
+        operatorLocation: zod
+            .object({
+                latitude: zod
+                    .number()
+                    .min(getActiveTelemetryResponseOperatorLocationLatitudeMin)
+                    .max(getActiveTelemetryResponseOperatorLocationLatitudeMax)
+                    .optional()
+                    .describe("Operator WGS84 latitude"),
+                longitude: zod
+                    .number()
+                    .min(getActiveTelemetryResponseOperatorLocationLongitudeMin)
+                    .max(getActiveTelemetryResponseOperatorLocationLongitudeMax)
+                    .optional()
+                    .describe("Operator WGS84 longitude"),
+                altitudeM: zod
+                    .number()
+                    .optional()
+                    .describe(
+                        "Operator WGS84 altitude HAE in meters (sentinel -1000 normalizes to null)"
+                    ),
+                altitudeType: zod
+                    .enum(["takeoff", "dynamic", "fixed"])
+                    .optional()
+                    .describe("Operator altitude reference source"),
+            })
+            .optional()
+            .describe("Remote pilot / operator position per ASTM F3411-22a"),
     })
     .describe("Telemetry record representation");
 export const getActiveTelemetryResponse = zod.array(getActiveTelemetryResponseItem);

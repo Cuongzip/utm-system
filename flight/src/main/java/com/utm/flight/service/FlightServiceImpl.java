@@ -12,6 +12,7 @@ import com.utm.flight.config.FeasibilityConfig;
 import com.utm.flight.kafka.FlightEventPublisher;
 import com.utm.flight.mapper.FlightMapper;
 import com.utm.flight.model.Flight;
+import com.utm.flight.model.FlightWaypoint;
 import com.utm.flight.model.GeoJsonLineString;
 import com.utm.flight.model.enumeration.ConformanceStatus;
 import com.utm.flight.model.enumeration.FlightAuthorizationStatus;
@@ -61,6 +62,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 
 @Service
@@ -409,8 +411,22 @@ public class FlightServiceImpl implements FlightService {
 
         final HubBriefVm depHub = resolvedDepHub;
         final HubBriefVm arrHub = resolvedArrHub;
+        AtomicBoolean feasibilityChanged = new AtomicBoolean(false);
 
         Flight updatedFlight = runFlightMutation(id, flight, target -> {
+            String prevDroneId = target.getDroneId();
+            String prevDepHubId = target.getDepartureHubId();
+            String prevArrHubId = target.getArrivalHubId();
+            Double prevPayload = target.getPayloadWeightKg();
+            Double prevCruisingAlt = target.getCruisingAltitudeM();
+            Double prevExpectedBattery = target.getExpectedInitialBatteryPct();
+            List<List<Double>> prevRouteCoords = target.getPlannedRoute() != null
+                    ? target.getPlannedRoute().coordinates()
+                    : null;
+            List<FlightWaypoint> prevWaypoints = target.getWaypoints() != null
+                    ? List.copyOf(target.getWaypoints())
+                    : null;
+
             flightMapper.updateEntityFromPutVm(target, flightPutVm);
 
             if (flightPutVm.plannedRoute() != null
@@ -441,6 +457,37 @@ public class FlightServiceImpl implements FlightService {
                 target.setActualRoute(GeoJsonLineString.of(flightPutVm.actualRoute().coordinates()));
             }
 
+            List<List<Double>> nextRouteCoords = target.getPlannedRoute() != null
+                    ? target.getPlannedRoute().coordinates()
+                    : null;
+            boolean droneChanged = flightPutVm.droneId() != null
+                    && !flightPutVm.droneId().trim().equals(prevDroneId);
+            boolean depHubChanged = flightPutVm.departureHubId() != null
+                    && !flightPutVm.departureHubId().trim().equals(prevDepHubId);
+            boolean arrHubChanged = flightPutVm.arrivalHubId() != null
+                    && !flightPutVm.arrivalHubId().trim().equals(prevArrHubId);
+            boolean payloadChanged = flightPutVm.payloadWeightKg() != null
+                    && !Objects.equals(flightPutVm.payloadWeightKg(), prevPayload);
+            boolean cruisingAltChanged = flightPutVm.cruisingAltitudeM() != null
+                    && !Objects.equals(flightPutVm.cruisingAltitudeM(), prevCruisingAlt);
+            boolean expectedBatteryChanged = flightPutVm.expectedInitialBatteryPct() != null
+                    && !Objects.equals(flightPutVm.expectedInitialBatteryPct(), prevExpectedBattery);
+            boolean routeChanged = (flightPutVm.plannedRoute() != null
+                    || flightPutVm.waypoints() != null
+                    || depHubChanged
+                    || arrHubChanged)
+                    && !Objects.equals(nextRouteCoords, prevRouteCoords);
+            boolean waypointsChanged = hasWaypointFeasibilityChange(prevWaypoints, flightPutVm.waypoints());
+
+            if (droneChanged || depHubChanged || arrHubChanged || payloadChanged
+                    || cruisingAltChanged || expectedBatteryChanged || routeChanged || waypointsChanged) {
+                feasibilityChanged.set(true);
+                if (target.getFeasibilityOverride() != null && !target.getFeasibilityOverride().isBlank()) {
+                    target.setFeasibilityOverride(null);
+                    log.info("Flight {} feasibility parameters changed; clearing previous ATC feasibility override", id);
+                }
+            }
+
             if (target.getStatus() == FlightStatus.AUTHORIZED) {
                 target.setStatus(FlightStatus.SCHEDULED);
                 target.setAuthorizationStatus(FlightAuthorizationStatus.PENDING);
@@ -450,13 +497,7 @@ public class FlightServiceImpl implements FlightService {
             return flightRepository.saveAndFlush(target);
         });
 
-        boolean impactsFeasibility = flightPutVm.droneId() != null
-                || flightPutVm.waypoints() != null
-                || flightPutVm.plannedRoute() != null
-                || flightPutVm.departureHubId() != null
-                || flightPutVm.arrivalHubId() != null
-                || flightPutVm.expectedInitialBatteryPct() != null;
-        if (impactsFeasibility) {
+        if (feasibilityChanged.get()) {
             runAutomaticPreFlightFeasibility(updatedFlight, flightPutVm.waypoints());
         }
         publishEvent(FlightLifecycleEvent.FLIGHT_UPDATED, updatedFlight, null, null, null);
@@ -477,8 +518,8 @@ public class FlightServiceImpl implements FlightService {
 
         boolean hasOverride = flight.getFeasibilityOverride() != null && !flight.getFeasibilityOverride().isBlank();
         if (flight.getFeasibilityVerdict() == Verdict.NO_GO && !hasOverride) {
-            throw new BadRequestException(MessageCode.INVALID_FLIGHT_STATE,
-                    "Cannot authorize flight with NO_GO feasibility verdict without an approved feasibility override");
+            throw new BadRequestException(MessageCode.FLIGHT_FEASIBILITY_OVERRIDE_REQUIRED,
+                    "verdict", flight.getFeasibilityVerdict().getValue());
         }
 
         // Feasibility overrides only waive energy/weather verdicts, never airspace or
@@ -1318,25 +1359,62 @@ public class FlightServiceImpl implements FlightService {
         }
     }
 
+    private boolean hasWaypointFeasibilityChange(List<FlightWaypoint> prev, List<FlightWaypointVm> next) {
+        if (next == null) {
+            return false;
+        }
+        int prevSize = prev != null ? prev.size() : 0;
+        if (prevSize != next.size()) {
+            return true;
+        }
+        for (int i = 0; i < next.size(); i++) {
+            FlightWaypoint oldWp = prev.get(i);
+            FlightWaypointVm newWp = next.get(i);
+            if (oldWp == null && newWp == null) {
+                continue;
+            }
+            if (oldWp == null || newWp == null) {
+                return true;
+            }
+            double oldDelta = oldWp.payloadDeltaKg() != null ? oldWp.payloadDeltaKg() : 0.0;
+            double newDelta = newWp.payloadDeltaKg() != null ? newWp.payloadDeltaKg() : 0.0;
+            if (!Objects.equals(oldWp.latitude(), newWp.latitude())
+                    || !Objects.equals(oldWp.longitude(), newWp.longitude())
+                    || !Objects.equals(oldWp.altitude(), newWp.altitude())
+                    || !Objects.equals(
+                            resolveHoverDurationSec(oldWp.hoverDurationSec(), oldWp.actions()),
+                            resolveHoverDurationSec(newWp.hoverDurationSec(), newWp.actions()))
+                    || Double.compare(oldDelta, newDelta) != 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private double resolveHoverDurationSec(Integer hoverDurationSec, java.util.Map<String, Object> actions) {
+        if (hoverDurationSec != null && hoverDurationSec > 0) {
+            return hoverDurationSec.doubleValue();
+        }
+        if (actions != null) {
+            Object raw = actions.get("durationS");
+            if (raw == null) {
+                raw = actions.get("hoverDurationSec");
+            }
+            if (raw instanceof Number n && n.doubleValue() > 0) {
+                return n.doubleValue();
+            }
+        }
+        return 0.0;
+    }
+
     private double extractTotalHoverSeconds(List<FlightWaypointVm> waypoints) {
         if (waypoints == null || waypoints.isEmpty()) {
             return 0.0;
         }
         double total = 0.0;
         for (FlightWaypointVm wp : waypoints) {
-            if (wp == null) {
-                continue;
-            }
-            if (wp.hoverDurationSec() != null && wp.hoverDurationSec() > 0) {
-                total += wp.hoverDurationSec();
-            } else if (wp.actions() != null) {
-                Object raw = wp.actions().get("durationS");
-                if (raw == null) {
-                    raw = wp.actions().get("hoverDurationSec");
-                }
-                if (raw instanceof Number n && n.doubleValue() > 0) {
-                    total += n.doubleValue();
-                }
+            if (wp != null) {
+                total += resolveHoverDurationSec(wp.hoverDurationSec(), wp.actions());
             }
         }
         return total;

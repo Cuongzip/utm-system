@@ -174,9 +174,9 @@ export function useCockpitHudMetrics({
     const conformanceStatus =
         conformance?.status ?? flight.conformanceStatus ?? CONFORMANCE_STATUS.UNKNOWN;
     const xteM = conformance?.crossTrackErrorM ?? 0;
-    const corridorM = conformance?.corridorRadiusM ?? 15;
+    const corridorM = conformance?.corridorRadiusM ?? flight.corridorRadiusM ?? 15;
     const vertErrM = conformance?.verticalErrorM ?? 0;
-    const vertBufM = conformance?.altitudeBufferM ?? 10;
+    const vertBufM = conformance?.altitudeBufferM ?? flight.altitudeBufferM ?? 10;
 
     const depCode = departureHub?.code || departureHub?.name;
     const arrCode = arrivalHub?.code || arrivalHub?.name;

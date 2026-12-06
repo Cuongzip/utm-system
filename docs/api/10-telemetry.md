@@ -19,7 +19,7 @@ Tiếp nhận dữ liệu viễn trắc GPS thời gian thực (tần số 1Hz) 
 | `flight_id` | `varchar(36)` | `string` | NULLABLE | Chuyến bay đang thực hiện (nếu đang trong nhiệm vụ) |
 | `latitude` | `double precision` | `number` | NOT NULL | Vĩ độ GPS hiện tại (WGS84, -90 đến 90) |
 | `longitude` | `double precision` | `number` | NOT NULL | Kinh độ GPS hiện tại (WGS84, -180 đến 180) |
-| `altitude` | `double precision` | `number` | NOT NULL | Cao độ hiện tại so với mực nước biển MSL (mét) |
+| `altitude` | `double precision` | `number` | NULLABLE | Cao độ hiện tại so với mực nước biển MSL (mét; sentinel `-1000` -> `null`) |
 | `speed` | `double precision` | `number` | NULLABLE | Tốc độ mặt đất (m/s) |
 | `heading` | `double precision` | `number` | NULLABLE | Góc hướng mũi máy bay la bàn (0 - 360 độ) |
 | `pitch` | `double precision` | `number` | NULLABLE | Góc ngẩng/chúi đầu máy bay (độ) |
@@ -40,7 +40,49 @@ Tiếp nhận dữ liệu viễn trắc GPS thời gian thực (tần số 1Hz) 
 | `motor_rpm` | `jsonb` | `number[]` | NULLABLE | Mảng tốc độ vòng quay từng động cơ |
 | `warnings` | `jsonb` | `string[]` | NULLABLE | Danh sách mã cảnh báo từ Flight Controller |
 | `errors` | `jsonb` | `string[]` | NULLABLE | Danh sách mã lỗi phần cứng từ Flight Controller |
+| `operational_status` | `varchar(30)` | `RidOperationalStatus` | NOT NULL, Default: `'UNDECLARED'` | Trạng thái vận hành Remote ID theo ASTM F3411-22a (`UNDECLARED`, `GROUND`, `AIRBORNE`, `EMERGENCY`, `REMOTE_ID_SYSTEM_FAILURE`) |
+| `horizontal_accuracy` | `varchar(20)` | `HorizontalAccuracy` | NOT NULL, Default: `'HA_UNKNOWN'` | Độ chính xác vị trí ngang chuẩn ASTM F3411-22a |
+| `vertical_accuracy` | `varchar(20)` | `VerticalAccuracy` | NOT NULL, Default: `'VA_UNKNOWN'` | Độ chính xác cao độ chuẩn ASTM F3411-22a |
+| `speed_accuracy` | `varchar(20)` | `SpeedAccuracy` | NOT NULL, Default: `'SA_UNKNOWN'` | Độ chính xác vận tốc mặt đất chuẩn ASTM F3411-22a |
+| `height_reference` | `varchar(20)` | `HeightReferenceType` | NOT NULL, Default: `'GROUND_LEVEL'` | Mốc quy chiếu độ cao tương đối (`TAKEOFF_LOCATION`, `GROUND_LEVEL`) |
+| `timestamp_accuracy_s` | `double precision` | `number` | NULLABLE (`>= 0.0`) | Độ lệch chuẩn/độ phân giải sai số thời gian đo (bước `0.1 s`) |
+| `operator_location` | `jsonb` | `OperatorLocationVm` | NULLABLE | Vị trí trạm điều khiển/phi công từ xa (GCS/Operator Location) |
 | `recorded_at` | `timestamptz` | `string (ISO 8601)` | NOT NULL | Thời điểm cảm biến ghi nhận mẫu đo (fallback `created_on` nếu không truyền) |
+
+---
+
+## 10.1.1 Các Enum Định Nghĩa (ASTM F3411-22a)
+
+```typescript
+export type RidOperationalStatus =
+  | "undeclared"
+  | "ground"
+  | "airborne"
+  | "emergency"
+  | "remote_id_system_failure";
+
+export type HorizontalAccuracy =
+  | "HAUnknown" | "HA10NMPlus" | "HA10NM" | "HA4NM" | "HA2NM"
+  | "HA1NM" | "HA05NM" | "HA03NM" | "HA01NM" | "HA005NM"
+  | "HA30m" | "HA10m" | "HA3m" | "HA1m";
+
+export type VerticalAccuracy =
+  | "VAUnknown" | "VA150mPlus" | "VA150m" | "VA45m" | "VA25m" | "VA10m" | "VA3m" | "VA1m";
+
+export type SpeedAccuracy =
+  | "SAUnknown" | "SA10mpsPlus" | "SA10mps" | "SA3mps" | "SA1mps" | "SA03mps";
+
+export type HeightReferenceType = "takeoff_location" | "ground_level";
+
+export type OperatorLocationAltitudeType = "takeoff" | "dynamic" | "fixed";
+
+export interface OperatorLocationVm {
+  latitude: number;      // -90..90
+  longitude: number;     // -180..180
+  altitudeM?: number;    // sentinel -1000 -> null
+  altitudeType?: OperatorLocationAltitudeType;
+}
+```
 
 ---
 
@@ -72,13 +114,31 @@ Tiếp nhận gói tin GPS viễn trắc tức thời từ Drone phần hardware
     "pitch": 1.5,
     "roll": -0.8,
     "yaw": 145.0,
-    "batteryPercentage": 82.5
+    "batteryPercentage": 82.5,
+    "operationalStatus": "airborne",
+    "horizontalAccuracy": "HA3m",
+    "verticalAccuracy": "VA10m",
+    "speedAccuracy": "SA1mps",
+    "heightReference": "ground_level",
+    "timestampAccuracyS": 0.1,
+    "operatorLocation": {
+      "latitude": 10.7769,
+      "longitude": 106.7009,
+      "altitudeM": 12.5,
+      "altitudeType": "takeoff"
+    }
   }
   ```
-- **Logic xử lý cốt lõi**:
-  1. Ghi bản ghi vào cơ sở dữ liệu `telemetry_record`.
-  2. Cập nhật bộ đệm in-memory vị trí tức thời theo drone (`latestDroneTelemetryCache`) và theo chuyến bay (`latestFlightTelemetryCache`).
-  3. Bắn tin STOMP WebSocket tới client hiển thị (`/topic/telemetry/live`, `/topic/telemetry/drone/{droneId}`, `/topic/telemetry/flight/{flightId}`).
+- **Logic xử lý cốt lõi (ASTM F3411-22a Normalization & Validation)**:
+  1. **Sentinel & Bounds Guard** *(vi phạm biên trả về `400 Bad Request` với mã `INVALID_TELEMETRY_VALUE`)*:
+     - `altitude`, `altitudeAgl`, `operatorLocation.altitudeM`: giá trị sentinel `-1000` được chuẩn hóa về `null` (chưa xác định).
+     - `speed`: sentinel `255` được chuẩn hóa về `null`; ngoài sentinel phải nằm trong `[0, 254.25]` m/s.
+     - `verticalSpeed`: sentinel `63` hoặc `-63` được chuẩn hóa về `null`; ngoài sentinel phải nằm trong `[-62, 62]` m/s.
+     - `heading`: sentinel `361` được chuẩn hóa về `null`; `360` được chuẩn hóa về `0.0`; giá trị hợp lệ thuộc `[0, 360)`.
+     - `timestampAccuracyS`: nếu truyền phải `>= 0.0` (độ phân giải `0.1 s`).
+  2. **Operational Status Precedence**: trạng thái `emergency` luôn ghi đè mọi trạng thái khác (bao gồm khi `systemStatus` là `EMERGENCY`/`CRITICAL` hoặc `flightMode` là `EMERGENCY_STOP`). Khi bỏ trống `operationalStatus`, hệ thống suy luận `ground` / `airborne` / `undeclared`.
+  3. **Accuracy & Reference Defaults**: nếu không truyền `horizontalAccuracy`, `verticalAccuracy`, `speedAccuracy`, `heightReference`, mặc định lần lượt là `HAUnknown`, `VAUnknown`, `SAUnknown`, `ground_level`.
+  4. **Lưu trữ & Phát tán**: ghi `telemetry_record`, cập nhật cache (`latestDroneTelemetryCache`, `latestFlightTelemetryCache`), phát WebSocket `/topic/telemetry/*` và Kafka `utm.telemetry.ingest`.
 - **Phản hồi thành công**: `201 Created` - Model: `TelemetryRecordVm`.
 
 ---
@@ -113,6 +173,18 @@ Lấy vị trí GPS tức thời mới nhất của một chuyến bay (ưu tiê
     "roll": -0.8,
     "yaw": 145.0,
     "batteryPercentage": 82.5,
+    "operationalStatus": "airborne",
+    "horizontalAccuracy": "HA3m",
+    "verticalAccuracy": "VA10m",
+    "speedAccuracy": "SA1mps",
+    "heightReference": "ground_level",
+    "timestampAccuracyS": 0.1,
+    "operatorLocation": {
+      "latitude": 10.7769,
+      "longitude": 106.7009,
+      "altitudeM": 12.5,
+      "altitudeType": "takeoff"
+    },
     "timestamp": "2026-10-10T08:30:15Z"
   }
   ```

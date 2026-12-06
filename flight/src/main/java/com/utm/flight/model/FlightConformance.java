@@ -82,6 +82,34 @@ public class FlightConformance extends AbstractAuditEntity {
     @Column(name = "last_evaluated_at")
     private ZonedDateTime lastEvaluatedAt;
 
+    @Column(name = "non_conforming_since")
+    private ZonedDateTime nonConformingSince;
+
+    @Column(name = "current_excursion_started_at")
+    private ZonedDateTime currentExcursionStartedAt;
+
+    @Column(name = "excursion_count", nullable = false)
+    @Builder.Default
+    private Integer excursionCount = 0;
+
+    @Column(name = "total_evaluated_seconds", nullable = false)
+    @Builder.Default
+    private Long totalEvaluatedSeconds = 0L;
+
+    @Column(name = "total_non_conforming_seconds", nullable = false)
+    @Builder.Default
+    private Long totalNonConformingSeconds = 0L;
+
+    @Column(name = "conformance_rate_pct", nullable = false)
+    @Builder.Default
+    private Double conformanceRatePct = 100.0;
+
+    @Column(name = "last_time_sync_drift_s")
+    private Double lastTimeSyncDriftS;
+
+    @Column(name = "operational_status", length = 30)
+    private String operationalStatus;
+
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "violations_json", columnDefinition = "jsonb")
     private List<Object> violations;

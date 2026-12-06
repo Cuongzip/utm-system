@@ -1,10 +1,19 @@
 package com.utm.telemetry.service;
 
 import com.utm.commonlibrary.constants.MessageCode;
+import com.utm.commonlibrary.exception.BadRequestException;
 import com.utm.commonlibrary.exception.NotFoundException;
 import com.utm.telemetry.mapper.TelemetryMapper;
+import com.utm.telemetry.model.OperatorLocation;
 import com.utm.telemetry.model.TelemetryRecord;
+import com.utm.telemetry.model.enumeration.HeightReferenceType;
+import com.utm.telemetry.model.enumeration.HorizontalAccuracy;
+import com.utm.telemetry.model.enumeration.OperatorLocationAltitudeType;
+import com.utm.telemetry.model.enumeration.RidOperationalStatus;
+import com.utm.telemetry.model.enumeration.SpeedAccuracy;
+import com.utm.telemetry.model.enumeration.VerticalAccuracy;
 import com.utm.telemetry.repository.TelemetryRecordRepository;
+import com.utm.telemetry.viewmodel.telemetry.OperatorLocationVm;
 import com.utm.telemetry.viewmodel.telemetry.TelemetryIngestVm;
 import com.utm.telemetry.viewmodel.telemetry.TelemetryRecordVm;
 import org.junit.jupiter.api.BeforeEach;
@@ -635,6 +644,174 @@ class TelemetryServiceImplTest {
             assertThat(result).hasSize(1);
             verify(telemetryRecordRepository).findByDroneIdAndRecordedAtBetweenOrderByRecordedAtAsc(
                     eq(DRONE_ID), eq(epoch), eq(to), eq(PageRequest.of(0, 5000)));
+        }
+    }
+
+    @Nested
+    @DisplayName("ASTM F3411-22a Sentinel Normalization and Enum Mapping")
+    class AstmF3411NormalizationAndValidation {
+
+        @Test
+        @DisplayName("Should normalize -1000 alt, 255 speed, +-63 vertical speed, 361/360 heading sentinels and default accuracy")
+        void ingestTelemetry_astmUnknownSentinels_normalizesToNullAndZeroHeading() {
+            TelemetryIngestVm ingestVm = new TelemetryIngestVm(
+                    DRONE_ID, null, 10.7769, 106.7009, -1000.0, 255.0, 361.0,
+                    0.0, 0.0, 0.0, 80.0, null, -1000.0, 63.0, null, null, null,
+                    null, null, null, null, null, "REMOTE_ID", null, null, null,
+                    null, null, null, null, null, 0.1,
+                    new OperatorLocationVm(10.7769, 106.7009, -1000.0, OperatorLocationAltitudeType.TAKEOFF)
+            );
+            TelemetryRecord mapped = TelemetryRecord.builder()
+                    .id("rec-sentinel")
+                    .droneId(DRONE_ID)
+                    .latitude(10.7769)
+                    .longitude(106.7009)
+                    .altitude(-1000.0)
+                    .altitudeAgl(-1000.0)
+                    .speed(255.0)
+                    .verticalSpeed(63.0)
+                    .heading(361.0)
+                    .timestampAccuracyS(0.1)
+                    .operatorLocation(OperatorLocation.builder()
+                            .latitude(10.7769)
+                            .longitude(106.7009)
+                            .altitudeM(-1000.0)
+                            .altitudeType(OperatorLocationAltitudeType.TAKEOFF)
+                            .build())
+                    .recordedAt(ZonedDateTime.now())
+                    .build();
+
+            when(telemetryMapper.toEntity(ingestVm)).thenReturn(mapped);
+            when(telemetryRecordRepository.saveAndFlush(mapped)).thenReturn(mapped);
+            when(telemetryMapper.toVm(mapped)).thenReturn(testRecordVm);
+
+            telemetryService.ingestTelemetry(ingestVm);
+
+            assertThat(mapped.getAltitude()).isNull();
+            assertThat(mapped.getAltitudeAgl()).isNull();
+            assertThat(mapped.getSpeed()).isNull();
+            assertThat(mapped.getVerticalSpeed()).isNull();
+            assertThat(mapped.getHeading()).isNull();
+            assertThat(mapped.getOperatorLocation().getAltitudeM()).isNull();
+            assertThat(mapped.getHorizontalAccuracy()).isEqualTo(HorizontalAccuracy.HA_UNKNOWN);
+            assertThat(mapped.getVerticalAccuracy()).isEqualTo(VerticalAccuracy.VA_UNKNOWN);
+            assertThat(mapped.getSpeedAccuracy()).isEqualTo(SpeedAccuracy.SA_UNKNOWN);
+            assertThat(mapped.getHeightReference()).isEqualTo(HeightReferenceType.GROUND_LEVEL);
+            assertThat(mapped.getOperationalStatus()).isEqualTo(RidOperationalStatus.UNDECLARED);
+
+            TelemetryRecord mappedHeading360 = TelemetryRecord.builder()
+                    .droneId(DRONE_ID)
+                    .latitude(10.7769)
+                    .longitude(106.7009)
+                    .altitude(50.0)
+                    .verticalSpeed(-63.0)
+                    .heading(360.0)
+                    .recordedAt(ZonedDateTime.now())
+                    .build();
+            when(telemetryMapper.toEntity(ingestVm)).thenReturn(mappedHeading360);
+            when(telemetryRecordRepository.saveAndFlush(mappedHeading360)).thenReturn(mappedHeading360);
+            when(telemetryMapper.toVm(mappedHeading360)).thenReturn(testRecordVm);
+
+            telemetryService.ingestTelemetry(ingestVm);
+
+            assertThat(mappedHeading360.getHeading()).isEqualTo(0.0);
+            assertThat(mappedHeading360.getVerticalSpeed()).isNull();
+        }
+
+        @Test
+        @DisplayName("Should reject out-of-range non-sentinel ASTM telemetry values with INVALID_TELEMETRY_VALUE")
+        void ingestTelemetry_outOfRangeValues_throwsBadRequestException() {
+            TelemetryIngestVm ingestVm = new TelemetryIngestVm(
+                    DRONE_ID, FLIGHT_ID, 10.7769, 106.7009, 50.0, 254.5, 90.0,
+                    0.0, 0.0, 90.0, 80.0
+            );
+            TelemetryRecord badSpeed = TelemetryRecord.builder()
+                    .droneId(DRONE_ID).flightId(FLIGHT_ID).latitude(10.7769).longitude(106.7009)
+                    .altitude(50.0).speed(254.5).recordedAt(ZonedDateTime.now()).build();
+            when(telemetryMapper.toEntity(ingestVm)).thenReturn(badSpeed);
+
+            assertThatThrownBy(() -> telemetryService.ingestTelemetry(ingestVm))
+                    .isInstanceOf(BadRequestException.class)
+                    .satisfies(ex -> {
+                        BadRequestException bre = (BadRequestException) ex;
+                        assertThat(bre.getErrorCode()).isEqualTo(MessageCode.INVALID_TELEMETRY_VALUE);
+                        assertThat(bre.getParams()).containsEntry("field", "speed");
+                    });
+
+            TelemetryRecord badVert = TelemetryRecord.builder()
+                    .droneId(DRONE_ID).flightId(FLIGHT_ID).latitude(10.7769).longitude(106.7009)
+                    .altitude(50.0).verticalSpeed(-62.5).recordedAt(ZonedDateTime.now()).build();
+            when(telemetryMapper.toEntity(ingestVm)).thenReturn(badVert);
+            assertThatThrownBy(() -> telemetryService.ingestTelemetry(ingestVm))
+                    .isInstanceOf(BadRequestException.class);
+
+            TelemetryRecord badHeading = TelemetryRecord.builder()
+                    .droneId(DRONE_ID).flightId(FLIGHT_ID).latitude(10.7769).longitude(106.7009)
+                    .altitude(50.0).heading(362.0).recordedAt(ZonedDateTime.now()).build();
+            when(telemetryMapper.toEntity(ingestVm)).thenReturn(badHeading);
+            assertThatThrownBy(() -> telemetryService.ingestTelemetry(ingestVm))
+                    .isInstanceOf(BadRequestException.class);
+
+            TelemetryRecord badTsAcc = TelemetryRecord.builder()
+                    .droneId(DRONE_ID).flightId(FLIGHT_ID).latitude(10.7769).longitude(106.7009)
+                    .altitude(50.0).timestampAccuracyS(-0.1).recordedAt(ZonedDateTime.now()).build();
+            when(telemetryMapper.toEntity(ingestVm)).thenReturn(badTsAcc);
+            assertThatThrownBy(() -> telemetryService.ingestTelemetry(ingestVm))
+                    .isInstanceOf(BadRequestException.class);
+
+            verify(telemetryRecordRepository, never()).saveAndFlush(any());
+        }
+
+        @Test
+        @DisplayName("Should enforce EMERGENCY operational status precedence over explicit AIRBORNE when systemStatus is CRITICAL")
+        void ingestTelemetry_criticalSystemStatus_overridesOperationalStatusToEmergency() {
+            TelemetryIngestVm ingestVm = new TelemetryIngestVm(
+                    DRONE_ID, FLIGHT_ID, 10.7769, 106.7009, 80.0, 12.0, 75.0,
+                    0.0, 0.0, 75.0, 14.0, null, 80.0, 0.0, null, null, null,
+                    null, null, null, "AUTO_MISSION", "CRITICAL", "MAVLINK",
+                    null, null, null, RidOperationalStatus.AIRBORNE,
+                    HorizontalAccuracy.HA_3M, VerticalAccuracy.VA_10M, SpeedAccuracy.SA_1MPS,
+                    HeightReferenceType.GROUND_LEVEL, 0.1, null
+            );
+            TelemetryRecord mapped = TelemetryRecord.builder()
+                    .id(RECORD_ID).droneId(DRONE_ID).flightId(FLIGHT_ID)
+                    .latitude(10.7769).longitude(106.7009).altitude(80.0).altitudeAgl(80.0)
+                    .speed(12.0).flightMode("AUTO_MISSION").systemStatus("CRITICAL")
+                    .operationalStatus(RidOperationalStatus.AIRBORNE)
+                    .horizontalAccuracy(HorizontalAccuracy.HA_3M)
+                    .verticalAccuracy(VerticalAccuracy.VA_10M)
+                    .speedAccuracy(SpeedAccuracy.SA_1MPS)
+                    .heightReference(HeightReferenceType.GROUND_LEVEL)
+                    .recordedAt(ZonedDateTime.now())
+                    .build();
+
+            when(telemetryMapper.toEntity(ingestVm)).thenReturn(mapped);
+            when(telemetryRecordRepository.saveAndFlush(mapped)).thenReturn(mapped);
+            when(telemetryMapper.toVm(mapped)).thenReturn(testRecordVm);
+
+            telemetryService.ingestTelemetry(ingestVm);
+
+            assertThat(mapped.getOperationalStatus()).isEqualTo(RidOperationalStatus.EMERGENCY);
+            verify(telemetryRecordRepository).saveAndFlush(mapped);
+        }
+
+        @Test
+        @DisplayName("Should parse ASTM canonical names and UPPER_SNAKE_CASE for Remote ID enums")
+        void remoteIdEnums_fromValue_parsesCanonicalAndUpperSnake() {
+            assertThat(RidOperationalStatus.fromValue("RemoteIDSystemFailure"))
+                    .isEqualTo(RidOperationalStatus.REMOTE_ID_SYSTEM_FAILURE);
+            assertThat(RidOperationalStatus.fromValue("EMERGENCY"))
+                    .isEqualTo(RidOperationalStatus.EMERGENCY);
+            assertThat(HorizontalAccuracy.fromValue("HA10m")).isEqualTo(HorizontalAccuracy.HA_10M);
+            assertThat(HorizontalAccuracy.fromValue("HA_1M")).isEqualTo(HorizontalAccuracy.HA_1M);
+            assertThat(VerticalAccuracy.fromValue("VA3m")).isEqualTo(VerticalAccuracy.VA_3M);
+            assertThat(SpeedAccuracy.fromValue("SA03mps")).isEqualTo(SpeedAccuracy.SA_03MPS);
+            assertThat(HeightReferenceType.fromValue("GroundLevel")).isEqualTo(HeightReferenceType.GROUND_LEVEL);
+            assertThat(HeightReferenceType.fromValue("TAKEOFF_LOCATION"))
+                    .isEqualTo(HeightReferenceType.TAKEOFF_LOCATION);
+            assertThat(HorizontalAccuracy.fromValue("  ")).isNull();
+            assertThatThrownBy(() -> HorizontalAccuracy.fromValue("HA999km"))
+                    .isInstanceOf(IllegalArgumentException.class);
         }
     }
 }

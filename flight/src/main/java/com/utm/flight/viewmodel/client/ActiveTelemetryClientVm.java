@@ -19,6 +19,28 @@ public record ActiveTelemetryClientVm(
         ZonedDateTime timestamp,
         String flightMode,
         Double verticalSpeed,
-        Double altitudeAgl
+        Double altitudeAgl,
+        String source,
+        String operationalStatus,
+        String horizontalAccuracy,
+        String verticalAccuracy,
+        String speedAccuracy,
+        String heightReference,
+        Double timestampAccuracyS
 ) {
+    public ActiveTelemetryClientVm(
+            String flightId,
+            Double latitude,
+            Double longitude,
+            Double altitude,
+            Double speed,
+            Double heading,
+            Double batteryPercentage,
+            ZonedDateTime timestamp,
+            String flightMode,
+            Double verticalSpeed,
+            Double altitudeAgl) {
+        this(flightId, latitude, longitude, altitude, speed, heading, batteryPercentage, timestamp,
+                flightMode, verticalSpeed, altitudeAgl, null, null, null, null, null, null, null);
+    }
 }

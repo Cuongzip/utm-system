@@ -11,13 +11,17 @@ import {
     ErrorState,
     type SelectOption,
 } from "@/components/ui";
-import { FlightsTable, PreFlightBriefingModal } from "@/components/flights";
+import {
+    FeasibilityOverrideModal,
+    FlightsTable,
+    PreFlightBriefingModal,
+} from "@/components/flights";
 import { useFlightLifecycleActions } from "@/components/flights/useFlightLifecycleActions";
 import { flightService } from "@/services/flightService";
 import { useCrudList, useHubsAll, useDronesAll, usePermissions, QUERY_KEYS } from "@/hooks";
 import { useAppLocale } from "@/i18n";
 import { createStatusOptions, compareCreatedDesc } from "@/utils";
-import { ACTIVE_FLIGHT_STATUSES, FLIGHT_STATUSES, type Flight } from "@/types";
+import { ACTIVE_FLIGHT_STATUSES, FEASIBILITY_VERDICT, FLIGHT_STATUSES, type Flight } from "@/types";
 
 export default function FlightsPage() {
     const router = useRouter();
@@ -32,6 +36,7 @@ export default function FlightsPage() {
     const { data: hubs = [] } = useHubsAll();
     const { data: drones = [] } = useDronesAll();
     const [briefingFlight, setBriefingFlight] = useState<Flight | null>(null);
+    const [overrideFlight, setOverrideFlight] = useState<Flight | null>(null);
 
     const fetchFlights = useCallback(() => flightService.getFlights({ limit: 0 }), []);
 
@@ -63,7 +68,26 @@ export default function FlightsPage() {
     );
 
     const { authorizeByFlight, startByFlight, completeByFlight, abortByFlight } =
-        useFlightLifecycleActions();
+        useFlightLifecycleActions({
+            onOverrideRequired: (target) => {
+                const found = flights.find((f) => f.id === target.id) ?? null;
+                setOverrideFlight(found);
+            },
+        });
+
+    const handleAuthorizeFromTable = useCallback(
+        (flight: Flight) => {
+            if (
+                flight.feasibilityVerdict === FEASIBILITY_VERDICT.NO_GO &&
+                !flight.feasibilityOverride?.trim()
+            ) {
+                setOverrideFlight(flight);
+                return;
+            }
+            authorizeByFlight(flight);
+        },
+        [authorizeByFlight]
+    );
 
     const [searchQuery, setSearchQuery] = useState("");
     const deferredSearch = useDeferredValue(searchQuery);
@@ -158,7 +182,7 @@ export default function FlightsPage() {
                     onOpenDeck={(flight) => router.push(`/dashboard/flights/${flight.id}/cockpit`)}
                     onViewDossier={(flight) => router.push(`/dashboard/flights/${flight.id}`)}
                     onOpenBriefing={setBriefingFlight}
-                    onAuthorizeFlight={authorizeByFlight}
+                    onAuthorizeFlight={handleAuthorizeFromTable}
                     onStartFlight={startByFlight}
                     onCompleteFlight={completeByFlight}
                     onAbortFlight={abortByFlight}
@@ -173,6 +197,14 @@ export default function FlightsPage() {
                 flightId={briefingFlight?.id}
                 flightNumber={briefingFlight?.flightNumber}
                 onClose={() => setBriefingFlight(null)}
+            />
+
+            <FeasibilityOverrideModal
+                isOpen={Boolean(overrideFlight)}
+                flightId={overrideFlight?.id}
+                flightLabel={overrideFlight?.flightNumber || overrideFlight?.id || ""}
+                verdict={overrideFlight?.feasibilityVerdict}
+                onClose={() => setOverrideFlight(null)}
             />
         </div>
     );

@@ -49,6 +49,7 @@ export const enErrors = {
         INVALID_COORDINATES:
             "Coordinates must be valid GPS latitude (-90 to 90) and longitude (-180 to 180)",
         INVALID_ALTITUDE: "Altitude must be greater than 0",
+        INVALID_TELEMETRY_VALUE: "Telemetry value is outside valid ASTM F3411 bounds.",
         WAYPOINT_REORDER_INVALID:
             "Reorder list must contain all waypoints of the mission with unique sequences",
         WAYPOINT_NOT_FOUND: "Waypoint is not found",
@@ -150,6 +151,8 @@ export const enErrors = {
             "Another benchmark run is already in progress. Cancel or wait for it to finish first.",
         BENCHMARK_JOB_NOT_FOUND: "Benchmark run is not found or has expired from history.",
         INVALID_BENCHMARK_MODE: "Unsupported benchmark ablation mode specified.",
+        FLIGHT_FEASIBILITY_OVERRIDE_REQUIRED:
+            "Cannot authorize a NO_GO flight without an approved feasibility override. Open the Details tab to authorize an override or adjust the route/drone.",
     },
     validation: {
         invalidValue: "Invalid value",

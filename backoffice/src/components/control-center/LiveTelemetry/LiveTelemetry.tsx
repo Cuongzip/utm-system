@@ -95,10 +95,16 @@ export function LiveTelemetry({
         conformance?.status ?? flight?.conformanceStatus ?? CONFORMANCE_STATUS.UNKNOWN;
     const corridorTooltip =
         conformance?.crossTrackErrorM != null || conformance?.verticalErrorM != null
-            ? t("corridorTooltip", {
-                  lat: Math.round(conformance.crossTrackErrorM ?? 0),
-                  vert: Math.round(conformance.verticalErrorM ?? 0),
-              })
+            ? conformance?.conformanceRatePct != null
+                ? t("corridorTooltipWithSla", {
+                      lat: Math.round(conformance.crossTrackErrorM ?? 0),
+                      vert: Math.round(conformance.verticalErrorM ?? 0),
+                      rate: conformance.conformanceRatePct.toFixed(1),
+                  })
+                : t("corridorTooltip", {
+                      lat: Math.round(conformance.crossTrackErrorM ?? 0),
+                      vert: Math.round(conformance.verticalErrorM ?? 0),
+                  })
             : undefined;
 
     const positionStr =

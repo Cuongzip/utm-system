@@ -78,7 +78,7 @@ class FlightMultiLegAndSafetyTest {
         ZonedDateTime arr = dep.plusMinutes(30);
         FlightPostVm postVm = new FlightPostVm(
                 "FLT-OVERLAP-1", "drone-1", "hub-a", "hub-b", "pilot-1",
-                dep, arr, 60.0, null, null, null, null, Verdict.GO);
+                dep, arr, 60.0, null, null, null);
 
         when(flightRepository.existsByFlightNumber("FLT-OVERLAP-1")).thenReturn(false);
         when(droneClientService.checkDroneExists("drone-1")).thenReturn(true);
@@ -505,7 +505,7 @@ class FlightMultiLegAndSafetyTest {
                         List.of(106.7300, 10.8000, 15.0)));
         FlightPostVm postVm = new FlightPostVm(
                 "FLT-VTOL-SHAFT-1", "drone-vtol-1", "hub-dep-vtol", "hub-arr-vtol", "pilot-1",
-                dep, arr, 120.0, "Medical corridor flight", null, clientRoute, null, Verdict.GO);
+                dep, arr, 120.0, "Medical corridor flight", null, clientRoute);
         Flight entity = Flight.builder()
                 .id("flt-vtol-1")
                 .droneId("drone-vtol-1")

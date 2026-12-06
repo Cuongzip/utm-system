@@ -6,6 +6,7 @@ import {
     getFlightByIdResponse,
     getFlightsResponse,
     getFlightsQueryParams,
+    getConformanceResponse,
     checkFeasibilityResponse,
 } from "@/generated/flight";
 
@@ -96,6 +97,8 @@ export function getInitialFlightFormPayload(initialData?: Flight | null): Flight
             ? initialData.scheduledArrival.slice(0, 16)
             : arrTime.toISOString().slice(0, 16),
         cruisingAltitudeM: initialData?.cruisingAltitudeM ?? 120,
+        corridorRadiusM: initialData?.corridorRadiusM ?? 15,
+        altitudeBufferM: initialData?.altitudeBufferM ?? 10,
         notes: initialData?.notes || "",
         executionId: initialData?.executionId || "",
         feasibilityOverride: initialData?.feasibilityOverride || "",
@@ -149,22 +152,7 @@ export const CONFORMANCE_STATUS = {
     UNKNOWN: "unknown",
 } as const satisfies Record<string, ConformanceStatus>;
 
-export interface FlightConformance {
-    flightId: string;
-    status: ConformanceStatus;
-    crossTrackErrorM?: number;
-    verticalErrorM?: number;
-    corridorRadiusM?: number;
-    altitudeBufferM?: number;
-    currentLatitude?: number;
-    currentLongitude?: number;
-    currentAltitude?: number;
-    currentSpeed?: number;
-    currentHeading?: number;
-    lastTelemetryTime?: string;
-    lastEvaluatedAt?: string;
-    violationsJson?: string;
-}
+export type FlightConformance = NonNullable<zod.infer<typeof getConformanceResponse>>;
 
 export const FEASIBILITY_VERDICT = {
     GO: "go",

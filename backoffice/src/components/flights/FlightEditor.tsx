@@ -7,6 +7,7 @@ import { SplitMapLayout, StatusBadge, ConfirmDialog } from "@/components/ui";
 import { FlightMapEditor } from "./FlightMapEditor";
 import { FlightFormSidebar } from "./FlightFormSidebar";
 import { PreFlightBriefingModal } from "./PreFlightBriefingModal";
+import { FeasibilityOverrideModal } from "./FeasibilityOverrideModal";
 import { FlightEditorHeaderActions } from "./FlightEditorHeaderActions";
 import {
     useFlightRoute,
@@ -14,7 +15,7 @@ import {
     type FlightLineStringGeometry,
 } from "./useFlightRoute";
 import { useFlightLifecycleActions } from "./useFlightLifecycleActions";
-import { buildFlightSavePayload, estimateRouteFeasibility } from "./flightUtils";
+import { buildFlightSavePayload } from "./flightUtils";
 import { usePermissions } from "@/hooks";
 import { clearFieldError } from "@/utils";
 import {
@@ -65,6 +66,7 @@ export function FlightEditor({
 
     const [submitting, setSubmitting] = useState(false);
     const [briefingOpen, setBriefingOpen] = useState(false);
+    const [overrideModalOpen, setOverrideModalOpen] = useState(false);
     const [confirmAbortOpen, setConfirmAbortOpen] = useState(false);
     const [prevInitialData, setPrevInitialData] = useState(initialData);
     const [rawFormData, setRawFormData] = useState<FlightFormPayload>(() =>
@@ -126,11 +128,6 @@ export function FlightEditor({
         [hubs, formData.arrivalHubId]
     );
 
-    const selectedDrone = useMemo(
-        () => drones.find((d) => d.id === formData.droneId) || null,
-        [drones, formData.droneId]
-    );
-
     const onClearRouteErrors = useCallback(() => {
         setFieldErrors((prev) => {
             const next = { ...prev };
@@ -155,6 +152,7 @@ export function FlightEditor({
         clearWaypoints,
         computedGeoJsonLineString,
         totalDistanceM,
+        isRouteModified,
     } = useFlightRoute({
         initialWaypoints: initialData?.waypoints,
         initialRoute: initialData?.plannedRoute as FlightLineStringGeometry | string | null,
@@ -165,27 +163,24 @@ export function FlightEditor({
         onClearErrors: onClearRouteErrors,
     });
 
-    const routeFeasibility = useMemo(
-        () => estimateRouteFeasibility(totalDistanceM, selectedDrone),
-        [totalDistanceM, selectedDrone]
+    const hasUnsavedFeasibilityChanges = Boolean(
+        mode === "edit" &&
+        initialData &&
+        ((formData.droneId || "") !== (initialData.droneId || "") ||
+            (formData.departureHubId || "") !== (initialData.departureHubId || "") ||
+            (formData.arrivalHubId || "") !== (initialData.arrivalHubId || "") ||
+            (formData.cruisingAltitudeM ?? 120) !== (initialData.cruisingAltitudeM ?? 120) ||
+            isRouteModified)
     );
-
-    const isFeasibilityWarning = Boolean(
-        totalDistanceM > 0 &&
-        (routeFeasibility.verdict === FEASIBILITY_VERDICT.MARGINAL ||
-            routeFeasibility.verdict === FEASIBILITY_VERDICT.NO_GO)
-    );
+    const initialPayloadKg = initialData?.payloadWeightKg ?? undefined;
+    const initialExpectedBatteryPct =
+        initialData?.status === FLIGHT_STATUS.PLANNED ||
+        initialData?.status === FLIGHT_STATUS.SCHEDULED
+            ? (initialData.expectedInitialBatteryPct ?? undefined)
+            : undefined;
 
     const handleSave = async () => {
         setFieldErrors({});
-
-        if (isFeasibilityWarning && !formData.feasibilityOverride?.trim()) {
-            setFieldErrors({
-                feasibilityOverride: t("validation.overrideReasonRequired"),
-            });
-            setActiveSidebarTab("details");
-            return;
-        }
 
         const built = buildFlightSavePayload({
             mode,
@@ -194,7 +189,6 @@ export function FlightEditor({
             computedGeoJsonLineString,
             departureHub: selectedDepHub,
             arrivalHub: selectedArrHub,
-            feasibilityVerdict: routeFeasibility.verdict,
             labels: {
                 departureWpName: (hub) => t("editor.departureWpName", { hub }),
                 arrivalWpName: (hub) => t("editor.arrivalWpName", { hub }),
@@ -239,6 +233,7 @@ export function FlightEditor({
         isLifecyclePending,
     } = useFlightLifecycleActions({
         onAborted: () => setConfirmAbortOpen(false),
+        onOverrideRequired: () => setOverrideModalOpen(true),
     });
 
     const canAuthorizeNow = Boolean(
@@ -288,16 +283,29 @@ export function FlightEditor({
                         isAuthorizing={authorizeFlightMutation.isPending}
                         isStarting={startFlightMutation.isPending}
                         canAuthorizeNow={canAuthorizeNow}
+                        authorizeDisabled={hasUnsavedFeasibilityChanges}
+                        authorizeTitle={
+                            hasUnsavedFeasibilityChanges
+                                ? t("editor.saveBeforeAuthorize")
+                                : undefined
+                        }
                         canStartNow={canStartNow}
                         canCompleteOrAbortNow={canCompleteOrAbortNow}
                         onBackToReplay={onBackToReplay}
                         onOpenBriefing={() => setBriefingOpen(true)}
-                        onAuthorize={() =>
+                        onAuthorize={() => {
+                            if (
+                                initialData?.feasibilityVerdict === FEASIBILITY_VERDICT.NO_GO &&
+                                !initialData.feasibilityOverride?.trim()
+                            ) {
+                                setOverrideModalOpen(true);
+                                return;
+                            }
                             authorizeFlightMutation.mutate({
                                 flight: initialData!,
                                 label: flightLabel,
-                            })
-                        }
+                            });
+                        }}
                         onStart={() =>
                             startFlightMutation.mutate({
                                 flight: initialData!,
@@ -350,8 +358,9 @@ export function FlightEditor({
                         onDeleteWaypoint={deleteWaypoint}
                         onMoveWaypointOrder={moveWaypointOrder}
                         totalDistanceM={totalDistanceM}
-                        feasibilityVerdict={routeFeasibility.verdict}
-                        isFeasibilityWarning={isFeasibilityWarning}
+                        hasUnsavedFeasibilityChanges={hasUnsavedFeasibilityChanges}
+                        payloadWeightKg={initialPayloadKg}
+                        expectedInitialBatteryPct={initialExpectedBatteryPct}
                         activeTab={activeSidebarTab}
                         onTabChange={setActiveSidebarTab}
                         fieldErrors={fieldErrors}
@@ -366,6 +375,14 @@ export function FlightEditor({
                 flightId={initialData?.id}
                 flightNumber={formData.flightNumber || initialData?.flightNumber}
                 onClose={() => setBriefingOpen(false)}
+            />
+
+            <FeasibilityOverrideModal
+                isOpen={overrideModalOpen}
+                flightId={initialData?.id}
+                flightLabel={flightLabel}
+                verdict={initialData?.feasibilityVerdict}
+                onClose={() => setOverrideModalOpen(false)}
             />
 
             <ConfirmDialog

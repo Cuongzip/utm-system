@@ -3,6 +3,8 @@
 import { useEffect, useRef } from "react";
 import { useCesium, getCesium } from "@/components/map";
 
+const DRAG_THRESHOLD_PX = 5;
+
 interface RouteWaypointInteractionControllerProps<T extends { id?: string; tempId?: string }> {
     entityPrefix: string;
     ignoredEntityIds: readonly string[];
@@ -37,6 +39,7 @@ export function RouteWaypointInteractionController<T extends { id?: string; temp
 
     const isDraggingRef = useRef(false);
     const draggedWpIdRef = useRef<string | null>(null);
+    const dragStartPosRef = useRef<{ x: number; y: number } | null>(null);
     const hasMovedRef = useRef(false);
 
     useEffect(() => {
@@ -72,6 +75,10 @@ export function RouteWaypointInteractionController<T extends { id?: string; temp
 
             eventHandler.setInputAction((event: { position: import("cesium").Cartesian2 }) => {
                 if (!viewer || viewer.isDestroyed()) return;
+                hasMovedRef.current = false;
+                dragStartPosRef.current = null;
+                if (isReadOnlyRef.current) return;
+
                 const picked = viewer.scene.pick(event.position);
                 if (Cesium.defined(picked) && picked.id && picked.id.id) {
                     const idStr = String(picked.id.id);
@@ -81,18 +88,16 @@ export function RouteWaypointInteractionController<T extends { id?: string; temp
                             (w) => String(w.id || w.tempId) === rawId
                         );
                         if (found) {
-                            onSelectWaypointRef.current(found);
-                            if (!isReadOnlyRef.current) {
-                                isDraggingRef.current = true;
-                                draggedWpIdRef.current = rawId;
-                                hasMovedRef.current = false;
-                                viewer.scene.screenSpaceCameraController.enableRotate = false;
-                                viewer.scene.screenSpaceCameraController.enableTranslate = false;
-                                viewer.scene.screenSpaceCameraController.enableZoom = false;
-                                viewer.scene.screenSpaceCameraController.enableTilt = false;
-                                viewer.scene.screenSpaceCameraController.enableLook = false;
-                                viewer.scene.canvas.style.cursor = "grabbing";
-                            }
+                            isDraggingRef.current = true;
+                            draggedWpIdRef.current = rawId;
+                            dragStartPosRef.current = { x: event.position.x, y: event.position.y };
+                            hasMovedRef.current = false;
+                            viewer.scene.screenSpaceCameraController.enableRotate = false;
+                            viewer.scene.screenSpaceCameraController.enableTranslate = false;
+                            viewer.scene.screenSpaceCameraController.enableZoom = false;
+                            viewer.scene.screenSpaceCameraController.enableTilt = false;
+                            viewer.scene.screenSpaceCameraController.enableLook = false;
+                            viewer.scene.canvas.style.cursor = "grabbing";
                         }
                     }
                 }
@@ -121,7 +126,16 @@ export function RouteWaypointInteractionController<T extends { id?: string; temp
                     }
 
                     if (isDraggingRef.current && draggedWpIdRef.current) {
-                        hasMovedRef.current = true;
+                        if (!hasMovedRef.current && dragStartPosRef.current) {
+                            const distance = Math.hypot(
+                                movement.endPosition.x - dragStartPosRef.current.x,
+                                movement.endPosition.y - dragStartPosRef.current.y
+                            );
+                            if (distance < DRAG_THRESHOLD_PX) {
+                                return;
+                            }
+                            hasMovedRef.current = true;
+                        }
                         const ray = viewer.camera.getPickRay(movement.endPosition);
                         const cartesian =
                             (ray ? viewer.scene.globe.pick(ray, viewer.scene) : undefined) ??
@@ -156,17 +170,30 @@ export function RouteWaypointInteractionController<T extends { id?: string; temp
                 Cesium.ScreenSpaceEventType.MOUSE_MOVE
             );
 
-            eventHandler.setInputAction(() => {
+            eventHandler.setInputAction((event: { position?: import("cesium").Cartesian2 }) => {
                 if (!viewer || viewer.isDestroyed()) return;
                 if (isDraggingRef.current) {
                     isDraggingRef.current = false;
                     draggedWpIdRef.current = null;
+                    dragStartPosRef.current = null;
                     viewer.scene.screenSpaceCameraController.enableRotate = true;
                     viewer.scene.screenSpaceCameraController.enableTranslate = true;
                     viewer.scene.screenSpaceCameraController.enableZoom = true;
                     viewer.scene.screenSpaceCameraController.enableTilt = true;
                     viewer.scene.screenSpaceCameraController.enableLook = true;
-                    viewer.scene.canvas.style.cursor = "default";
+                    const picked = event?.position ? viewer.scene.pick(event.position) : undefined;
+                    if (
+                        Cesium.defined(picked) &&
+                        picked.id &&
+                        picked.id.id &&
+                        String(picked.id.id).startsWith(entityPrefix)
+                    ) {
+                        viewer.scene.canvas.style.cursor = "grab";
+                    } else {
+                        viewer.scene.canvas.style.cursor = isAddActiveRef.current
+                            ? "crosshair"
+                            : "default";
+                    }
                     viewer.scene.requestRender();
                 }
             }, Cesium.ScreenSpaceEventType.LEFT_UP);
@@ -223,6 +250,10 @@ export function RouteWaypointInteractionController<T extends { id?: string; temp
 
         return () => {
             cancelled = true;
+            isDraggingRef.current = false;
+            draggedWpIdRef.current = null;
+            dragStartPosRef.current = null;
+            hasMovedRef.current = false;
             if (handler && !handler.isDestroyed()) {
                 handler.destroy();
             }

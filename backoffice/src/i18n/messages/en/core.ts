@@ -247,6 +247,7 @@ export const enCore = {
         position: "POSITION",
         awaitingFix: "Awaiting fix",
         corridorTooltip: "Lateral: {lat}m · Alt Δ: {vert}m",
+        corridorTooltipWithSla: "Lateral: {lat}m · Alt Δ: {vert}m · SLA: {rate}%",
         flightControl: "FLIGHT CONTROL",
         noTarget: "NO TARGET",
         linkStandby: "LINK STANDBY",
