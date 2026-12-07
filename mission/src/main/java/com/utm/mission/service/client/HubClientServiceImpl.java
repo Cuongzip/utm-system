@@ -118,6 +118,21 @@ public class HubClientServiceImpl implements HubClientService {
     }
 
     @Override
+    public List<HubBriefVm> getAllHubs() {
+        String hubUrl = serviceUrlConfig.getHubUrl();
+        try {
+            HubListClientVm list = restClient.get()
+                    .uri(hubUrl + "/api/v1/hubs?limit=0")
+                    .retrieve()
+                    .body(HubListClientVm.class);
+            return list != null && list.items() != null ? list.items() : Collections.emptyList();
+        } catch (Exception e) {
+            log.warn("Failed to list all hubs from {}: {}", hubUrl, e.getMessage());
+            return Collections.emptyList();
+        }
+    }
+
+    @Override
     public List<HubBriefVm> getActiveHubs() {
         String hubUrl = serviceUrlConfig.getHubUrl();
         try {

@@ -2,6 +2,7 @@ package com.utm.conflict.viewmodel.client;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 
+import java.time.ZonedDateTime;
 import java.util.Locale;
 
 @JsonIgnoreProperties(ignoreUnknown = true)
@@ -20,40 +21,52 @@ public record TelemetryBriefVm(
         Double altitudeAgl,
         String horizontalAccuracy,
         String verticalAccuracy,
-        String operationalStatus
+        String operationalStatus,
+        ZonedDateTime timestamp
 ) {
+    public TelemetryBriefVm(
+            String flightId, String droneId, Double latitude, Double longitude,
+            Double altitude, Double speed, Double heading, Double verticalSpeed,
+            String flightMode, Double horizontalAccuracyM, Double verticalAccuracyM,
+            Double altitudeAgl, String horizontalAccuracy, String verticalAccuracy,
+            String operationalStatus) {
+        this(flightId, droneId, latitude, longitude, altitude, speed, heading, verticalSpeed,
+                flightMode, horizontalAccuracyM, verticalAccuracyM, altitudeAgl,
+                horizontalAccuracy, verticalAccuracy, operationalStatus, null);
+    }
+
     public TelemetryBriefVm(
             String flightId, String droneId, Double latitude, Double longitude,
             Double altitude, Double speed, Double heading, Double verticalSpeed,
             String flightMode, Double horizontalAccuracyM, Double verticalAccuracyM) {
         this(flightId, droneId, latitude, longitude, altitude, speed, heading, verticalSpeed,
-                flightMode, horizontalAccuracyM, verticalAccuracyM, null, null, null, null);
+                flightMode, horizontalAccuracyM, verticalAccuracyM, null, null, null, null, null);
     }
 
     public TelemetryBriefVm(
             String flightId, String droneId, Double latitude, Double longitude,
             Double altitude, Double speed, Double heading, Double verticalSpeed, String flightMode) {
         this(flightId, droneId, latitude, longitude, altitude, speed, heading, verticalSpeed,
-                flightMode, null, null, null, null, null, null);
+                flightMode, null, null, null, null, null, null, null);
     }
 
     public TelemetryBriefVm(
             String flightId, String droneId, Double latitude, Double longitude,
             Double altitude, Double speed, Double heading, Double verticalSpeed) {
         this(flightId, droneId, latitude, longitude, altitude, speed, heading, verticalSpeed,
-                null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null);
     }
 
     public TelemetryBriefVm(
             String flightId, String droneId, Double latitude, Double longitude,
             Double altitude, Double speed, Double heading) {
         this(flightId, droneId, latitude, longitude, altitude, speed, heading,
-                null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null);
     }
 
     public TelemetryBriefVm(Double latitude, Double longitude, Double altitude, Double speed, Double heading) {
         this(null, null, latitude, longitude, altitude, speed, heading,
-                null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null);
     }
 
     public Double effectiveAltitudeM() {

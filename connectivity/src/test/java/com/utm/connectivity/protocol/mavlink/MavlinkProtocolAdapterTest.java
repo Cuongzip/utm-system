@@ -29,7 +29,10 @@ import io.dronefleet.mavlink.common.MissionCount;
 import io.dronefleet.mavlink.common.MissionCurrent;
 import io.dronefleet.mavlink.common.MissionItemInt;
 import io.dronefleet.mavlink.common.MissionRequestInt;
+import io.dronefleet.mavlink.common.RadioStatus;
+import io.dronefleet.mavlink.common.Statustext;
 import io.dronefleet.mavlink.common.SysStatus;
+import io.dronefleet.mavlink.common.MavSeverity;
 import io.dronefleet.mavlink.minimal.Heartbeat;
 import io.dronefleet.mavlink.minimal.MavAutopilot;
 import io.dronefleet.mavlink.minimal.MavModeFlag;
@@ -53,10 +56,15 @@ import java.io.OutputStream;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.InetSocketAddress;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -661,6 +669,131 @@ class MavlinkProtocolAdapterTest {
         assertThat(items.get(2).z()).isCloseTo(20.0f, org.assertj.core.data.Offset.offset(0.1f));
         assertThat(items.get(3).command().entry()).isEqualTo(MavCmd.MAV_CMD_NAV_LAND);
         assertThat(items.get(3).z()).isCloseTo(0.0f, org.assertj.core.data.Offset.offset(0.1f));
+    }
+
+    @Test
+    @DisplayName("Reuses single MavlinkConnection parser across datagrams, parses RadioStatus RSSI, isolates primary battery pack id=0, and expires stale sensors/warnings")
+    void rxParserReuse_radioRssi_primaryBatteryIsolation_andSensorStatusTtl() throws Exception {
+        AtomicReference<Instant> nowRef = new AtomicReference<>(Instant.parse("2026-12-07T11:00:00Z"));
+        Clock mutableClock = new Clock() {
+            @Override
+            public ZoneId getZone() {
+                return ZoneOffset.UTC;
+            }
+
+            @Override
+            public Clock withZone(ZoneId zone) {
+                return this;
+            }
+
+            @Override
+            public Instant instant() {
+                return nowRef.get();
+            }
+        };
+        adapter.setClock(mutableClock);
+
+        sendFromMockPx4(
+                Heartbeat.builder()
+                        .type(MavType.MAV_TYPE_QUADROTOR)
+                        .autopilot(MavAutopilot.MAV_AUTOPILOT_PX4)
+                        .baseMode(EnumValue.create(128))
+                        .customMode(((long) 4 << 16) | ((long) 4 << 24))
+                        .systemStatus(MavState.MAV_STATE_ACTIVE)
+                        .mavlinkVersion(3)
+                        .build(),
+                Attitude.builder()
+                        .timeBootMs(1000L)
+                        .roll((float) Math.toRadians(2.0))
+                        .pitch((float) Math.toRadians(-1.0))
+                        .yaw((float) Math.toRadians(180.0))
+                        .build(),
+                BatteryStatus.builder()
+                        .id(0)
+                        .temperature(3100)
+                        .batteryRemaining(82)
+                        .build(),
+                BatteryStatus.builder()
+                        .id(1)
+                        .temperature(5900)
+                        .batteryRemaining(14)
+                        .build(),
+                RadioStatus.builder()
+                        .rssi(190)
+                        .build(),
+                GpsRawInt.builder()
+                        .fixType(GpsFixType.GPS_FIX_TYPE_3D_FIX)
+                        .eph(95)
+                        .satellitesVisible(15)
+                        .build(),
+                Statustext.builder()
+                        .severity(MavSeverity.MAV_SEVERITY_WARNING)
+                        .text("HIGH_WIND_GUST")
+                        .build(),
+                GlobalPositionInt.builder()
+                        .timeBootMs(1010L)
+                        .lat(107769000)
+                        .lon(1067009000)
+                        .alt(60000)
+                        .relativeAlt(50000)
+                        .vx(1000)
+                        .vy(0)
+                        .vz(0)
+                        .hdg(18000)
+                        .build()
+        );
+
+        awaitCondition(() -> receivedTelemetry.size() >= 1, 2000L);
+        NormalizedTelemetryMessage first = receivedTelemetry.getLast();
+        assertThat(first.batteryPercentage()).isEqualTo(82.0);
+        assertThat(first.batteryTemperature()).isCloseTo(31.0, org.assertj.core.data.Offset.offset(0.01));
+        assertThat(first.signalStrength()).isCloseTo((190.0 / 254.0) * 100.0, org.assertj.core.data.Offset.offset(0.05));
+        assertThat(first.gpsSatellites()).isEqualTo(15);
+        assertThat(first.warnings()).containsExactly("HIGH_WIND_GUST");
+
+        nowRef.set(nowRef.get().plusSeconds(6));
+        int countBeforeStale = receivedTelemetry.size();
+        sendFromMockPx4(
+                GlobalPositionInt.builder()
+                        .timeBootMs(7010L)
+                        .lat(107770000)
+                        .lon(1067010000)
+                        .alt(60000)
+                        .relativeAlt(50000)
+                        .vx(1000)
+                        .vy(0)
+                        .vz(0)
+                        .hdg(18000)
+                        .build()
+        );
+        awaitCondition(() -> receivedTelemetry.size() > countBeforeStale, 2000L);
+        NormalizedTelemetryMessage staleSensors = receivedTelemetry.getLast();
+        assertThat(staleSensors.pitch()).isNull();
+        assertThat(staleSensors.roll()).isNull();
+        assertThat(staleSensors.batteryPercentage()).isNull();
+        assertThat(staleSensors.gpsSatellites()).isNull();
+        assertThat(staleSensors.signalStrength()).isNull();
+        assertThat(staleSensors.warnings()).containsExactly("HIGH_WIND_GUST");
+
+        nowRef.set(nowRef.get().plusSeconds(26));
+        int countBeforeExpiredWarn = receivedTelemetry.size();
+        sendFromMockPx4(
+                GlobalPositionInt.builder()
+                        .timeBootMs(33010L)
+                        .lat(107771000)
+                        .lon(1067011000)
+                        .alt(60000)
+                        .relativeAlt(50000)
+                        .vx(1000)
+                        .vy(0)
+                        .vz(0)
+                        .hdg(18000)
+                        .build()
+        );
+        awaitCondition(() -> receivedTelemetry.size() > countBeforeExpiredWarn, 2000L);
+        NormalizedTelemetryMessage expiredWarn = receivedTelemetry.getLast();
+        assertThat(expiredWarn.warnings()).isNull();
+        assertThat(adapter.getRxParserCreationCount()).isEqualTo(1L);
     }
 
     private void drainSetHomeCommand() throws IOException {

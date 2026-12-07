@@ -139,7 +139,7 @@ class IntelligenceServicesTest {
         @Test
         @DisplayName("ForesightService - demo scenario predicts 4D CPA conflict and altitude maneuver resolves it")
         void foresightService_demoPredictAdviseAndSimulateResolution() {
-                when(interopClient.getFlights("active", null)).thenReturn(List.of());
+                when(interopClient.getFlights("active,diverted", null)).thenReturn(List.of());
                 when(interopClient.getAdsbAircraft()).thenReturn(List.of());
 
                 foresightService.startDemo();
@@ -214,8 +214,7 @@ class IntelligenceServicesTest {
                                                 List.of(106.72053, 10.77047, 100.0),
                                                 List.of(106.7210, 10.7290, 0.0))));
 
-                when(interopClient.getFlights("active", null)).thenReturn(List.of(f1, f2));
-                when(interopClient.getFlights("diverted", null)).thenReturn(List.of());
+                when(interopClient.getFlights("active,diverted", null)).thenReturn(List.of(f1, f2));
                 when(interopClient.getLatestTelemetryByFlight("flt-demo-1")).thenReturn(Optional.empty());
                 when(interopClient.getLatestTelemetryByFlight("flt-demo-2")).thenReturn(Optional.empty());
                 when(interopClient.getAdsbAircraft()).thenReturn(List.of());
@@ -287,8 +286,7 @@ class IntelligenceServicesTest {
                                 new GeoJsonRouteVm("LineString", List.of(
                                                 List.of(106.7300, 10.7400, 100.0),
                                                 List.of(106.7300, 10.8000, 100.0))));
-                when(interopClient.getFlights("active", null)).thenReturn(List.of(far1, far2));
-                when(interopClient.getFlights("diverted", null)).thenReturn(List.of());
+                when(interopClient.getFlights("active,diverted", null)).thenReturn(List.of(far1, far2));
                 when(interopClient.getLatestTelemetryByFlight("flt-far-1")).thenReturn(Optional.of(
                                 new TelemetryClientVm("flt-far-1", "drn-far-1", 10.7700, 106.7000, 100.0, 15.0, 90.0,
                                                 0.0)));
@@ -323,7 +321,7 @@ class IntelligenceServicesTest {
                                 new GeoJsonRouteVm("LineString", List.of(
                                                 List.of(106.7120, 10.7579, 100.0),
                                                 List.of(106.7120, 10.8000, 100.0))));
-                when(interopClient.getFlights("active", null)).thenReturn(List.of(mid1, mid2));
+                when(interopClient.getFlights("active,diverted", null)).thenReturn(List.of(mid1, mid2));
                 when(interopClient.getLatestTelemetryByFlight("flt-mid-1")).thenReturn(Optional.of(
                                 new TelemetryClientVm("flt-mid-1", "drn-mid-1", 10.7700, 106.6996, 100.0, 15.0, 90.0,
                                                 0.0)));
@@ -357,7 +355,7 @@ class IntelligenceServicesTest {
                                 new GeoJsonRouteVm("LineString", List.of(
                                                 List.of(106.7040, 10.7660, 100.0),
                                                 List.of(106.7040, 10.7860, 100.0))));
-                when(interopClient.getFlights("active", null)).thenReturn(List.of(near1, near2));
+                when(interopClient.getFlights("active,diverted", null)).thenReturn(List.of(near1, near2));
                 when(interopClient.getFlightById("flt-near-1")).thenReturn(Optional.of(near1));
                 when(interopClient.getLatestTelemetryByFlight("flt-near-1")).thenReturn(Optional.of(
                                 new TelemetryClientVm("flt-near-1", "drn-near-1", 10.7700, 106.7000, 100.0, 15.0, 90.0,
@@ -423,8 +421,7 @@ class IntelligenceServicesTest {
                                 new GeoJsonRouteVm("LineString", List.of(
                                                 List.of(106.7040, 10.7660, 100.0),
                                                 List.of(106.7040, 10.7860, 100.0))));
-                when(interopClient.getFlights("active", null)).thenReturn(List.of(near1, near2));
-                when(interopClient.getFlights("diverted", null)).thenReturn(List.of());
+                when(interopClient.getFlights("active,diverted", null)).thenReturn(List.of(near1, near2));
                 when(interopClient.getFlightById("flt-fail-1")).thenReturn(Optional.of(near1));
                 when(interopClient.getLatestTelemetryByFlight("flt-fail-1")).thenReturn(Optional.of(
                                 new TelemetryClientVm("flt-fail-1", "drn-fail-1", 10.7700, 106.7000, 100.0, 15.0, 90.0,
@@ -473,8 +470,7 @@ class IntelligenceServicesTest {
                                 new GeoJsonRouteVm("LineString", List.of(
                                                 List.of(106.7040, 10.7660, 100.0),
                                                 List.of(106.7040, 10.7860, 100.0))));
-                when(interopClient.getFlights("active", null)).thenReturn(List.of(near1, near2));
-                when(interopClient.getFlights("diverted", null)).thenReturn(List.of());
+                when(interopClient.getFlights("active,diverted", null)).thenReturn(List.of(near1, near2));
                 when(interopClient.getLatestTelemetryByFlight("flt-dis-1")).thenReturn(Optional.of(
                                 new TelemetryClientVm("flt-dis-1", "drn-dis-1", 10.7700, 106.7000, 100.0, 15.0, 90.0,
                                                 0.0)));
@@ -507,8 +503,7 @@ class IntelligenceServicesTest {
                 when(mockLlm.isEnabled()).thenReturn(true);
                 ForesightService aiForesight = new ForesightService(interopClient, mockLlm);
 
-                when(interopClient.getFlights("active", null)).thenReturn(List.of());
-                when(interopClient.getFlights("diverted", null)).thenReturn(List.of());
+                when(interopClient.getFlights("active,diverted", null)).thenReturn(List.of());
                 when(interopClient.getAdsbAircraft()).thenReturn(List.of());
 
                 aiForesight.startDemo();
@@ -567,8 +562,7 @@ class IntelligenceServicesTest {
                                 new GeoJsonRouteVm("LineString", List.of(
                                                 List.of(106.7040, 10.7660, 100.0),
                                                 List.of(106.7040, 10.7860, 100.0))));
-                when(interopClient.getFlights("active", null)).thenReturn(List.of(near1, near2));
-                when(interopClient.getFlights("diverted", null)).thenReturn(List.of());
+                when(interopClient.getFlights("active,diverted", null)).thenReturn(List.of(near1, near2));
                 when(interopClient.getFlightById("flt-ai-1")).thenReturn(Optional.of(near1));
                 when(interopClient.getLatestTelemetryByFlight("flt-ai-1")).thenReturn(Optional.of(
                                 new TelemetryClientVm("flt-ai-1", "drn-ai-1", 10.7700, 106.7000, 100.0, 15.0, 90.0,
@@ -646,8 +640,7 @@ class IntelligenceServicesTest {
                                 new GeoJsonRouteVm("LineString", List.of(
                                                 List.of(106.7040, 10.7660, 100.0),
                                                 List.of(106.7040, 10.7860, 100.0))));
-                when(interopClient.getFlights("active", null)).thenReturn(List.of(near1, near2));
-                when(interopClient.getFlights("diverted", null)).thenReturn(List.of());
+                when(interopClient.getFlights("active,diverted", null)).thenReturn(List.of(near1, near2));
                 when(interopClient.getFlightById("flt-noai-1")).thenReturn(Optional.of(near1));
                 when(interopClient.getLatestTelemetryByFlight("flt-noai-1")).thenReturn(Optional.of(
                                 new TelemetryClientVm("flt-noai-1", "drn-noai-1", 10.7700, 106.7000, 100.0, 15.0, 90.0,
@@ -767,8 +760,7 @@ class IntelligenceServicesTest {
 
                 double curLat = 10.77092;
                 double curLon = 106.72045;
-                when(interopClient.getFlights("active", null)).thenReturn(List.of(cornerFlight));
-                when(interopClient.getFlights("diverted", null)).thenReturn(List.of());
+                when(interopClient.getFlights("active,diverted", null)).thenReturn(List.of(cornerFlight));
                 when(interopClient.getLatestTelemetryByFlight("flt-corner-1")).thenReturn(Optional.of(
                                 new TelemetryClientVm("flt-corner-1", "drn-corner-1", curLat, curLon, 100.0, 16.0, 32.0,
                                                 0.0)));
@@ -802,8 +794,7 @@ class IntelligenceServicesTest {
                                 new GeoJsonRouteVm("LineString", List.of(
                                                 List.of(106.7000, 10.7700, 100.0),
                                                 List.of(106.7200, 10.7700, 100.0))));
-                when(interopClient.getFlights("active", null)).thenReturn(List.of(f1));
-                when(interopClient.getFlights("diverted", null)).thenReturn(List.of());
+                when(interopClient.getFlights("active,diverted", null)).thenReturn(List.of(f1));
                 when(interopClient.getActiveTelemetry()).thenReturn(List.of(
                                 new TelemetryClientVm("flt-batch-1", "drn-batch-1", 10.7700, 106.7000, 100.0, 15.0,
                                                 90.0, 0.0)));
@@ -845,8 +836,7 @@ class IntelligenceServicesTest {
                                                 List.of(106.7120, 10.7821, 145.0),
                                                 List.of(106.7120, 10.7500, 145.0))));
 
-                when(interopClient.getFlights("active", null)).thenReturn(List.of(f1, f2, blockerLow, blockerHigh));
-                when(interopClient.getFlights("diverted", null)).thenReturn(List.of());
+                when(interopClient.getFlights("active,diverted", null)).thenReturn(List.of(f1, f2, blockerLow, blockerHigh));
                 when(interopClient.getActiveTelemetry()).thenReturn(List.of(
                                 new TelemetryClientVm("flt-dom-1", "drn-dom-1", 10.7700, 106.6996, 100.0, 15.0, 90.0,
                                                 0.0, "CRUISE", 85.0),
@@ -896,8 +886,7 @@ class IntelligenceServicesTest {
                                                 List.of(106.768400, 10.771976, 100.0),
                                                 List.of(106.690000, 10.771976, 100.0))));
 
-                when(interopClient.getFlights("active", null)).thenReturn(List.of(w1, w2));
-                when(interopClient.getFlights("diverted", null)).thenReturn(List.of());
+                when(interopClient.getFlights("active,diverted", null)).thenReturn(List.of(w1, w2));
                 when(interopClient.getActiveTelemetry()).thenReturn(List.of(
                                 new TelemetryClientVm("flt-wind-1", "drn-wind-1", 10.770000, 106.700000, 100.0, 15.0,
                                                 90.0, 0.0),
@@ -947,8 +936,7 @@ class IntelligenceServicesTest {
                                                 List.of(106.7540, 10.8160, 100.0),
                                                 List.of(106.7540, 10.8360, 100.0))));
 
-                when(interopClient.getFlights("active", null)).thenReturn(List.of(p1a, p1b, p2a, p2b));
-                when(interopClient.getFlights("diverted", null)).thenReturn(List.of());
+                when(interopClient.getFlights("active,diverted", null)).thenReturn(List.of(p1a, p1b, p2a, p2b));
                 when(interopClient.getFlightById("flt-mp-1a")).thenReturn(Optional.of(p1a));
                 when(interopClient.getFlightById("flt-mp-2a")).thenReturn(Optional.of(p2a));
                 when(interopClient.getActiveTelemetry()).thenReturn(List.of(
@@ -1010,8 +998,7 @@ class IntelligenceServicesTest {
                                 org.mockito.ArgumentMatchers.anyString(),
                                 org.mockito.ArgumentMatchers.anyInt(),
                                 org.mockito.ArgumentMatchers.anyMap())).thenReturn(true);
-                when(interopClient.getFlights("active", null)).thenReturn(List.of(f1, f2));
-                when(interopClient.getFlights("diverted", null)).thenReturn(List.of());
+                when(interopClient.getFlights("active,diverted", null)).thenReturn(List.of(f1, f2));
                 when(interopClient.getAdsbAircraft()).thenReturn(List.of());
 
                 foresightService.applyResolution(new ForesightApplyPostVm(
@@ -1134,8 +1121,7 @@ class IntelligenceServicesTest {
                                                         List.of(106.7040, 10.7720, 100.0))),
                                         "delivery");
 
-                        when(interopClient.getFlights("active", null)).thenReturn(List.of(f1, f2));
-                        when(interopClient.getFlights("diverted", null)).thenReturn(List.of());
+                        when(interopClient.getFlights("active,diverted", null)).thenReturn(List.of(f1, f2));
                         when(interopClient.getFlightById("flt-cache-2")).thenReturn(Optional.of(f2));
                         when(interopClient.getActiveTelemetry()).thenReturn(List.of(
                                         new TelemetryClientVm("flt-cache-1", "drn-cache-1", 10.7700, 106.7000, 100.0,
@@ -1204,8 +1190,7 @@ class IntelligenceServicesTest {
                                                 List.of(106.7062, 10.7839, 100.0))),
                                 "delivery");
 
-                when(interopClient.getFlights("active", null)).thenReturn(List.of(fltA, fltB, fltC));
-                when(interopClient.getFlights("diverted", null)).thenReturn(List.of());
+                when(interopClient.getFlights("active,diverted", null)).thenReturn(List.of(fltA, fltB, fltC));
                 when(interopClient.getFlightById("flt-mt-b")).thenReturn(Optional.of(fltB));
                 when(interopClient.getFlightById("flt-mt-c")).thenReturn(Optional.of(fltC));
                 when(interopClient.getActiveTelemetry()).thenReturn(List.of(
@@ -1300,8 +1285,7 @@ class IntelligenceServicesTest {
                 java.util.concurrent.atomic.AtomicReference<List<TelemetryClientVm>> liveTelemetryRef = new java.util.concurrent.atomic.AtomicReference<>(
                                 List.of(initialTel1, initialTel2));
 
-                when(interopClient.getFlights("active", null)).thenReturn(List.of(flt1, flt2));
-                when(interopClient.getFlights("diverted", null)).thenReturn(List.of());
+                when(interopClient.getFlights("active,diverted", null)).thenReturn(List.of(flt1, flt2));
                 when(interopClient.getFlightById("flt-alt-1")).thenReturn(Optional.of(flt1));
                 when(interopClient.getLatestTelemetryByFlight("flt-alt-1")).thenReturn(Optional.of(initialTel1));
                 when(interopClient.getActiveTelemetry()).thenAnswer(inv -> liveTelemetryRef.get());
@@ -1435,8 +1419,7 @@ class IntelligenceServicesTest {
                 java.util.concurrent.atomic.AtomicReference<List<TelemetryClientVm>> liveTelemetryRef = new java.util.concurrent.atomic.AtomicReference<>(
                                 List.of(initialTel2, initialTel1));
 
-                when(interopClient.getFlights("active", null)).thenReturn(List.of(fltClimb2, fltClimb1));
-                when(interopClient.getFlights("diverted", null)).thenReturn(List.of());
+                when(interopClient.getFlights("active,diverted", null)).thenReturn(List.of(fltClimb2, fltClimb1));
                 when(interopClient.getFlightById("flt-climb-2")).thenReturn(Optional.of(fltClimb2));
                 when(interopClient.getLatestTelemetryByFlight("flt-climb-2")).thenReturn(Optional.of(initialTel2));
                 when(interopClient.getActiveTelemetry()).thenAnswer(inv -> liveTelemetryRef.get());
@@ -1549,8 +1532,7 @@ class IntelligenceServicesTest {
                 java.util.concurrent.atomic.AtomicReference<List<TelemetryClientVm>> liveTelemetryRef = new java.util.concurrent.atomic.AtomicReference<>(
                                 List.of(telRet2, telRet1));
 
-                when(interopClient.getFlights("active", null)).thenReturn(List.of(fltRet2, fltRet1));
-                when(interopClient.getFlights("diverted", null)).thenReturn(List.of());
+                when(interopClient.getFlights("active,diverted", null)).thenReturn(List.of(fltRet2, fltRet1));
                 when(interopClient.getFlightById("flt-ret-2")).thenReturn(Optional.of(fltRet2));
                 when(interopClient.getLatestTelemetryByFlight("flt-ret-2")).thenReturn(Optional.of(telRet2));
                 when(interopClient.getActiveTelemetry()).thenAnswer(inv -> liveTelemetryRef.get());
@@ -1655,8 +1637,7 @@ class IntelligenceServicesTest {
                 TelemetryClientVm tel2 = new TelemetryClientVm(
                                 "flt-to-2", "drn-to-2", 10.7850, 106.7350, 8.0, 0.0, 225.0, 3.5, "TAKEOFF");
 
-                when(interopClient.getFlights("active", null)).thenReturn(List.of(f1, f2));
-                when(interopClient.getFlights("diverted", null)).thenReturn(List.of());
+                when(interopClient.getFlights("active,diverted", null)).thenReturn(List.of(f1, f2));
                 when(interopClient.getActiveTelemetry()).thenReturn(List.of(tel1, tel2));
                 when(interopClient.getAdsbAircraft()).thenReturn(List.of());
                 when(interopClient.getMetarReports()).thenReturn(List.of());
@@ -1729,8 +1710,7 @@ class IntelligenceServicesTest {
                 java.util.concurrent.atomic.AtomicReference<List<TelemetryClientVm>> liveTelRef = new java.util.concurrent.atomic.AtomicReference<>(
                                 List.of(startTel2, startTel1));
 
-                when(interopClient.getFlights("active", null)).thenReturn(List.of(flt2, flt1));
-                when(interopClient.getFlights("diverted", null)).thenReturn(List.of());
+                when(interopClient.getFlights("active,diverted", null)).thenReturn(List.of(flt2, flt1));
                 when(interopClient.getFlightById("flt-arm-2")).thenReturn(Optional.of(flt2));
                 when(interopClient.getLatestTelemetryByFlight("flt-arm-2")).thenReturn(Optional.of(startTel2));
                 when(interopClient.getActiveTelemetry()).thenAnswer(inv -> liveTelRef.get());
@@ -1872,8 +1852,7 @@ class IntelligenceServicesTest {
                 java.util.concurrent.atomic.AtomicReference<List<TelemetryClientVm>> activeTelRef = new java.util.concurrent.atomic.AtomicReference<>(
                                 List.of(startTel2, startTel1));
 
-                when(interopClient.getFlights("active", null)).thenAnswer(inv -> activeFlightsRef.get());
-                when(interopClient.getFlights("diverted", null)).thenReturn(List.of());
+                when(interopClient.getFlights("active,diverted", null)).thenAnswer(inv -> activeFlightsRef.get());
                 when(interopClient.getFlightById("flt-dis-2")).thenReturn(Optional.of(flt2));
                 when(interopClient.getLatestTelemetryByFlight("flt-dis-2")).thenReturn(Optional.of(startTel2));
                 when(interopClient.getActiveTelemetry()).thenAnswer(inv -> activeTelRef.get());
@@ -1932,8 +1911,7 @@ class IntelligenceServicesTest {
                 TelemetryClientVm telUrg1 = new TelemetryClientVm(
                                 "flt-urg-1", "drn-urg-1", 10.7700, 106.7000, 100.0, 15.0, 90.0, 0.0, "AUTONOMOUS");
 
-                when(interopClient.getFlights("active", null)).thenReturn(List.of(fltUrg2, fltUrg1));
-                when(interopClient.getFlights("diverted", null)).thenReturn(List.of());
+                when(interopClient.getFlights("active,diverted", null)).thenReturn(List.of(fltUrg2, fltUrg1));
                 when(interopClient.getFlightById("flt-urg-2")).thenReturn(Optional.of(fltUrg2));
                 when(interopClient.getLatestTelemetryByFlight("flt-urg-2")).thenReturn(Optional.of(telUrg2));
                 when(interopClient.getActiveTelemetry()).thenReturn(List.of(telUrg2, telUrg1));
@@ -2019,8 +1997,7 @@ class IntelligenceServicesTest {
                 java.util.concurrent.atomic.AtomicReference<List<TelemetryClientVm>> liveTelRef = new java.util.concurrent.atomic.AtomicReference<>(
                                 List.of(startTel2, startTel1));
 
-                when(interopClient.getFlights("active", null)).thenReturn(List.of(flt2, flt1));
-                when(interopClient.getFlights("diverted", null)).thenReturn(List.of());
+                when(interopClient.getFlights("active,diverted", null)).thenReturn(List.of(flt2, flt1));
                 org.mockito.Mockito.lenient().when(interopClient.getFlightById("flt-spd-2"))
                                 .thenReturn(Optional.of(flt2));
                 org.mockito.Mockito.lenient().when(interopClient.getFlightById("flt-spd-1"))
@@ -2123,8 +2100,7 @@ class IntelligenceServicesTest {
                                                 List.of(106.6950, 10.7700, 100.0))),
                                 "delivery");
 
-                when(interopClient.getFlights("active", null)).thenReturn(List.of(h1, h2));
-                when(interopClient.getFlights("diverted", null)).thenReturn(List.of());
+                when(interopClient.getFlights("active,diverted", null)).thenReturn(List.of(h1, h2));
                 when(interopClient.getActiveTelemetry()).thenReturn(List.of(
                                 new TelemetryClientVm("flt-ho-1", "drn-ho-1", 10.7700, 106.7000, 100.0, 16.0, 90.0, 0.0,
                                                 "AUTONOMOUS"),
@@ -2158,8 +2134,7 @@ class IntelligenceServicesTest {
                                                 List.of(106.6950, 10.7700, 100.0))),
                                 "delivery");
 
-                when(interopClient.getFlights("active", null)).thenReturn(List.of(c1, c2));
-                when(interopClient.getFlights("diverted", null)).thenReturn(List.of());
+                when(interopClient.getFlights("active,diverted", null)).thenReturn(List.of(c1, c2));
                 when(interopClient.getActiveTelemetry()).thenReturn(List.of(
                                 new TelemetryClientVm("flt-vi-1", "drn-vi-1", 10.7700, 106.7000, 100.0, 16.0, 90.0, 0.0,
                                                 "AUTONOMOUS"),
@@ -2193,4 +2168,363 @@ class IntelligenceServicesTest {
                         LocaleContextHolder.resetLocaleContext();
                 }
         }
+        @Test
+        @DisplayName("ForesightService - idle watchdog skips ADS-B and prediction when no active or diverted UAV flights exist")
+        void foresightService_idleWatchdog_skipsAdsbWhenNoUavFlights() {
+                when(interopClient.getFlights("active,diverted", null)).thenReturn(List.of());
+
+                foresightService.evaluateAutoDeconflictionTick();
+
+                org.mockito.Mockito.verify(interopClient).getFlights("active,diverted", null);
+                org.mockito.Mockito.verify(interopClient, org.mockito.Mockito.never()).getAdsbAircraft();
+                org.mockito.Mockito.verify(interopClient, org.mockito.Mockito.never()).getActiveTelemetry();
+        }
+
+        @Test
+        @DisplayName("CopilotService - deterministic weather turn reuses fetched hubs instead of calling getAllHubs twice")
+        void copilotService_weatherPrompt_fetchesHubsOnce() {
+                HubClientVm hub = new HubClientVm("3fa85f64-5717-4562-b3fc-2c963f66afa6", "HUB-SGN", "Saigon Central", "ACTIVE", 10.77, 106.70);
+                WeatherGoNoGoClientVm wx = new WeatherGoNoGoClientVm(hub.id(), hub.name(), "GO", 3.0, 5.0, 90, 9999.0, "VFR", "VVTS", List.of());
+                when(interopClient.getAllHubs()).thenReturn(List.of(hub));
+                when(interopClient.getWeatherGoNoGo(hub.id())).thenReturn(Optional.of(wx));
+
+                CopilotChatResponseVm res = copilotService.chat(new CopilotChatPostVm(List.of(
+                                new ChatMessageVm("user", "Check weather at HUB-SGN"))));
+
+                assertThat(res.toolTrace()).hasSize(1);
+                org.mockito.Mockito.verify(interopClient, org.mockito.Mockito.times(1)).getAllHubs();
+        }
+
+        @Test
+        @DisplayName("ForesightService - continuous analytical sub-interval CPA catches 10s-step fast head-on collision without tunneling")
+        void foresightService_coarse10sStepHeadOnFastUavs_detectsSubIntervalCpaWithoutTunneling() {
+                FlightClientVm eastFast = new FlightClientVm(
+                                "flt-tunnel-1", "FL-TUN-1", "drn-tun-1", "hub-1", "hub-2",
+                                "active", 100.0, 140.0,
+                                new GeoJsonRouteVm("LineString", List.of(
+                                                List.of(106.7000, 10.7700, 100.0),
+                                                List.of(106.7200, 10.7700, 100.0))),
+                                "delivery");
+                FlightClientVm westFast = new FlightClientVm(
+                                "flt-tunnel-2", "FL-TUN-2", "drn-tun-2", "hub-2", "hub-1",
+                                "active", 100.0, 140.0,
+                                new GeoJsonRouteVm("LineString", List.of(
+                                                List.of(106.702288, 10.7700, 100.0),
+                                                List.of(106.6820, 10.7700, 100.0))),
+                                "delivery");
+
+                when(interopClient.getFlights("active,diverted", null)).thenReturn(List.of(eastFast, westFast));
+                when(interopClient.getActiveTelemetry()).thenReturn(List.of(
+                                new TelemetryClientVm("flt-tunnel-1", "drn-tun-1", 10.7700, 106.7000, 100.0, 25.0, 90.0, 0.0,
+                                                "AUTONOMOUS"),
+                                new TelemetryClientVm("flt-tunnel-2", "drn-tun-2", 10.7700, 106.702288, 100.0, 25.0, 270.0, 0.0,
+                                                "AUTONOMOUS")));
+                when(interopClient.getAdsbAircraft()).thenReturn(List.of());
+                when(interopClient.getMetarReports()).thenReturn(List.of());
+
+                ForesightTimelineVm timeline = foresightService.predict(60, 10, List.of());
+
+                assertThat(timeline.predictedConflicts()).hasSize(1);
+                PredictedConflictVm conflict = timeline.predictedConflicts().getFirst();
+                assertThat(conflict.minSeparationM()).isLessThan(20);
+                assertThat(conflict.timeToConflictSec()).isBetween(4, 6);
+        }
+
+        @Test
+        @DisplayName("ForesightService - single-agent delta advise matches full multi-UAV prediction and never clamps failed clearance up to 150m")
+        void foresightService_multiUavAdviseDeltaEquivalence_andUnclampedFailedSep() {
+                FlightClientVm f1 = new FlightClientVm(
+                                "flt-eq-1", "FL-EQ-1", "drn-eq-1", "hub-1", "hub-2",
+                                "active", 100.0, 140.0,
+                                new GeoJsonRouteVm("LineString", List.of(
+                                                List.of(106.7000, 10.7700, 100.0),
+                                                List.of(106.7300, 10.7700, 100.0))),
+                                "delivery");
+                FlightClientVm f2 = new FlightClientVm(
+                                "flt-eq-2", "FL-EQ-2", "drn-eq-2", "hub-3", "hub-4",
+                                "active", 100.0, 140.0,
+                                new GeoJsonRouteVm("LineString", List.of(
+                                                List.of(106.7100, 10.7600, 100.0),
+                                                List.of(106.7100, 10.7900, 100.0))),
+                                "delivery");
+                FlightClientVm f3DominoBlocker = new FlightClientVm(
+                                "flt-eq-3", "FL-EQ-3", "drn-eq-3", "hub-5", "hub-6",
+                                "active", 50.0, 140.0,
+                                new GeoJsonRouteVm("LineString", List.of(
+                                                List.of(106.7100, 10.7600, 50.0),
+                                                List.of(106.7100, 10.7900, 50.0))),
+                                "delivery");
+                FlightClientVm f4Distant = new FlightClientVm(
+                                "flt-eq-4", "FL-EQ-4", "drn-eq-4", "hub-7", "hub-8",
+                                "active", 90.0, 140.0,
+                                new GeoJsonRouteVm("LineString", List.of(
+                                                List.of(106.7600, 10.8200, 90.0),
+                                                List.of(106.7800, 10.8200, 90.0))),
+                                "delivery");
+                FlightClientVm f5Distant = new FlightClientVm(
+                                "flt-eq-5", "FL-EQ-5", "drn-eq-5", "hub-8", "hub-7",
+                                "active", 90.0, 140.0,
+                                new GeoJsonRouteVm("LineString", List.of(
+                                                List.of(106.6400, 10.7100, 90.0),
+                                                List.of(106.6600, 10.7100, 90.0))),
+                                "delivery");
+
+                when(interopClient.getFlights("active,diverted", null))
+                                .thenReturn(List.of(f1, f2, f3DominoBlocker, f4Distant, f5Distant));
+                when(interopClient.getActiveTelemetry()).thenReturn(List.of(
+                                new TelemetryClientVm("flt-eq-1", "drn-eq-1", 10.7700, 106.7000, 100.0, 15.0, 90.0, 0.0, "AUTONOMOUS"),
+                                new TelemetryClientVm("flt-eq-2", "drn-eq-2", 10.7600, 106.7100, 100.0, 15.0, 0.0, 0.0, "AUTONOMOUS"),
+                                new TelemetryClientVm("flt-eq-3", "drn-eq-3", 10.7600, 106.7100, 50.0, 15.0, 0.0, 0.0, "AUTONOMOUS"),
+                                new TelemetryClientVm("flt-eq-4", "drn-eq-4", 10.8200, 106.7600, 90.0, 15.0, 90.0, 0.0, "AUTONOMOUS"),
+                                new TelemetryClientVm("flt-eq-5", "drn-eq-5", 10.7100, 106.6400, 90.0, 15.0, 90.0, 0.0, "AUTONOMOUS")));
+                when(interopClient.getAdsbAircraft()).thenReturn(List.of());
+                when(interopClient.getMetarReports()).thenReturn(List.of());
+
+                ForesightTimelineVm baseline = foresightService.predict(300, 5, List.of());
+                assertThat(baseline.predictedConflicts()).hasSize(1);
+
+                DirectorAdviceVm advice = foresightService.advise(baseline.predictedConflicts().getFirst());
+                var recommended = advice.options().get(advice.recommendedIndex());
+                ForesightTimelineVm fullVerify = foresightService.predict(300, 5, List.of(
+                                new ResolutionManeuverVm(
+                                                recommended.objectId(),
+                                                recommended.kind(),
+                                                recommended.delaySec(),
+                                                recommended.altitudeDeltaM(),
+                                                recommended.lateralOffsetM(),
+                                                recommended.targetSpeedMps())));
+                assertThat(fullVerify.predictedConflicts()).isEmpty();
+
+                FlightClientVm headOnA = new FlightClientVm(
+                                "flt-tight-1", "FL-TG-1", "drn-tg-1", "hub-1", "hub-2",
+                                "active", 100.0, 140.0,
+                                new GeoJsonRouteVm("LineString", List.of(
+                                                List.of(106.7000, 10.7700, 100.0),
+                                                List.of(106.7300, 10.7700, 100.0))),
+                                "delivery");
+                FlightClientVm headOnB = new FlightClientVm(
+                                "flt-tight-2", "FL-TG-2", "drn-tg-2", "hub-2", "hub-1",
+                                "active", 100.0, 140.0,
+                                new GeoJsonRouteVm("LineString", List.of(
+                                                List.of(106.7240, 10.7700, 100.0),
+                                                List.of(106.6940, 10.7700, 100.0))),
+                                "delivery");
+                when(interopClient.getFlights("active,diverted", null)).thenReturn(List.of(headOnA, headOnB));
+                when(interopClient.getActiveTelemetry()).thenReturn(List.of(
+                                new TelemetryClientVm("flt-tight-1", "drn-tg-1", 10.7700, 106.7000, 100.0, 16.0, 90.0, 0.0, "AUTONOMOUS"),
+                                new TelemetryClientVm("flt-tight-2", "drn-tg-2", 10.7700, 106.7240, 100.0, 16.0, 270.0, 0.0, "AUTONOMOUS")));
+
+                ForesightTimelineVm headOnTimeline = foresightService.predict(300, 5, List.of());
+                assertThat(headOnTimeline.predictedConflicts()).hasSize(1);
+                assertThat(headOnTimeline.predictedConflicts().getFirst().timeToConflictSec()).isGreaterThan(55);
+                DirectorAdviceVm headOnAdvice = foresightService.advise(headOnTimeline.predictedConflicts().getFirst());
+                var speedOption = headOnAdvice.options().stream()
+                                .filter(o -> "speed".equals(o.kind()))
+                                .findFirst()
+                                .orElseThrow();
+                assertThat(speedOption.rationaleMessage()).isNotNull();
+                assertThat(speedOption.rationaleMessage().params()).containsKey("sepM");
+                assertThat(((Number) speedOption.rationaleMessage().params().get("sepM")).intValue())
+                                .isLessThan(150);
+        }
+
+        @Test
+        @SuppressWarnings("unchecked")
+        @DisplayName("ForesightService - cached AI speed intent is invalidated once TCPA enters <=55s regime")
+        void foresightService_cachedAiSpeedIntent_invalidatesWhenTcpaDropsIntoHardFloorRegime() {
+                LlmReasoningClient mockLlm = org.mockito.Mockito.mock(LlmReasoningClient.class);
+                when(mockLlm.isEnabled()).thenReturn(true);
+                when(mockLlm.generateStructuredJson(
+                                org.mockito.ArgumentMatchers.anyString(),
+                                org.mockito.ArgumentMatchers.anyString(),
+                                org.mockito.ArgumentMatchers.any(Class.class),
+                                org.mockito.ArgumentMatchers.anyInt()))
+                                .thenAnswer(inv -> {
+                                        Class<?> targetType = inv.getArgument(2);
+                                        String json = """
+                                                        {
+                                                          "summary": "AI recommends speed pacing.",
+                                                          "cause": "Converging crossing.",
+                                                          "recommendedIndex": 3,
+                                                          "options": []
+                                                        }
+                                                        """;
+                                        return Optional.of(CommonJacksonConfig.SHARED_MAPPER.readValue(json, targetType));
+                                });
+                ForesightService aiService = new ForesightService(interopClient, mockLlm);
+
+                FlightClientVm c1 = new FlightClientVm(
+                                "flt-cache-1", "FL-CA-1", "drn-ca-1", "hub-1", "hub-2",
+                                "active", 100.0, 140.0,
+                                new GeoJsonRouteVm("LineString", List.of(
+                                                List.of(106.6950, 10.7700, 100.0),
+                                                List.of(106.7350, 10.7700, 100.0))),
+                                "delivery");
+                FlightClientVm c2 = new FlightClientVm(
+                                "flt-cache-2", "FL-CA-2", "drn-ca-2", "hub-3", "hub-4",
+                                "active", 100.0, 140.0,
+                                new GeoJsonRouteVm("LineString", List.of(
+                                                List.of(106.7100, 10.7550, 100.0),
+                                                List.of(106.7100, 10.7950, 100.0))),
+                                "delivery");
+
+                when(interopClient.getFlights("active,diverted", null)).thenReturn(List.of(c1, c2));
+                when(interopClient.getActiveTelemetry()).thenReturn(List.of(
+                                new TelemetryClientVm("flt-cache-1", "drn-ca-1", 10.7700, 106.6980, 100.0, 16.0, 90.0, 0.0, "AUTONOMOUS"),
+                                new TelemetryClientVm("flt-cache-2", "drn-ca-2", 10.7580, 106.7100, 100.0, 16.0, 0.0, 0.0, "AUTONOMOUS")));
+                when(interopClient.getAdsbAircraft()).thenReturn(List.of());
+                when(interopClient.getMetarReports()).thenReturn(List.of());
+
+                ForesightTimelineVm earlyTimeline = aiService.predict(300, 10, List.of());
+                assertThat(earlyTimeline.predictedConflicts()).hasSize(1);
+                assertThat(earlyTimeline.predictedConflicts().getFirst().timeToConflictSec()).isGreaterThan(55);
+
+                DirectorAdviceVm aiAdvice = aiService.advise(earlyTimeline.predictedConflicts().getFirst());
+                assertThat(aiAdvice.source()).isEqualTo("ai");
+                assertThat(aiAdvice.options().get(aiAdvice.recommendedIndex()).kind()).isEqualTo("speed");
+
+                when(interopClient.getActiveTelemetry()).thenReturn(List.of(
+                                new TelemetryClientVm("flt-cache-1", "drn-ca-1", 10.7700, 106.7055, 100.0, 16.0, 90.0, 0.0, "AUTONOMOUS"),
+                                new TelemetryClientVm("flt-cache-2", "drn-ca-2", 10.7655, 106.7100, 100.0, 16.0, 0.0, 0.0, "AUTONOMOUS")));
+                when(interopClient.getFlightById("flt-cache-1")).thenReturn(Optional.of(c1));
+                when(interopClient.sendDroneCommand(
+                                org.mockito.ArgumentMatchers.anyString(),
+                                org.mockito.ArgumentMatchers.anyString(),
+                                org.mockito.ArgumentMatchers.anyString(),
+                                org.mockito.ArgumentMatchers.anyInt(),
+                                org.mockito.ArgumentMatchers.anyMap())).thenReturn(true);
+
+                aiService.evaluateAutoDeconflictionTick();
+
+                ForesightTimelineVm afterTick = aiService.predict(300, 10, List.of());
+                assertThat(afterTick.lastAutoResolution()).isNotNull();
+                assertThat(afterTick.lastAutoResolution().kind()).isNotEqualTo("speed");
+                assertThat(afterTick.lastAutoResolution().reason()).isEqualTo("hard_tcpa_floor");
+        }
+
+        @Test
+        @DisplayName("ForesightService - evicts stale altitude override when live telemetry actively returns toward cruise")
+        void foresightService_staleAltitudeOverride_evictsWhenTelemetryActivelyReturnsToCruise() {
+                java.util.concurrent.atomic.AtomicLong nowMs = new java.util.concurrent.atomic.AtomicLong(
+                                1_700_000_000_000L);
+                java.time.Clock mutableClock = new java.time.Clock() {
+                        @Override
+                        public java.time.ZoneId getZone() {
+                                return java.time.ZoneOffset.UTC;
+                        }
+
+                        @Override
+                        public java.time.Clock withZone(java.time.ZoneId zone) {
+                                return this;
+                        }
+
+                        @Override
+                        public java.time.Instant instant() {
+                                return java.time.Instant.ofEpochMilli(nowMs.get());
+                        }
+                };
+
+                ForesightService service = new ForesightService(
+                                interopClient,
+                                disabledLlmClient,
+                                com.utm.intelligence.service.foresight.DynamicUncertaintyModel.defaultModel(),
+                                new com.utm.intelligence.service.foresight.MultiObjectiveCostEvaluator(),
+                                new com.utm.intelligence.service.foresight.LocalAStarPathfinder(),
+                                mutableClock,
+                                false);
+                try {
+                        FlightClientVm f1 = new FlightClientVm(
+                                        "flt-stale-1", "FL-STALE-1", "drn-stale-1", "hub-1", "hub-2",
+                                        "active", 100.0, 140.0,
+                                        new GeoJsonRouteVm("LineString", List.of(
+                                                        List.of(106.7000, 10.7700, 100.0),
+                                                        List.of(106.7300, 10.7700, 100.0))),
+                                        "delivery");
+
+                        java.util.concurrent.atomic.AtomicReference<TelemetryClientVm> telRef = new java.util.concurrent.atomic.AtomicReference<>(
+                                        new TelemetryClientVm("flt-stale-1", "drn-stale-1", 10.7700, 106.7000,
+                                                        100.0, 15.0, 90.0, 0.0, "AUTONOMOUS"));
+
+                        when(interopClient.getFlights("active,diverted", null)).thenReturn(List.of(f1));
+                        when(interopClient.getFlightById("flt-stale-1")).thenReturn(Optional.of(f1));
+                        when(interopClient.getLatestTelemetryByFlight("flt-stale-1"))
+                                        .thenAnswer(inv -> Optional.of(telRef.get()));
+                        when(interopClient.getActiveTelemetry()).thenAnswer(inv -> List.of(telRef.get()));
+                        when(interopClient.getAdsbAircraft()).thenReturn(List.of());
+                        when(interopClient.getMetarReports()).thenReturn(List.of());
+                        when(interopClient.sendDroneCommand(
+                                        org.mockito.ArgumentMatchers.anyString(),
+                                        org.mockito.ArgumentMatchers.anyString(),
+                                        org.mockito.ArgumentMatchers.anyString(),
+                                        org.mockito.ArgumentMatchers.anyInt(),
+                                        org.mockito.ArgumentMatchers.anyMap())).thenReturn(true);
+
+                        service.applyResolution(new ForesightApplyPostVm(
+                                        new ResolutionManeuverVm("flight:flt-stale-1", "altitude", null, -50.0, null),
+                                        "pc-flight:flt-stale-1::flight:flt-other",
+                                        120,
+                                        10));
+
+                        nowMs.addAndGet(35_000L);
+                        telRef.set(new TelemetryClientVm(
+                                        "flt-stale-1", "drn-stale-1", 10.7700, 106.7050,
+                                        70.0, 15.0, 90.0, 3.5, "AUTONOMOUS"));
+
+                        ForesightTimelineVm timeline = service.predict(60, 10, List.of());
+                        assertThat(timeline.objects()).hasSize(1);
+                        assertThat(timeline.objects().getFirst().verticalSpeedMps()).isGreaterThan(0.0);
+                        assertThat(timeline.frames().get(2).objects().getFirst().altitudeM()).isGreaterThan(90.0);
+                } finally {
+                        service.shutdown();
+                }
+        }
+
+        @Test
+        @DisplayName("ForesightService - verifies return leg airspace safety on single-waypoint lateral bypass")
+        void foresightService_lateralBypass_checksReturnLegAirspaceSafetyOnSingleDestination() {
+                ForesightService service = new ForesightService(interopClient, disabledLlmClient);
+                try {
+                        FlightClientVm f1 = new FlightClientVm(
+                                        "flt-retleg-1", "FL-RET-1", "drn-ret-1", "hub-1", "hub-2",
+                                        "active", 100.0, 140.0,
+                                        new GeoJsonRouteVm("LineString", List.of(
+                                                        List.of(106.7000, 10.7700, 100.0),
+                                                        List.of(106.7200, 10.7700, 100.0))),
+                                        "delivery");
+                        FlightClientVm f2 = new FlightClientVm(
+                                        "flt-retleg-2", "FL-RET-2", "drn-ret-2", "hub-2", "hub-1",
+                                        "active", 100.0, 140.0,
+                                        new GeoJsonRouteVm("LineString", List.of(
+                                                        List.of(106.7200, 10.7700, 100.0),
+                                                        List.of(106.7000, 10.7700, 100.0))),
+                                        "delivery");
+
+                        when(interopClient.getFlights("active,diverted", null)).thenReturn(List.of(f1, f2));
+                        when(interopClient.getActiveTelemetry()).thenReturn(List.of(
+                                        new TelemetryClientVm("flt-retleg-1", "drn-ret-1", 10.7700, 106.7000,
+                                                        100.0, 15.0, 90.0, 0.0, "AUTONOMOUS"),
+                                        new TelemetryClientVm("flt-retleg-2", "drn-ret-2", 10.7700, 106.7200,
+                                                        100.0, 15.0, 270.0, 0.0, "AUTONOMOUS")));
+                        when(interopClient.getAdsbAircraft()).thenReturn(List.of());
+                        when(interopClient.getMetarReports()).thenReturn(List.of());
+                        when(interopClient.getActiveAirspaceZones()).thenReturn(List.of());
+
+                        java.util.List<Integer> checkedPathLengths = new java.util.ArrayList<>();
+                        when(interopClient.checkAirspacePath(anyList())).thenAnswer(inv -> {
+                                List<?> pts = inv.getArgument(0);
+                                checkedPathLengths.add(pts.size());
+                                return Optional.of(new AirspaceCheckPathClientVm(true, List.of()));
+                        });
+
+                        ForesightTimelineVm timeline = service.predict(180, 10, List.of());
+                        assertThat(timeline.predictedConflicts()).hasSize(1);
+                        service.advise(timeline.predictedConflicts().getFirst());
+
+                        assertThat(checkedPathLengths).isNotEmpty();
+                        assertThat(checkedPathLengths).allSatisfy(len -> assertThat(len).isGreaterThanOrEqualTo(3));
+                } finally {
+                        service.shutdown();
+                }
+        }
+
 }

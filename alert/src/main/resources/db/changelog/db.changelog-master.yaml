@@ -3,3 +3,5 @@ databaseChangeLog:
       file: db/changelog/changes/01-create-alert-table.yaml
   - include:
       file: db/changelog/changes/02-standardize-alert-schema.yaml
+  - include:
+      file: db/changelog/changes/03-add-alert-dedup-index.yaml

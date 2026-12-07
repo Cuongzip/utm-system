@@ -103,4 +103,57 @@ class SeraRightOfWayEvaluatorTest {
         assertThat(decision.bothMustAlterRight()).isTrue();
         assertThat(decision.rightOfWayRule()).isEqualTo("SERA_3210_HEAD_ON_BOTH_RIGHT");
     }
+
+    @Test
+    @DisplayName("Converging forward-right traffic (30 deg) gives way over aft-right traffic (150 deg) regardless of ID order")
+    void evaluate_whenForwardRightVsAftRight_aircraftWithForwardRightTrafficGivesWay() {
+        var forwardRightSeer = new SeraRightOfWayEvaluator.Participant(
+                "flt-a", TargetClass.STANDARD_UAS, false, false, 0,
+                10.7700, 106.7000, 0.0, 10.0);
+        var aftRightSeer = new SeraRightOfWayEvaluator.Participant(
+                "flt-z", TargetClass.STANDARD_UAS, false, false, 0,
+                10.77156, 106.70091, 60.0, 15.0);
+
+        var ab = SeraRightOfWayEvaluator.evaluate(forwardRightSeer, aftRightSeer);
+        var ba = SeraRightOfWayEvaluator.evaluate(aftRightSeer, forwardRightSeer);
+
+        assertThat(ab.encounterGeometry()).isEqualTo(EncounterGeometry.CONVERGING);
+        assertThat(ab.giveWayFlightId()).isEqualTo("flt-a");
+        assertThat(ab.rightOfWayFlightId()).isEqualTo("flt-z");
+        assertThat(ab.rightOfWayRule()).isEqualTo("SERA_3210_CROSSING_RIGHT_YIELDS");
+        assertThat(ba.giveWayFlightId()).isEqualTo("flt-a");
+        assertThat(ba.rightOfWayFlightId()).isEqualTo("flt-z");
+
+        var equalSpeedForwardRight = new SeraRightOfWayEvaluator.Participant(
+                "flt-a", TargetClass.STANDARD_UAS, false, false, 0,
+                10.7700, 106.7000, 0.0, 15.0);
+        var equalSpeedAftRight = new SeraRightOfWayEvaluator.Participant(
+                "flt-z", TargetClass.STANDARD_UAS, false, false, 0,
+                10.77138, 106.70118, 100.0, 15.0);
+
+        var eqAb = SeraRightOfWayEvaluator.evaluate(equalSpeedForwardRight, equalSpeedAftRight);
+        var eqBa = SeraRightOfWayEvaluator.evaluate(equalSpeedAftRight, equalSpeedForwardRight);
+
+        assertThat(eqAb.encounterGeometry()).isEqualTo(EncounterGeometry.CONVERGING);
+        assertThat(eqAb.giveWayFlightId()).isEqualTo("flt-a");
+        assertThat(eqBa.giveWayFlightId()).isEqualTo("flt-a");
+    }
+
+    @Test
+    @DisplayName("When both aircraft see each other in forward-right sector, closer alignment to 55 deg yields")
+    void evaluate_whenBothInForwardRightSector_strongerForwardRightAlignmentYields() {
+        var closerTo55Deg = new SeraRightOfWayEvaluator.Participant(
+                "flt-a", TargetClass.STANDARD_UAS, false, false, 0,
+                10.7700, 106.7000, 0.0, 15.0);
+        var widerRightAngle = new SeraRightOfWayEvaluator.Participant(
+                "flt-z", TargetClass.STANDARD_UAS, false, false, 0,
+                10.7720, 106.7020, 125.0, 15.0);
+
+        var ab = SeraRightOfWayEvaluator.evaluate(closerTo55Deg, widerRightAngle);
+        var ba = SeraRightOfWayEvaluator.evaluate(widerRightAngle, closerTo55Deg);
+
+        assertThat(ab.encounterGeometry()).isEqualTo(EncounterGeometry.CONVERGING);
+        assertThat(ab.giveWayFlightId()).isEqualTo("flt-a");
+        assertThat(ba.giveWayFlightId()).isEqualTo("flt-a");
+    }
 }

@@ -1,0 +1,86 @@
+databaseChangeLog:
+  - changeSet:
+      id: 13-add-idx-mission-created-on
+      author: utm-architecture
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - indexExists:
+                tableName: mission
+                indexName: idx_mission_created_on
+      changes:
+        - sql:
+            splitStatements: false
+            sql: CREATE INDEX IF NOT EXISTS idx_mission_created_on ON mission (created_on DESC);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: DROP INDEX IF EXISTS idx_mission_created_on;
+  - changeSet:
+      id: 13-add-idx-mission-exec-mission-started
+      author: utm-architecture
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - indexExists:
+                tableName: mission_execution
+                indexName: idx_mission_exec_mission_started
+      changes:
+        - sql:
+            splitStatements: false
+            sql: CREATE INDEX IF NOT EXISTS idx_mission_exec_mission_started ON mission_execution (mission_id, started_at DESC);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: DROP INDEX IF EXISTS idx_mission_exec_mission_started;
+  - changeSet:
+      id: 13-add-idx-mission-exec-leg-drone
+      author: utm-architecture
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - indexExists:
+                tableName: mission_execution_leg
+                indexName: idx_mission_exec_leg_drone
+      changes:
+        - sql:
+            splitStatements: false
+            sql: CREATE INDEX IF NOT EXISTS idx_mission_exec_leg_drone ON mission_execution_leg (drone_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: DROP INDEX IF EXISTS idx_mission_exec_leg_drone;
+  - changeSet:
+      id: 13-add-idx-mission-tpl-code-latest
+      author: utm-architecture
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - indexExists:
+                tableName: mission_template
+                indexName: idx_mission_tpl_code_latest
+      changes:
+        - sql:
+            splitStatements: false
+            sql: CREATE INDEX IF NOT EXISTS idx_mission_tpl_code_latest ON mission_template (code, is_latest);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: DROP INDEX IF EXISTS idx_mission_tpl_code_latest;
+  - changeSet:
+      id: 13-add-idx-mission-tpl-created-on
+      author: utm-architecture
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - indexExists:
+                tableName: mission_template
+                indexName: idx_mission_tpl_created_on
+      changes:
+        - sql:
+            splitStatements: false
+            sql: CREATE INDEX IF NOT EXISTS idx_mission_tpl_created_on ON mission_template (created_on DESC);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: DROP INDEX IF EXISTS idx_mission_tpl_created_on;

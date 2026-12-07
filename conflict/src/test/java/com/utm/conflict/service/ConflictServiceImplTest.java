@@ -647,19 +647,28 @@ class ConflictServiceImplTest {
                     "http://alert:8093",
                     "http://emergency:8096");
 
-            org.mockito.Mockito.doReturn(uriSpec).when(mockRest).get();
-            org.mockito.Mockito.doReturn(hdrSpec).when(uriSpec).uri(org.mockito.ArgumentMatchers.anyString());
-            org.mockito.Mockito.doReturn(getResp).when(hdrSpec).retrieve();
-
             TelemetryBriefVm primaryTel = new TelemetryBriefVm(
                     PRIMARY_FLIGHT_ID, "drn-1", 10.7769, 106.7009, 60.0, 15.0, 0.0, 0.0);
             TelemetryBriefVm secondaryTel = new TelemetryBriefVm(
                     SECONDARY_FLIGHT_ID, "drn-2", 10.7785, 106.7035, 65.0, 15.0, 270.0, 0.0);
-            when(getResp.body(FlightBriefVm.class)).thenReturn(
-                    new FlightBriefVm(PRIMARY_FLIGHT_ID, "FL-001", "drn-1", HUB_ID));
-            when(getResp.body(TelemetryBriefVm.class))
-                    .thenReturn(primaryTel)
-                    .thenReturn(secondaryTel);
+            FlightBriefVm primaryBrief = new FlightBriefVm(PRIMARY_FLIGHT_ID, "FL-001", "drn-1", HUB_ID);
+            var pTelHdr = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.RequestHeadersSpec.class);
+            var pTelResp = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.ResponseSpec.class);
+            var sTelHdr = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.RequestHeadersSpec.class);
+            var sTelResp = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.ResponseSpec.class);
+            org.mockito.Mockito.doReturn(getResp).when(hdrSpec).retrieve();
+            org.mockito.Mockito.doReturn(pTelResp).when(pTelHdr).retrieve();
+            org.mockito.Mockito.doReturn(sTelResp).when(sTelHdr).retrieve();
+            when(getResp.body(FlightBriefVm.class)).thenReturn(primaryBrief);
+            when(pTelResp.body(TelemetryBriefVm.class)).thenReturn(primaryTel);
+            when(sTelResp.body(TelemetryBriefVm.class)).thenReturn(secondaryTel);
+            org.mockito.Mockito.doReturn(uriSpec).when(mockRest).get();
+            org.mockito.Mockito.doAnswer(inv -> {
+                String url = inv.getArgument(0);
+                if (url.contains("/flight/" + PRIMARY_FLIGHT_ID + "/latest")) return pTelHdr;
+                if (url.contains("/flight/" + SECONDARY_FLIGHT_ID + "/latest")) return sTelHdr;
+                return hdrSpec;
+            }).when(uriSpec).uri(org.mockito.ArgumentMatchers.anyString());
 
             org.mockito.Mockito.doReturn(postUriSpec).when(mockRest).post();
             org.mockito.Mockito.doAnswer(inv -> postSpec).when(postUriSpec).uri(org.mockito.ArgumentMatchers.anyString());
@@ -764,10 +773,6 @@ class ConflictServiceImplTest {
                     "http://alert:8093",
                     "http://emergency:8096");
 
-            org.mockito.Mockito.doReturn(uriSpec).when(mockRest).get();
-            org.mockito.Mockito.doReturn(hdrSpec).when(uriSpec).uri(org.mockito.ArgumentMatchers.anyString());
-            org.mockito.Mockito.doReturn(getResp).when(hdrSpec).retrieve();
-
             FlightBriefVm primaryRight = new FlightBriefVm(
                     PRIMARY_FLIGHT_ID, "FL-001", "drn-1", HUB_ID);
             FlightBriefVm secondaryYielder = new FlightBriefVm(
@@ -776,14 +781,28 @@ class ConflictServiceImplTest {
                     PRIMARY_FLIGHT_ID, "drn-1", 10.7785, 106.7035, 65.0, 15.0, 270.0, 0.0);
             TelemetryBriefVm secondaryTel = new TelemetryBriefVm(
                     SECONDARY_FLIGHT_ID, "drn-2", 10.7769, 106.7009, 60.0, 15.0, 0.0, 0.0);
-
-            when(getResp.body(FlightBriefVm.class))
-                    .thenReturn(primaryRight)
-                    .thenReturn(secondaryYielder)
-                    .thenReturn(secondaryYielder);
-            when(getResp.body(TelemetryBriefVm.class))
-                    .thenReturn(primaryTel)
-                    .thenReturn(secondaryTel);
+            var secFlightHdr = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.RequestHeadersSpec.class);
+            var secFlightResp = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.ResponseSpec.class);
+            var pTelHdr = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.RequestHeadersSpec.class);
+            var pTelResp = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.ResponseSpec.class);
+            var sTelHdr = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.RequestHeadersSpec.class);
+            var sTelResp = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.ResponseSpec.class);
+            org.mockito.Mockito.doReturn(getResp).when(hdrSpec).retrieve();
+            org.mockito.Mockito.doReturn(secFlightResp).when(secFlightHdr).retrieve();
+            org.mockito.Mockito.doReturn(pTelResp).when(pTelHdr).retrieve();
+            org.mockito.Mockito.doReturn(sTelResp).when(sTelHdr).retrieve();
+            when(getResp.body(FlightBriefVm.class)).thenReturn(primaryRight);
+            when(secFlightResp.body(FlightBriefVm.class)).thenReturn(secondaryYielder);
+            when(pTelResp.body(TelemetryBriefVm.class)).thenReturn(primaryTel);
+            when(sTelResp.body(TelemetryBriefVm.class)).thenReturn(secondaryTel);
+            org.mockito.Mockito.doReturn(uriSpec).when(mockRest).get();
+            org.mockito.Mockito.doAnswer(inv -> {
+                String url = inv.getArgument(0);
+                if (url.endsWith("/flights/" + SECONDARY_FLIGHT_ID)) return secFlightHdr;
+                if (url.contains("/flight/" + PRIMARY_FLIGHT_ID + "/latest")) return pTelHdr;
+                if (url.contains("/flight/" + SECONDARY_FLIGHT_ID + "/latest")) return sTelHdr;
+                return hdrSpec;
+            }).when(uriSpec).uri(org.mockito.ArgumentMatchers.anyString());
 
             org.mockito.Mockito.doReturn(postUriSpec).when(mockRest).post();
             org.mockito.Mockito.doAnswer(inv -> postSpec).when(postUriSpec).uri(org.mockito.ArgumentMatchers.anyString());
@@ -866,6 +885,229 @@ class ConflictServiceImplTest {
                     "atc_operator");
 
             verify(postUriSpec).uri("http://drone:8085/drone/api/v1/drones/drn-2/commands");
+        }
+    }
+
+    @Nested
+    @DisplayName("Tactical Safety & Optimization Tests")
+    class TacticalSafetyOptimizationTests {
+
+        @Test
+        @DisplayName("chooseSafeVerticalTarget uses partner effectiveAltitudeM when MSL altitude is null")
+        void getResolutionAdvice_whenPartnerHasOnlyAltitudeAgl_choosesAwayFromPartnerAgl() {
+            var mockRest = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.class);
+            var uriSpec = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.RequestHeadersUriSpec.class);
+            var hdrSpec = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.RequestHeadersSpec.class);
+            var getResp = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.ResponseSpec.class);
+            var pTelHdr = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.RequestHeadersSpec.class);
+            var pTelResp = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.ResponseSpec.class);
+            var sTelHdr = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.RequestHeadersSpec.class);
+            var sTelResp = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.ResponseSpec.class);
+            var postUriSpec = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.RequestBodyUriSpec.class);
+            var postSpec = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.RequestBodySpec.class);
+            var postResp = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.ResponseSpec.class);
+
+            var urlCfg = new ServiceUrlConfig(
+                    "http://flight:8086",
+                    "http://telemetry:8089",
+                    "http://drone:8085",
+                    "http://airspace:8087",
+                    "http://alert:8093",
+                    "http://emergency:8096");
+
+            TelemetryBriefVm primaryTel = new TelemetryBriefVm(
+                    PRIMARY_FLIGHT_ID, "drn-1", 10.7769, 106.7009, 70.0, 15.0, 0.0, 0.0);
+            TelemetryBriefVm partnerAglOnly = new TelemetryBriefVm(
+                    SECONDARY_FLIGHT_ID, "drn-2", 10.7785, 106.7035, null, 15.0, 270.0, 0.0,
+                    "AUTONOMOUS", null, null, 105.0, null, null, "airborne");
+            FlightBriefVm primaryBrief = new FlightBriefVm(PRIMARY_FLIGHT_ID, "FL-001", "drn-1", HUB_ID);
+
+            org.mockito.Mockito.doReturn(getResp).when(hdrSpec).retrieve();
+            org.mockito.Mockito.doReturn(pTelResp).when(pTelHdr).retrieve();
+            org.mockito.Mockito.doReturn(sTelResp).when(sTelHdr).retrieve();
+            when(getResp.body(FlightBriefVm.class)).thenReturn(primaryBrief);
+            when(pTelResp.body(TelemetryBriefVm.class)).thenReturn(primaryTel);
+            when(sTelResp.body(TelemetryBriefVm.class)).thenReturn(partnerAglOnly);
+            org.mockito.Mockito.doReturn(uriSpec).when(mockRest).get();
+            org.mockito.Mockito.doAnswer(inv -> {
+                String url = inv.getArgument(0);
+                if (url.contains("/flight/" + PRIMARY_FLIGHT_ID + "/latest")) return pTelHdr;
+                if (url.contains("/flight/" + SECONDARY_FLIGHT_ID + "/latest")) return sTelHdr;
+                return hdrSpec;
+            }).when(uriSpec).uri(org.mockito.ArgumentMatchers.anyString());
+
+            org.mockito.Mockito.doReturn(postUriSpec).when(mockRest).post();
+            org.mockito.Mockito.doAnswer(inv -> postSpec).when(postUriSpec).uri(org.mockito.ArgumentMatchers.anyString());
+            org.mockito.Mockito.doAnswer(inv -> postSpec).when(postSpec).contentType(any());
+            org.mockito.Mockito.doAnswer(inv -> postSpec).when(postSpec).body(any(Object.class));
+            org.mockito.Mockito.doAnswer(inv -> postResp).when(postSpec).retrieve();
+            when(postResp.body(AirspaceCheckResponseVm.class))
+                    .thenReturn(new AirspaceCheckResponseVm(true, List.of()));
+
+            ConflictServiceImpl service = new ConflictServiceImpl(
+                    conflictRepository, conflictMapper, new ObjectMapper(), mockRest, urlCfg, null);
+            try {
+                testConflict.setConflictType(ConflictType.CONVERGENCE);
+                when(conflictRepository.findById(CONFLICT_ID)).thenReturn(Optional.of(testConflict));
+
+                var advice = service.getResolutionAdvice(CONFLICT_ID);
+
+                double targetAlt = ((Number) advice.options().getFirst().recommendedActions().get("targetAltitude")).doubleValue();
+                assertThat(targetAlt).isEqualTo(30.0);
+            } finally {
+                service.shutdownScheduler();
+            }
+        }
+
+        @Test
+        @DisplayName("computeOptimalLateralBypass checks path safety via check-path and rejects side crossing restricted zone")
+        @SuppressWarnings("unchecked")
+        void getResolutionAdvice_whenRightBypassPathUnsafe_choosesSafeLeftBypass() {
+            var mockRest = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.class);
+            var uriSpec = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.RequestHeadersUriSpec.class);
+            var hdrSpec = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.RequestHeadersSpec.class);
+            var getResp = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.ResponseSpec.class);
+            var pTelHdr = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.RequestHeadersSpec.class);
+            var pTelResp = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.ResponseSpec.class);
+            var sTelHdr = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.RequestHeadersSpec.class);
+            var sTelResp = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.ResponseSpec.class);
+            var postUriSpec = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.RequestBodyUriSpec.class);
+
+            var urlCfg = new ServiceUrlConfig(
+                    "http://flight:8086",
+                    "http://telemetry:8089",
+                    "http://drone:8085",
+                    "http://airspace:8087",
+                    "http://alert:8093",
+                    "http://emergency:8096");
+
+            TelemetryBriefVm primaryTel = new TelemetryBriefVm(
+                    PRIMARY_FLIGHT_ID, "drn-1", 10.7700, 106.7000, 80.0, 15.0, 0.0, 0.0);
+            TelemetryBriefVm secondaryTel = new TelemetryBriefVm(
+                    SECONDARY_FLIGHT_ID, "drn-2", 10.7740, 106.7000, 80.0, 15.0, 180.0, 0.0);
+            FlightBriefVm primaryBrief = new FlightBriefVm(PRIMARY_FLIGHT_ID, "FL-001", "drn-1", HUB_ID);
+
+            org.mockito.Mockito.doReturn(getResp).when(hdrSpec).retrieve();
+            org.mockito.Mockito.doReturn(pTelResp).when(pTelHdr).retrieve();
+            org.mockito.Mockito.doReturn(sTelResp).when(sTelHdr).retrieve();
+            when(getResp.body(FlightBriefVm.class)).thenReturn(primaryBrief);
+            when(pTelResp.body(TelemetryBriefVm.class)).thenReturn(primaryTel);
+            when(sTelResp.body(TelemetryBriefVm.class)).thenReturn(secondaryTel);
+            org.mockito.Mockito.doReturn(uriSpec).when(mockRest).get();
+            org.mockito.Mockito.doAnswer(inv -> {
+                String url = inv.getArgument(0);
+                if (url.contains("/flight/" + PRIMARY_FLIGHT_ID + "/latest")) return pTelHdr;
+                if (url.contains("/flight/" + SECONDARY_FLIGHT_ID + "/latest")) return sTelHdr;
+                return hdrSpec;
+            }).when(uriSpec).uri(org.mockito.ArgumentMatchers.anyString());
+
+            org.mockito.Mockito.doReturn(postUriSpec).when(mockRest).post();
+            org.mockito.Mockito.doAnswer(uriInv -> {
+                var spec = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.RequestBodySpec.class);
+                var resp = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.ResponseSpec.class);
+                org.mockito.Mockito.doReturn(spec).when(spec).contentType(any());
+                org.mockito.Mockito.doAnswer(bodyInv -> {
+                    Map<String, Object> payload = bodyInv.getArgument(0);
+                    List<com.utm.conflict.viewmodel.client.AirspaceCheckPostVm> pts =
+                            (List<com.utm.conflict.viewmodel.client.AirspaceCheckPostVm>) payload.get("points");
+                    boolean isRightSide = pts.get(1).lon() > 106.7000;
+                    when(resp.body(AirspaceCheckResponseVm.class))
+                            .thenReturn(new AirspaceCheckResponseVm(!isRightSide, List.of()));
+                    return spec;
+                }).when(spec).body(any(Object.class));
+                org.mockito.Mockito.doReturn(resp).when(spec).retrieve();
+                return spec;
+            }).when(postUriSpec).uri(eq("http://airspace:8087/airspace/api/v1/airspace/check-path"));
+
+            ConflictServiceImpl service = new ConflictServiceImpl(
+                    conflictRepository, conflictMapper, new ObjectMapper(), mockRest, urlCfg, null);
+            try {
+                testConflict.setConflictType(ConflictType.HEAD_ON);
+                when(conflictRepository.findById(CONFLICT_ID)).thenReturn(Optional.of(testConflict));
+
+                var advice = service.getResolutionAdvice(CONFLICT_ID);
+
+                var rerouteOpt = advice.options().get(2);
+                double chosenLon = ((Number) rerouteOpt.recommendedActions().get("longitude")).doubleValue();
+                assertThat(chosenLon).isLessThan(106.7000);
+                verify(postUriSpec, org.mockito.Mockito.times(2))
+                        .uri("http://airspace:8087/airspace/api/v1/airspace/check-path");
+            } finally {
+                service.shutdownScheduler();
+            }
+        }
+
+        @Test
+        @DisplayName("executeAutoResume defers when traffic is still converging and issues RESUME once separated")
+        void executeAutoResume_defersWhileConvergingThenResumesWhenClear() {
+            var mockRest = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.class);
+            var uriSpec = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.RequestHeadersUriSpec.class);
+            var flightHdr = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.RequestHeadersSpec.class);
+            var flightResp = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.ResponseSpec.class);
+            var pTelHdr = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.RequestHeadersSpec.class);
+            var pTelResp = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.ResponseSpec.class);
+            var sTelHdr = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.RequestHeadersSpec.class);
+            var sTelResp = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.ResponseSpec.class);
+            var postUriSpec = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.RequestBodyUriSpec.class);
+            var postSpec = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.RequestBodySpec.class);
+            var postResp = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.ResponseSpec.class);
+
+            var urlCfg = new ServiceUrlConfig(
+                    "http://flight:8086",
+                    "http://telemetry:8089",
+                    "http://drone:8085",
+                    "http://airspace:8087",
+                    "http://alert:8093",
+                    "http://emergency:8096");
+
+            FlightBriefVm activeFlight = new FlightBriefVm(
+                    PRIMARY_FLIGHT_ID, "FL-001", "drn-1", HUB_ID, "hub-arr", "active", 100.0, null, null, null);
+            TelemetryBriefVm selfConverging = new TelemetryBriefVm(
+                    PRIMARY_FLIGHT_ID, "drn-1", 10.7700, 106.7000, 140.0, 15.0, 0.0);
+            TelemetryBriefVm partnerConverging = new TelemetryBriefVm(
+                    SECONDARY_FLIGHT_ID, "drn-2", 10.7725, 106.7000, 100.0, 15.0, 180.0);
+            TelemetryBriefVm partnerDiverged = new TelemetryBriefVm(
+                    SECONDARY_FLIGHT_ID, "drn-2", 10.7660, 106.7000, 100.0, 15.0, 180.0);
+
+            org.mockito.Mockito.doReturn(flightResp).when(flightHdr).retrieve();
+            org.mockito.Mockito.doReturn(pTelResp).when(pTelHdr).retrieve();
+            org.mockito.Mockito.doReturn(sTelResp).when(sTelHdr).retrieve();
+            when(flightResp.body(FlightBriefVm.class)).thenReturn(activeFlight);
+            when(pTelResp.body(TelemetryBriefVm.class)).thenReturn(selfConverging);
+            when(sTelResp.body(TelemetryBriefVm.class)).thenReturn(partnerConverging, partnerDiverged);
+            org.mockito.Mockito.doReturn(uriSpec).when(mockRest).get();
+            org.mockito.Mockito.doAnswer(inv -> {
+                String url = inv.getArgument(0);
+                if (url.contains("/flight/" + PRIMARY_FLIGHT_ID + "/latest")) return pTelHdr;
+                if (url.contains("/flight/" + SECONDARY_FLIGHT_ID + "/latest")) return sTelHdr;
+                return flightHdr;
+            }).when(uriSpec).uri(org.mockito.ArgumentMatchers.anyString());
+
+            org.mockito.Mockito.doReturn(postUriSpec).when(mockRest).post();
+            org.mockito.Mockito.doAnswer(inv -> postSpec).when(postUriSpec).uri(org.mockito.ArgumentMatchers.anyString());
+            org.mockito.Mockito.doAnswer(inv -> postSpec).when(postSpec).contentType(any());
+            org.mockito.Mockito.doAnswer(inv -> postSpec).when(postSpec).body(any(Object.class));
+            org.mockito.Mockito.doAnswer(inv -> postResp).when(postSpec).retrieve();
+            org.mockito.Mockito.doReturn(org.springframework.http.ResponseEntity.ok().build()).when(postResp)
+                    .toBodilessEntity();
+
+            ConflictServiceImpl service = new ConflictServiceImpl(
+                    conflictRepository, conflictMapper, new ObjectMapper(), mockRest, urlCfg, null);
+            try {
+                service.executeAutoResume(
+                        CONFLICT_ID, PRIMARY_FLIGHT_ID, SECONDARY_FLIGHT_ID,
+                        "drn-1", ResolutionStrategy.ALTITUDE_CHANGE, "hub-arr", 35, 2);
+
+                verify(postUriSpec, never()).uri("http://drone:8085/drone/api/v1/drones/drn-1/commands");
+
+                service.executeAutoResume(
+                        CONFLICT_ID, PRIMARY_FLIGHT_ID, SECONDARY_FLIGHT_ID,
+                        "drn-1", ResolutionStrategy.ALTITUDE_CHANGE, "hub-arr", 35, 2);
+
+                verify(postUriSpec).uri("http://drone:8085/drone/api/v1/drones/drn-1/commands");
+            } finally {
+                service.shutdownScheduler();
+            }
         }
     }
 }

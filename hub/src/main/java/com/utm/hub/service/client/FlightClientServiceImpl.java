@@ -7,10 +7,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 
-import java.util.HashSet;
-import java.util.List;
-import java.util.Set;
-
 @Service
 @RequiredArgsConstructor
 @Slf4j
@@ -19,8 +15,7 @@ public class FlightClientServiceImpl implements FlightClientService {
     private final RestClient restClient;
     private final ServiceUrlConfig serviceUrlConfig;
 
-    private static final List<String> ACTIVE_FLIGHT_STATUSES = List.of(
-            "authorized", "active", "diverted", "emergency_landing");
+    private static final String ACTIVE_FLIGHT_STATUSES = "authorized,active,diverted,emergency_landing";
 
     @Override
     public boolean hasActiveFlightsAtHub(String hubId) {
@@ -35,24 +30,18 @@ public class FlightClientServiceImpl implements FlightClientService {
 
         String flightUrl = serviceUrlConfig.getFlightUrl();
         String trimmedHubId = hubId.trim();
-        Set<String> flightIds = new HashSet<>();
-        for (String status : ACTIVE_FLIGHT_STATUSES) {
-            try {
-                FlightListClientVm response = restClient.get()
-                        .uri(flightUrl + "/api/v1/flights?status={status}&limit=0", status)
-                        .retrieve()
-                        .body(FlightListClientVm.class);
-
-                if (response != null && response.items() != null) {
-                    response.items().stream()
-                            .filter(flight -> trimmedHubId.equals(flight.departureHubId())
-                                    || trimmedHubId.equals(flight.arrivalHubId()))
-                            .forEach(flight -> flightIds.add(flight.id()));
-                }
-            } catch (Exception e) {
-                log.warn("Failed to check {} flights for hub {} at {}: {}", status, hubId, flightUrl, e.getMessage());
-            }
+        try {
+            FlightListClientVm response = restClient.get()
+                    .uri(flightUrl + "/api/v1/flights?status={status}&hubId={hubId}&limit=1",
+                            ACTIVE_FLIGHT_STATUSES, trimmedHubId)
+                    .retrieve()
+                    .body(FlightListClientVm.class);
+            return response != null && response.total() > 0
+                    ? (int) Math.min(response.total(), Integer.MAX_VALUE)
+                    : 0;
+        } catch (Exception e) {
+            log.warn("Failed to check active flights for hub {} at {}: {}", hubId, flightUrl, e.getMessage());
+            return 0;
         }
-        return flightIds.size();
     }
 }

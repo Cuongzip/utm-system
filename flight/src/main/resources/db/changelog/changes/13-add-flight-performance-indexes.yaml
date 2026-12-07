@@ -1,0 +1,134 @@
+databaseChangeLog:
+  - changeSet:
+      id: 13-idx-flight-created-on
+      author: utm-system
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            indexExists:
+              tableName: flight
+              indexName: idx_flight_created_on
+      changes:
+        - createIndex:
+            tableName: flight
+            indexName: idx_flight_created_on
+            columns:
+              - column:
+                  name: created_on
+                  descending: true
+      rollback:
+        - dropIndex:
+            tableName: flight
+            indexName: idx_flight_created_on
+  - changeSet:
+      id: 13-idx-flight-scheduled-departure
+      author: utm-system
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            indexExists:
+              tableName: flight
+              indexName: idx_flight_scheduled_departure
+      changes:
+        - createIndex:
+            tableName: flight
+            indexName: idx_flight_scheduled_departure
+            columns:
+              - column:
+                  name: scheduled_departure
+      rollback:
+        - dropIndex:
+            tableName: flight
+            indexName: idx_flight_scheduled_departure
+  - changeSet:
+      id: 13-idx-flight-type
+      author: utm-system
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            indexExists:
+              tableName: flight
+              indexName: idx_flight_type
+      changes:
+        - createIndex:
+            tableName: flight
+            indexName: idx_flight_type
+            columns:
+              - column:
+                  name: flight_type
+      rollback:
+        - dropIndex:
+            tableName: flight
+            indexName: idx_flight_type
+  - changeSet:
+      id: 13-idx-flight-depends-on
+      author: utm-system
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            indexExists:
+              tableName: flight
+              indexName: idx_flight_depends_on
+      changes:
+        - createIndex:
+            tableName: flight
+            indexName: idx_flight_depends_on
+            columns:
+              - column:
+                  name: depends_on_flight_id
+      rollback:
+        - dropIndex:
+            tableName: flight
+            indexName: idx_flight_depends_on
+  - changeSet:
+      id: 13-idx-flight-dep-hub-status-sched
+      author: utm-system
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            indexExists:
+              tableName: flight
+              indexName: idx_flight_dep_hub_status_sched
+      changes:
+        - createIndex:
+            tableName: flight
+            indexName: idx_flight_dep_hub_status_sched
+            columns:
+              - column:
+                  name: departure_hub_id
+              - column:
+                  name: status
+              - column:
+                  name: scheduled_departure
+              - column:
+                  name: scheduled_arrival
+      rollback:
+        - dropIndex:
+            tableName: flight
+            indexName: idx_flight_dep_hub_status_sched
+  - changeSet:
+      id: 13-idx-flight-arr-hub-status-sched
+      author: utm-system
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            indexExists:
+              tableName: flight
+              indexName: idx_flight_arr_hub_status_sched
+      changes:
+        - createIndex:
+            tableName: flight
+            indexName: idx_flight_arr_hub_status_sched
+            columns:
+              - column:
+                  name: arrival_hub_id
+              - column:
+                  name: status
+              - column:
+                  name: scheduled_departure
+              - column:
+                  name: scheduled_arrival
+      rollback:
+        - dropIndex:
+            tableName: flight
+            indexName: idx_flight_arr_hub_status_sched

@@ -81,7 +81,7 @@ class FlightMultiLegAndSafetyTest {
                 dep, arr, 60.0, null, null, null);
 
         when(flightRepository.existsByFlightNumber("FLT-OVERLAP-1")).thenReturn(false);
-        when(droneClientService.checkDroneExists("drone-1")).thenReturn(true);
+        when(droneClientService.getDroneById("drone-1")).thenReturn(Optional.of(new com.utm.flight.viewmodel.client.DroneBriefVm("drone-1", "VN-TEST", "available", 500.0, 5.0, 250.0, 200.0, 15.0, 100.0, 12.0, 40.0)));
         when(flightRepository.findOverlappingFlights(eq("drone-1"), anyList(), eq(dep), eq(arr), eq(null)))
                 .thenReturn(List.of(Flight.builder().id("existing-1").flightNumber("FLT-EXISTING").build()));
 
@@ -515,7 +515,7 @@ class FlightMultiLegAndSafetyTest {
                 .build();
 
         when(flightRepository.existsByFlightNumber("FLT-VTOL-SHAFT-1")).thenReturn(false);
-        when(droneClientService.checkDroneExists("drone-vtol-1")).thenReturn(true);
+        when(droneClientService.getDroneById("drone-vtol-1")).thenReturn(Optional.of(new com.utm.flight.viewmodel.client.DroneBriefVm("drone-vtol-1", "VN-TEST", "available", 500.0, 5.0, 250.0, 200.0, 15.0, 100.0, 12.0, 40.0)));
         when(flightRepository.findOverlappingFlights(eq("drone-vtol-1"), anyList(), eq(dep), eq(arr), eq(null)))
                 .thenReturn(List.of());
         when(hubClientService.getHubById("hub-dep-vtol")).thenReturn(Optional.of(

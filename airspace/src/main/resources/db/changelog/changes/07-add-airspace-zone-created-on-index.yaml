@@ -1,0 +1,22 @@
+databaseChangeLog:
+  - changeSet:
+      id: 07-add-airspace-zone-created-on-index
+      author: utm-system
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            indexExists:
+              tableName: airspace_zone
+              indexName: idx_airspace_zone_created_on
+      changes:
+        - createIndex:
+            tableName: airspace_zone
+            indexName: idx_airspace_zone_created_on
+            columns:
+              - column:
+                  name: created_on
+                  descending: true
+      rollback:
+        - dropIndex:
+            tableName: airspace_zone
+            indexName: idx_airspace_zone_created_on

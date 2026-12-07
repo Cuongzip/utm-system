@@ -8,6 +8,9 @@ import com.utm.conflict.viewmodel.client.TelemetryBriefVm;
 
 public final class SeraRightOfWayEvaluator {
 
+    private static final double EARTH_RADIUS_M = 6_371_000.0;
+    private static final double SHORT_RANGE_BEARING_MAX_SQ_M = 50_000.0 * 50_000.0;
+
     private SeraRightOfWayEvaluator() {
     }
 
@@ -102,16 +105,16 @@ public final class SeraRightOfWayEvaluator {
         }
 
         if (geom.relAB() != null && geom.relBA() != null) {
-            boolean bOnRightOfA = geom.relAB() > 5.0 && geom.relAB() < 175.0;
-            boolean aOnRightOfB = geom.relBA() > 5.0 && geom.relBA() < 175.0;
+            boolean bOnRightOfA = geom.relAB() > 5.0 && geom.relAB() <= 110.0;
+            boolean aOnRightOfB = geom.relBA() > 5.0 && geom.relBA() <= 110.0;
             if (bOnRightOfA && !aOnRightOfB) {
                 return new Decision(geom.geometry(), a.id(), b.id(), "SERA_3210_CROSSING_RIGHT_YIELDS", false);
             }
             if (aOnRightOfB && !bOnRightOfA) {
                 return new Decision(geom.geometry(), b.id(), a.id(), "SERA_3210_CROSSING_RIGHT_YIELDS", false);
             }
-            double rightWeightA = Math.sin(Math.toRadians(geom.relAB()));
-            double rightWeightB = Math.sin(Math.toRadians(geom.relBA()));
+            double rightWeightA = Math.cos(Math.toRadians(geom.relAB() - 55.0));
+            double rightWeightB = Math.cos(Math.toRadians(geom.relBA() - 55.0));
             if (Math.abs(rightWeightA - rightWeightB) > 1e-4) {
                 Participant yielder = rightWeightA > rightWeightB ? a : b;
                 Participant keeper = yielder == a ? b : a;
@@ -196,9 +199,18 @@ public final class SeraRightOfWayEvaluator {
     }
 
     private static double bearingDeg(double lat1, double lon1, double lat2, double lon2) {
+        double midLatDeg = 0.5 * (lat1 + lat2);
+        double dLonDeg = lon2 - lon1;
+        if (Math.abs(dLonDeg) <= 180.0 && Math.abs(midLatDeg) < 85.0) {
+            double dx = Math.toRadians(dLonDeg) * EARTH_RADIUS_M * Math.cos(Math.toRadians(midLatDeg));
+            double dy = Math.toRadians(lat2 - lat1) * EARTH_RADIUS_M;
+            if ((dx * dx + dy * dy) < SHORT_RANGE_BEARING_MAX_SQ_M) {
+                return (Math.toDegrees(Math.atan2(dx, dy)) + 360.0) % 360.0;
+            }
+        }
         double phi1 = Math.toRadians(lat1);
         double phi2 = Math.toRadians(lat2);
-        double dLon = Math.toRadians(lon2 - lon1);
+        double dLon = Math.toRadians(dLonDeg);
         double y = Math.sin(dLon) * Math.cos(phi2);
         double x = Math.cos(phi1) * Math.sin(phi2)
                 - Math.sin(phi1) * Math.cos(phi2) * Math.cos(dLon);

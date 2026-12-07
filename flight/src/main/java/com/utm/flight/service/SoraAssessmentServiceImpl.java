@@ -52,12 +52,14 @@ public class SoraAssessmentServiceImpl implements SoraAssessmentService {
                 4
         );
 
-        double payloadKg = flight.getPayloadWeightKg() != null ? flight.getPayloadWeightKg()
-                : (drone != null && drone.maxPayload() != null ? drone.maxPayload() : 2.0);
+        double actualPayloadKg = flight.getPayloadWeightKg() != null ? Math.max(0.0, flight.getPayloadWeightKg()) : 0.0;
+        double structuralPayloadRefKg = (drone != null && drone.maxPayload() != null && drone.maxPayload() > 0)
+                ? Math.max(actualPayloadKg, drone.maxPayload())
+                : (flight.getPayloadWeightKg() != null ? actualPayloadKg : 2.0);
         double batteryWh = drone != null && drone.batteryCapacityWh() != null ? drone.batteryCapacityWh() : 300.0;
         double uaWeightKg = (drone != null && drone.mtowKg() != null && drone.mtowKg() > 0)
                 ? drone.mtowKg()
-                : estimateUaWeightKg(payloadKg, batteryWh);
+                : estimateUaWeightKg(actualPayloadKg, structuralPayloadRefKg, batteryWh);
         double dimensionM = estimateCharacteristicDimensionM(uaWeightKg);
         double maxSpeedMs = (drone != null && drone.maxSpeed() != null && drone.maxSpeed() > 0)
                 ? drone.maxSpeed()
@@ -65,6 +67,7 @@ public class SoraAssessmentServiceImpl implements SoraAssessmentService {
                 ? drone.cruiseSpeedMs() * 1.25
                 : 20.0);
         double cruisingAltitudeM = flight.getCruisingAltitudeM() != null ? flight.getCruisingAltitudeM() : 80.0;
+        double peakAltitudeM = computePeakAltitudeM(flight, cruisingAltitudeM);
         VisualLineOfSightMode vlosMode = flight.getVlosMode() != null
                 ? flight.getVlosMode()
                 : VisualLineOfSightMode.BVLOS;
@@ -100,7 +103,7 @@ public class SoraAssessmentServiceImpl implements SoraAssessmentService {
 
         AirspaceEncounterCategory aec = flight.getAirspaceEncounterCategory() != null
                 ? flight.getAirspaceEncounterCategory()
-                : inferAirspaceEncounterCategory(cruisingAltitudeM, densityClass);
+                : inferAirspaceEncounterCategory(peakAltitudeM, densityClass);
         AirRiskClass initialArc = aec.getInitialArc();
 
         int requestedArcMitigation = clamp(
@@ -126,7 +129,7 @@ public class SoraAssessmentServiceImpl implements SoraAssessmentService {
         double adjacentAreaRadiusKm = uaWeightKg <= 0.25
                 ? 5.0
                 : round2(clampDouble((maxSpeedMs * 180.0) / 1000.0, 5.0, 35.0));
-        double groundRiskBufferM = round2(Math.max(15.0, cruisingAltitudeM));
+        double groundRiskBufferM = round2(Math.max(15.0, peakAltitudeM));
 
         String tmprLevel = resolveTmprLevel(vlosMode, residualArc);
         Double tmprRiskRatio = resolveTmprRiskRatio(vlosMode, residualArc);
@@ -137,8 +140,8 @@ public class SoraAssessmentServiceImpl implements SoraAssessmentService {
         boolean permitExempt = specialOp || (uaWeightKg < 0.25 && vlosMode == VisualLineOfSightMode.VLOS
                 && (flight.getFlightType() == FlightType.TRAINING || flight.getFlightType() == FlightType.TEST));
         String requiredPilotLicense = resolveRequiredPilotLicense(uaWeightKg, vlosMode);
-        String permitAuthority = resolveVietnamPermitAuthority(cruisingAltitudeM, permitExempt, specialOp);
-        String supervisionAuthority = resolveVietnamSupervisionAuthority(cruisingAltitudeM);
+        String permitAuthority = resolveVietnamPermitAuthority(peakAltitudeM, permitExempt, specialOp);
+        String supervisionAuthority = resolveVietnamSupervisionAuthority(peakAltitudeM);
 
         return new SoraAssessmentVm(
                 densityClass,
@@ -149,7 +152,7 @@ public class SoraAssessmentServiceImpl implements SoraAssessmentService {
                 round2(uaWeightKg),
                 round2(dimensionM),
                 round2(maxSpeedMs),
-                round2(cruisingAltitudeM),
+                round2(peakAltitudeM),
                 vlosMode,
                 initialGrc,
                 finalGrc,
@@ -176,7 +179,14 @@ public class SoraAssessmentServiceImpl implements SoraAssessmentService {
 
     @Override
     public SoraAssessmentVm applyAssessment(Flight flight, DroneBriefVm drone) {
-        SoraAssessmentVm vm = assess(flight, drone);
+        return applyAssessment(flight, assess(flight, drone));
+    }
+
+    @Override
+    public SoraAssessmentVm applyAssessment(Flight flight, SoraAssessmentVm vm) {
+        if (vm == null) {
+            return null;
+        }
         flight.setPopulationDensityClass(vm.populationDensityClass());
         flight.setGroundMitigationScore(vm.groundMitigationScore());
         flight.setAirspaceEncounterCategory(vm.airspaceEncounterCategory());
@@ -206,10 +216,25 @@ public class SoraAssessmentServiceImpl implements SoraAssessmentService {
         return vm;
     }
 
-    private double estimateUaWeightKg(double payloadKg, double batteryWh) {
-        // Airframe + avionics baseline estimated from payload capacity and battery energy density (~180 Wh/kg)
+    private double computePeakAltitudeM(Flight flight, double cruisingAltitudeM) {
+        double peak = cruisingAltitudeM;
+        if (flight.getMaxAltitudeM() != null && flight.getMaxAltitudeM() > peak) {
+            peak = flight.getMaxAltitudeM();
+        }
+        if (flight.getPlannedRoute() != null && flight.getPlannedRoute().coordinates() != null) {
+            for (List<Double> coord : flight.getPlannedRoute().coordinates()) {
+                if (coord != null && coord.size() >= 3 && coord.get(2) != null && coord.get(2) > peak) {
+                    peak = coord.get(2);
+                }
+            }
+        }
+        return peak;
+    }
+
+    private double estimateUaWeightKg(double actualPayloadKg, double structuralPayloadRefKg, double batteryWh) {
         double batteryMassKg = Math.max(0.5, batteryWh / 180.0);
-        return Math.max(1.2, payloadKg * 2.2 + batteryMassKg + 1.5);
+        double dryAirframeKg = 1.5 + (structuralPayloadRefKg * 1.2) + batteryMassKg;
+        return Math.max(1.2, dryAirframeKg + actualPayloadKg);
     }
 
     private double estimateCharacteristicDimensionM(double uaWeightKg) {

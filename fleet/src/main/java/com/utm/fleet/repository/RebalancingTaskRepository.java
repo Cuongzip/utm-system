@@ -25,6 +25,8 @@ public interface RebalancingTaskRepository extends JpaRepository<RebalancingTask
 
     List<RebalancingTask> findAllByOrderByCreatedOnDesc(Pageable pageable);
 
+    List<RebalancingTask> findByStatusAndCompletedAtAfter(RebalancingStatus status, ZonedDateTime completedAt);
+
     Optional<RebalancingTask> findFirstByRepositioningFlightIdAndStatus(String flightId, RebalancingStatus status);
 
     Optional<RebalancingTask> findFirstByDroneIdAndStatusOrderByCreatedOnDesc(String droneId, RebalancingStatus status);

@@ -43,13 +43,18 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 @Service
 @Slf4j
 public class DeviceRegistrationServiceImpl implements DeviceRegistrationService {
 
+    private static final long NEGATIVE_LOOKUP_TTL_MS = 10_000L;
+    private static final int NEGATIVE_LOOKUP_MAX_SIZE = 2_000;
+
     private final DeviceRegistrationRepository deviceRegistrationRepository;
+    private final Map<String, Long> negativeLookupCache = new ConcurrentHashMap<>();
     private final DroneClientService droneClientService;
     private final HubClientService hubClientService;
     private final DeviceRegistrationMapper mapper;
@@ -170,6 +175,7 @@ public class DeviceRegistrationServiceImpl implements DeviceRegistrationService 
             }
 
             DeviceRegistration saved = deviceRegistrationRepository.save(registration);
+            invalidateNegativeLookupCache(saved);
             log.info("Registered {} device {} (drone={}, hub={}, reactivated={})",
                     effectiveType, trimmedIdentifier, finalDroneId, trimmedHubId, revokedMatch.isPresent());
             return mapper.toVm(saved, resolvedDrone);
@@ -226,30 +232,26 @@ public class DeviceRegistrationServiceImpl implements DeviceRegistrationService 
 
     @Override
     public List<DeviceRegistrationVm> getOnlineDevices() {
-        List<DeviceRegistration> stillOnline = runInTransactionResult(() -> {
-            ZonedDateTime cutoff = ZonedDateTime.now().minusSeconds(30);
-            List<DeviceRegistration> allOnline = deviceRegistrationRepository
-                    .findByConnectionStatus(DeviceConnectionStatus.ONLINE);
-            List<DeviceRegistration> expired = new ArrayList<>();
-            List<DeviceRegistration> activeOnline = new ArrayList<>();
+        ZonedDateTime cutoff = ZonedDateTime.now().minusSeconds(30);
+        List<DeviceRegistration> allOnline = deviceRegistrationRepository
+                .findByConnectionStatus(DeviceConnectionStatus.ONLINE);
+        List<DeviceRegistration> expired = new ArrayList<>();
+        List<DeviceRegistration> activeOnline = new ArrayList<>();
 
-            for (DeviceRegistration dev : allOnline) {
-                if (dev.getRegistrationStatus() == DeviceRegistrationStatus.REVOKED
-                        || dev.getLastSeenAt() == null
-                        || dev.getLastSeenAt().isBefore(cutoff)) {
-                    dev.setConnectionStatus(DeviceConnectionStatus.OFFLINE);
-                    expired.add(dev);
-                } else {
-                    activeOnline.add(dev);
-                }
+        for (DeviceRegistration dev : allOnline) {
+            if (dev.getRegistrationStatus() == DeviceRegistrationStatus.REVOKED
+                    || dev.getLastSeenAt() == null
+                    || dev.getLastSeenAt().isBefore(cutoff)) {
+                dev.setConnectionStatus(DeviceConnectionStatus.OFFLINE);
+                expired.add(dev);
+            } else {
+                activeOnline.add(dev);
             }
-            if (!expired.isEmpty()) {
-                deviceRegistrationRepository.saveAll(expired);
-            }
-            return activeOnline;
-        });
-
-        return enrichWithDrones(stillOnline);
+        }
+        if (!expired.isEmpty()) {
+            runInTransactionResult(() -> deviceRegistrationRepository.saveAll(expired));
+        }
+        return enrichWithDrones(activeOnline);
     }
 
     private List<DeviceRegistrationVm> enrichWithDrones(List<DeviceRegistration> registrations) {
@@ -271,7 +273,7 @@ public class DeviceRegistrationServiceImpl implements DeviceRegistrationService 
     public void sweepExpiredDevices() {
         ZonedDateTime cutoff = ZonedDateTime.now().minusSeconds(30);
         List<DeviceRegistration> allOnline = deviceRegistrationRepository
-                .findByConnectionStatus(DeviceConnectionStatus.ONLINE);
+                .findExpiredByConnectionStatus(DeviceConnectionStatus.ONLINE, cutoff);
         List<DeviceRegistration> expired = new ArrayList<>();
         for (DeviceRegistration dev : allOnline) {
             if (dev.getLastSeenAt() == null || dev.getLastSeenAt().isBefore(cutoff)) {
@@ -294,6 +296,18 @@ public class DeviceRegistrationServiceImpl implements DeviceRegistrationService 
     }
 
     private Optional<DeviceRegistration> findDeviceByKey(String trimmedKey) {
+        if (trimmedKey.isEmpty()) {
+            return Optional.empty();
+        }
+        String cacheKey = trimmedKey.toLowerCase(Locale.ROOT);
+        long nowMs = System.currentTimeMillis();
+        Long expiresAt = negativeLookupCache.get(cacheKey);
+        if (expiresAt != null) {
+            if (nowMs < expiresAt) {
+                return Optional.empty();
+            }
+            negativeLookupCache.remove(cacheKey, expiresAt);
+        }
         Optional<DeviceRegistration> byId = deviceRegistrationRepository.findById(trimmedKey);
         if (byId.isPresent()) {
             return byId;
@@ -309,8 +323,37 @@ public class DeviceRegistrationServiceImpl implements DeviceRegistrationService 
             return byActiveIdentifier;
         }
         String upper = trimmedKey.toUpperCase(Locale.ROOT);
-        return deviceRegistrationRepository.findFirstByIdOrDeviceIdentifierOrDroneIdOrderByCreatedOnDesc(
-                trimmedKey, upper, trimmedKey);
+        Optional<DeviceRegistration> fallback = deviceRegistrationRepository
+                .findFirstByIdOrDeviceIdentifierOrDroneIdOrderByCreatedOnDesc(trimmedKey, upper, trimmedKey);
+        if (fallback.isEmpty()) {
+            recordNegativeLookup(cacheKey, nowMs);
+        }
+        return fallback;
+    }
+
+    private void recordNegativeLookup(String cacheKey, long nowMs) {
+        if (negativeLookupCache.size() >= NEGATIVE_LOOKUP_MAX_SIZE) {
+            negativeLookupCache.entrySet().removeIf(e -> e.getValue() <= nowMs);
+            if (negativeLookupCache.size() >= NEGATIVE_LOOKUP_MAX_SIZE) {
+                negativeLookupCache.clear();
+            }
+        }
+        negativeLookupCache.put(cacheKey, nowMs + NEGATIVE_LOOKUP_TTL_MS);
+    }
+
+    private void invalidateNegativeLookupCache(DeviceRegistration reg) {
+        if (reg == null) {
+            return;
+        }
+        invalidateNegativeKey(reg.getId());
+        invalidateNegativeKey(reg.getDroneId());
+        invalidateNegativeKey(reg.getDeviceIdentifier());
+    }
+
+    private void invalidateNegativeKey(String raw) {
+        if (raw != null && !raw.isBlank()) {
+            negativeLookupCache.remove(raw.trim().toLowerCase(Locale.ROOT));
+        }
     }
 
     @Override
@@ -343,6 +386,7 @@ public class DeviceRegistrationServiceImpl implements DeviceRegistrationService 
         }
 
         deviceRegistrationRepository.save(reg);
+        invalidateNegativeLookupCache(reg);
         return new HeartbeatResultVm(true, ZonedDateTime.now());
     }
 
@@ -380,6 +424,7 @@ public class DeviceRegistrationServiceImpl implements DeviceRegistrationService 
             reg.setConnectionStatus(DeviceConnectionStatus.OFFLINE);
             reg.setSocketId(null);
             deviceRegistrationRepository.save(reg);
+            invalidateNegativeLookupCache(reg);
             return null;
         });
         if (protocolGatewayService != null) {

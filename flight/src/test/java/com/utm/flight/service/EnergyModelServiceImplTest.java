@@ -67,4 +67,58 @@ class EnergyModelServiceImplTest {
             LocaleContextHolder.resetLocaleContext();
         }
     }
+
+    @Test
+    @DisplayName("calculateEnergy - returns NO_GO with zero usableWh when battery is 0.0 percent")
+    void calculateEnergy_zeroPercentBattery_returnsNoGoWithZeroUsableWh() {
+        DroneEnergySpecVm depletedSpec = new DroneEnergySpecVm(
+                500.0, 220.0, 180.0, 12.0, 100.0, 12.0, 5.0, 40.0, 0.0);
+        MissionProfileVm shortMission = new MissionProfileVm(1000.0, 30.0, 1.0);
+        EnvConditionsVm calm = new EnvConditionsVm(2.0);
+
+        EnergyCalculationResultVm result = energyModelService.calculateEnergy(depletedSpec, shortMission, calm);
+
+        assertThat(result.verdict()).isEqualTo(Verdict.NO_GO);
+        assertThat(result.usableWh()).isEqualTo(0.0);
+        assertThat(result.marginPct()).isLessThan(0.0);
+    }
+
+    @Test
+    @DisplayName("calculateEnergy - vector wind-triangle increases cruise energy into headwind and rejects unflyable crosswind")
+    void calculateEnergy_vectorWindTriangle_headwindExceedsTailwindAndUnflyableCrosswindReturnsNoGo() {
+        DroneEnergySpecVm spec = new DroneEnergySpecVm(
+                500.0, 220.0, 180.0, 12.0, 100.0, 15.0, 5.0, 45.0, 100.0);
+        java.util.List<java.util.List<Double>> northboundRoute = java.util.List.of(
+                java.util.List.of(106.7000, 10.7000, 60.0),
+                java.util.List.of(106.7000, 10.8000, 60.0));
+        MissionProfileVm profile = new MissionProfileVm(11119.5, 0.0, 1.0, northboundRoute);
+
+        EnergyCalculationResultVm headwind = energyModelService.calculateEnergy(
+                spec, profile, new EnvConditionsVm(6.0, 0.0, null));
+        EnergyCalculationResultVm tailwind = energyModelService.calculateEnergy(
+                spec, profile, new EnvConditionsVm(6.0, 180.0, null));
+        EnergyCalculationResultVm unflyableCrosswind = energyModelService.calculateEnergy(
+                spec, profile, new EnvConditionsVm(12.5, 90.0, null));
+
+        assertThat(headwind.cruiseWh()).isGreaterThan(tailwind.cruiseWh());
+        assertThat(headwind.requiredWh()).isGreaterThan(tailwind.requiredWh());
+        assertThat(unflyableCrosswind.verdict()).isEqualTo(Verdict.NO_GO);
+        assertThat(unflyableCrosswind.windExceeded()).isTrue();
+    }
+
+    @Test
+    @DisplayName("calculateEnergy - returns NO_GO when mission flight time exceeds maxFlightTimeMin endurance budget")
+    void calculateEnergy_flightTimeExceedsEnduranceLimit_returnsNoGo() {
+        DroneEnergySpecVm spec = new DroneEnergySpecVm(
+                2000.0, 200.0, 150.0, 10.0, 100.0, 15.0, 5.0, 15.0, 100.0);
+        MissionProfileVm longDurationProfile = new MissionProfileVm(9000.0, 180.0, 1.0);
+        EnvConditionsVm calm = new EnvConditionsVm(1.0);
+
+        EnergyCalculationResultVm result = energyModelService.calculateEnergy(spec, longDurationProfile, calm);
+
+        assertThat(result.verdict()).isEqualTo(Verdict.NO_GO);
+        assertThat(result.explanationMessages())
+                .extracting(LocalizedMessageVm::code)
+                .contains("ENERGY_EXPLANATION_ENDURANCE_EXCEEDED");
+    }
 }

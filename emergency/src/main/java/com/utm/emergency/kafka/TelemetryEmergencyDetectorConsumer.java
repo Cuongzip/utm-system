@@ -20,18 +20,27 @@ import org.springframework.messaging.MessageHeaders;
 import org.springframework.messaging.handler.annotation.Header;
 import org.springframework.messaging.handler.annotation.Headers;
 import org.springframework.messaging.handler.annotation.Payload;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayDeque;
-import java.util.Deque;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.ReentrantLock;
+import org.springframework.scheduling.annotation.Scheduled;
 
 @Slf4j
 @Service
@@ -39,6 +48,7 @@ public class TelemetryEmergencyDetectorConsumer extends BaseCdcConsumer<String, 
 
     private static final double EARTH_RADIUS_M = 6_371_000.0;
     private static final long WINDOW_SECONDS = 60L;
+    private static final long RAPID_ONSET_WINDOW_SECONDS = 15L;
     private static final long MIN_OBSERVATION_SECONDS = 15L;
     private static final double RAPID_DISCHARGE_WARNING_PCT_PER_MIN = 2.0;
     private static final double RAPID_DISCHARGE_CRITICAL_PCT_PER_MIN = 5.0;
@@ -46,15 +56,34 @@ public class TelemetryEmergencyDetectorConsumer extends BaseCdcConsumer<String, 
     private static final double AIRCRAFT_WARNING_DISTANCE_M = 1000.0;
     private static final double AIRCRAFT_CRITICAL_DISTANCE_M = 500.0;
     private static final double AIRCRAFT_VERTICAL_BUFFER_M = 150.0;
+    private static final double ADSB_GRID_CELL_DEG = 0.01;
     private static final long ALERT_COOLDOWN_SECONDS = 120L;
     private static final long ADSB_CACHE_TTL_MS = 5_000L;
     private static final double MOTOR_FAILURE_DESCENT_MPS = -5.0;
+    private static final int WARNING_PERSISTENCE_M = 2;
+    private static final int WARNING_PERSISTENCE_N = 3;
+    private static final double SIGNAL_WEAK_CLEAR_PCT = 55.0;
+    private static final double GPS_DEGRADED_CLEAR_HDOP = 1.8;
+    private static final int GPS_DEGRADED_CLEAR_SATS = 7;
+
+    private static final Set<String> IGNORED_FLIGHT_MODES = Set.of(
+            "LANDED", "IDLE", "CHARGING", "STANDBY");
+    private static final Set<String> ACTIVE_EMERGENCY_MANEUVER_MODES = Set.of(
+            "DIVERT", "RTL", "AUTO_RTL", "LANDING", "AUTO_LAND");
+    private static final Set<String> COMMANDED_DESCENT_MODES = Set.of(
+            "LANDING", "RTL", "DIVERT", "ALTITUDE_CHANGE", "EMERGENCY_STOP",
+            "LANDED", "AUTO_LAND", "AUTO_PRECLAND", "AUTO_RTL", "STANDBY");
 
     private final EmergencyIncidentService emergencyIncidentService;
     private final WeatherAisClientService weatherAisClientService;
-    private final Map<String, Deque<BatterySample>> batteryWindows = new ConcurrentHashMap<>();
+    private static final Executor VIRTUAL_EXECUTOR = Executors.newVirtualThreadPerTaskExecutor();
+
+    private final Map<String, BatteryWindow> batteryWindows = new ConcurrentHashMap<>();
     private final Map<String, Instant> lastAlertedAt = new ConcurrentHashMap<>();
+    private final Map<String, SensorPersistenceState> sensorPersistence = new ConcurrentHashMap<>();
     private final AtomicReference<CachedAdsbAircraft> adsbCache = new AtomicReference<>();
+    private final AtomicBoolean adsbRefreshing = new AtomicBoolean(false);
+    private final AtomicReference<CompletableFuture<List<AdsbAircraftBriefVm>>> adsbColdLoad = new AtomicReference<>();
 
     public TelemetryEmergencyDetectorConsumer(EmergencyIncidentService emergencyIncidentService) {
         this(emergencyIncidentService, null);
@@ -90,140 +119,172 @@ public class TelemetryEmergencyDetectorConsumer extends BaseCdcConsumer<String, 
         String mode = telemetry.flightMode() != null
                 ? telemetry.flightMode().trim().toUpperCase(Locale.ROOT)
                 : "";
-        if ("LANDED".equals(mode) || "IDLE".equals(mode) || "CHARGING".equals(mode) || "STANDBY".equals(mode)) {
+        if (IGNORED_FLIGHT_MODES.contains(mode)) {
             return;
         }
 
         Instant sampleTime = telemetry.timestamp() != null ? telemetry.timestamp().toInstant() : Instant.now();
         String droneId = telemetry.droneId().trim();
-        boolean activeEmergencyManeuver = "DIVERT".equals(mode)
-                || "RTL".equals(mode)
-                || "AUTO_RTL".equals(mode)
-                || "LANDING".equals(mode)
-                || "AUTO_LAND".equals(mode);
+        boolean activeEmergencyManeuver = ACTIVE_EMERGENCY_MANEUVER_MODES.contains(mode);
 
-        evaluateInstantSensorThresholds(droneId, sampleTime, telemetry, activeEmergencyManeuver);
+        evaluateInstantSensorThresholds(droneId, sampleTime, telemetry, mode, activeEmergencyManeuver);
         evaluateAdsbAircraftProximity(droneId, sampleTime, telemetry);
 
         if (telemetry.batteryPercentage() == null) {
             return;
         }
 
-        if (batteryWindows.size() > 500) {
-            Instant staleCutoff = sampleTime.minusSeconds(WINDOW_SECONDS * 2L);
-            batteryWindows.entrySet().removeIf(entry -> {
-                Deque<BatterySample> d = entry.getValue();
-                synchronized (d) {
-                    return d.isEmpty() || d.peekLast().timestamp().isBefore(staleCutoff);
+        BatteryWindow window = batteryWindows.computeIfAbsent(droneId, k -> new BatteryWindow());
+        PendingRapidDischarge pending = null;
+        window.lock.lock();
+        try {
+            window.record(sampleTime.getEpochSecond(), telemetry.batteryPercentage());
+            SlopeWindowResult rapid = window.computeOlsSlope(RAPID_ONSET_WINDOW_SECONDS);
+            SlopeWindowResult sustained = window.computeOlsSlope(WINDOW_SECONDS);
+            SlopeWindowResult chosen = selectSevereDischarge(rapid, sustained);
+            if (chosen != null) {
+                boolean critical = chosen.ratePctPerMin() >= RAPID_DISCHARGE_CRITICAL_PCT_PER_MIN;
+                if (critical || !activeEmergencyManeuver) {
+                    String ck = droneId + (critical ? ":BATTERY_RAPID_DISCHARGE_CRIT" : ":BATTERY_RAPID_DISCHARGE_WARN");
+                    if (!isCooldownActive(ck, sampleTime)) {
+                        pending = new PendingRapidDischarge(
+                                ck, critical, chosen.ratePctPerMin(), chosen.dropPct(),
+                                chosen.elapsedSec(), chosen.latestBatteryPct());
+                    }
                 }
-            });
+            }
+        } finally {
+            window.lock.unlock();
         }
-        Deque<BatterySample> window = batteryWindows.computeIfAbsent(droneId, k -> new ArrayDeque<>());
-        synchronized (window) {
-            window.addLast(new BatterySample(sampleTime, telemetry.batteryPercentage()));
-            Instant cutoff = sampleTime.minusSeconds(WINDOW_SECONDS);
-            while (!window.isEmpty() && window.peekFirst().timestamp().isBefore(cutoff)) {
-                window.pollFirst();
+        if (pending != null) {
+            EmergencySeverity sev = pending.critical() ? EmergencySeverity.CRITICAL : EmergencySeverity.WARNING;
+            double rRate = Math.round(pending.ratePctPerMin() * 10.0) / 10.0;
+            double rDrop = Math.round(pending.dropPct() * 10.0) / 10.0;
+            double rCur = Math.round(pending.currentBatteryPct() * 10.0) / 10.0;
+            String msg = String.format("%s battery discharge detected: %.1f%%/min (dropped %.1f%% in %ds, current %.1f%%)",
+                    pending.critical() ? "Rapid" : "Elevated", pending.ratePctPerMin(), pending.dropPct(), pending.elapsedSec(), pending.currentBatteryPct());
+            log.warn("Emergency detector triggering battery_rapid_discharge ({}) for drone {}: {}", sev, droneId, msg);
+            if (reportIncidentSafely(droneId, telemetry, EmergencyType.BATTERY_RAPID_DISCHARGE, sev, msg,
+                    Map.of("dischargeRatePercentPerMin", rRate, "batteryPercentage", pending.currentBatteryPct(), "dropPercent", rDrop, "windowSeconds", pending.elapsedSec()),
+                    pending.critical() ? "EMERGENCY_BATTERY_RAPID_DISCHARGE" : "EMERGENCY_BATTERY_ELEVATED_DISCHARGE",
+                    Map.of("rate", rRate, "drop", rDrop, "sec", pending.elapsedSec(), "current", rCur))) {
+                stampCooldown(pending.cooldownKey(), sampleTime);
             }
-            if (window.size() < 2) {
-                return;
-            }
-
-            BatterySample oldest = window.peekFirst();
-            BatterySample newest = window.peekLast();
-            long elapsedSec = Duration.between(oldest.timestamp(), newest.timestamp()).getSeconds();
-            if (elapsedSec < MIN_OBSERVATION_SECONDS) {
-                return;
-            }
-
-            double dropPct = oldest.batteryPercentage() - newest.batteryPercentage();
-            if (dropPct < MIN_DROP_DELTA_PCT) {
-                return;
-            }
-
-            double ratePctPerMin = (dropPct / elapsedSec) * 60.0;
-            if (ratePctPerMin < RAPID_DISCHARGE_WARNING_PCT_PER_MIN) {
-                return;
-            }
-
-            boolean critical = ratePctPerMin >= RAPID_DISCHARGE_CRITICAL_PCT_PER_MIN;
-            if (!critical && activeEmergencyManeuver) {
-                return;
-            }
-            String cooldownKey = droneId + (critical ? ":BATTERY_RAPID_DISCHARGE_CRIT" : ":BATTERY_RAPID_DISCHARGE_WARN");
-            if (isOnCooldown(cooldownKey, sampleTime)) {
-                return;
-            }
-
-            EmergencySeverity sev = critical ? EmergencySeverity.CRITICAL : EmergencySeverity.WARNING;
-            String message = String.format(
-                    "%s battery discharge detected: %.1f%%/min (dropped %.1f%% in %ds, current %.1f%%)",
-                    critical ? "Rapid" : "Elevated", ratePctPerMin, dropPct, elapsedSec, newest.batteryPercentage());
-            log.warn("Emergency detector triggering battery_rapid_discharge ({}) for drone {}: {}", sev, droneId, message);
-
-            reportIncidentSafely(
-                    droneId,
-                    telemetry,
-                    EmergencyType.BATTERY_RAPID_DISCHARGE,
-                    sev,
-                    message,
-                    Map.of(
-                            "dischargeRatePercentPerMin", Math.round(ratePctPerMin * 10.0) / 10.0,
-                            "batteryPercentage", newest.batteryPercentage(),
-                            "dropPercent", Math.round(dropPct * 10.0) / 10.0,
-                            "windowSeconds", elapsedSec),
-                    critical ? "EMERGENCY_BATTERY_RAPID_DISCHARGE" : "EMERGENCY_BATTERY_ELEVATED_DISCHARGE",
-                    Map.of(
-                            "rate", Math.round(ratePctPerMin * 10.0) / 10.0,
-                            "drop", Math.round(dropPct * 10.0) / 10.0,
-                            "sec", elapsedSec,
-                            "current", Math.round(newest.batteryPercentage() * 10.0) / 10.0));
         }
+    }
+
+    @Scheduled(fixedDelay = 60_000L)
+    void evictStaleDetectorState() {
+        Instant now = Instant.now();
+        long staleBatteryEpoch = now.getEpochSecond() - (WINDOW_SECONDS * 2L);
+        batteryWindows.entrySet().removeIf(entry -> {
+            BatteryWindow bw = entry.getValue();
+            if (!bw.lock.tryLock()) {
+                return false;
+            }
+            try {
+                return bw.latestEpochSec < staleBatteryEpoch;
+            } finally {
+                bw.lock.unlock();
+            }
+        });
+        Instant cooldownCutoff = now.minusSeconds(ALERT_COOLDOWN_SECONDS);
+        lastAlertedAt.entrySet().removeIf(entry -> entry.getValue().isBefore(cooldownCutoff));
+        long staleSensorEpoch = now.getEpochSecond() - (ALERT_COOLDOWN_SECONDS * 2L);
+        sensorPersistence.entrySet().removeIf(entry -> entry.getValue().lastSeenEpochSec < staleSensorEpoch);
+    }
+
+    private static SlopeWindowResult selectSevereDischarge(SlopeWindowResult rapid, SlopeWindowResult sustained) {
+        SlopeWindowResult best = null;
+        if (isActionableDischarge(rapid)) {
+            best = rapid;
+        }
+        if (isActionableDischarge(sustained)) {
+            if (best == null || sustained.ratePctPerMin() > best.ratePctPerMin()) {
+                best = sustained;
+            }
+        }
+        return best;
+    }
+
+    private static boolean isActionableDischarge(SlopeWindowResult r) {
+        return r != null
+                && r.elapsedSec() >= MIN_OBSERVATION_SECONDS
+                && r.dropPct() >= MIN_DROP_DELTA_PCT
+                && r.ratePctPerMin() >= RAPID_DISCHARGE_WARNING_PCT_PER_MIN;
     }
 
     private void evaluateInstantSensorThresholds(
             String droneId,
             Instant sampleTime,
             TelemetryStreamVm telemetry,
+            String mode,
             boolean activeEmergencyManeuver) {
         Double batt = telemetry.batteryPercentage();
         if (batt != null) {
-            if (batt <= 5.0 && !isOnCooldown(droneId + ":BATTERY_EMERGENCY", sampleTime)) {
-                reportIncidentSafely(droneId, telemetry, EmergencyType.BATTERY_CRITICAL, EmergencySeverity.EMERGENCY,
+            if (batt <= 5.0) {
+                String ck = droneId + ":BATTERY_EMERGENCY";
+                if (!isCooldownActive(ck, sampleTime) && reportIncidentSafely(
+                        droneId, telemetry, EmergencyType.BATTERY_CRITICAL, EmergencySeverity.EMERGENCY,
                         String.format("Emergency battery exhaustion imminent: %.1f%% remaining", batt),
                         Map.of("batteryPercentage", batt),
                         "EMERGENCY_BATTERY_EXHAUSTION",
-                        Map.of("pct", Math.round(batt * 10.0) / 10.0));
-            } else if (batt <= 10.0 && batt > 5.0 && !isOnCooldown(droneId + ":BATTERY_CRITICAL", sampleTime)) {
-                reportIncidentSafely(droneId, telemetry, EmergencyType.BATTERY_CRITICAL, EmergencySeverity.CRITICAL,
+                        Map.of("pct", Math.round(batt * 10.0) / 10.0))) {
+                    stampCooldown(ck, sampleTime);
+                }
+            } else if (batt <= 10.0) {
+                String ck = droneId + ":BATTERY_CRITICAL";
+                if (!isCooldownActive(ck, sampleTime) && reportIncidentSafely(
+                        droneId, telemetry, EmergencyType.BATTERY_CRITICAL, EmergencySeverity.CRITICAL,
                         String.format("Critical low battery threshold breached: %.1f%% remaining", batt),
                         Map.of("batteryPercentage", batt),
                         "EMERGENCY_BATTERY_CRITICAL",
-                        Map.of("pct", Math.round(batt * 10.0) / 10.0));
-            } else if (!activeEmergencyManeuver && batt <= 20.0 && batt > 10.0
-                    && !isOnCooldown(droneId + ":BATTERY_LOW", sampleTime)) {
-                reportIncidentSafely(droneId, telemetry, EmergencyType.BATTERY_LOW, EmergencySeverity.WARNING,
+                        Map.of("pct", Math.round(batt * 10.0) / 10.0))) {
+                    stampCooldown(ck, sampleTime);
+                }
+            } else if (!activeEmergencyManeuver && batt <= 20.0) {
+                String ck = droneId + ":BATTERY_LOW";
+                if (!isCooldownActive(ck, sampleTime) && reportIncidentSafely(
+                        droneId, telemetry, EmergencyType.BATTERY_LOW, EmergencySeverity.WARNING,
                         String.format("Low battery warning: %.1f%% remaining", batt),
                         Map.of("batteryPercentage", batt),
                         "EMERGENCY_BATTERY_LOW",
-                        Map.of("pct", Math.round(batt * 10.0) / 10.0));
+                        Map.of("pct", Math.round(batt * 10.0) / 10.0))) {
+                    stampCooldown(ck, sampleTime);
+                }
             }
         }
 
+        SensorPersistenceState persistence = sensorPersistence.computeIfAbsent(droneId, k -> new SensorPersistenceState());
+        persistence.lastSeenEpochSec = sampleTime.getEpochSecond();
+
         Double signal = telemetry.signalStrength();
         if (signal != null) {
-            if (signal < 20.0 && !isOnCooldown(droneId + ":SIGNAL_LOST", sampleTime)) {
-                reportIncidentSafely(droneId, telemetry, EmergencyType.SIGNAL_LOST, EmergencySeverity.CRITICAL,
+            if (signal < 20.0) {
+                persistence.resetSignalWeak();
+                String ck = droneId + ":SIGNAL_LOST";
+                if (!isCooldownActive(ck, sampleTime) && reportIncidentSafely(
+                        droneId, telemetry, EmergencyType.SIGNAL_LOST, EmergencySeverity.CRITICAL,
                         String.format("C2 link critically degraded / lost: signal %.1f%%", signal),
                         buildSensorData(telemetry, "signalStrength", signal),
                         "EMERGENCY_SIGNAL_LOST",
-                        Map.of("signal", Math.round(signal * 10.0) / 10.0));
-            } else if (signal >= 20.0 && signal < 50.0 && !isOnCooldown(droneId + ":SIGNAL_WEAK", sampleTime)) {
-                reportIncidentSafely(droneId, telemetry, EmergencyType.SIGNAL_WEAK, EmergencySeverity.WARNING,
-                        String.format("Weak C2 signal quality detected: %.1f%%", signal),
-                        buildSensorData(telemetry, "signalStrength", signal),
-                        "EMERGENCY_SIGNAL_WEAK",
-                        Map.of("signal", Math.round(signal * 10.0) / 10.0));
+                        Map.of("signal", Math.round(signal * 10.0) / 10.0))) {
+                    stampCooldown(ck, sampleTime);
+                }
+            } else if (signal < 50.0) {
+                if (persistence.recordSignalWeakSample(true, false)) {
+                    String ck = droneId + ":SIGNAL_WEAK";
+                    if (!isCooldownActive(ck, sampleTime) && reportIncidentSafely(
+                            droneId, telemetry, EmergencyType.SIGNAL_WEAK, EmergencySeverity.WARNING,
+                            String.format("Weak C2 signal quality detected: %.1f%%", signal),
+                            buildSensorData(telemetry, "signalStrength", signal),
+                            "EMERGENCY_SIGNAL_WEAK",
+                            Map.of("signal", Math.round(signal * 10.0) / 10.0))) {
+                        stampCooldown(ck, sampleTime);
+                    }
+                }
+            } else {
+                persistence.recordSignalWeakSample(false, signal >= SIGNAL_WEAK_CLEAR_PCT);
             }
         }
 
@@ -232,45 +293,55 @@ public class TelemetryEmergencyDetectorConsumer extends BaseCdcConsumer<String, 
         if (hdop != null || sats != null) {
             boolean lost = (hdop != null && hdop > 5.0) || (sats != null && sats < 4);
             boolean degraded = !lost && ((hdop != null && hdop > 2.0) || (sats != null && sats < 6));
-            if (lost && !isOnCooldown(droneId + ":GPS_LOST", sampleTime)) {
-                reportIncidentSafely(droneId, telemetry, EmergencyType.GPS_LOST, EmergencySeverity.CRITICAL,
+            boolean gpsHealthyClear = !lost && !degraded
+                    && (hdop == null || hdop <= GPS_DEGRADED_CLEAR_HDOP)
+                    && (sats == null || sats >= GPS_DEGRADED_CLEAR_SATS);
+            if (lost) {
+                persistence.resetGpsDegraded();
+                String ck = droneId + ":GPS_LOST";
+                if (!isCooldownActive(ck, sampleTime) && reportIncidentSafely(
+                        droneId, telemetry, EmergencyType.GPS_LOST, EmergencySeverity.CRITICAL,
                         String.format("GPS fix lost (HDOP=%s, satellites=%s)", hdop, sats),
                         buildSensorData(telemetry, "gpsHdop", hdop),
                         "EMERGENCY_GPS_LOST",
-                        Map.of("hdop", String.valueOf(hdop), "satellites", String.valueOf(sats)));
-            } else if (degraded && !isOnCooldown(droneId + ":GPS_DEGRADED", sampleTime)) {
-                reportIncidentSafely(droneId, telemetry, EmergencyType.GPS_DEGRADED, EmergencySeverity.WARNING,
-                        String.format("GPS precision degraded (HDOP=%s, satellites=%s)", hdop, sats),
-                        buildSensorData(telemetry, "gpsHdop", hdop),
-                        "EMERGENCY_GPS_DEGRADED",
-                        Map.of("hdop", String.valueOf(hdop), "satellites", String.valueOf(sats)));
+                        Map.of("hdop", String.valueOf(hdop), "satellites", String.valueOf(sats)))) {
+                    stampCooldown(ck, sampleTime);
+                }
+            } else if (degraded) {
+                if (persistence.recordGpsDegradedSample(true, false)) {
+                    String ck = droneId + ":GPS_DEGRADED";
+                    if (!isCooldownActive(ck, sampleTime) && reportIncidentSafely(
+                            droneId, telemetry, EmergencyType.GPS_DEGRADED, EmergencySeverity.WARNING,
+                            String.format("GPS precision degraded (HDOP=%s, satellites=%s)", hdop, sats),
+                            buildSensorData(telemetry, "gpsHdop", hdop),
+                            "EMERGENCY_GPS_DEGRADED",
+                            Map.of("hdop", String.valueOf(hdop), "satellites", String.valueOf(sats)))) {
+                        stampCooldown(ck, sampleTime);
+                    }
+                }
+            } else {
+                persistence.recordGpsDegradedSample(false, gpsHealthyClear);
             }
         }
 
         Double vertSpeed = telemetry.verticalSpeed();
         Double alt = telemetry.getEffectiveAltitudeAgl();
-        String mode = telemetry.flightMode() != null ? telemetry.flightMode().trim().toUpperCase() : "";
-        boolean commandedDescent = "LANDING".equals(mode)
-                || "RTL".equals(mode)
-                || "DIVERT".equals(mode)
-                || "ALTITUDE_CHANGE".equals(mode)
-                || "EMERGENCY_STOP".equals(mode)
-                || "LANDED".equals(mode)
-                || "AUTO_LAND".equals(mode)
-                || "AUTO_PRECLAND".equals(mode)
-                || "AUTO_RTL".equals(mode)
-                || "STANDBY".equals(mode);
-        if (!commandedDescent && vertSpeed != null && vertSpeed <= MOTOR_FAILURE_DESCENT_MPS && (alt == null || alt > 5.0)
-                && !isOnCooldown(droneId + ":MOTOR_FAILURE", sampleTime)) {
-            Map<String, Object> motorData = buildSensorData(telemetry, "verticalSpeed", vertSpeed);
-            if (alt != null) {
-                motorData.put("altitude", alt);
+        boolean commandedDescent = COMMANDED_DESCENT_MODES.contains(mode);
+        if (!commandedDescent && vertSpeed != null && vertSpeed <= MOTOR_FAILURE_DESCENT_MPS && (alt == null || alt > 5.0)) {
+            String ck = droneId + ":MOTOR_FAILURE";
+            if (!isCooldownActive(ck, sampleTime)) {
+                Map<String, Object> motorData = buildSensorData(telemetry, "verticalSpeed", vertSpeed);
+                if (alt != null) {
+                    motorData.put("altitude", alt);
+                }
+                if (reportIncidentSafely(droneId, telemetry, EmergencyType.MOTOR_FAILURE, EmergencySeverity.CRITICAL,
+                        String.format("Rapid uncontrolled descent detected (%.1f m/s): suspected motor failure", vertSpeed),
+                        motorData,
+                        "EMERGENCY_MOTOR_FAILURE_DESCENT",
+                        Map.of("vertSpeed", Math.round(vertSpeed * 10.0) / 10.0))) {
+                    stampCooldown(ck, sampleTime);
+                }
             }
-            reportIncidentSafely(droneId, telemetry, EmergencyType.MOTOR_FAILURE, EmergencySeverity.CRITICAL,
-                    String.format("Rapid uncontrolled descent detected (%.1f m/s): suspected motor failure", vertSpeed),
-                    motorData,
-                    "EMERGENCY_MOTOR_FAILURE_DESCENT",
-                    Map.of("vertSpeed", Math.round(vertSpeed * 10.0) / 10.0));
         }
     }
 
@@ -278,64 +349,77 @@ public class TelemetryEmergencyDetectorConsumer extends BaseCdcConsumer<String, 
         if (weatherAisClientService == null || telemetry.latitude() == null || telemetry.longitude() == null) {
             return;
         }
-        long nowMs = System.currentTimeMillis();
-        CachedAdsbAircraft cached = adsbCache.get();
-        List<AdsbAircraftBriefVm> aircraft;
-        if (cached != null && (nowMs - cached.fetchedAtMs()) < ADSB_CACHE_TTL_MS) {
-            aircraft = cached.aircraft();
-        } else {
-            List<AdsbAircraftBriefVm> fetched = weatherAisClientService.getLiveAircraft();
-            aircraft = fetched != null ? fetched : List.of();
-            adsbCache.set(new CachedAdsbAircraft(aircraft, nowMs));
-        }
-        if (aircraft.isEmpty()) {
+        CachedAdsbAircraft snapshot = getAdsbSnapshot();
+        if (snapshot == null || snapshot.grid().isEmpty()) {
             return;
         }
+        double droneLat = telemetry.latitude();
+        double droneLon = telemetry.longitude();
         double droneAlt = telemetry.altitude() != null
                 ? telemetry.altitude()
                 : (telemetry.getEffectiveAltitudeAgl() != null ? telemetry.getEffectiveAltitudeAgl() : 0.0);
-        for (AdsbAircraftBriefVm ac : aircraft) {
-            if (ac == null || Boolean.TRUE.equals(ac.onGround()) || ac.latitude() == null || ac.longitude() == null) {
-                continue;
+
+        long centerLatCell = toAdsbCell(droneLat);
+        long centerLonCell = toAdsbCell(droneLon);
+        AdsbAircraftBriefVm closestThreat = null;
+        double closestDistM = AIRCRAFT_WARNING_DISTANCE_M;
+
+        // Evaluate all 3x3 neighbor cells first so a further cooled-down warning aircraft never masks a closer imminent threat.
+        for (long dLat = -1; dLat <= 1; dLat++) {
+            for (long dLon = -1; dLon <= 1; dLon++) {
+                List<AdsbAircraftBriefVm> bucket = snapshot.grid().get(packAdsbCell(centerLatCell + dLat, centerLonCell + dLon));
+                if (bucket == null || bucket.isEmpty()) {
+                    continue;
+                }
+                for (AdsbAircraftBriefVm ac : bucket) {
+                    Double acAlt = ac.effectiveAltitudeM();
+                    if (acAlt != null && Math.abs(acAlt - droneAlt) > AIRCRAFT_VERTICAL_BUFFER_M) {
+                        continue;
+                    }
+                    double distM = haversineMeters(droneLat, droneLon, ac.latitude(), ac.longitude());
+                    if (distM < closestDistM) {
+                        closestDistM = distM;
+                        closestThreat = ac;
+                    }
+                }
             }
-            Double acAlt = ac.effectiveAltitudeM();
-            if (acAlt != null && Math.abs(acAlt - droneAlt) > AIRCRAFT_VERTICAL_BUFFER_M) {
-                continue;
-            }
-            double distM = haversineMeters(telemetry.latitude(), telemetry.longitude(), ac.latitude(), ac.longitude());
-            if (distM >= AIRCRAFT_WARNING_DISTANCE_M) {
-                continue;
-            }
-            boolean imminent = distM < AIRCRAFT_CRITICAL_DISTANCE_M;
-            String key = droneId + (imminent ? ":COLLISION_AIRCRAFT_EMG" : ":COLLISION_AIRCRAFT_CRIT");
-            if (isOnCooldown(key, sampleTime)) {
-                return;
-            }
-            String callsign = ac.callsign() != null && !ac.callsign().isBlank() ? ac.callsign().trim() : ac.hex();
-            EmergencySeverity severity = imminent ? EmergencySeverity.EMERGENCY : EmergencySeverity.CRITICAL;
-            String message = imminent
-                    ? String.format("AIRCRAFT PROXIMITY ALERT: %s at %.0fm", callsign, distM)
-                    : String.format("Manned aircraft %s detected within %.0fm", callsign, distM);
-            Map<String, Object> data = new LinkedHashMap<>();
-            data.put("distanceM", Math.round(distM * 10.0) / 10.0);
-            data.put("threatType", "aircraft");
-            data.put("aircraftCallsign", callsign != null ? callsign : "");
-            if (ac.hex() != null) {
-                data.put("aircraftHex", ac.hex());
-            }
-            if (telemetry.batteryPercentage() != null) {
-                data.put("batteryPercentage", telemetry.batteryPercentage());
-            }
-            reportIncidentSafely(
-                    droneId,
-                    telemetry,
-                    EmergencyType.COLLISION_AIRCRAFT,
-                    severity,
-                    message,
-                    data,
-                    imminent ? "EMERGENCY_AIRCRAFT_PROXIMITY_CRITICAL" : "EMERGENCY_AIRCRAFT_PROXIMITY_WARNING",
-                    Map.of("callsign", callsign != null ? callsign : "", "distanceM", Math.round(distM)));
+        }
+
+        if (closestThreat == null) {
             return;
+        }
+        boolean imminent = closestDistM < AIRCRAFT_CRITICAL_DISTANCE_M;
+        String key = droneId + (imminent ? ":COLLISION_AIRCRAFT_EMG" : ":COLLISION_AIRCRAFT_CRIT");
+        if (isCooldownActive(key, sampleTime)) {
+            return;
+        }
+        String callsign = closestThreat.callsign() != null && !closestThreat.callsign().isBlank()
+                ? closestThreat.callsign().trim()
+                : closestThreat.hex();
+        EmergencySeverity severity = imminent ? EmergencySeverity.EMERGENCY : EmergencySeverity.CRITICAL;
+        String message = imminent
+                ? String.format("AIRCRAFT PROXIMITY ALERT: %s at %.0fm", callsign, closestDistM)
+                : String.format("Manned aircraft %s detected within %.0fm", callsign, closestDistM);
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("distanceM", Math.round(closestDistM * 10.0) / 10.0);
+        data.put("threatType", "aircraft");
+        data.put("aircraftCallsign", callsign != null ? callsign : "");
+        if (closestThreat.hex() != null) {
+            data.put("aircraftHex", closestThreat.hex());
+        }
+        if (telemetry.batteryPercentage() != null) {
+            data.put("batteryPercentage", telemetry.batteryPercentage());
+        }
+        if (reportIncidentSafely(
+                droneId,
+                telemetry,
+                EmergencyType.COLLISION_AIRCRAFT,
+                severity,
+                message,
+                data,
+                imminent ? "EMERGENCY_AIRCRAFT_PROXIMITY_CRITICAL" : "EMERGENCY_AIRCRAFT_PROXIMITY_WARNING",
+                Map.of("callsign", callsign != null ? callsign : "", "distanceM", Math.round(closestDistM)))) {
+            stampCooldown(key, sampleTime);
         }
     }
 
@@ -362,20 +446,16 @@ public class TelemetryEmergencyDetectorConsumer extends BaseCdcConsumer<String, 
         return map;
     }
 
-    private boolean isOnCooldown(String cooldownKey, Instant sampleTime) {
-        if (lastAlertedAt.size() > 500) {
-            Instant expiryCutoff = sampleTime.minusSeconds(ALERT_COOLDOWN_SECONDS);
-            lastAlertedAt.entrySet().removeIf(entry -> entry.getValue().isBefore(expiryCutoff));
-        }
+    private boolean isCooldownActive(String cooldownKey, Instant sampleTime) {
         Instant lastSent = lastAlertedAt.get(cooldownKey);
-        if (lastSent != null && Duration.between(lastSent, sampleTime).getSeconds() < ALERT_COOLDOWN_SECONDS) {
-            return true;
-        }
-        lastAlertedAt.put(cooldownKey, sampleTime);
-        return false;
+        return lastSent != null && Duration.between(lastSent, sampleTime).getSeconds() < ALERT_COOLDOWN_SECONDS;
     }
 
-    private void reportIncidentSafely(
+    private void stampCooldown(String cooldownKey, Instant sampleTime) {
+        lastAlertedAt.put(cooldownKey, sampleTime);
+    }
+
+    private boolean reportIncidentSafely(
             String droneId,
             TelemetryStreamVm telemetry,
             EmergencyType type,
@@ -405,14 +485,229 @@ public class TelemetryEmergencyDetectorConsumer extends BaseCdcConsumer<String, 
                             telemetry.longitude(),
                             telemetry.getEffectiveAltitudeAgl()),
                     "telemetry-detector");
+            return true;
         } catch (DuplicatedException dup) {
             log.debug("Skipping duplicate {} incident for drone {}: {}", type, droneId, dup.getMessage());
+            return true;
+        } catch (RuntimeException ex) {
+            log.warn("Failed to create {} incident for drone {}; leaving cooldown unstamped for retry: {}",
+                    type, droneId, ex.getMessage());
+            return false;
         }
     }
 
-    private record BatterySample(Instant timestamp, double batteryPercentage) {
+    private CachedAdsbAircraft getAdsbSnapshot() {
+        long nowMs = System.currentTimeMillis();
+        CachedAdsbAircraft cached = adsbCache.get();
+        if (cached != null) {
+            if ((nowMs - cached.fetchedAtMs()) >= ADSB_CACHE_TTL_MS && adsbRefreshing.compareAndSet(false, true)) {
+                SecurityContext ctx = SecurityContextHolder.getContext();
+                VIRTUAL_EXECUTOR.execute(() -> {
+                    try {
+                        SecurityContextHolder.setContext(ctx);
+                        List<AdsbAircraftBriefVm> fetched = weatherAisClientService.getLiveAircraft();
+                        adsbCache.set(CachedAdsbAircraft.from(fetched != null ? fetched : List.of(), System.currentTimeMillis()));
+                    } catch (Exception ex) {
+                        log.debug("Background ADS-B cache refresh failed: {}", ex.getMessage());
+                        adsbCache.set(new CachedAdsbAircraft(cached.aircraft(), cached.grid(), System.currentTimeMillis()));
+                    } finally {
+                        SecurityContextHolder.clearContext();
+                        adsbRefreshing.set(false);
+                    }
+                });
+            }
+            return cached;
+        }
+        CompletableFuture<List<AdsbAircraftBriefVm>> ownFuture = new CompletableFuture<>();
+        if (adsbColdLoad.compareAndSet(null, ownFuture)) {
+            try {
+                List<AdsbAircraftBriefVm> fetched = weatherAisClientService.getLiveAircraft();
+                List<AdsbAircraftBriefVm> safe = fetched != null ? fetched : List.of();
+                CachedAdsbAircraft built = CachedAdsbAircraft.from(safe, System.currentTimeMillis());
+                adsbCache.set(built);
+                ownFuture.complete(safe);
+                return built;
+            } catch (RuntimeException ex) {
+                List<AdsbAircraftBriefVm> empty = List.of();
+                CachedAdsbAircraft built = CachedAdsbAircraft.from(empty, System.currentTimeMillis());
+                adsbCache.set(built);
+                ownFuture.complete(empty);
+                log.debug("Initial ADS-B cache load failed: {}", ex.getMessage());
+                return built;
+            } finally {
+                adsbColdLoad.compareAndSet(ownFuture, null);
+            }
+        }
+        CompletableFuture<List<AdsbAircraftBriefVm>> inFlight = adsbColdLoad.get();
+        if (inFlight != null) {
+            inFlight.join();
+        }
+        return adsbCache.get();
     }
 
-    private record CachedAdsbAircraft(List<AdsbAircraftBriefVm> aircraft, long fetchedAtMs) {
+    private static long toAdsbCell(double deg) {
+        return (long) Math.floor(deg / ADSB_GRID_CELL_DEG);
+    }
+
+    private static long packAdsbCell(long latCell, long lonCell) {
+        return (latCell << 32) ^ (lonCell & 0xFFFFFFFFL);
+    }
+
+    private record SlopeWindowResult(double ratePctPerMin, double dropPct, long elapsedSec, double latestBatteryPct) {
+    }
+
+    private static final class BatteryWindow {
+        private static final int RING_SLOTS = 61;
+        final ReentrantLock lock = new ReentrantLock();
+        final long[] epochSec = new long[RING_SLOTS];
+        final double[] soc = new double[RING_SLOTS];
+        long latestEpochSec = Long.MIN_VALUE;
+
+        BatteryWindow() {
+            java.util.Arrays.fill(epochSec, Long.MIN_VALUE);
+        }
+
+        void record(long sec, double batteryPct) {
+            if (latestEpochSec != Long.MIN_VALUE && sec < latestEpochSec - WINDOW_SECONDS) {
+                return;
+            }
+            int slot = Math.floorMod(sec, RING_SLOTS);
+            if (sec >= latestEpochSec) {
+                latestEpochSec = sec;
+                epochSec[slot] = sec;
+                soc[slot] = batteryPct;
+            } else if (epochSec[slot] <= sec) {
+                epochSec[slot] = sec;
+                soc[slot] = batteryPct;
+            }
+        }
+
+        SlopeWindowResult computeOlsSlope(long windowSeconds) {
+            if (latestEpochSec == Long.MIN_VALUE) {
+                return null;
+            }
+            long cutoff = latestEpochSec - windowSeconds;
+            int count = 0;
+            double sumX = 0.0;
+            double sumY = 0.0;
+            long minSec = Long.MAX_VALUE;
+            long maxSec = Long.MIN_VALUE;
+            double oldestSoc = 0.0;
+            double newestSoc = 0.0;
+
+            for (int i = 0; i < RING_SLOTS; i++) {
+                long t = epochSec[i];
+                if (t < cutoff || t > latestEpochSec) {
+                    continue;
+                }
+                double x = t - latestEpochSec;
+                double y = soc[i];
+                count++;
+                sumX += x;
+                sumY += y;
+                if (t < minSec) {
+                    minSec = t;
+                    oldestSoc = y;
+                }
+                if (t > maxSec) {
+                    maxSec = t;
+                    newestSoc = y;
+                }
+            }
+            if (count < 2 || maxSec <= minSec) {
+                return null;
+            }
+            double meanX = sumX / count;
+            double meanY = sumY / count;
+            double covXY = 0.0;
+            double varX = 0.0;
+            for (int i = 0; i < RING_SLOTS; i++) {
+                long t = epochSec[i];
+                if (t < cutoff || t > latestEpochSec) {
+                    continue;
+                }
+                double dx = (t - latestEpochSec) - meanX;
+                double dy = soc[i] - meanY;
+                covXY += dx * dy;
+                varX += dx * dx;
+            }
+            if (varX <= 0.0) {
+                return null;
+            }
+            double dischargePctPerSec = -(covXY / varX);
+            return new SlopeWindowResult(
+                    dischargePctPerSec * 60.0,
+                    oldestSoc - newestSoc,
+                    maxSec - minSec,
+                    newestSoc);
+        }
+    }
+
+    private static final class SensorPersistenceState {
+        volatile long lastSeenEpochSec;
+        private int signalWeakMask = 0;
+        private boolean signalWeakLatched = false;
+        private int gpsDegradedMask = 0;
+        private boolean gpsDegradedLatched = false;
+
+        synchronized boolean recordSignalWeakSample(boolean breach, boolean healthyClear) {
+            if (healthyClear) {
+                resetSignalWeak();
+                return false;
+            }
+            signalWeakMask = ((signalWeakMask << 1) | (breach ? 1 : 0)) & ((1 << WARNING_PERSISTENCE_N) - 1);
+            if (!signalWeakLatched && Integer.bitCount(signalWeakMask) >= WARNING_PERSISTENCE_M) {
+                signalWeakLatched = true;
+                return true;
+            }
+            return signalWeakLatched && breach;
+        }
+
+        synchronized void resetSignalWeak() {
+            signalWeakMask = 0;
+            signalWeakLatched = false;
+        }
+
+        synchronized boolean recordGpsDegradedSample(boolean breach, boolean healthyClear) {
+            if (healthyClear) {
+                resetGpsDegraded();
+                return false;
+            }
+            gpsDegradedMask = ((gpsDegradedMask << 1) | (breach ? 1 : 0)) & ((1 << WARNING_PERSISTENCE_N) - 1);
+            if (!gpsDegradedLatched && Integer.bitCount(gpsDegradedMask) >= WARNING_PERSISTENCE_M) {
+                gpsDegradedLatched = true;
+                return true;
+            }
+            return gpsDegradedLatched && breach;
+        }
+
+        synchronized void resetGpsDegraded() {
+            gpsDegradedMask = 0;
+            gpsDegradedLatched = false;
+        }
+    }
+
+    private record PendingRapidDischarge(
+            String cooldownKey, boolean critical, double ratePctPerMin,
+            double dropPct, long elapsedSec, double currentBatteryPct) {}
+
+    private record CachedAdsbAircraft(
+            List<AdsbAircraftBriefVm> aircraft,
+            Map<Long, List<AdsbAircraftBriefVm>> grid,
+            long fetchedAtMs) {
+        static CachedAdsbAircraft from(List<AdsbAircraftBriefVm> aircraft, long fetchedAtMs) {
+            Map<Long, List<AdsbAircraftBriefVm>> map = new HashMap<>();
+            if (aircraft != null) {
+                for (AdsbAircraftBriefVm ac : aircraft) {
+                    if (ac == null || Boolean.TRUE.equals(ac.onGround())
+                            || ac.latitude() == null || ac.longitude() == null) {
+                        continue;
+                    }
+                    long cellKey = packAdsbCell(toAdsbCell(ac.latitude()), toAdsbCell(ac.longitude()));
+                    map.computeIfAbsent(cellKey, k -> new ArrayList<>(4)).add(ac);
+                }
+            }
+            return new CachedAdsbAircraft(aircraft != null ? aircraft : List.of(), map, fetchedAtMs);
+        }
     }
 }

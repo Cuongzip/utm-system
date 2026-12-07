@@ -9,3 +9,5 @@ databaseChangeLog:
       file: db/changelog/changes/04-align-drops-hub-fields.yaml
   - include:
       file: db/changelog/changes/05-add-vertiport-geometry-and-safety-fields.yaml
+  - include:
+      file: db/changelog/changes/06-add-hub-performance-indexes.yaml

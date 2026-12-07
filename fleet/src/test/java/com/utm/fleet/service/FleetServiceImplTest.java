@@ -288,4 +288,148 @@ class FleetServiceImplTest {
         verify(interopClient).getActiveBatteryLevelsByDrone();
         verify(interopClient, never()).getLatestBatteryLevel("d1");
     }
+
+    @Test
+    @DisplayName("assignDrone - rejects partial capability match before prefetching battery telemetry")
+    void assignDrone_partialCapabilities_marksIneligibleAndSkipsBatteryLookup() {
+        HubClientVm hubA = new HubClientVm("hub-a", "HUB-A", "Central Hub", "ACTIVE", 10.7769, 106.7009, 10);
+        DroneClientVm partialCapDrone = new DroneClientVm(
+                "drone-partial", "VN-DRN-09", "Matrice 350", "DJI", "available",
+                "hub-a", "hub-a", 5.0, 25000.0, 96.0, 20.0,
+                List.of("payload_release"), ZonedDateTime.now().plusDays(30));
+        MissionClientVm mission = new MissionClientVm(
+                "msn-cap", "MSN-CAP", "Thermal Delivery", "draft", "hub-a", "hub-a",
+                null, 1.0, 4000.0, 400, List.of("payload_release", "thermal_camera"), null, ZonedDateTime.now());
+
+        when(interopClient.getMissionById("msn-cap")).thenReturn(Optional.of(mission));
+        when(interopClient.getHubById("hub-a")).thenReturn(Optional.of(hubA));
+        when(configRepository.findFirstByIsActiveTrue()).thenReturn(Optional.of(balancedConfig));
+        when(interopClient.getAllDrones(null)).thenReturn(List.of(partialCapDrone));
+        when(interopClient.getMissionsByStatus("executing")).thenReturn(List.of());
+        when(interopClient.getMissionsByStatus("scheduled")).thenReturn(List.of());
+        when(interopClient.getAllHubs()).thenReturn(List.of(hubA));
+
+        AssignmentResultVm result = fleetService.assignDrone(new AssignDronePostVm("msn-cap", null));
+
+        assertThat(result.success()).isFalse();
+        assertThat(result.selectedDrone()).isNull();
+        assertThat(result.alternatives()).hasSize(1);
+        assertThat(result.alternatives().get(0).reasonMessage().code()).isEqualTo("FLEET_INELIGIBLE_CAPABILITIES");
+        verify(interopClient, never()).getLatestBatteryLevel("drone-partial");
+    }
+
+    @Test
+    @DisplayName("assignDrone - excludes rebalancing-reserved drones and rejects ferry plus mission exceeding range")
+    void assignDrone_rebalancingReservedAndFerryRange_rejectedBeforeTelemetryLookup() {
+        HubClientVm hubA = new HubClientVm("hub-a", "HUB-A", "Departure Hub", "ACTIVE", 10.7769, 106.7009, 10);
+        HubClientVm hubFar = new HubClientVm("hub-far", "HUB-FAR", "Remote Hub", "ACTIVE", 10.9000, 106.8200, 10);
+
+        DroneClientVm reservedDrone = new DroneClientVm(
+                "drone-res", "VN-RES-1", "M350", "DJI", "available",
+                "hub-a", "hub-a", 5.0, 25000.0, 98.0, 10.0, List.of(), null);
+        DroneClientVm shortRangeRemote = new DroneClientVm(
+                "drone-far", "VN-FAR-1", "M350", "DJI", "available",
+                "hub-far", "hub-far", 5.0, 22000.0, 98.0, 10.0, List.of(), null);
+
+        MissionClientVm mission = new MissionClientVm(
+                "msn-rng", "MSN-RNG", "Long Route", "draft", "hub-a", "hub-far",
+                null, 1.0, 10000.0, 900, List.of(), null, ZonedDateTime.now());
+        RebalancingTask openTask = RebalancingTask.builder()
+                .id("reb-open").sourceHubId("hub-a").targetHubId("hub-far").droneId("drone-res")
+                .status(RebalancingStatus.PENDING).build();
+
+        when(interopClient.getMissionById("msn-rng")).thenReturn(Optional.of(mission));
+        when(interopClient.getHubById("hub-a")).thenReturn(Optional.of(hubA));
+        when(configRepository.findFirstByIsActiveTrue()).thenReturn(Optional.of(balancedConfig));
+        when(interopClient.getAllDrones(null)).thenReturn(List.of(reservedDrone, shortRangeRemote));
+        when(interopClient.getMissionsByStatus("executing")).thenReturn(List.of());
+        when(interopClient.getMissionsByStatus("scheduled")).thenReturn(List.of());
+        when(interopClient.getAllHubs()).thenReturn(List.of(hubA, hubFar));
+        when(rebalancingRepository.findByStatusOrderByPriorityDescCreatedOnAsc(RebalancingStatus.PENDING))
+                .thenReturn(List.of(openTask));
+
+        AssignmentResultVm result = fleetService.assignDrone(new AssignDronePostVm("msn-rng", null));
+
+        assertThat(result.success()).isFalse();
+        assertThat(result.alternatives()).hasSize(2);
+        assertThat(result.alternatives())
+                .extracting(a -> a.reasonMessage().code())
+                .containsExactlyInAnyOrder("FLEET_INELIGIBLE_REBALANCING", "FLEET_INELIGIBLE_RANGE");
+        verify(interopClient, never()).getLatestBatteryLevel("drone-res");
+        verify(interopClient, never()).getLatestBatteryLevel("drone-far");
+    }
+
+    @Test
+    @DisplayName("ScoringEngineService - does not substitute batteryHealthPct (SOH) for unknown live SoC and includes ferry energy")
+    void scoringEngine_unknownLiveSocAndFerryEnergy_enforcesPhysicsReserve() {
+        ScoringEngineService engine = new ScoringEngineService();
+        HubClientVm hubA = new HubClientVm("hub-a", "HUB-A", "Departure", "ACTIVE", 10.7700, 106.7000, 10);
+        HubClientVm hubB = new HubClientVm("hub-b", "HUB-B", "Remote", "ACTIVE", 10.8600, 106.7900, 10);
+        DroneClientVm remoteHealthy = new DroneClientVm(
+                "d-soh", "VN-SOH", "M350", "DJI", "available",
+                "hub-b", "hub-b", 5.0, 35000.0, 99.0, 10.0, List.of(), null);
+        ScoringEngineService.MissionRequirements req = new ScoringEngineService.MissionRequirements(
+                "hub-a", 10.7700, 106.7000, 15000.0, 1250, 4.0, List.of());
+
+        ScoringEngineService.ScoredDrone unknownSoc = engine.scoreDrone(
+                remoteHealthy, req, ScoringWeightsVm.balancedDefault(),
+                java.util.Map.of("hub-a", hubA, "hub-b", hubB), null, 100.0);
+        ScoringEngineService.ScoredDrone highLiveSoc = engine.scoreDrone(
+                remoteHealthy, req, ScoringWeightsVm.balancedDefault(),
+                java.util.Map.of("hub-a", hubA, "hub-b", hubB), 95.0, 100.0);
+
+        assertThat(unknownSoc.eligible()).isFalse();
+        assertThat(unknownSoc.ineligibilityMessage().code()).isEqualTo("FLEET_INELIGIBLE_BATTERY");
+        assertThat(highLiveSoc.eligible()).isTrue();
+        assertThat(highLiveSoc.finalScore()).isGreaterThan(0.0);
+    }
+
+    @Test
+    @DisplayName("analyzeRebalancingNeeds - Min-Cost Max-Flow covers starved hubs first and minimizes global ferry distance")
+    void analyzeRebalancingNeeds_minCostMaxFlow_coversStarvedHubsAndMinimizesGlobalDistance() {
+        HubClientVm donorEast = new HubClientVm("hub-d1", "D1", "Donor East", "ACTIVE", 10.7700, 106.7000, 10);
+        HubClientVm donorWest = new HubClientVm("hub-d2", "D2", "Donor West", "ACTIVE", 10.7700, 106.7200, 10);
+        HubClientVm needyNear = new HubClientVm("hub-n1", "N1", "Starved Near", "ACTIVE", 10.7700, 106.7100, 10);
+        HubClientVm needyFar = new HubClientVm("hub-n2", "N2", "Starved Far", "ACTIVE", 10.7700, 106.7800, 10);
+
+        List<DroneClientVm> drones = List.of(
+                new DroneClientVm("d1-1", "VN-11", "M350", "DJI", "available", "hub-d1", "hub-d1", 5.0, 30000.0, 95.0, 10.0, List.of(), null),
+                new DroneClientVm("d1-2", "VN-12", "M350", "DJI", "available", "hub-d1", "hub-d1", 5.0, 30000.0, 95.0, 20.0, List.of(), null),
+                new DroneClientVm("d1-3", "VN-13", "M350", "DJI", "available", "hub-d1", "hub-d1", 5.0, 30000.0, 95.0, 30.0, List.of(), null),
+                new DroneClientVm("d2-1", "VN-21", "M350", "DJI", "available", "hub-d2", "hub-d2", 5.0, 30000.0, 95.0, 15.0, List.of(), null),
+                new DroneClientVm("d2-2", "VN-22", "M350", "DJI", "available", "hub-d2", "hub-d2", 5.0, 30000.0, 95.0, 25.0, List.of(), null),
+                new DroneClientVm("d2-3", "VN-23", "M350", "DJI", "available", "hub-d2", "hub-d2", 5.0, 30000.0, 95.0, 35.0, List.of(), null)
+        );
+        FleetConfiguration twoSlotCfg = FleetConfiguration.builder()
+                .id("cfg-2")
+                .name("Two Slot")
+                .weights(ScoringWeightsVm.balancedDefault())
+                .thresholds(new FleetThresholdsVm(2, 90, 30, 2, 2, 70, null, null, false))
+                .isPreset(false)
+                .isActive(true)
+                .build();
+
+        when(configRepository.findFirstByIsActiveTrue()).thenReturn(Optional.of(twoSlotCfg));
+        when(rebalancingRepository.countByStatus(RebalancingStatus.IN_PROGRESS)).thenReturn(0L);
+        when(interopClient.getAllDrones(null)).thenReturn(drones);
+        when(interopClient.getAllHubs()).thenReturn(List.of(donorEast, donorWest, needyNear, needyFar));
+        when(interopClient.getActiveBatteryLevelsByDrone()).thenReturn(java.util.Map.of(
+                "d1-1", 95.0, "d1-2", 95.0, "d1-3", 95.0,
+                "d2-1", 95.0, "d2-2", 95.0, "d2-3", 95.0));
+
+        List<RebalancingRecommendationVm> recs = fleetService.analyzeRebalancingNeeds();
+
+        assertThat(recs).hasSize(2);
+        assertThat(recs).extracting(r -> r.targetHub().hubId()).containsExactlyInAnyOrder("hub-n1", "hub-n2");
+        assertThat(recs).anySatisfy(r -> {
+            assertThat(r.sourceHub().hubId()).isEqualTo("hub-d1");
+            assertThat(r.targetHub().hubId()).isEqualTo("hub-n1");
+            assertThat(r.recommendedDrone().id()).isEqualTo("d1-1");
+        });
+        assertThat(recs).anySatisfy(r -> {
+            assertThat(r.sourceHub().hubId()).isEqualTo("hub-d2");
+            assertThat(r.targetHub().hubId()).isEqualTo("hub-n2");
+            assertThat(r.recommendedDrone().id()).isEqualTo("d2-1");
+        });
+    }
 }

@@ -22,6 +22,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import java.time.ZoneOffset;
@@ -34,7 +35,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
@@ -54,6 +57,8 @@ public class CommandRouterServiceImpl implements CommandRouterService {
     private static final Set<String> MAVLINK_MISSION_COMMANDS = Set.of(
             "rtl", "rth", "goto", "set_altitude", "climb", "descend", "resume", "update_mission");
     private static final long MAVLINK_MISSION_MIN_TIMEOUT_MS = 5000L;
+    private static final long NON_TERMINAL_HARD_TTL_MS = TimeUnit.MINUTES.toMillis(10);
+    private static final long NON_TERMINAL_DISCONNECTED_TTL_MS = TimeUnit.MINUTES.toMillis(1);
 
     private final DeviceRegistrationRepository deviceRegistrationRepository;
     private final AdaptiveRateService adaptiveRateService;
@@ -74,8 +79,9 @@ public class CommandRouterServiceImpl implements CommandRouterService {
             3, new AtomicLong()
     ));
 
-    private final ScheduledExecutorService retryScheduler = Executors.newScheduledThreadPool(1,
-            Thread.ofVirtual().name("cmd-retry-", 0).factory());
+    private final ScheduledExecutorService retryScheduler = Executors.newSingleThreadScheduledExecutor(
+            Thread.ofPlatform().daemon(true).name("cmd-retry-timer-", 0).factory());
+    private final ExecutorService retryExecutor = Executors.newVirtualThreadPerTaskExecutor();
     private volatile Long retryTimeoutOverrideMs;
 
     public CommandRouterServiceImpl(
@@ -109,6 +115,7 @@ public class CommandRouterServiceImpl implements CommandRouterService {
         }
         pendingCommands.clear();
         retryScheduler.shutdownNow();
+        retryExecutor.shutdownNow();
     }
 
     public void setRetryTimeoutOverrideMs(Long timeoutMs) {
@@ -181,8 +188,14 @@ public class CommandRouterServiceImpl implements CommandRouterService {
 
         String status = normalizeAckStatus(ack.status());
         boolean terminal = "COMPLETED".equals(status) || "FAILED".equals(status);
-        if (terminal && pending != null) {
-            pendingCommands.remove(commandId, pending);
+        if (pending != null) {
+            pending.lastUpdatedAtMs = System.currentTimeMillis();
+            if (terminal) {
+                pendingCommands.remove(commandId, pending);
+            } else {
+                pending.awaitingTerminal = true;
+                scheduleTerminalExpiry(pending);
+            }
         }
 
         if ("FAILED".equals(status)) {
@@ -223,6 +236,10 @@ public class CommandRouterServiceImpl implements CommandRouterService {
     public ProtocolStatsVm getProtocolStats() {
         List<DeviceRegistration> active = deviceRegistrationRepository
                 .findByRegistrationStatusNot(DeviceRegistrationStatus.REVOKED);
+        return buildProtocolStats(active);
+    }
+
+    private ProtocolStatsVm buildProtocolStats(List<DeviceRegistration> active) {
         Map<String, long[]> counts = new LinkedHashMap<>();
         for (String p : List.of("mavlink", "websocket", "dji_sdk", "rest_api", "custom_api")) {
             counts.put(p, new long[]{0L, 0L});
@@ -285,7 +302,9 @@ public class CommandRouterServiceImpl implements CommandRouterService {
 
     @Override
     public ConnectivityStatusVm getConnectivityStatus() {
-        ProtocolStatsVm protoStats = getProtocolStats();
+        List<DeviceRegistration> active = deviceRegistrationRepository
+                .findByRegistrationStatusNot(DeviceRegistrationStatus.REVOKED);
+        ProtocolStatsVm protoStats = buildProtocolStats(active);
         long online = protoStats.connectedDevices().size();
         long totalRegistered = protoStats.adapters().stream()
                 .mapToLong(ProtocolAdapterStatsVm::registeredDevices)
@@ -295,16 +314,68 @@ public class CommandRouterServiceImpl implements CommandRouterService {
                 online,
                 totalRegistered,
                 protoStats.adapters(),
-                adaptiveRateService.getTelemetryStats(),
+                adaptiveRateService.getTelemetryStats(active),
                 getCommandStats()
         );
     }
 
+    @Scheduled(fixedDelay = 60_000)
+    public void pruneStalePendingCommands() {
+        if (pendingCommands.isEmpty()) {
+            return;
+        }
+        long nowMs = System.currentTimeMillis();
+        int pruned = 0;
+        for (PendingCommand pending : pendingCommands.values()) {
+            if (!pending.awaitingTerminal) {
+                continue;
+            }
+            long ageMs = nowMs - pending.lastUpdatedAtMs;
+            boolean disconnectedExpired = protocolGatewayService != null
+                    && !protocolGatewayService.isDeviceConnected(pending.deviceId)
+                    && ageMs >= NON_TERMINAL_DISCONNECTED_TTL_MS;
+            if (disconnectedExpired || ageMs >= NON_TERMINAL_HARD_TTL_MS) {
+                if (pendingCommands.remove(pending.event.commandId(), pending)) {
+                    ScheduledFuture<?> f = pending.timeoutFuture;
+                    if (f != null) {
+                        f.cancel(false);
+                    }
+                    pruned++;
+                }
+            }
+        }
+        if (pruned > 0) {
+            log.warn("Pruned {} stale non-terminal pending command(s) without terminal ACK", pruned);
+        }
+    }
+
     private void scheduleTimeout(PendingCommand pending) {
         pending.timeoutFuture = retryScheduler.schedule(
-                () -> handleCommandTimeout(pending),
+                () -> dispatchRetryTask(() -> handleCommandTimeout(pending)),
                 pending.timeoutMs,
                 TimeUnit.MILLISECONDS);
+    }
+
+    private void scheduleTerminalExpiry(PendingCommand pending) {
+        pending.timeoutFuture = retryScheduler.schedule(
+                () -> dispatchRetryTask(() -> {
+                    if (pending.awaitingTerminal
+                            && System.currentTimeMillis() - pending.lastUpdatedAtMs >= NON_TERMINAL_HARD_TTL_MS
+                            && pendingCommands.remove(pending.event.commandId(), pending)) {
+                        log.warn("Evicted stale non-terminal command {} ({}) for device {} after {}ms without terminal ACK",
+                                pending.event.commandId(), pending.event.commandType(),
+                                pending.deviceId, NON_TERMINAL_HARD_TTL_MS);
+                    }
+                }),
+                NON_TERMINAL_HARD_TTL_MS,
+                TimeUnit.MILLISECONDS);
+    }
+
+    private void dispatchRetryTask(Runnable task) {
+        try {
+            retryExecutor.execute(task);
+        } catch (RejectedExecutionException ignored) {
+        }
     }
 
     private void handleCommandTimeout(PendingCommand pending) {
@@ -452,6 +523,8 @@ public class CommandRouterServiceImpl implements CommandRouterService {
         final long timeoutMs;
         final AtomicBoolean ackCounted = new AtomicBoolean(false);
         volatile int retryCount = 0;
+        volatile boolean awaitingTerminal = false;
+        volatile long lastUpdatedAtMs = System.currentTimeMillis();
         volatile ScheduledFuture<?> timeoutFuture;
 
         PendingCommand(

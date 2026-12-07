@@ -19,6 +19,8 @@ import com.utm.weatherais.viewmodel.weather.WeatherForecastVm;
 import com.utm.weatherais.viewmodel.weather.WeatherGoNoGoVm;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 
 import java.net.URLEncoder;
@@ -33,7 +35,15 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Iterator;
+import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 @Service
@@ -68,7 +78,18 @@ public class WeatherServiceImpl implements WeatherService {
 
     private final HubClientService hubClientService;
     private final UpstreamHttpExecutor httpExecutor;
+    private static final long HUB_CACHE_TTL_MS = 300_000L;
+    private static final int MAX_HUB_CACHE_ENTRIES = 512;
+    private static final Executor VIRTUAL_EXECUTOR = Executors.newVirtualThreadPerTaskExecutor();
+
+    private record CachedHub(HubBriefVm hub, Instant expiresAt) {
+        boolean isFresh() {
+            return Instant.now().isBefore(expiresAt);
+        }
+    }
+
     private final String defaultIcaos;
+    private final String normalizedDefaultIcaos;
     private final Set<String> defaultFirs;
     private final String awcBaseUrl;
     private final String openMeteoBaseUrl;
@@ -78,6 +99,7 @@ public class WeatherServiceImpl implements WeatherService {
     private final SingleFlightTtlCache<List<SigmetReportVm>> sigmetCache = new SingleFlightTtlCache<>(300_000L);
     private final SingleFlightTtlCache<CurrentWeatherVm> currentCache = new SingleFlightTtlCache<>(300_000L);
     private final SingleFlightTtlCache<WeatherForecastVm> forecastCache = new SingleFlightTtlCache<>(900_000L);
+    private final Map<String, CachedHub> hubCache = new ConcurrentHashMap<>();
 
     public WeatherServiceImpl(
             HubClientService hubClientService,
@@ -89,6 +111,7 @@ public class WeatherServiceImpl implements WeatherService {
         this.hubClientService = hubClientService;
         this.httpExecutor = httpExecutor;
         this.defaultIcaos = defaultIcaos;
+        this.normalizedDefaultIcaos = normalizeIcaoList(defaultIcaos, defaultIcaos);
         this.defaultFirs = Arrays.stream(defaultFirs.split(","))
                 .map(String::trim)
                 .filter(s -> !s.isEmpty())
@@ -101,13 +124,24 @@ public class WeatherServiceImpl implements WeatherService {
     @Override
     public List<MetarReportVm> getMetar(String ids) {
         String normalizedIds = normalizeIcaoList(ids, defaultIcaos);
-        return metarCache.getOrLoad("metar:" + normalizedIds, () -> fetchMetars(normalizedIds), List::of);
+        if (!normalizedIds.contains(",") && !normalizedIds.equals(normalizedDefaultIcaos)) {
+            Optional<List<MetarReportVm>> cachedDefault = metarCache.peekFresh("metar:" + normalizedDefaultIcaos);
+            if (cachedDefault.isPresent()) {
+                List<MetarReportVm> matched = cachedDefault.get().stream()
+                        .filter(r -> r != null && r.icaoId() != null && r.icaoId().equalsIgnoreCase(normalizedIds))
+                        .toList();
+                if (!matched.isEmpty()) {
+                    return matched;
+                }
+            }
+        }
+        return metarCache.getStaleWhileRevalidate("metar:" + normalizedIds, () -> fetchMetars(normalizedIds), List::of);
     }
 
     @Override
     public List<TafReportVm> getTaf(String ids) {
         String normalizedIds = normalizeIcaoList(ids, defaultIcaos);
-        return tafCache.getOrLoad("taf:" + normalizedIds, () -> fetchTafs(normalizedIds), List::of);
+        return tafCache.getStaleWhileRevalidate("taf:" + normalizedIds, () -> fetchTafs(normalizedIds), List::of);
     }
 
     @Override
@@ -116,7 +150,7 @@ public class WeatherServiceImpl implements WeatherService {
                 ? Arrays.stream(fir.split(",")).map(s -> s.trim().toUpperCase(Locale.ROOT)).filter(s -> !s.isEmpty()).collect(Collectors.toSet())
                 : defaultFirs;
         String cacheKey = "sigmet:" + String.join(",", targetFirs.stream().sorted().toList());
-        return sigmetCache.getOrLoad(cacheKey, () -> fetchSigmets(targetFirs), List::of);
+        return sigmetCache.getStaleWhileRevalidate(cacheKey, () -> fetchSigmets(targetFirs), List::of);
     }
 
     @Override
@@ -125,7 +159,7 @@ public class WeatherServiceImpl implements WeatherService {
     }
 
     private CurrentWeatherVm getCurrentWeather(HubBriefVm hub) {
-        return currentCache.getOrLoad(
+        return currentCache.getStaleWhileRevalidate(
                 "current:" + hub.id(),
                 () -> fetchOpenMeteoCurrent(hub),
                 () -> buildFallbackCurrentWeather(hub));
@@ -134,7 +168,7 @@ public class WeatherServiceImpl implements WeatherService {
     @Override
     public WeatherForecastVm getForecast(String hubId) {
         HubBriefVm hub = requireHubWithCoordinates(hubId);
-        return forecastCache.getOrLoad(
+        return forecastCache.getStaleWhileRevalidate(
                 "forecast:" + hub.id(),
                 () -> fetchOpenMeteoForecast(hub),
                 () -> new WeatherForecastVm(hub.id(), hub.name(), hub.location().lat(), hub.location().lng(), ZonedDateTime.now(ZoneOffset.UTC), List.of()));
@@ -267,10 +301,13 @@ public class WeatherServiceImpl implements WeatherService {
         AerodromeCoord nearest = findNearestAerodrome(lat, lon);
         double distanceKm = round1(haversineKm(lat, lon, nearest.lat(), nearest.lon()));
 
-        List<MetarReportVm> metars = getMetar(nearest.icao());
+        CompletableFuture<List<MetarReportVm>> metarsFuture = supplyAsyncWithSecurityContext(() -> getMetar(nearest.icao()));
+        CompletableFuture<CurrentWeatherVm> currentFuture = supplyAsyncWithSecurityContext(() -> getCurrentWeather(hub));
+        CompletableFuture<List<SigmetReportVm>> sigmetsFuture = supplyAsyncWithSecurityContext(() -> getSigmet(null));
+        List<MetarReportVm> metars = joinUnchecked(metarsFuture);
         MetarReportVm metar = metars.isEmpty() ? null : metars.getFirst();
-        CurrentWeatherVm current = getCurrentWeather(hub);
-        List<SigmetReportVm> sigmets = getSigmet(null);
+        CurrentWeatherVm current = joinUnchecked(currentFuture);
+        List<SigmetReportVm> sigmets = joinUnchecked(sigmetsFuture);
 
         Double metarWind = metar != null ? metar.windSpeedMs() : null;
         Double curWind = current.windSpeedMs();
@@ -752,12 +789,54 @@ public class WeatherServiceImpl implements WeatherService {
     }
 
     private HubBriefVm requireHubWithCoordinates(String hubId) {
+        String cacheKey = hubId != null ? hubId.trim() : "";
+        CachedHub cached = hubCache.get(cacheKey);
+        if (cached != null && cached.isFresh()) {
+            return cached.hub();
+        }
         HubBriefVm hub = hubClientService.getHubById(hubId)
                 .orElseThrow(() -> new NotFoundException(MessageCode.HUB_NOT_FOUND, "id", hubId));
         if (hub.location() == null || hub.location().lat() == null || hub.location().lng() == null) {
             throw new NotFoundException(MessageCode.HUB_NOT_FOUND, "id", hubId);
         }
+        if (hubCache.size() >= MAX_HUB_CACHE_ENTRIES) {
+            hubCache.entrySet().removeIf(entry -> !entry.getValue().isFresh());
+            if (hubCache.size() >= MAX_HUB_CACHE_ENTRIES) {
+                Iterator<String> it = hubCache.keySet().iterator();
+                if (it.hasNext()) {
+                    it.next();
+                    it.remove();
+                }
+            }
+        }
+        hubCache.put(cacheKey, new CachedHub(hub, Instant.now().plusMillis(HUB_CACHE_TTL_MS)));
         return hub;
+    }
+
+    private static <T> CompletableFuture<T> supplyAsyncWithSecurityContext(Supplier<T> supplier) {
+        SecurityContext ctx = SecurityContextHolder.getContext();
+        return CompletableFuture.supplyAsync(() -> {
+            try {
+                SecurityContextHolder.setContext(ctx);
+                return supplier.get();
+            } finally {
+                SecurityContextHolder.clearContext();
+            }
+        }, VIRTUAL_EXECUTOR);
+    }
+
+    private static <T> T joinUnchecked(CompletableFuture<T> future) {
+        try {
+            return future.join();
+        } catch (CompletionException ex) {
+            if (ex.getCause() instanceof RuntimeException re) {
+                throw re;
+            }
+            if (ex.getCause() instanceof Error err) {
+                throw err;
+            }
+            throw ex;
+        }
     }
 
     private CurrentWeatherVm buildFallbackCurrentWeather(HubBriefVm hub) {

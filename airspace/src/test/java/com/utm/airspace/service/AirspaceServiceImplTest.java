@@ -1262,4 +1262,268 @@ class AirspaceServiceImplTest {
             verify(airspaceZoneRepository).findAll(any(Specification.class), any(Pageable.class));
         }
     }
+
+    @Nested
+    @DisplayName("Analytical 3D Segment-Prism Clipping, Spatial Index & O(1) Schedule Window Tests")
+    class Analytical3DAndScheduleTests {
+
+        private AirspaceServiceImpl analyticalService;
+
+        @BeforeEach
+        void setUpAnalyticalService() {
+            analyticalService = new AirspaceServiceImpl(
+                    airspaceZoneRepository,
+                    airspaceZoneMapper,
+                    new SpatialCalculationService(),
+                    hubClientService,
+                    weatherAisClientService,
+                    null);
+        }
+
+        private AirspaceZoneVm toZoneVm(AirspaceZone zone, GeoJsonPolygonVm geometry) {
+            return new AirspaceZoneVm(
+                    zone.getId(),
+                    zone.getCode(),
+                    zone.getHubId(),
+                    zone.getName(),
+                    zone.getZoneType(),
+                    zone.getAltitudeCeiling(),
+                    geometry,
+                    zone.getStatus(),
+                    zone.getDescription(),
+                    ZonedDateTime.now(),
+                    "admin",
+                    ZonedDateTime.now(),
+                    "admin");
+        }
+
+        @Test
+        @DisplayName("checkPath eliminates 3D climbing false positives above NFZ ceiling and locates exact entry when penetrating")
+        void checkPath_climbingOverNoFlyZone_eliminatesFalsePositiveAndDetectsTrueEntry() {
+            GeoJsonPolygonVm nfzPoly = new GeoJsonPolygonVm("Polygon", List.of(List.of(
+                    List.of(106.700, 10.770),
+                    List.of(106.710, 10.770),
+                    List.of(106.710, 10.780),
+                    List.of(106.700, 10.780),
+                    List.of(106.700, 10.770))));
+            AirspaceZone nfz = AirspaceZone.builder()
+                    .id("zone-climb-nfz")
+                    .code("ASZ-CLMB")
+                    .name("Central Restricted Tower")
+                    .zoneType(AirspaceZoneType.NO_FLY_ZONE)
+                    .altitudeFloor(0.0)
+                    .altitudeCeiling(120.0)
+                    .geometry(new GeoJsonPolygon("Polygon", nfzPoly.coordinates()))
+                    .status(AirspaceZoneStatus.ACTIVE)
+                    .build();
+            AirspaceZoneVm nfzVm = toZoneVm(nfz, nfzPoly);
+
+            when(airspaceZoneRepository.findByStatus(AirspaceZoneStatus.ACTIVE)).thenReturn(List.of(nfz));
+            when(airspaceZoneMapper.toVmList(List.of(nfz))).thenReturn(List.of(nfzVm));
+
+            AirspaceCheckPathVm safeClimbPath = new AirspaceCheckPathVm(
+                    List.of(
+                            new AirspaceCheckPointVm(10.775, 106.680, 50.0),
+                            new AirspaceCheckPointVm(10.775, 106.720, 250.0)),
+                    200.0);
+            AirspaceCheckPathResultVm safeResult = analyticalService.checkPath(safeClimbPath);
+            assertThat(safeResult.safe()).isTrue();
+            assertThat(safeResult.violations()).isEmpty();
+
+            AirspaceCheckPathVm penetratingClimbPath = new AirspaceCheckPathVm(
+                    List.of(
+                            new AirspaceCheckPointVm(10.775, 106.690, 50.0),
+                            new AirspaceCheckPointVm(10.775, 106.710, 150.0)),
+                    200.0);
+            AirspaceCheckPathResultVm conflictResult = analyticalService.checkPath(penetratingClimbPath);
+            assertThat(conflictResult.safe()).isFalse();
+            assertThat(conflictResult.violations()).hasSize(1);
+            assertThat(conflictResult.violations().getFirst().conflictPoint().lon()).isBetween(106.6999, 106.7001);
+            assertThat(conflictResult.violations().getFirst().conflictPoint().alt()).isBetween(99.9, 100.1);
+        }
+
+        @Test
+        @DisplayName("checkPath respects interior polygon holes and flags exact boundary exit into solid ring")
+        void checkPath_polygonWithInteriorHole_exemptsHoleAndFlagsSolidRing() {
+            GeoJsonPolygonVm ringWithHole = new GeoJsonPolygonVm("Polygon", List.of(
+                    List.of(
+                            List.of(106.690, 10.770),
+                            List.of(106.710, 10.770),
+                            List.of(106.710, 10.790),
+                            List.of(106.690, 10.790),
+                            List.of(106.690, 10.770)),
+                    List.of(
+                            List.of(106.696, 10.776),
+                            List.of(106.704, 10.776),
+                            List.of(106.704, 10.784),
+                            List.of(106.696, 10.784),
+                            List.of(106.696, 10.776))));
+            AirspaceZone hollowNfz = AirspaceZone.builder()
+                    .id("zone-hollow-nfz")
+                    .code("ASZ-HOLE")
+                    .name("Ring Perimeter Restriction")
+                    .zoneType(AirspaceZoneType.NO_FLY_ZONE)
+                    .altitudeFloor(0.0)
+                    .altitudeCeiling(120.0)
+                    .geometry(new GeoJsonPolygon("Polygon", ringWithHole.coordinates()))
+                    .status(AirspaceZoneStatus.ACTIVE)
+                    .build();
+            AirspaceZoneVm hollowVm = toZoneVm(hollowNfz, ringWithHole);
+
+            when(airspaceZoneRepository.findByStatus(AirspaceZoneStatus.ACTIVE)).thenReturn(List.of(hollowNfz));
+            when(airspaceZoneMapper.toVmList(List.of(hollowNfz))).thenReturn(List.of(hollowVm));
+
+            AirspaceCheckPathResultVm insideHole = analyticalService.checkPath(new AirspaceCheckPathVm(
+                    List.of(
+                            new AirspaceCheckPointVm(10.780, 106.698, 60.0),
+                            new AirspaceCheckPointVm(10.780, 106.702, 60.0)),
+                    200.0));
+            assertThat(insideHole.safe()).isTrue();
+            assertThat(insideHole.violations()).isEmpty();
+
+            AirspaceCheckPathResultVm exitingHole = analyticalService.checkPath(new AirspaceCheckPathVm(
+                    List.of(
+                            new AirspaceCheckPointVm(10.780, 106.700, 60.0),
+                            new AirspaceCheckPointVm(10.780, 106.708, 60.0)),
+                    200.0));
+            assertThat(exitingHole.safe()).isFalse();
+            assertThat(exitingHole.violations()).hasSize(1);
+            assertThat(exitingHole.violations().getFirst().conflictPoint().lon()).isBetween(106.7039, 106.7041);
+        }
+
+        @Test
+        @DisplayName("checkPath lazily subtracts permissive HUB_ZONE prisms and 120m ground terminals from HUB_CORRIDOR floor violations")
+        void checkPath_hubCorridorBelowFloor_subtractsPermissiveHubZoneAndTerminalCircle() {
+            GeoJsonPolygonVm corridorPoly = new GeoJsonPolygonVm("Polygon", List.of(List.of(
+                    List.of(106.690, 10.770),
+                    List.of(106.730, 10.770),
+                    List.of(106.730, 10.790),
+                    List.of(106.690, 10.790),
+                    List.of(106.690, 10.770))));
+            GeoJsonPolygonVm hubPoly = new GeoJsonPolygonVm("Polygon", List.of(List.of(
+                    List.of(106.695, 10.775),
+                    List.of(106.705, 10.775),
+                    List.of(106.705, 10.785),
+                    List.of(106.695, 10.785),
+                    List.of(106.695, 10.775))));
+
+            AirspaceZone corridor = AirspaceZone.builder()
+                    .id("zone-corr-1")
+                    .code("ASZ-CORR")
+                    .name("River Flight Corridor")
+                    .zoneType(AirspaceZoneType.HUB_CORRIDOR)
+                    .altitudeFloor(20.0)
+                    .altitudeCeiling(150.0)
+                    .priority(10)
+                    .geometry(new GeoJsonPolygon("Polygon", corridorPoly.coordinates()))
+                    .status(AirspaceZoneStatus.ACTIVE)
+                    .build();
+            AirspaceZone hubZone = AirspaceZone.builder()
+                    .id("zone-hub-1")
+                    .code("ASZ-HUB1")
+                    .name("Vertiport Terminal Zone")
+                    .zoneType(AirspaceZoneType.HUB_ZONE)
+                    .altitudeFloor(0.0)
+                    .altitudeCeiling(150.0)
+                    .priority(20)
+                    .geometry(new GeoJsonPolygon("Polygon", hubPoly.coordinates()))
+                    .status(AirspaceZoneStatus.ACTIVE)
+                    .build();
+
+            when(airspaceZoneRepository.findByStatus(AirspaceZoneStatus.ACTIVE))
+                    .thenReturn(List.of(corridor, hubZone));
+            when(airspaceZoneMapper.toVmList(List.of(hubZone, corridor)))
+                    .thenReturn(List.of(toZoneVm(hubZone, hubPoly), toZoneVm(corridor, corridorPoly)));
+
+            AirspaceCheckPathResultVm insideHubOnly = analyticalService.checkPath(new AirspaceCheckPathVm(
+                    List.of(
+                            new AirspaceCheckPointVm(10.780, 106.697, 8.0),
+                            new AirspaceCheckPointVm(10.780, 106.703, 8.0)),
+                    200.0));
+            assertThat(insideHubOnly.safe()).isTrue();
+
+            AirspaceCheckPathResultVm leavesHubLow = analyticalService.checkPath(new AirspaceCheckPathVm(
+                    List.of(
+                            new AirspaceCheckPointVm(10.780, 106.700, 10.0),
+                            new AirspaceCheckPointVm(10.780, 106.720, 10.0)),
+                    200.0));
+            assertThat(leavesHubLow.safe()).isFalse();
+            assertThat(leavesHubLow.violations()).hasSize(1);
+            assertThat(leavesHubLow.violations().getFirst().zoneId()).isEqualTo("zone-corr-1");
+            assertThat(leavesHubLow.violations().getFirst().conflictPoint().lon()).isBetween(106.7049, 106.7051);
+
+            AirspaceCheckPathResultVm groundTakeoffWithin120m = analyticalService.checkPath(new AirspaceCheckPathVm(
+                    List.of(
+                            new AirspaceCheckPointVm(10.780, 106.7150, 0.0),
+                            new AirspaceCheckPointVm(10.780, 106.7155, 25.0)),
+                    200.0));
+            assertThat(groundTakeoffWithin120m.safe()).isTrue();
+        }
+
+        @Test
+        @DisplayName("isZoneEffectiveInWindow evaluates exact O(1) intervals, midnight wrap-around, and >=3-char weekday tokens")
+        void isZoneEffectiveInWindow_exactIntervalsMidnightWrapAndWeekdayLength() {
+            AirspaceZone ambiguousDayZone = AirspaceZone.builder()
+                    .id("zone-sched-ambig")
+                    .status(AirspaceZoneStatus.ACTIVE)
+                    .schedule(java.util.Map.of(
+                            "daysOfWeek", List.of("S"),
+                            "startTime", "08:00",
+                            "endTime", "18:00",
+                            "timezone", "UTC"))
+                    .build();
+            assertThat(analyticalService.isZoneEffective(
+                    ambiguousDayZone, ZonedDateTime.parse("2026-11-28T10:00:00Z"))).isFalse();
+            assertThat(analyticalService.isZoneEffective(
+                    ambiguousDayZone, ZonedDateTime.parse("2026-11-29T10:00:00Z"))).isFalse();
+
+            AirspaceZone overnightZone = AirspaceZone.builder()
+                    .id("zone-sched-night")
+                    .status(AirspaceZoneStatus.ACTIVE)
+                    .schedule(java.util.Map.of(
+                            "daysOfWeek", List.of("FRI"),
+                            "startTime", "22:00",
+                            "endTime", "06:00",
+                            "timezone", "UTC"))
+                    .build();
+            assertThat(analyticalService.isZoneEffectiveInWindow(
+                    overnightZone,
+                    ZonedDateTime.parse("2026-11-27T23:00:00Z"),
+                    ZonedDateTime.parse("2026-11-27T23:30:00Z"))).isTrue();
+            assertThat(analyticalService.isZoneEffectiveInWindow(
+                    overnightZone,
+                    ZonedDateTime.parse("2026-11-28T02:00:00Z"),
+                    ZonedDateTime.parse("2026-11-28T03:00:00Z"))).isTrue();
+            assertThat(analyticalService.isZoneEffectiveInWindow(
+                    overnightZone,
+                    ZonedDateTime.parse("2026-11-27T10:00:00Z"),
+                    ZonedDateTime.parse("2026-11-27T15:00:00Z"))).isFalse();
+            assertThat(analyticalService.isZoneEffectiveInWindow(
+                    overnightZone,
+                    ZonedDateTime.parse("2026-11-29T02:00:00Z"),
+                    ZonedDateTime.parse("2026-11-29T03:00:00Z"))).isFalse();
+
+            AirspaceZone narrowWindowZone = AirspaceZone.builder()
+                    .id("zone-sched-narrow")
+                    .status(AirspaceZoneStatus.ACTIVE)
+                    .schedule(java.util.Map.of(
+                            "daysOfWeek", List.of("MONDAY"),
+                            "startTime", "10:01",
+                            "endTime", "10:05",
+                            "timezone", "UTC"))
+                    .build();
+            assertThat(analyticalService.isZoneEffectiveInWindow(
+                    narrowWindowZone,
+                    ZonedDateTime.parse("2026-11-22T00:00:00Z"),
+                    ZonedDateTime.parse("2026-11-24T00:00:00Z"))).isTrue();
+            assertThat(analyticalService.isZoneEffectiveInWindow(
+                    narrowWindowZone,
+                    ZonedDateTime.parse("2026-11-23T12:00:00Z"),
+                    ZonedDateTime.parse("2026-11-30T11:00:00Z"))).isTrue();
+            assertThat(analyticalService.isZoneEffectiveInWindow(
+                    narrowWindowZone,
+                    ZonedDateTime.parse("2026-11-23T12:00:00Z"),
+                    ZonedDateTime.parse("2026-11-30T09:00:00Z"))).isFalse();
+        }
+    }
 }

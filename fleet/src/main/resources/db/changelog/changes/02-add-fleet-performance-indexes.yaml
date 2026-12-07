@@ -1,0 +1,52 @@
+databaseChangeLog:
+  - changeSet:
+      id: 02-add-idx-rebalancing-repositioning-flight
+      author: utm-architecture
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - indexExists:
+                tableName: rebalancing_task
+                indexName: idx_rebalancing_repositioning_flight
+      changes:
+        - sql:
+            splitStatements: false
+            sql: CREATE INDEX IF NOT EXISTS idx_rebalancing_repositioning_flight ON rebalancing_task (repositioning_flight_id, status);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: DROP INDEX IF EXISTS idx_rebalancing_repositioning_flight;
+  - changeSet:
+      id: 02-add-idx-rebalancing-status-priority-created
+      author: utm-architecture
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - indexExists:
+                tableName: rebalancing_task
+                indexName: idx_rebalancing_status_priority_created
+      changes:
+        - sql:
+            splitStatements: false
+            sql: CREATE INDEX IF NOT EXISTS idx_rebalancing_status_priority_created ON rebalancing_task (status, priority DESC, created_on ASC);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: DROP INDEX IF EXISTS idx_rebalancing_status_priority_created;
+  - changeSet:
+      id: 02-add-idx-fleet-assignment-mission-created
+      author: utm-architecture
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - indexExists:
+                tableName: fleet_assignment
+                indexName: idx_fleet_assignment_mission_created
+      changes:
+        - sql:
+            splitStatements: false
+            sql: CREATE INDEX IF NOT EXISTS idx_fleet_assignment_mission_created ON fleet_assignment (mission_id, created_on DESC);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: DROP INDEX IF EXISTS idx_fleet_assignment_mission_created;

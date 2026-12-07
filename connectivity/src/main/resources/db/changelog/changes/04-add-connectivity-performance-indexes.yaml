@@ -1,0 +1,54 @@
+databaseChangeLog:
+  - changeSet:
+      id: 04-add-device-reg-lower-identifier-index
+      author: utm-system
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - indexExists:
+                tableName: device_registrations
+                indexName: idx_device_reg_lower_identifier
+      changes:
+        - sql:
+            splitStatements: false
+            sql: CREATE INDEX IF NOT EXISTS idx_device_reg_lower_identifier ON device_registrations (LOWER(device_identifier));
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: DROP INDEX IF EXISTS idx_device_reg_lower_identifier;
+
+  - changeSet:
+      id: 04-add-device-reg-created-on-index
+      author: utm-system
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - indexExists:
+                tableName: device_registrations
+                indexName: idx_device_reg_created_on
+      changes:
+        - sql:
+            splitStatements: false
+            sql: CREATE INDEX IF NOT EXISTS idx_device_reg_created_on ON device_registrations (created_on DESC);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: DROP INDEX IF EXISTS idx_device_reg_created_on;
+
+  - changeSet:
+      id: 04-add-device-cert-lower-fingerprint-index
+      author: utm-system
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - indexExists:
+                tableName: device_certificates
+                indexName: idx_device_cert_lower_fingerprint
+      changes:
+        - sql:
+            splitStatements: false
+            sql: CREATE INDEX IF NOT EXISTS idx_device_cert_lower_fingerprint ON device_certificates (LOWER(fingerprint));
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: DROP INDEX IF EXISTS idx_device_cert_lower_fingerprint;

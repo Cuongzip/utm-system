@@ -18,20 +18,29 @@ import java.time.Duration;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Supplier;
 
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.stereotype.Service;
@@ -78,8 +87,14 @@ import org.springframework.data.jpa.domain.Specification;
 public class SimulationServiceImpl implements SimulationService {
 
     private static final double EARTH_RADIUS_METERS = 6371000.0;
+    private static final double RAD_TO_DEG = 180.0 / Math.PI;
     private static final double MAX_CONTROLLED_CLIMB_MPS = 4.0;
     private static final double MAX_CONTROLLED_DESCENT_MPS = 3.5;
+    private static final double MAX_YAW_RATE_DEG_PER_SEC = 45.0;
+    private static final double GRAVITY_MPS2 = 9.80665;
+    private static final double BATTERY_CAPACITY_WH = 500.0;
+    private static final double MOTOR_FAILURE_DRAG_K = 0.22314355;
+    private static final double GPS_OU_TAU_SECONDS = 15.0;
     private static final double TAKEOFF_SAFE_CLEARANCE_M = 20.0;
     private static final double SLANT_CLIMB_GRADIENT = 0.30;
     private static final double MIN_SLANT_LEG_DISTANCE_M = 80.0;
@@ -97,7 +112,7 @@ public class SimulationServiceImpl implements SimulationService {
     private final TransactionTemplate transactionTemplate;
     private SimulationCommandAckPublisher commandAckPublisher;
     private ConnectivityClientService connectivityClientService;
-    private long externalTakeoverCheckIntervalMs = 5_000L;
+    private long externalTakeoverCheckIntervalMs = 10_000L;
 
     void setCommandAckPublisher(SimulationCommandAckPublisher commandAckPublisher) {
         this.commandAckPublisher = commandAckPublisher;
@@ -137,23 +152,196 @@ public class SimulationServiceImpl implements SimulationService {
         this.connectivityClientService = connectivityClientService;
     }
 
-    private static final int FLIGHT_LOCK_STRIPES = 256;
+    private static final long TELEMETRY_BATCH_FLUSH_MS = 100L;
+    private static final int TELEMETRY_BATCH_MAX_SIZE = 100;
+    private static final int TELEMETRY_QUEUE_MAX_SIZE = 1_000;
 
-    private final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(8,
-            Thread.ofVirtual().factory());
+    private final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(2,
+            Thread.ofPlatform().daemon(true).name("sim-timer-", 0).factory());
+    private final ExecutorService tickExecutor = Executors.newVirtualThreadPerTaskExecutor();
     private final Map<String, SimulationSessionRuntime> activeRuntimes = new ConcurrentHashMap<>();
-    private final Object[] flightBootstrapLocks = createFlightLockStripes();
+    private final Map<String, SimulationSessionRuntime> activeRuntimesByFlightId = new ConcurrentHashMap<>();
+    private final Map<String, SimulationSessionRuntime> activeRuntimesByDroneId = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, ReentrantLock> flightBootstrapLocks = new ConcurrentHashMap<>();
+    private final ConcurrentLinkedQueue<QueuedTelemetry> telemetryBatchQueue = new ConcurrentLinkedQueue<>();
+    private final AtomicInteger queuedTelemetryCount = new AtomicInteger();
+    private final AtomicBoolean telemetryFlushInFlight = new AtomicBoolean(false);
+    private volatile boolean telemetryBatchFlushEnabled = false;
 
-    private static Object[] createFlightLockStripes() {
-        Object[] locks = new Object[FLIGHT_LOCK_STRIPES];
-        for (int i = 0; i < FLIGHT_LOCK_STRIPES; i++) {
-            locks[i] = new Object();
+    @PostConstruct
+    void startTelemetryBatchFlusher() {
+        if (scheduler.isShutdown()) {
+            return;
         }
-        return locks;
+        telemetryBatchFlushEnabled = true;
+        scheduler.scheduleAtFixedRate(this::dispatchTelemetryBatchFlush,
+                TELEMETRY_BATCH_FLUSH_MS, TELEMETRY_BATCH_FLUSH_MS, TimeUnit.MILLISECONDS);
     }
 
-    private Object lockForFlight(String flightId) {
-        return flightBootstrapLocks[Math.floorMod(flightId.hashCode(), FLIGHT_LOCK_STRIPES)];
+    private ReentrantLock acquireFlightLock(String flightId) {
+        while (true) {
+            ReentrantLock lock = flightBootstrapLocks.computeIfAbsent(flightId, k -> new ReentrantLock());
+            lock.lock();
+            if (flightBootstrapLocks.get(flightId) == lock) {
+                return lock;
+            }
+            lock.unlock();
+        }
+    }
+
+    private void releaseFlightLock(String flightId, ReentrantLock lock) {
+        try {
+            if (!lock.hasQueuedThreads()) {
+                flightBootstrapLocks.remove(flightId, lock);
+            }
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private void dispatchSimulationTick(SimulationSessionRuntime runtime) {
+        if (!runtime.tickInFlight.compareAndSet(false, true)) {
+            return;
+        }
+        try {
+            tickExecutor.execute(() -> {
+                try {
+                    runSimulationTick(runtime, false);
+                } finally {
+                    runtime.tickInFlight.set(false);
+                }
+            });
+        } catch (RejectedExecutionException ex) {
+            runtime.tickInFlight.set(false);
+        }
+    }
+
+    private void dispatchTelemetryBatchFlush() {
+        if (queuedTelemetryCount.get() <= 0 || !telemetryFlushInFlight.compareAndSet(false, true)) {
+            return;
+        }
+        try {
+            tickExecutor.execute(() -> {
+                try {
+                    flushTelemetryBatch();
+                } finally {
+                    telemetryFlushInFlight.set(false);
+                }
+            });
+        } catch (RejectedExecutionException ex) {
+            telemetryFlushInFlight.set(false);
+        }
+    }
+
+    private void enqueueOrPushTelemetry(TelemetryPushVm payload, String bearerToken, boolean synchronous) {
+        if (payload == null) {
+            return;
+        }
+        if (synchronous || !telemetryBatchFlushEnabled) {
+            pushSingleTelemetry(payload, bearerToken);
+            return;
+        }
+        while (queuedTelemetryCount.get() >= TELEMETRY_QUEUE_MAX_SIZE) {
+            if (telemetryBatchQueue.poll() != null) {
+                queuedTelemetryCount.decrementAndGet();
+            } else {
+                break;
+            }
+        }
+        telemetryBatchQueue.offer(new QueuedTelemetry(payload, bearerToken));
+        queuedTelemetryCount.incrementAndGet();
+    }
+
+    void flushTelemetryBatch() {
+        while (true) {
+            Map<String, List<TelemetryPushVm>> groupedByToken = null;
+            int drained = 0;
+            while (drained < TELEMETRY_BATCH_MAX_SIZE) {
+                QueuedTelemetry item = telemetryBatchQueue.poll();
+                if (item == null) {
+                    break;
+                }
+                queuedTelemetryCount.decrementAndGet();
+                if (groupedByToken == null) {
+                    groupedByToken = new LinkedHashMap<>();
+                }
+                String tokenKey = (item.bearerToken() != null && !item.bearerToken().isBlank())
+                        ? item.bearerToken()
+                        : "";
+                groupedByToken.computeIfAbsent(tokenKey, k -> new ArrayList<>()).add(item.payload());
+                drained++;
+            }
+            if (groupedByToken == null) {
+                return;
+            }
+            for (Map.Entry<String, List<TelemetryPushVm>> entry : groupedByToken.entrySet()) {
+                String token = entry.getKey().isEmpty() ? null : entry.getKey();
+                List<TelemetryPushVm> batch = entry.getValue();
+                if (batch.size() == 1) {
+                    pushSingleTelemetry(batch.getFirst(), token);
+                } else {
+                    telemetryClientService.pushTelemetryBatch(batch, token);
+                }
+            }
+            if (drained < TELEMETRY_BATCH_MAX_SIZE) {
+                return;
+            }
+        }
+    }
+
+    private void pushSingleTelemetry(TelemetryPushVm payload, String bearerToken) {
+        if (bearerToken != null && !bearerToken.isBlank()) {
+            telemetryClientService.pushTelemetry(payload, bearerToken);
+        } else {
+            telemetryClientService.pushTelemetry(payload);
+        }
+    }
+
+    private void registerActiveRuntime(SimulationSessionRuntime runtime) {
+        activeRuntimes.put(runtime.sessionId, runtime);
+        if (runtime.flightId != null && !runtime.flightId.isBlank()) {
+            activeRuntimesByFlightId.put(runtime.flightId, runtime);
+        }
+        if (runtime.droneId != null && !runtime.droneId.isBlank()) {
+            activeRuntimesByDroneId.put(runtime.droneId, runtime);
+        }
+    }
+
+    private SimulationSessionRuntime registerActiveRuntimeIfAbsent(SimulationSessionRuntime runtime) {
+        SimulationSessionRuntime prev = activeRuntimes.putIfAbsent(runtime.sessionId, runtime);
+        if (prev != null) {
+            return prev;
+        }
+        if (runtime.flightId != null && !runtime.flightId.isBlank()) {
+            activeRuntimesByFlightId.put(runtime.flightId, runtime);
+        }
+        if (runtime.droneId != null && !runtime.droneId.isBlank()) {
+            activeRuntimesByDroneId.put(runtime.droneId, runtime);
+        }
+        return null;
+    }
+
+    private SimulationSessionRuntime unregisterActiveRuntime(String sessionId) {
+        SimulationSessionRuntime removed = activeRuntimes.remove(sessionId);
+        if (removed != null) {
+            removeSecondaryIndexes(removed);
+        }
+        return removed;
+    }
+
+    private void unregisterActiveRuntime(String sessionId, SimulationSessionRuntime expected) {
+        if (activeRuntimes.remove(sessionId, expected)) {
+            removeSecondaryIndexes(expected);
+        }
+    }
+
+    private void removeSecondaryIndexes(SimulationSessionRuntime runtime) {
+        if (runtime.flightId != null && !runtime.flightId.isBlank()) {
+            activeRuntimesByFlightId.remove(runtime.flightId, runtime);
+        }
+        if (runtime.droneId != null && !runtime.droneId.isBlank()) {
+            activeRuntimesByDroneId.remove(runtime.droneId, runtime);
+        }
     }
 
     @PostConstruct
@@ -177,8 +365,12 @@ public class SimulationServiceImpl implements SimulationService {
     public SimulationSessionVm createSession(SimulationSessionCreateVm createVm) {
         String flightId = createVm.flightId();
         if (flightId != null && !flightId.isBlank()) {
-            synchronized (lockForFlight(flightId.trim())) {
+            String lockKey = flightId.trim();
+            ReentrantLock lock = acquireFlightLock(lockKey);
+            try {
                 return createSessionInternal(createVm);
+            } finally {
+                releaseFlightLock(lockKey, lock);
             }
         }
         return createSessionInternal(createVm);
@@ -323,13 +515,13 @@ public class SimulationServiceImpl implements SimulationService {
         String currentBearerToken = extractCurrentBearerToken();
         SimulationSessionRuntime runtime = new SimulationSessionRuntime(
                 saved, waypoints, currentBearerToken, departureHubId, arrivalHubId,
-                effectiveCruiseAlt, lostC2LinkProcedure);
+                effectiveCruiseAlt, lostC2LinkProcedure, tickPeriodMs / 1000.0);
         runtime.takeoffClimbActive = startsFromGround;
-        activeRuntimes.put(saved.getId(), runtime);
+        registerActiveRuntime(runtime);
         Runnable scheduleTicks = () -> {
             if (activeRuntimes.get(saved.getId()) == runtime) {
                 runtime.scheduledFuture = scheduler.scheduleAtFixedRate(
-                        () -> runSimulationTick(runtime),
+                        () -> dispatchSimulationTick(runtime),
                         0,
                         tickPeriodMs,
                         TimeUnit.MILLISECONDS);
@@ -346,7 +538,7 @@ public class SimulationServiceImpl implements SimulationService {
                 @Override
                 public void afterCompletion(int status) {
                     if (status != STATUS_COMMITTED) {
-                        activeRuntimes.remove(saved.getId(), runtime);
+                        unregisterActiveRuntime(saved.getId(), runtime);
                         runtime.cancelFutures(true);
                     }
                 }
@@ -445,7 +637,7 @@ public class SimulationServiceImpl implements SimulationService {
                 || session.getStatus() == SimulationStatus.PAUSED;
         String linkedFlightId = session.getFlightId();
 
-        SimulationSessionRuntime runtime = activeRuntimes.remove(id);
+        SimulationSessionRuntime runtime = unregisterActiveRuntime(id);
         if (runtime != null) {
             runtime.cancelFutures(true);
         }
@@ -580,7 +772,9 @@ public class SimulationServiceImpl implements SimulationService {
         Map<String, Object> configMap = (injectVm.config() != null && !injectVm.config().isEmpty())
                 ? Map.copyOf(injectVm.config())
                 : null;
-        Long durationSeconds = extractDurationSeconds(configMap);
+        Long durationSeconds = "c2_lost".equalsIgnoreCase(scenarioCode)
+                ? extractScenarioAutoClearDurationSeconds(configMap)
+                : extractDurationSeconds(configMap);
         Map<String, Object> triggerMap = extractTriggerMap(configMap);
 
         SimulationSessionRuntime runtime = activeRuntimes.get(id);
@@ -588,44 +782,12 @@ public class SimulationServiceImpl implements SimulationService {
         if (runtime != null) {
             runtime.lock.lock();
             try {
-                if (runtime.scenarioClearFuture != null) {
-                    runtime.scenarioClearFuture.cancel(false);
-                    runtime.scenarioClearFuture = null;
-                }
                 if (armedForTrigger) {
                     runtime.pendingScenario = scenarioCode;
                     runtime.pendingScenarioConfig = configMap;
                     runtime.pendingTrigger = triggerMap;
                 } else {
-                    runtime.pendingScenario = null;
-                    runtime.pendingScenarioConfig = null;
-                    runtime.pendingTrigger = null;
-                    runtime.activeScenario = scenarioCode;
-                    runtime.scenarioConfig = configMap;
-                    runtime.operatorOverride = false;
-                    if ("c2_lost".equalsIgnoreCase(scenarioCode)) {
-                        runtime.c2LostSeconds = 0.0;
-                        runtime.failsafeRerouteActive = false;
-                        runtime.rtlActive = false;
-                        runtime.divertLandingActive = false;
-                        runtime.takeoffClimbActive = false;
-                        runtime.forcedDescentActive = false;
-                        runtime.emergencyStopActive = false;
-                        runtime.holdingByCommand = false;
-                        runtime.speed = 0.0;
-                    } else if ("motor_failure".equalsIgnoreCase(scenarioCode)) {
-                        runtime.takeoffClimbActive = false;
-                        runtime.rtlActive = false;
-                        runtime.divertLandingActive = false;
-                        runtime.forcedDescentActive = false;
-                        runtime.holdingByCommand = false;
-                    }
-                    if (durationSeconds != null && durationSeconds > 0) {
-                        runtime.scenarioClearFuture = scheduler.schedule(
-                                () -> autoClearScenarioIfMatches(id, scenarioCode),
-                                durationSeconds,
-                                TimeUnit.SECONDS);
-                    }
+                    activateScenarioFlags(runtime, scenarioCode, configMap, durationSeconds);
                 }
             } finally {
                 runtime.lock.unlock();
@@ -669,18 +831,17 @@ public class SimulationServiceImpl implements SimulationService {
         if (runtime != null) {
             runtime.lock.lock();
             try {
-                if (runtime.scenarioClearFuture != null) {
-                    runtime.scenarioClearFuture.cancel(false);
-                    runtime.scenarioClearFuture = null;
-                }
                 runtime.activeScenario = null;
                 runtime.scenarioConfig = null;
+                runtime.scenarioRemainingSimSeconds = -1.0;
                 runtime.pendingScenario = null;
                 runtime.pendingScenarioConfig = null;
                 runtime.pendingTrigger = null;
                 runtime.operatorOverride = false;
                 runtime.c2LostSeconds = 0.0;
                 runtime.failsafeRerouteActive = false;
+                runtime.ouDriftN = 0.0;
+                runtime.ouDriftE = 0.0;
                 if (runtime.currentBattery > 0.0) {
                     runtime.speed = runtime.cruiseSpeed;
                 }
@@ -720,7 +881,7 @@ public class SimulationServiceImpl implements SimulationService {
                     "Cannot stop an already completed simulation session");
         }
 
-        SimulationSessionRuntime runtime = activeRuntimes.remove(id);
+        SimulationSessionRuntime runtime = unregisterActiveRuntime(id);
         if (runtime != null) {
             runtime.lock.lock();
             try {
@@ -771,7 +932,8 @@ public class SimulationServiceImpl implements SimulationService {
             return;
         }
         String flightId = event.flightId().trim();
-        synchronized (lockForFlight(flightId)) {
+        ReentrantLock flightLock = acquireFlightLock(flightId);
+        try {
             try {
                 SimulationSessionRuntime existing = findActiveRuntime(flightId, event.droneId());
                 if (existing != null) {
@@ -868,14 +1030,13 @@ public class SimulationServiceImpl implements SimulationService {
                         flight.lostC2LinkProcedure());
                 runtime.currentAlt = 0.0;
                 runtime.currentHeading = initialHeading;
-                runtime.previousTickHeading = initialHeading;
                 runtime.currentBattery = startBattery;
                 runtime.lastReportedBattery = startBattery;
                 runtime.takeoffClimbActive = true;
 
-                activeRuntimes.put(saved.getId(), runtime);
+                registerActiveRuntime(runtime);
                 runtime.scheduledFuture = scheduler.scheduleAtFixedRate(
-                        () -> runSimulationTick(runtime),
+                        () -> dispatchSimulationTick(runtime),
                         1000L,
                         1000L,
                         TimeUnit.MILLISECONDS);
@@ -885,6 +1046,8 @@ public class SimulationServiceImpl implements SimulationService {
                 log.warn("Failed to auto-start simulation session on FLIGHT_STARTED for flight '{}': {}",
                         flightId, ex.getMessage());
             }
+        } finally {
+            releaseFlightLock(flightId, flightLock);
         }
     }
 
@@ -896,13 +1059,15 @@ public class SimulationServiceImpl implements SimulationService {
         String normalizedFlightId = flightId.trim();
         boolean isCompleted = FlightLifecycleEvent.FLIGHT_COMPLETED.equalsIgnoreCase(eventType);
         SimulationStatus targetStatus = isCompleted ? SimulationStatus.COMPLETED : SimulationStatus.STOPPED;
-        synchronized (lockForFlight(normalizedFlightId)) {
-            List<SimulationSessionRuntime> matching = activeRuntimes.values().stream()
-                    .filter(rt -> normalizedFlightId.equals(rt.flightId)
-                            && (rt.status == SimulationStatus.RUNNING || rt.status == SimulationStatus.PAUSED))
-                    .toList();
+        ReentrantLock flightLock = acquireFlightLock(normalizedFlightId);
+        try {
+            SimulationSessionRuntime indexed = activeRuntimesByFlightId.get(normalizedFlightId);
+            List<SimulationSessionRuntime> matching = (indexed != null
+                    && (indexed.status == SimulationStatus.RUNNING || indexed.status == SimulationStatus.PAUSED))
+                            ? List.of(indexed)
+                            : List.of();
             for (SimulationSessionRuntime runtime : matching) {
-                activeRuntimes.remove(runtime.sessionId);
+                unregisterActiveRuntime(runtime.sessionId);
                 runtime.lock.lock();
                 try {
                     runtime.status = targetStatus;
@@ -914,18 +1079,23 @@ public class SimulationServiceImpl implements SimulationService {
                     runtime.lock.unlock();
                 }
                 runtime.cancelFutures(false);
-                sessionRepository.findById(runtime.sessionId).ifPresent(session -> {
-                    session.setStatus(targetStatus);
-                    if (isCompleted) {
-                        session.setFlightPhase("LANDED");
-                        session.setCurrentAlt(0.0);
-                        session.setSpeed(0.0);
-                    }
-                    sessionRepository.save(session);
+                runInTransactionResult(() -> {
+                    sessionRepository.findById(runtime.sessionId).ifPresent(session -> {
+                        session.setStatus(targetStatus);
+                        if (isCompleted) {
+                            session.setFlightPhase("LANDED");
+                            session.setCurrentAlt(0.0);
+                            session.setSpeed(0.0);
+                        }
+                        sessionRepository.save(session);
+                    });
+                    return null;
                 });
                 log.info("Terminated simulation session '{}' -> {} on {} for flight '{}'",
                         runtime.sessionId, targetStatus, eventType, normalizedFlightId);
             }
+        } finally {
+            releaseFlightLock(normalizedFlightId, flightLock);
         }
     }
 
@@ -1263,6 +1433,7 @@ public class SimulationServiceImpl implements SimulationService {
                                         wp.lat(), wp.lon(), wp.alt(), clampedSpeed, wp.hoverDurationSec(), wp.headingAtWaypoint()));
                             }
                         }
+                        runtime.rebuildSegments();
                         boolean c2Loitering = "c2_lost".equalsIgnoreCase(runtime.activeScenario) && !runtime.failsafeRerouteActive;
                         if (!runtime.holdingByCommand && !runtime.forcedDescentActive && !c2Loitering) {
                             runtime.speed = clampedSpeed;
@@ -1358,7 +1529,8 @@ public class SimulationServiceImpl implements SimulationService {
                 return new BootstrapAttempt(null, false);
             }
 
-            synchronized (lockForFlight(lockFlightId)) {
+            ReentrantLock flightLock = acquireFlightLock(lockFlightId);
+            try {
                 SimulationSessionRuntime existing = findActiveRuntime(lockFlightId, commandEvent.droneId());
                 if (existing != null) {
                     return new BootstrapAttempt(existing, false);
@@ -1481,23 +1653,24 @@ public class SimulationServiceImpl implements SimulationService {
                 runtime.currentLon = startLon;
                 runtime.currentAlt = startAlt;
                 runtime.currentHeading = startHeading;
-                runtime.previousTickHeading = startHeading;
                 runtime.currentBattery = startBattery;
                 runtime.lastReportedBattery = startBattery;
                 runtime.takeoffClimbActive = startsFromGround;
 
-                SimulationSessionRuntime prev = activeRuntimes.putIfAbsent(saved.getId(), runtime);
+                SimulationSessionRuntime prev = registerActiveRuntimeIfAbsent(runtime);
                 if (prev != null) {
                     return new BootstrapAttempt(prev, false);
                 }
                 runtime.scheduledFuture = scheduler.scheduleAtFixedRate(
-                        () -> runSimulationTick(runtime),
+                        () -> dispatchSimulationTick(runtime),
                         1000L,
                         1000L,
                         TimeUnit.MILLISECONDS);
                 log.info("Auto-attached on-demand simulation runtime '{}' for flight '{}' on C2 command {}",
                         saved.getId(), flight.id(), cmdType);
                 return new BootstrapAttempt(runtime, false);
+            } finally {
+                releaseFlightLock(lockFlightId, flightLock);
             }
         } catch (Exception ex) {
             log.warn("Failed to auto-attach simulation runtime for command {}: {}", cmdType, ex.getMessage());
@@ -1539,22 +1712,87 @@ public class SimulationServiceImpl implements SimulationService {
             String droneId,
             String flightId,
             Optional<TelemetryLatestVm> preloadedFlightTel) {
-        if (safeHasActiveExternalConnection(droneId, flightId)) {
-            return true;
-        }
-        if (flightId != null && !flightId.isBlank()) {
-            TelemetryLatestVm flightTel = preloadedFlightTel != null
-                    ? preloadedFlightTel.orElse(null)
-                    : safeGetLatestFlightTelemetry(flightId).orElse(null);
-            if (isRecentExternalTelemetry(flightTel, flightId)) {
+        boolean hasDroneId = droneId != null && !droneId.isBlank();
+        boolean hasFlightId = flightId != null && !flightId.isBlank();
+        boolean canCheckConnectivity = hasDroneId && connectivityClientService != null;
+        boolean canCheckTelemetry = telemetryClientService != null;
+
+        if (hasFlightId) {
+            boolean connActive;
+            TelemetryLatestVm flightTel;
+            if (preloadedFlightTel == null && canCheckConnectivity && canCheckTelemetry && !tickExecutor.isShutdown()) {
+                SecurityContext callerContext = SecurityContextHolder.getContext();
+                CompletableFuture<Boolean> connFuture = supplyVirtualWithContext(
+                        () -> safeHasActiveExternalConnection(droneId, flightId), callerContext);
+                CompletableFuture<TelemetryLatestVm> flightTelFuture = supplyVirtualWithContext(
+                        () -> safeGetLatestFlightTelemetry(flightId).orElse(null), callerContext);
+                connActive = Boolean.TRUE.equals(connFuture.join());
+                flightTel = flightTelFuture.join();
+            } else {
+                connActive = safeHasActiveExternalConnection(droneId, flightId);
+                if (connActive) {
+                    return true;
+                }
+                flightTel = preloadedFlightTel != null
+                        ? preloadedFlightTel.orElse(null)
+                        : safeGetLatestFlightTelemetry(flightId).orElse(null);
+            }
+            if (connActive || isRecentExternalTelemetry(flightTel, flightId)) {
                 return true;
             }
+            if (isRecentSimulationTelemetry(flightTel)) {
+                return false;
+            }
+            if (hasDroneId) {
+                return isRecentExternalTelemetry(safeGetLatestDroneTelemetry(droneId).orElse(null), flightId);
+            }
+            return false;
         }
-        if (droneId != null && !droneId.isBlank()) {
-            String logContext = (flightId != null && !flightId.isBlank()) ? flightId : droneId;
-            return isRecentExternalTelemetry(safeGetLatestDroneTelemetry(droneId).orElse(null), logContext);
+
+        if (hasDroneId) {
+            if (canCheckConnectivity && canCheckTelemetry && !tickExecutor.isShutdown()) {
+                SecurityContext callerContext = SecurityContextHolder.getContext();
+                CompletableFuture<Boolean> connFuture = supplyVirtualWithContext(
+                        () -> safeHasActiveExternalConnection(droneId, null), callerContext);
+                CompletableFuture<TelemetryLatestVm> droneTelFuture = supplyVirtualWithContext(
+                        () -> safeGetLatestDroneTelemetry(droneId).orElse(null), callerContext);
+                boolean connActive = Boolean.TRUE.equals(connFuture.join());
+                TelemetryLatestVm droneTel = droneTelFuture.join();
+                return connActive || isRecentExternalTelemetry(droneTel, droneId);
+            }
+            if (safeHasActiveExternalConnection(droneId, null)) {
+                return true;
+            }
+            return isRecentExternalTelemetry(safeGetLatestDroneTelemetry(droneId).orElse(null), droneId);
         }
         return false;
+    }
+
+    private <T> CompletableFuture<T> supplyVirtualWithContext(Supplier<T> supplier, SecurityContext callerContext) {
+        try {
+            return CompletableFuture.supplyAsync(() -> {
+                SecurityContext previous = SecurityContextHolder.getContext();
+                try {
+                    if (callerContext != null) {
+                        SecurityContextHolder.setContext(callerContext);
+                    }
+                    return supplier.get();
+                } finally {
+                    SecurityContextHolder.setContext(previous);
+                }
+            }, tickExecutor);
+        } catch (RejectedExecutionException ex) {
+            return CompletableFuture.completedFuture(supplier.get());
+        }
+    }
+
+    private boolean isRecentSimulationTelemetry(TelemetryLatestVm tel) {
+        if (tel == null || tel.timestamp() == null || tel.source() == null || tel.source().isBlank()) {
+            return false;
+        }
+        String src = tel.source().trim();
+        return ("simulation".equalsIgnoreCase(src) || "simulator".equalsIgnoreCase(src))
+                && Duration.between(tel.timestamp(), ZonedDateTime.now()).abs().toSeconds() <= 15;
     }
 
     private boolean safeHasActiveExternalConnection(String droneId, String flightId) {
@@ -1686,23 +1924,34 @@ public class SimulationServiceImpl implements SimulationService {
     void stepSessionOnce(String sessionId) {
         SimulationSessionRuntime runtime = activeRuntimes.get(sessionId);
         if (runtime != null) {
-            runSimulationTick(runtime);
+            runSimulationTick(runtime, true);
+        }
+    }
+
+    void suspendScheduledTicker(String sessionId) {
+        SimulationSessionRuntime runtime = activeRuntimes.get(sessionId);
+        if (runtime != null) {
+            runtime.lock.lock();
+            try {
+                runtime.cancelFutures(false);
+                runtime.scheduledFuture = null;
+            } finally {
+                runtime.lock.unlock();
+            }
         }
     }
 
     private SimulationSessionRuntime findActiveRuntime(String flightId, String droneId) {
         if (flightId != null && !flightId.isBlank()) {
-            for (SimulationSessionRuntime rt : activeRuntimes.values()) {
-                if (flightId.equals(rt.flightId)) {
-                    return rt;
-                }
+            SimulationSessionRuntime byFlight = activeRuntimesByFlightId.get(flightId);
+            if (byFlight != null && activeRuntimes.get(byFlight.sessionId) == byFlight) {
+                return byFlight;
             }
         }
         if (droneId != null && !droneId.isBlank()) {
-            for (SimulationSessionRuntime rt : activeRuntimes.values()) {
-                if (droneId.equals(rt.droneId)) {
-                    return rt;
-                }
+            SimulationSessionRuntime byDrone = activeRuntimesByDroneId.get(droneId);
+            if (byDrone != null && activeRuntimes.get(byDrone.sessionId) == byDrone) {
+                return byDrone;
             }
         }
         return null;
@@ -1755,35 +2004,55 @@ public class SimulationServiceImpl implements SimulationService {
         return null;
     }
 
-    private void autoClearScenarioIfMatches(String sessionId, String expectedScenario) {
-        SimulationSessionRuntime runtime = activeRuntimes.get(sessionId);
-        if (runtime == null) {
-            return;
-        }
-        RuntimeSnapshot snapshot = null;
-        runtime.lock.lock();
-        try {
-            if (!expectedScenario.equalsIgnoreCase(runtime.activeScenario)) {
-                return;
-            }
-            runtime.activeScenario = null;
-            runtime.scenarioConfig = null;
-            runtime.scenarioClearFuture = null;
+    private void activateScenarioFlags(
+            SimulationSessionRuntime runtime,
+            String scenarioCode,
+            Map<String, Object> configMap,
+            Long durationSeconds) {
+        runtime.pendingScenario = null;
+        runtime.pendingScenarioConfig = null;
+        runtime.pendingTrigger = null;
+        runtime.activeScenario = scenarioCode;
+        runtime.scenarioConfig = configMap;
+        runtime.scenarioRemainingSimSeconds = (durationSeconds != null && durationSeconds > 0)
+                ? durationSeconds.doubleValue()
+                : -1.0;
+        runtime.operatorOverride = false;
+        runtime.ouDriftN = 0.0;
+        runtime.ouDriftE = 0.0;
+        if ("c2_lost".equalsIgnoreCase(scenarioCode)) {
             runtime.c2LostSeconds = 0.0;
             runtime.failsafeRerouteActive = false;
-            if (runtime.currentBattery > 0.0) {
-                runtime.speed = runtime.cruiseSpeed;
-            }
-            snapshot = runtime.snapshot();
-        } finally {
-            runtime.lock.unlock();
+            runtime.rtlActive = false;
+            runtime.divertLandingActive = false;
+            runtime.takeoffClimbActive = false;
+            runtime.forcedDescentActive = false;
+            runtime.emergencyStopActive = false;
+            runtime.holdingByCommand = false;
+            runtime.speed = 0.0;
+        } else if ("motor_failure".equalsIgnoreCase(scenarioCode)) {
+            runtime.takeoffClimbActive = false;
+            runtime.rtlActive = false;
+            runtime.divertLandingActive = false;
+            runtime.forcedDescentActive = false;
+            runtime.holdingByCommand = false;
         }
+    }
 
-        persistRuntimeState(snapshot);
-        recordEvent(sessionId, "SCENARIO_CLEARED", expectedScenario,
-                "Emergency scenario duration elapsed. Restored normal flight parameters.", "LOW", null);
-        log.info("Auto-cleared scenario '{}' for simulation session '{}' after configured duration",
-                expectedScenario, sessionId);
+    private double computePowerDrawWatts(
+            SimulationSessionRuntime runtime,
+            double horizSpeedMps,
+            double vertSpeedMps,
+            double altitudeM) {
+        if (runtime.emergencyStopActive || "motor_failure".equalsIgnoreCase(runtime.activeScenario)) {
+            return 18.0;
+        }
+        if (altitudeM <= 0.5 && horizSpeedMps <= 0.5 && Math.abs(vertSpeedMps) <= 0.1) {
+            return 18.0;
+        }
+        double basePower = horizSpeedMps > 0.5 ? (275.0 + horizSpeedMps * 6.2) : 340.0;
+        double climbPower = vertSpeedMps > 0.0 ? (vertSpeedMps * 32.0) : (vertSpeedMps * 10.0);
+        return Math.max(120.0, basePower + climbPower);
     }
 
     private Map<String, Object> parseCommandParametersAsMap(String parametersJson) {
@@ -1885,6 +2154,17 @@ public class SimulationServiceImpl implements SimulationService {
         return null;
     }
 
+    private Long extractScenarioAutoClearDurationSeconds(Map<String, Object> config) {
+        if (config == null || config.isEmpty()) {
+            return null;
+        }
+        Object raw = config.get("durationSeconds");
+        if (raw == null) {
+            raw = config.get("lossDurationSeconds");
+        }
+        return parsePositiveLong(raw);
+    }
+
     private Long extractDurationSeconds(Map<String, Object> config) {
         if (config == null || config.isEmpty()) {
             return null;
@@ -1896,6 +2176,10 @@ public class SimulationServiceImpl implements SimulationService {
         if (raw == null) {
             raw = config.get("reconnectionTimeoutSeconds");
         }
+        return parsePositiveLong(raw);
+    }
+
+    private Long parsePositiveLong(Object raw) {
         if (raw instanceof Number num) {
             long value = num.longValue();
             return value > 0 ? value : null;
@@ -1911,7 +2195,7 @@ public class SimulationServiceImpl implements SimulationService {
         return null;
     }
 
-    private void runSimulationTick(SimulationSessionRuntime runtime) {
+    private void runSimulationTick(SimulationSessionRuntime runtime, boolean synchronousTelemetry) {
         try {
             if (runtime.status == SimulationStatus.RUNNING) {
                 long nowMs = System.currentTimeMillis();
@@ -1924,7 +2208,7 @@ public class SimulationServiceImpl implements SimulationService {
                             if (runtime.status == SimulationStatus.RUNNING) {
                                 runtime.status = SimulationStatus.STOPPED;
                                 runtime.cancelFutures(false);
-                                activeRuntimes.remove(runtime.sessionId, runtime);
+                                unregisterActiveRuntime(runtime.sessionId, runtime);
                                 runtime.activeCommandIds.clear();
                                 runtime.activeCommandType = null;
                                 takeoverSnapshot = runtime.snapshot();
@@ -1954,6 +2238,7 @@ public class SimulationServiceImpl implements SimulationService {
             RuntimeSnapshot snapshotToPersist = null;
             PendingEvent pendingEvent = null;
             PendingEvent failsafeEvent = null;
+            PendingEvent scenarioClearedEvent = null;
             List<PendingAck> pendingAcks = new ArrayList<>();
             String completionLandingHubId = null;
             String terminalLog = null;
@@ -1963,6 +2248,8 @@ public class SimulationServiceImpl implements SimulationService {
                 if (runtime.status != SimulationStatus.RUNNING) {
                     return;
                 }
+
+                double timeStepSeconds = runtime.tickPeriodSec * runtime.timeScale;
 
                 if (runtime.pendingScenario != null && runtime.pendingTrigger != null) {
                     boolean fired = evaluateScenarioTrigger(
@@ -1975,24 +2262,10 @@ public class SimulationServiceImpl implements SimulationService {
                     if (fired) {
                         String triggeredCode = runtime.pendingScenario;
                         Map<String, Object> triggeredCfg = runtime.pendingScenarioConfig;
-                        runtime.activeScenario = triggeredCode;
-                        runtime.scenarioConfig = triggeredCfg;
-                        runtime.pendingScenario = null;
-                        runtime.pendingScenarioConfig = null;
-                        runtime.pendingTrigger = null;
-                        runtime.operatorOverride = false;
-                        if ("c2_lost".equalsIgnoreCase(triggeredCode)) {
-                            runtime.c2LostSeconds = 0.0;
-                            runtime.failsafeRerouteActive = false;
-                            runtime.speed = 0.0;
-                        }
-                        Long durSec = extractDurationSeconds(triggeredCfg);
-                        if (durSec != null && durSec > 0) {
-                            runtime.scenarioClearFuture = scheduler.schedule(
-                                    () -> autoClearScenarioIfMatches(runtime.sessionId, triggeredCode),
-                                    durSec,
-                                    TimeUnit.SECONDS);
-                        }
+                        Long durSec = "c2_lost".equalsIgnoreCase(triggeredCode)
+                                ? extractScenarioAutoClearDurationSeconds(triggeredCfg)
+                                : extractDurationSeconds(triggeredCfg);
+                        activateScenarioFlags(runtime, triggeredCode, triggeredCfg, durSec);
                         snapshotToPersist = runtime.snapshot();
                         pendingEvent = new PendingEvent(
                                 runtime.sessionId,
@@ -2007,7 +2280,7 @@ public class SimulationServiceImpl implements SimulationService {
                 if (runtime.currentBattery <= 0.0) {
                     runtime.status = SimulationStatus.STOPPED;
                     runtime.cancelFutures(false);
-                    activeRuntimes.remove(runtime.sessionId);
+                    unregisterActiveRuntime(runtime.sessionId);
                     snapshotToPersist = runtime.snapshot();
                     runtime.drainActiveCommandsToAcks(pendingAcks, "FAILED",
                             "Battery depleted to 0% before command completion");
@@ -2030,7 +2303,6 @@ public class SimulationServiceImpl implements SimulationService {
                         runtime.ackPendingOnNextTick = false;
                     }
 
-                    double timeStepSeconds = 1.0 * runtime.timeScale;
                     boolean loiteringOnC2Loss = c2Severed
                             && !runtime.failsafeRerouteActive
                             && !runtime.forcedDescentActive;
@@ -2041,18 +2313,13 @@ public class SimulationServiceImpl implements SimulationService {
                         segHorizSpeed = 0.0;
                         segVertSpeed = -runtime.forcedDescentRateMps;
                     } else if ("motor_failure".equalsIgnoreCase(runtime.activeScenario)) {
-                        segHorizSpeed = Math.max(3.0, runtime.speed * 0.8);
+                        segHorizSpeed = Math.max(3.0, runtime.speed * Math.exp(-MOTOR_FAILURE_DRAG_K * timeStepSeconds));
                         segVertSpeed = -Math.max(1.0, extractDoubleParam(runtime.scenarioConfig, 8.0, "descentRateMps"));
                     } else if (!loiteringOnC2Loss && !runtime.holdingByCommand && runtime.remainingHoverSeconds <= 0.0
-                            && runtime.currentSegment + 1 < runtime.waypoints.size()) {
-                        WaypointVm p1 = runtime.waypoints.get(runtime.currentSegment);
-                        WaypointVm p2 = runtime.waypoints.get(runtime.currentSegment + 1);
-                        double h = calculateHaversineDistance(p1.lat(), p1.lon(), p2.lat(), p2.lon());
-                        double dz = p2.alt() - p1.alt();
-                        double len3d = Math.max(0.001, Math.hypot(h, Math.abs(dz)));
-                        double spd3d = runtime.targetSpeedForCurrentSegment();
-                        segHorizSpeed = h <= 1.0 ? 0.0 : spd3d * (h / len3d);
-                        segVertSpeed = spd3d * (dz / len3d);
+                            && runtime.currentSegment < runtime.cachedSegments.length) {
+                        CachedSegment curSeg = runtime.cachedSegments[runtime.currentSegment];
+                        segHorizSpeed = curSeg.horizSpeedMps();
+                        segVertSpeed = curSeg.vertSpeedMps();
                     }
                     if (runtime.targetAltitudeOverride != null && !runtime.forcedDescentActive
                             && !"motor_failure".equalsIgnoreCase(runtime.activeScenario)) {
@@ -2060,31 +2327,12 @@ public class SimulationServiceImpl implements SimulationService {
                         double vertRate = altDelta >= 0.0 ? MAX_CONTROLLED_CLIMB_MPS : MAX_CONTROLLED_DESCENT_MPS;
                         segVertSpeed = Math.abs(altDelta) > 0.5 ? Math.signum(altDelta) * vertRate : 0.0;
                     }
+                    runtime.lastVertSpeedMps = segVertSpeed;
 
-                    boolean isTwoPhaseTerminalDescent = !runtime.takeoffClimbActive
+                    boolean isTerminalVerticalDescent = !runtime.takeoffClimbActive
                             && !runtime.rtlActive
                             && !runtime.divertLandingActive
-                            && runtime.waypoints.size() >= 4
-                            && runtime.currentSegment == runtime.waypoints.size() - 3
-                            && runtime.waypoints.getLast().alt() <= 2.0
-                            && runtime.waypoints.get(runtime.waypoints.size() - 2).alt() <= TAKEOFF_SAFE_CLEARANCE_M + 0.5
-                            && calculateHaversineDistance(
-                                    runtime.waypoints.get(runtime.waypoints.size() - 2).lat(),
-                                    runtime.waypoints.get(runtime.waypoints.size() - 2).lon(),
-                                    runtime.waypoints.getLast().lat(),
-                                    runtime.waypoints.getLast().lon()) <= 2.0;
-                    boolean isTerminalVerticalDescent = (!runtime.takeoffClimbActive
-                            && !runtime.rtlActive
-                            && !runtime.divertLandingActive
-                            && runtime.waypoints.size() >= 2
-                            && runtime.currentSegment == runtime.waypoints.size() - 2
-                            && runtime.waypoints.getLast().alt() <= 2.0
-                            && calculateHaversineDistance(
-                                    runtime.waypoints.get(runtime.currentSegment).lat(),
-                                    runtime.waypoints.get(runtime.currentSegment).lon(),
-                                    runtime.waypoints.getLast().lat(),
-                                    runtime.waypoints.getLast().lon()) <= 2.0)
-                            || isTwoPhaseTerminalDescent;
+                            && runtime.isCurrentSegmentTerminalDescent();
                     boolean isChangingAltitude = !runtime.forcedDescentActive
                             && !runtime.rtlActive
                             && !runtime.divertLandingActive
@@ -2105,6 +2353,8 @@ public class SimulationServiceImpl implements SimulationService {
                             : isTerminalVerticalDescent ? "LANDING"
                             : "AUTONOMOUS";
 
+                    double powerDrawWatts = computePowerDrawWatts(runtime, segHorizSpeed, segVertSpeed, runtime.currentAlt);
+
                     if (sendTelemetry) {
                         runtime.lastReportedBattery = runtime.currentBattery;
                         double effectiveLat = runtime.currentLat;
@@ -2112,15 +2362,16 @@ public class SimulationServiceImpl implements SimulationService {
                         double effectiveAlt = runtime.currentAlt;
                         double effectiveHeading = runtime.currentHeading;
                         double effectiveSpeed = segHorizSpeed;
+                        double invCosLat = runtime.getInvCosLat();
 
-                        double noiseDistMeters = ThreadLocalRandom.current().nextGaussian() * 0.5;
-                        double noiseLat = (noiseDistMeters / EARTH_RADIUS_METERS) * (180.0 / Math.PI);
-                        double noiseLon = (noiseDistMeters
-                                / (EARTH_RADIUS_METERS * Math.cos(Math.toRadians(effectiveLat))))
-                                * (180.0 / Math.PI);
-                        double noiseAlt = runtime.currentAlt <= 0.2 ? 0.0 : ThreadLocalRandom.current().nextGaussian() * 0.25;
-                        double noiseHeading = ThreadLocalRandom.current().nextGaussian() * 1.0;
-                        double noiseSpeed = segHorizSpeed <= 0.1 ? 0.0 : ThreadLocalRandom.current().nextGaussian() * 0.1;
+                        ThreadLocalRandom rng = ThreadLocalRandom.current();
+                        double noiseNorthM = rng.nextGaussian() * 0.5;
+                        double noiseEastM = rng.nextGaussian() * 0.5;
+                        double noiseLat = (noiseNorthM / EARTH_RADIUS_METERS) * RAD_TO_DEG;
+                        double noiseLon = (noiseEastM * invCosLat / EARTH_RADIUS_METERS) * RAD_TO_DEG;
+                        double noiseAlt = runtime.currentAlt <= 0.2 ? 0.0 : rng.nextGaussian() * 0.25;
+                        double noiseHeading = rng.nextGaussian() * 1.0;
+                        double noiseSpeed = segHorizSpeed <= 0.1 ? 0.0 : rng.nextGaussian() * 0.1;
 
                         effectiveLat += noiseLat;
                         effectiveLon += noiseLon;
@@ -2131,20 +2382,24 @@ public class SimulationServiceImpl implements SimulationService {
                         if (!runtime.operatorOverride) {
                             if ("gps_failure".equalsIgnoreCase(runtime.activeScenario)) {
                                 double driftMeters = Math.max(5.0, extractDoubleParam(runtime.scenarioConfig, 55.0, "driftDistanceMeters"));
-                                double angle = ThreadLocalRandom.current().nextDouble() * 2.0 * Math.PI;
-                                double radius = ThreadLocalRandom.current().nextDouble() * driftMeters;
-                                effectiveLat += (radius * Math.cos(angle) / EARTH_RADIUS_METERS) * (180.0 / Math.PI);
-                                effectiveLon += (radius * Math.sin(angle)
-                                        / (EARTH_RADIUS_METERS * Math.cos(Math.toRadians(runtime.currentLat))))
-                                        * (180.0 / Math.PI);
+                                double alpha = Math.exp(-timeStepSeconds / GPS_OU_TAU_SECONDS);
+                                double sigma = driftMeters * 0.5;
+                                double ouScale = sigma * Math.sqrt(Math.max(0.0, 1.0 - alpha * alpha));
+                                runtime.ouDriftN = alpha * runtime.ouDriftN + ouScale * rng.nextGaussian();
+                                runtime.ouDriftE = alpha * runtime.ouDriftE + ouScale * rng.nextGaussian();
+                                double driftNorm = Math.hypot(runtime.ouDriftN, runtime.ouDriftE);
+                                if (driftNorm > driftMeters && driftNorm > 1e-6) {
+                                    double clampRatio = driftMeters / driftNorm;
+                                    runtime.ouDriftN *= clampRatio;
+                                    runtime.ouDriftE *= clampRatio;
+                                }
+                                effectiveLat += (runtime.ouDriftN / EARTH_RADIUS_METERS) * RAD_TO_DEG;
+                                effectiveLon += (runtime.ouDriftE * invCosLat / EARTH_RADIUS_METERS) * RAD_TO_DEG;
                             } else if ("geofence_breach".equalsIgnoreCase(runtime.activeScenario)) {
                                 double perpHeading = Math.toRadians((runtime.currentHeading + 90.0) % 360.0);
                                 double driftDist = Math.max(10.0, extractDoubleParam(runtime.scenarioConfig, 75.0, "deviationMeters"));
-                                effectiveLat += (driftDist * Math.cos(perpHeading) / EARTH_RADIUS_METERS)
-                                        * (180.0 / Math.PI);
-                                effectiveLon += (driftDist * Math.sin(perpHeading)
-                                        / (EARTH_RADIUS_METERS * Math.cos(Math.toRadians(runtime.currentLat))))
-                                        * (180.0 / Math.PI);
+                                effectiveLat += (driftDist * Math.cos(perpHeading) / EARTH_RADIUS_METERS) * RAD_TO_DEG;
+                                effectiveLon += (driftDist * Math.sin(perpHeading) * invCosLat / EARTH_RADIUS_METERS) * RAD_TO_DEG;
                             }
                         }
 
@@ -2153,18 +2408,17 @@ public class SimulationServiceImpl implements SimulationService {
                         double hdop = (!runtime.operatorOverride && "gps_failure".equalsIgnoreCase(runtime.activeScenario)) ? 6.5 : 0.9;
                         int sats = (!runtime.operatorOverride && "gps_failure".equalsIgnoreCase(runtime.activeScenario)) ? 3 : 14;
 
-                        double headingDelta = (((runtime.currentHeading - runtime.previousTickHeading) % 360.0) + 540.0) % 360.0 - 180.0;
-                        runtime.previousTickHeading = runtime.currentHeading;
                         double pitch = Math.round((-Math.min(12.0, effectiveSpeed * 0.42)
                                 + Math.max(-8.0, Math.min(8.0, segVertSpeed * 1.1))) * 10.0) / 10.0;
-                        double roll = Math.round(Math.max(-22.0, Math.min(22.0,
-                                effectiveSpeed > 0.5 ? headingDelta * 0.65 : 0.0)) * 10.0) / 10.0;
+                        double rawRollDeg = effectiveSpeed > 0.5
+                                ? Math.toDegrees(Math.atan((effectiveSpeed * runtime.lastYawRateRadPerSec) / GRAVITY_MPS2))
+                                : 0.0;
+                        double roll = Math.round(Math.max(-25.0, Math.min(25.0, rawRollDeg)) * 10.0) / 10.0;
                         double altitudeAgl = Math.round(effectiveAlt * 10.0) / 10.0;
                         double batteryVoltage = Math.round((43.2 + (runtime.currentBattery / 100.0) * 7.2) * 100.0) / 100.0;
                         double batteryTemperature = Math.round((31.5 + (effectiveSpeed > 1.0 ? 5.2 : 1.8)
                                 + ((100.0 - runtime.currentBattery) * 0.06)) * 10.0) / 10.0;
-                        double batteryDischargeRate = Math.round((effectiveSpeed > 0.5 ? 275.0 + effectiveSpeed * 6.2
-                                : (effectiveAlt > 0.5 ? 340.0 : 18.0)) * 10.0) / 10.0;
+                        double batteryDischargeRate = Math.round(powerDrawWatts * 10.0) / 10.0;
 
                         String operationalStatus = (runtime.emergencyStopActive
                                 || "motor_failure".equalsIgnoreCase(runtime.activeScenario))
@@ -2222,7 +2476,7 @@ public class SimulationServiceImpl implements SimulationService {
                             runtime.speed = 0.0;
                             runtime.status = SimulationStatus.COMPLETED;
                             runtime.cancelFutures(false);
-                            activeRuntimes.remove(runtime.sessionId);
+                            unregisterActiveRuntime(runtime.sessionId);
                             snapshotToPersist = runtime.snapshot();
                             completionLandingHubId = wasRtl ? runtime.departureHubId : runtime.arrivalHubId;
                             String ackMsg = wasRtl
@@ -2252,11 +2506,12 @@ public class SimulationServiceImpl implements SimulationService {
                                                     : "' completed flight path successfully"));
                         }
                     } else {
-                        double stepDist = 0.0;
+                        double stepTimeSeconds = 0.0;
                         boolean crashed = false;
 
                         if (runtime.forcedDescentActive) {
                             runtime.speed = 0.0;
+                            runtime.lastYawRateRadPerSec = 0.0;
                             runtime.currentAlt = Math.max(0.0,
                                     runtime.currentAlt - (runtime.forcedDescentRateMps * timeStepSeconds));
                             if (runtime.currentAlt <= 0.0) {
@@ -2264,7 +2519,7 @@ public class SimulationServiceImpl implements SimulationService {
                                 String landedHubId = isEstop ? null : runtime.resolveNearbyHubId(120.0);
                                 runtime.status = (landedHubId != null) ? SimulationStatus.COMPLETED : SimulationStatus.STOPPED;
                                 runtime.cancelFutures(false);
-                                activeRuntimes.remove(runtime.sessionId);
+                                unregisterActiveRuntime(runtime.sessionId);
                                 snapshotToPersist = runtime.snapshot();
                                 runtime.drainActiveCommandsToAcks(pendingAcks, "COMPLETED",
                                         isEstop ? "Emergency stop touchdown completed at 0m AGL"
@@ -2300,13 +2555,19 @@ public class SimulationServiceImpl implements SimulationService {
                             }
                         } else if ("motor_failure".equalsIgnoreCase(runtime.activeScenario)) {
                             double descentRate = Math.max(1.0, extractDoubleParam(runtime.scenarioConfig, 8.0, "descentRateMps"));
-                            runtime.speed = Math.max(3.0, runtime.speed * 0.8);
+                            runtime.speed = Math.max(3.0, runtime.speed * Math.exp(-MOTOR_FAILURE_DRAG_K * timeStepSeconds));
+                            runtime.lastYawRateRadPerSec = 0.0;
+                            double glideDist = runtime.speed * timeStepSeconds;
+                            double headingRad = Math.toRadians(runtime.currentHeading);
+                            double invCosLat = runtime.getInvCosLat();
+                            runtime.currentLat += (glideDist * Math.cos(headingRad) / EARTH_RADIUS_METERS) * RAD_TO_DEG;
+                            runtime.currentLon += (glideDist * Math.sin(headingRad) * invCosLat / EARTH_RADIUS_METERS) * RAD_TO_DEG;
                             runtime.currentAlt = Math.max(0.0, runtime.currentAlt - (descentRate * timeStepSeconds));
                             if (runtime.currentAlt <= 0.0) {
                                 runtime.speed = 0.0;
                                 runtime.status = SimulationStatus.STOPPED;
                                 runtime.cancelFutures(false);
-                                activeRuntimes.remove(runtime.sessionId);
+                                unregisterActiveRuntime(runtime.sessionId);
                                 snapshotToPersist = runtime.snapshot();
                                 runtime.drainActiveCommandsToAcks(pendingAcks, "FAILED",
                                         "Drone grounded due to motor failure");
@@ -2424,16 +2685,16 @@ public class SimulationServiceImpl implements SimulationService {
 
                             if (loiteringOnC2Loss || runtime.holdingByCommand || runtime.forcedDescentActive) {
                                 runtime.speed = 0.0;
-                                stepDist = 0.0;
+                                stepTimeSeconds = 0.0;
                             } else if (runtime.remainingHoverSeconds > 0.0) {
                                 runtime.speed = 0.0;
-                                stepDist = 0.0;
+                                stepTimeSeconds = 0.0;
                                 runtime.remainingHoverSeconds = Math.max(0.0, runtime.remainingHoverSeconds - timeStepSeconds);
                             } else if (!"motor_failure".equalsIgnoreCase(runtime.activeScenario)) {
                                 double targetSpeed = runtime.targetSpeedForCurrentSegment();
                                 if (runtime.currentBattery > 0.0) {
                                     runtime.speed = targetSpeed;
-                                    stepDist = targetSpeed * timeStepSeconds;
+                                    stepTimeSeconds = timeStepSeconds;
                                 }
                             }
 
@@ -2445,8 +2706,8 @@ public class SimulationServiceImpl implements SimulationService {
                                 double floor = Math.min(targetRemaining, runtime.currentBattery);
                                 runtime.currentBattery = Math.max(floor, runtime.currentBattery - (drainRate * timeStepSeconds));
                             } else {
-                                runtime.currentBattery = Math.max(0.0,
-                                        runtime.currentBattery - (0.012 * Math.min(timeStepSeconds, 2.0)));
+                                double deltaSocPct = (powerDrawWatts * (timeStepSeconds / 3600.0) / BATTERY_CAPACITY_WH) * 100.0;
+                                runtime.currentBattery = Math.max(0.0, runtime.currentBattery - deltaSocPct);
                             }
                             if (runtime.currentBattery <= 5.0) {
                                 runtime.currentAlt = Math.max(0.0, runtime.currentAlt - (3.0 * timeStepSeconds));
@@ -2462,11 +2723,7 @@ public class SimulationServiceImpl implements SimulationService {
                                     double reachedAlt = runtime.targetAltitudeOverride;
                                     runtime.currentAlt = reachedAlt;
                                     runtime.targetAltitudeOverride = null;
-                                    if (runtime.currentSegment == 0 && runtime.waypoints.size() >= 2
-                                            && runtime.waypoints.get(0).alt() <= 1.0
-                                            && calculateHaversineDistance(
-                                                    runtime.waypoints.get(0).lat(), runtime.waypoints.get(0).lon(),
-                                                    runtime.waypoints.get(1).lat(), runtime.waypoints.get(1).lon()) <= 1.0) {
+                                    if (runtime.currentSegment == 0 && runtime.hasGroundTakeoffFirstSeg) {
                                         runtime.currentSegment = 1;
                                         runtime.distanceInSegment = 0.0;
                                     }
@@ -2486,7 +2743,7 @@ public class SimulationServiceImpl implements SimulationService {
                                     || (runtime.currentBattery <= 5.0 && runtime.currentAlt <= 0.0)) {
                                 runtime.status = SimulationStatus.STOPPED;
                                 runtime.cancelFutures(false);
-                                activeRuntimes.remove(runtime.sessionId);
+                                unregisterActiveRuntime(runtime.sessionId);
                                 snapshotToPersist = runtime.snapshot();
                                 runtime.drainActiveCommandsToAcks(pendingAcks, "FAILED",
                                         "Battery exhausted before completing command");
@@ -2501,25 +2758,10 @@ public class SimulationServiceImpl implements SimulationService {
                                         + "' stopped: battery depleted for drone '" + runtime.droneId + "'";
                             } else {
                                 int prevSegment = runtime.currentSegment;
-                                runtime.advance(stepDist);
-                                boolean hasTwoPhaseTakeoff = runtime.waypoints.size() >= 3
-                                        && calculateHaversineDistance(
-                                                runtime.waypoints.get(0).lat(), runtime.waypoints.get(0).lon(),
-                                                runtime.waypoints.get(1).lat(), runtime.waypoints.get(1).lon()) <= 2.0
-                                        && runtime.waypoints.get(1).alt() <= TAKEOFF_SAFE_CLEARANCE_M + 0.5
-                                        && runtime.waypoints.get(2).alt() > runtime.waypoints.get(1).alt() + 1.0;
-                                int climbEndSegment = hasTwoPhaseTakeoff ? 2 : 1;
-                                double climbTargetAlt = hasTwoPhaseTakeoff
-                                        ? runtime.waypoints.get(2).alt()
-                                        : ((runtime.waypoints.size() >= 2
-                                                && calculateHaversineDistance(
-                                                        runtime.waypoints.get(0).lat(), runtime.waypoints.get(0).lon(),
-                                                        runtime.waypoints.get(1).lat(), runtime.waypoints.get(1).lon()) <= 2.0)
-                                                                ? runtime.waypoints.get(1).alt()
-                                                                : runtime.defaultCruiseAlt);
+                                runtime.advance(stepTimeSeconds);
                                 if (runtime.takeoffClimbActive
-                                        && (runtime.currentSegment >= climbEndSegment
-                                                || runtime.currentAlt >= climbTargetAlt - 0.5)) {
+                                        && (runtime.currentSegment >= runtime.takeoffClimbEndSegment
+                                                || runtime.currentAlt >= runtime.takeoffClimbTargetAlt - 0.5)) {
                                     runtime.takeoffClimbActive = false;
                                     snapshotToPersist = runtime.snapshot();
                                     if ("TAKEOFF".equals(runtime.activeCommandType)) {
@@ -2529,6 +2771,30 @@ public class SimulationServiceImpl implements SimulationService {
                                 }
                                 runtime.elapsedSimSeconds += timeStepSeconds;
                                 runtime.tickCount++;
+                                if (runtime.activeScenario != null && runtime.scenarioRemainingSimSeconds > 0.0) {
+                                    runtime.scenarioRemainingSimSeconds -= timeStepSeconds;
+                                    if (runtime.scenarioRemainingSimSeconds <= 0.0) {
+                                        String expiredScenario = runtime.activeScenario;
+                                        runtime.activeScenario = null;
+                                        runtime.scenarioConfig = null;
+                                        runtime.scenarioRemainingSimSeconds = -1.0;
+                                        runtime.c2LostSeconds = 0.0;
+                                        runtime.failsafeRerouteActive = false;
+                                        runtime.ouDriftN = 0.0;
+                                        runtime.ouDriftE = 0.0;
+                                        if (runtime.currentBattery > 0.0) {
+                                            runtime.speed = runtime.cruiseSpeed;
+                                        }
+                                        snapshotToPersist = runtime.snapshot();
+                                        scenarioClearedEvent = new PendingEvent(
+                                                runtime.sessionId,
+                                                "SCENARIO_CLEARED",
+                                                expiredScenario,
+                                                "Emergency scenario duration elapsed. Restored normal flight parameters.",
+                                                "LOW",
+                                                null);
+                                    }
+                                }
                                 if (runtime.tickCount % 5 == 0 || runtime.currentSegment != prevSegment) {
                                     snapshotToPersist = runtime.snapshot();
                                 }
@@ -2542,11 +2808,7 @@ public class SimulationServiceImpl implements SimulationService {
 
             String effectiveToken = resolveRuntimeBearerToken(runtime);
             if (telemetryPush != null) {
-                if (effectiveToken != null && !effectiveToken.isBlank()) {
-                    telemetryClientService.pushTelemetry(telemetryPush, effectiveToken);
-                } else {
-                    telemetryClientService.pushTelemetry(telemetryPush);
-                }
+                enqueueOrPushTelemetry(telemetryPush, effectiveToken, synchronousTelemetry);
             }
             for (PendingAck ack : pendingAcks) {
                 publishCommandAck(
@@ -2568,6 +2830,17 @@ public class SimulationServiceImpl implements SimulationService {
                         failsafeEvent.message(),
                         failsafeEvent.severity(),
                         failsafeEvent.configJson());
+            }
+            if (scenarioClearedEvent != null) {
+                recordEvent(
+                        scenarioClearedEvent.sessionId(),
+                        scenarioClearedEvent.eventType(),
+                        scenarioClearedEvent.scenario(),
+                        scenarioClearedEvent.message(),
+                        scenarioClearedEvent.severity(),
+                        scenarioClearedEvent.configJson());
+                log.info("Auto-cleared scenario '{}' for simulation session '{}' after configured simulation duration",
+                        scenarioClearedEvent.scenario(), scenarioClearedEvent.sessionId());
             }
             if (pendingEvent != null) {
                 recordEvent(
@@ -2762,29 +3035,28 @@ public class SimulationServiceImpl implements SimulationService {
         if (horizToHome > 15.0) {
             int bestSegIdx = -1;
             if (hasPlannedBacktrack) {
-                double bestSegDist = Double.MAX_VALUE;
+                double bestSegDistSq = Double.MAX_VALUE;
                 double cosLat = Math.max(1e-6, Math.cos(Math.toRadians(runtime.currentLat)));
+                double lonScale = 111320.0 * cosLat;
                 for (int i = 0; i < runtime.originalWaypoints.size() - 1; i++) {
                     WaypointVm a = runtime.originalWaypoints.get(i);
                     WaypointVm b = runtime.originalWaypoints.get(i + 1);
-                    if (calculateHaversineDistance(a.lat(), a.lon(), b.lat(), b.lon()) <= 2.0) {
-                        continue;
-                    }
-                    double ax = (a.lon() - runtime.currentLon) * 111320.0 * cosLat;
+                    double ax = (a.lon() - runtime.currentLon) * lonScale;
                     double ay = (a.lat() - runtime.currentLat) * 111320.0;
-                    double bx = (b.lon() - runtime.currentLon) * 111320.0 * cosLat;
+                    double bx = (b.lon() - runtime.currentLon) * lonScale;
                     double by = (b.lat() - runtime.currentLat) * 111320.0;
                     double dx = bx - ax;
                     double dy = by - ay;
                     double lenSq = dx * dx + dy * dy;
-                    double t = lenSq > 0.01
-                            ? Math.max(0.0, Math.min(1.0, ((-ax) * dx + (-ay) * dy) / lenSq))
-                            : 0.0;
-                    double projLat = a.lat() + t * (b.lat() - a.lat());
-                    double projLon = a.lon() + t * (b.lon() - a.lon());
-                    double d = calculateHaversineDistance(runtime.currentLat, runtime.currentLon, projLat, projLon);
-                    if (d < bestSegDist) {
-                        bestSegDist = d;
+                    if (lenSq <= 4.0) {
+                        continue;
+                    }
+                    double t = Math.max(0.0, Math.min(1.0, ((-ax) * dx + (-ay) * dy) / lenSq));
+                    double px = ax + t * dx;
+                    double py = ay + t * dy;
+                    double distSq = px * px + py * py;
+                    if (distSq < bestSegDistSq) {
+                        bestSegDistSq = distSq;
                         bestSegIdx = i;
                     }
                 }
@@ -2893,25 +3165,28 @@ public class SimulationServiceImpl implements SimulationService {
         int maxAttempts = isTerminal ? 2 : 1;
         for (int attempt = 1; attempt <= maxAttempts; attempt++) {
             try {
-                sessionRepository.findById(snapshot.sessionId()).ifPresent(s -> {
-                    s.setStatus(snapshot.status());
-                    boolean isC2Loitering = "c2_lost".equalsIgnoreCase(snapshot.activeScenario())
-                            && !snapshot.failsafeRerouteActive();
-                    s.setSpeed(isC2Loitering ? 0.0 : snapshot.speed());
-                    s.setTimeScale(snapshot.timeScale());
-                    s.setCurrentLat(snapshot.currentLat());
-                    s.setCurrentLon(snapshot.currentLon());
-                    s.setCurrentAlt(snapshot.currentAlt());
-                    s.setCurrentHeading(snapshot.currentHeading());
-                    s.setCurrentBattery("c2_lost".equalsIgnoreCase(snapshot.activeScenario())
-                            ? snapshot.lastReportedBattery()
-                            : snapshot.currentBattery());
-                    s.setProgress(snapshot.progress());
-                    s.setTraveledDistance(snapshot.cumulativeTraveled());
-                    s.setCurrentSegment(snapshot.currentSegment());
-                    s.setActiveScenario(snapshot.activeScenario());
-                    s.setFlightPhase(computeFlightPhase(snapshot));
-                    sessionRepository.save(s);
+                runInTransactionResult(() -> {
+                    sessionRepository.findById(snapshot.sessionId()).ifPresent(s -> {
+                        s.setStatus(snapshot.status());
+                        boolean isC2Loitering = "c2_lost".equalsIgnoreCase(snapshot.activeScenario())
+                                && !snapshot.failsafeRerouteActive();
+                        s.setSpeed(isC2Loitering ? 0.0 : snapshot.speed());
+                        s.setTimeScale(snapshot.timeScale());
+                        s.setCurrentLat(snapshot.currentLat());
+                        s.setCurrentLon(snapshot.currentLon());
+                        s.setCurrentAlt(snapshot.currentAlt());
+                        s.setCurrentHeading(snapshot.currentHeading());
+                        s.setCurrentBattery("c2_lost".equalsIgnoreCase(snapshot.activeScenario())
+                                ? snapshot.lastReportedBattery()
+                                : snapshot.currentBattery());
+                        s.setProgress(snapshot.progress());
+                        s.setTraveledDistance(snapshot.cumulativeTraveled());
+                        s.setCurrentSegment(snapshot.currentSegment());
+                        s.setActiveScenario(snapshot.activeScenario());
+                        s.setFlightPhase(computeFlightPhase(snapshot));
+                        sessionRepository.save(s);
+                    });
+                    return null;
                 });
                 return;
             } catch (OptimisticLockingFailureException ex) {
@@ -2937,19 +3212,20 @@ public class SimulationServiceImpl implements SimulationService {
         if (snapshot.activeScenario() != null) {
             return "EMERGENCY";
         }
-        if (snapshot.speed() <= 0.1) {
-            return "HOVER";
-        }
-        if (snapshot.progress() < 3.0) {
+        if (snapshot.takeoffClimbActive()) {
             return "TAKEOFF";
         }
-        if (snapshot.progress() < 12.0) {
-            return "CLIMB";
-        }
-        if (snapshot.progress() > 95.0) {
+        if (snapshot.forcedDescentActive() || snapshot.terminalDescentActive()) {
             return "LANDING";
         }
-        if (snapshot.progress() > 86.0) {
+        if (snapshot.holdingByCommand()
+                || (snapshot.speed() <= 0.1 && Math.abs(snapshot.verticalSpeed()) <= 0.1)) {
+            return "HOVER";
+        }
+        if (snapshot.verticalSpeed() > 0.5) {
+            return "CLIMB";
+        }
+        if (snapshot.verticalSpeed() < -0.5) {
             return "DESCENT";
         }
         return "CRUISE";
@@ -3107,7 +3383,25 @@ public class SimulationServiceImpl implements SimulationService {
 
     @PreDestroy
     public void cleanup() {
+        telemetryBatchFlushEnabled = false;
         scheduler.shutdownNow();
+        tickExecutor.shutdownNow();
+        telemetryBatchQueue.clear();
+        queuedTelemetryCount.set(0);
+    }
+
+    private record QueuedTelemetry(TelemetryPushVm payload, String bearerToken) {
+    }
+
+    private record CachedSegment(
+            double horizM,
+            double dzM,
+            double len3dM,
+            double bearingDeg,
+            double targetSpeed3dMps,
+            double horizSpeedMps,
+            double vertSpeedMps,
+            boolean isVerticalOnly) {
     }
 
     private record RuntimeSnapshot(
@@ -3126,7 +3420,12 @@ public class SimulationServiceImpl implements SimulationService {
             double cumulativeTraveled,
             int currentSegment,
             String activeScenario,
-            boolean failsafeRerouteActive) {
+            boolean failsafeRerouteActive,
+            boolean takeoffClimbActive,
+            boolean forcedDescentActive,
+            boolean holdingByCommand,
+            boolean terminalDescentActive,
+            double verticalSpeed) {
     }
 
     private record PendingEvent(
@@ -3149,6 +3448,7 @@ public class SimulationServiceImpl implements SimulationService {
 
     private static class SimulationSessionRuntime {
         final ReentrantLock lock = new ReentrantLock();
+        final AtomicBoolean tickInFlight = new AtomicBoolean(false);
         final String sessionId;
         final String droneId;
         final String flightId;
@@ -3158,6 +3458,7 @@ public class SimulationServiceImpl implements SimulationService {
         final String originalArrivalHubId;
         final double defaultCruiseAlt;
         final String lostC2LinkProcedure;
+        final double tickPeriodSec;
         final List<WaypointVm> originalWaypoints;
         final List<WaypointVm> waypoints;
         final WaypointVm originWaypoint;
@@ -3165,7 +3466,13 @@ public class SimulationServiceImpl implements SimulationService {
         WaypointVm arrivalPadWaypoint;
         final WaypointVm originalArrivalPadWaypoint;
         double totalDistance;
-        final List<Double> segmentDistances;
+        CachedSegment[] cachedSegments = new CachedSegment[0];
+        boolean hasGroundTakeoffFirstSeg = false;
+        boolean hasTwoPhaseTakeoff = false;
+        int takeoffClimbEndSegment = 1;
+        double takeoffClimbTargetAlt;
+        boolean hasTwoPhaseTerminalDescent = false;
+        boolean hasTerminalVerticalFinalSeg = false;
         double cruiseSpeed;
 
         SimulationStatus status;
@@ -3178,11 +3485,17 @@ public class SimulationServiceImpl implements SimulationService {
         double currentLon;
         double currentAlt;
         double currentHeading;
-        double previousTickHeading;
+        double lastYawRateRadPerSec = 0.0;
+        double lastVertSpeedMps = 0.0;
+        double cachedCosLatDeg = Double.NaN;
+        double cachedInvCosLat = 1.0;
         double currentBattery;
         double lastReportedBattery;
         String activeScenario;
         Map<String, Object> scenarioConfig;
+        double scenarioRemainingSimSeconds = -1.0;
+        double ouDriftN = 0.0;
+        double ouDriftE = 0.0;
         String pendingScenario;
         Map<String, Object> pendingScenarioConfig;
         Map<String, Object> pendingTrigger;
@@ -3206,7 +3519,6 @@ public class SimulationServiceImpl implements SimulationService {
         long tickCount = 0;
         volatile long lastExternalCheckMs = System.currentTimeMillis();
         volatile ScheduledFuture<?> scheduledFuture;
-        volatile ScheduledFuture<?> scenarioClearFuture;
 
         SimulationSessionRuntime(
                 SimulationSession session,
@@ -3215,7 +3527,7 @@ public class SimulationServiceImpl implements SimulationService {
                 String departureHubId,
                 String arrivalHubId,
                 Double defaultCruiseAlt) {
-            this(session, waypoints, bearerToken, departureHubId, arrivalHubId, defaultCruiseAlt, null);
+            this(session, waypoints, bearerToken, departureHubId, arrivalHubId, defaultCruiseAlt, null, 1.0);
         }
 
         SimulationSessionRuntime(
@@ -3226,6 +3538,18 @@ public class SimulationServiceImpl implements SimulationService {
                 String arrivalHubId,
                 Double defaultCruiseAlt,
                 String lostC2LinkProcedure) {
+            this(session, waypoints, bearerToken, departureHubId, arrivalHubId, defaultCruiseAlt, lostC2LinkProcedure, 1.0);
+        }
+
+        SimulationSessionRuntime(
+                SimulationSession session,
+                List<WaypointVm> waypoints,
+                String bearerToken,
+                String departureHubId,
+                String arrivalHubId,
+                Double defaultCruiseAlt,
+                String lostC2LinkProcedure,
+                double tickPeriodSec) {
             this.sessionId = session.getId();
             this.droneId = session.getDroneId();
             this.flightId = session.getFlightId();
@@ -3234,6 +3558,7 @@ public class SimulationServiceImpl implements SimulationService {
             this.arrivalHubId = arrivalHubId;
             this.originalArrivalHubId = arrivalHubId;
             this.lostC2LinkProcedure = lostC2LinkProcedure;
+            this.tickPeriodSec = tickPeriodSec > 0.0 ? tickPeriodSec : 1.0;
             this.originalWaypoints = List.copyOf(waypoints);
             this.waypoints = new ArrayList<>(waypoints);
             this.originWaypoint = waypoints.getFirst();
@@ -3244,6 +3569,7 @@ public class SimulationServiceImpl implements SimulationService {
             this.defaultCruiseAlt = defaultCruiseAlt != null && defaultCruiseAlt > 0.0
                     ? defaultCruiseAlt
                     : (originWaypoint.alt() > 0.0 ? originWaypoint.alt() : 50.0);
+            this.takeoffClimbTargetAlt = this.defaultCruiseAlt;
             this.status = session.getStatus();
             this.cruiseSpeed = session.getSpeed() != null && session.getSpeed() > 0 ? session.getSpeed() : 15.0;
             this.speed = this.cruiseSpeed;
@@ -3252,24 +3578,39 @@ public class SimulationServiceImpl implements SimulationService {
             this.lastReportedBattery = this.currentBattery;
             this.activeScenario = session.getActiveScenario();
 
-            this.segmentDistances = new ArrayList<>();
             rebuildSegments();
 
             WaypointVm first = waypoints.getFirst();
             this.currentLat = first.lat();
             this.currentLon = first.lon();
             this.currentAlt = first.alt();
-            double initialHoriz = calculateHaversineDistance(first.lat(), first.lon(),
-                    waypoints.get(1).lat(), waypoints.get(1).lon());
             this.currentHeading = first.headingAtWaypoint() != null
                     ? first.headingAtWaypoint()
-                    : (initialHoriz > 0.1
-                            ? calculateBearing(first.lat(), first.lon(), waypoints.get(1).lat(), waypoints.get(1).lon())
+                    : (cachedSegments.length > 0 && !cachedSegments[0].isVerticalOnly()
+                            ? cachedSegments[0].bearingDeg()
                             : 0.0);
-            this.previousTickHeading = this.currentHeading;
+            getInvCosLat();
+        }
+
+        double getInvCosLat() {
+            if (Double.isNaN(cachedCosLatDeg) || Math.abs(currentLat - cachedCosLatDeg) > 0.05) {
+                cachedCosLatDeg = currentLat;
+                cachedInvCosLat = 1.0 / Math.max(1e-6, Math.cos(Math.toRadians(currentLat)));
+            }
+            return cachedInvCosLat;
+        }
+
+        boolean isCurrentSegmentTerminalDescent() {
+            int n = waypoints.size();
+            if (hasTerminalVerticalFinalSeg && currentSegment == n - 2) {
+                return true;
+            }
+            return hasTwoPhaseTerminalDescent && currentSegment == n - 3;
         }
 
         RuntimeSnapshot snapshot() {
+            boolean terminalDescent = !takeoffClimbActive && !rtlActive && !divertLandingActive
+                    && isCurrentSegmentTerminalDescent();
             return new RuntimeSnapshot(
                     sessionId,
                     droneId,
@@ -3286,18 +3627,18 @@ public class SimulationServiceImpl implements SimulationService {
                     cumulativeTraveled,
                     currentSegment,
                     activeScenario,
-                    failsafeRerouteActive);
+                    failsafeRerouteActive,
+                    takeoffClimbActive,
+                    forcedDescentActive,
+                    holdingByCommand,
+                    terminalDescent,
+                    lastVertSpeedMps);
         }
 
         void cancelFutures(boolean mayInterruptIfRunning) {
             ScheduledFuture<?> tickFuture = this.scheduledFuture;
             if (tickFuture != null) {
                 tickFuture.cancel(mayInterruptIfRunning);
-            }
-            ScheduledFuture<?> clearFuture = this.scenarioClearFuture;
-            if (clearFuture != null) {
-                clearFuture.cancel(false);
-                this.scenarioClearFuture = null;
             }
         }
 
@@ -3336,23 +3677,63 @@ public class SimulationServiceImpl implements SimulationService {
         }
 
         void rebuildSegments() {
-            this.segmentDistances.clear();
+            int segCount = Math.max(0, waypoints.size() - 1);
+            CachedSegment[] segs = new CachedSegment[segCount];
             double total = 0.0;
-            for (int i = 0; i < waypoints.size() - 1; i++) {
-                double horiz = calculateHaversineDistance(
-                        waypoints.get(i).lat(), waypoints.get(i).lon(),
-                        waypoints.get(i + 1).lat(), waypoints.get(i + 1).lon());
-                double vert = Math.abs(waypoints.get(i + 1).alt() - waypoints.get(i).alt());
-                double d = Math.hypot(horiz, vert);
-                segmentDistances.add(d);
-                total += d;
+            for (int i = 0; i < segCount; i++) {
+                WaypointVm p1 = waypoints.get(i);
+                WaypointVm p2 = waypoints.get(i + 1);
+                double horiz = calculateHaversineDistance(p1.lat(), p1.lon(), p2.lat(), p2.lon());
+                double dz = p2.alt() - p1.alt();
+                double len3d = Math.hypot(horiz, Math.abs(dz));
+                boolean verticalOnly = horiz <= 1.0;
+                double bearing = horiz > 0.1 ? calculateBearing(p1.lat(), p1.lon(), p2.lat(), p2.lon()) : 0.0;
+
+                double baseSpeed = (p2.speed() != null && p2.speed() > 0.0) ? p2.speed() : cruiseSpeed;
+                double maxVertRate = dz >= 0.0 ? MAX_CONTROLLED_CLIMB_MPS : MAX_CONTROLLED_DESCENT_MPS;
+                double targetSpeed3d;
+                if (verticalOnly) {
+                    targetSpeed3d = Math.min(baseSpeed, maxVertRate);
+                } else if (Math.abs(dz) > 0.5 && len3d > 0.001) {
+                    double projectedVertRate = baseSpeed * (Math.abs(dz) / len3d);
+                    targetSpeed3d = projectedVertRate > maxVertRate
+                            ? maxVertRate * (len3d / Math.abs(dz))
+                            : baseSpeed;
+                } else {
+                    targetSpeed3d = baseSpeed;
+                }
+                double safeLen3d = Math.max(0.001, len3d);
+                double horizSpeed = verticalOnly ? 0.0 : targetSpeed3d * (horiz / safeLen3d);
+                double vertSpeed = targetSpeed3d * (dz / safeLen3d);
+
+                segs[i] = new CachedSegment(horiz, dz, len3d, bearing, targetSpeed3d, horizSpeed, vertSpeed, verticalOnly);
+                total += len3d;
             }
+            this.cachedSegments = segs;
             this.totalDistance = Math.max(total, 0.001);
+
+            int n = waypoints.size();
+            this.hasGroundTakeoffFirstSeg = n >= 2 && waypoints.get(0).alt() <= 1.0 && segs[0].horizM() <= 1.0;
+            this.hasTwoPhaseTakeoff = n >= 3
+                    && segs[0].horizM() <= 2.0
+                    && waypoints.get(1).alt() <= TAKEOFF_SAFE_CLEARANCE_M + 0.5
+                    && waypoints.get(2).alt() > waypoints.get(1).alt() + 1.0;
+            this.takeoffClimbEndSegment = hasTwoPhaseTakeoff ? 2 : 1;
+            this.takeoffClimbTargetAlt = hasTwoPhaseTakeoff
+                    ? waypoints.get(2).alt()
+                    : ((n >= 2 && segs[0].horizM() <= 2.0) ? waypoints.get(1).alt() : defaultCruiseAlt);
+            this.hasTerminalVerticalFinalSeg = n >= 2
+                    && waypoints.getLast().alt() <= 2.0
+                    && segs[n - 2].horizM() <= 2.0;
+            this.hasTwoPhaseTerminalDescent = n >= 4
+                    && waypoints.getLast().alt() <= 2.0
+                    && waypoints.get(n - 2).alt() <= TAKEOFF_SAFE_CLEARANCE_M + 0.5
+                    && segs[n - 2].horizM() <= 2.0;
         }
 
         void updateRemainingAirborneWaypointsAltitude(double clampedAlt) {
-            double oldSegLen = (currentSegment < segmentDistances.size())
-                    ? segmentDistances.get(currentSegment)
+            double oldSegLen = (currentSegment < cachedSegments.length)
+                    ? cachedSegments[currentSegment].len3dM()
                     : 0.0;
             double progressFraction = oldSegLen > 0.001
                     ? Math.min(1.0, distanceInSegment / oldSegLen)
@@ -3362,9 +3743,7 @@ public class SimulationServiceImpl implements SimulationService {
                     && waypoints.get(n - 1).alt() <= 1.0
                     && Math.abs(waypoints.get(n - 2).alt() - TAKEOFF_SAFE_CLEARANCE_M) <= 0.5
                     && waypoints.get(n - 3).alt() > TAKEOFF_SAFE_CLEARANCE_M + 0.5
-                    && calculateHaversineDistance(
-                            waypoints.get(n - 2).lat(), waypoints.get(n - 2).lon(),
-                            waypoints.get(n - 1).lat(), waypoints.get(n - 1).lon()) <= 2.0;
+                    && cachedSegments[n - 2].horizM() <= 2.0;
             for (int i = Math.max(0, currentSegment); i < n; i++) {
                 WaypointVm wp = waypoints.get(i);
                 if (wp != null && wp.alt() > 1.0) {
@@ -3376,8 +3755,8 @@ public class SimulationServiceImpl implements SimulationService {
                 }
             }
             rebuildSegments();
-            if (currentSegment < segmentDistances.size()) {
-                distanceInSegment = progressFraction * segmentDistances.get(currentSegment);
+            if (currentSegment < cachedSegments.length) {
+                distanceInSegment = progressFraction * cachedSegments[currentSegment].len3dM();
             }
         }
 
@@ -3392,14 +3771,10 @@ public class SimulationServiceImpl implements SimulationService {
             this.currentSegment = 0;
             this.distanceInSegment = 0.0;
             this.cumulativeTraveled = 0.0;
-            for (int i = 0; i < waypoints.size() - 1; i++) {
-                double horiz = calculateHaversineDistance(
-                        waypoints.get(i).lat(), waypoints.get(i).lon(),
-                        waypoints.get(i + 1).lat(), waypoints.get(i + 1).lon());
-                if (horiz > 0.5) {
-                    this.currentHeading = calculateBearing(
-                            waypoints.get(i).lat(), waypoints.get(i).lon(),
-                            waypoints.get(i + 1).lat(), waypoints.get(i + 1).lon());
+            this.lastYawRateRadPerSec = 0.0;
+            for (CachedSegment seg : cachedSegments) {
+                if (seg.horizM() > 0.5) {
+                    this.currentHeading = seg.bearingDeg();
                     break;
                 }
             }
@@ -3416,23 +3791,24 @@ public class SimulationServiceImpl implements SimulationService {
             double bestProjAlt = defaultCruiseAlt;
 
             double cosLat = Math.max(1e-6, Math.cos(Math.toRadians(currentLat)));
+            double lonScale = 111320.0 * cosLat;
             for (int i = 0; i < originalWaypoints.size() - 1; i++) {
                 WaypointVm a = originalWaypoints.get(i);
                 WaypointVm b = originalWaypoints.get(i + 1);
-                double segHoriz = calculateHaversineDistance(a.lat(), a.lon(), b.lat(), b.lon());
-                if (segHoriz <= 2.0) {
-                    continue;
-                }
-                double ax = (a.lon() - currentLon) * 111320.0 * cosLat;
+                double ax = (a.lon() - currentLon) * lonScale;
                 double ay = (a.lat() - currentLat) * 111320.0;
-                double bx = (b.lon() - currentLon) * 111320.0 * cosLat;
+                double bx = (b.lon() - currentLon) * lonScale;
                 double by = (b.lat() - currentLat) * 111320.0;
                 double dx = bx - ax;
                 double dy = by - ay;
                 double lenSq = dx * dx + dy * dy;
-                double t = lenSq > 0.01
-                        ? Math.max(0.0, Math.min(1.0, ((-ax) * dx + (-ay) * dy) / lenSq))
-                        : 0.0;
+                if (lenSq <= 4.0) {
+                    continue;
+                }
+                double t = Math.max(0.0, Math.min(1.0, ((-ax) * dx + (-ay) * dy) / lenSq));
+                double px = ax + t * dx;
+                double py = ay + t * dy;
+                double crossDist = Math.hypot(px, py);
 
                 double qLat = a.lat() + t * (b.lat() - a.lat());
                 double qLon = a.lon() + t * (b.lon() - a.lon());
@@ -3440,7 +3816,6 @@ public class SimulationServiceImpl implements SimulationService {
                 double endAirAlt = b.alt() > 2.0 ? b.alt() : startAirAlt;
                 double qAlt = startAirAlt + t * (endAirAlt - startAirAlt);
 
-                double crossDist = calculateHaversineDistance(currentLat, currentLon, qLat, qLon);
                 if (crossDist + 1.0 < bestCrossDist
                         || (Math.abs(crossDist - bestCrossDist) <= 1.0 && i > bestSegIdx)) {
                     bestCrossDist = crossDist;
@@ -3482,16 +3857,32 @@ public class SimulationServiceImpl implements SimulationService {
             if (originalWaypoints == null || originalWaypoints.isEmpty()) {
                 return;
             }
-            double oldSegLen = (currentSegment < segmentDistances.size())
-                    ? segmentDistances.get(currentSegment)
+            double oldSegLen = (currentSegment < cachedSegments.length)
+                    ? cachedSegments[currentSegment].len3dM()
                     : 0.0;
             double progressFraction = oldSegLen > 0.001
                     ? Math.min(1.0, distanceInSegment / oldSegLen)
                     : 0.0;
+
+            boolean indexAligned = waypoints.size() == originalWaypoints.size();
+            Map<Long, List<WaypointVm>> spatialGrid = null;
+            double lonScale = 111320.0 / getInvCosLat();
+
             for (int i = Math.max(0, currentSegment); i < waypoints.size(); i++) {
                 WaypointVm wp = waypoints.get(i);
                 if (wp != null && wp.alt() > 1.0) {
-                    double targetOrigAlt = resolveOriginalAltitudeNear(wp.lat(), wp.lon());
+                    double targetOrigAlt;
+                    if (indexAligned
+                            && Math.abs(wp.lat() - originalWaypoints.get(i).lat()) < 1e-5
+                            && Math.abs(wp.lon() - originalWaypoints.get(i).lon()) < 1e-5
+                            && originalWaypoints.get(i).alt() > 2.0) {
+                        targetOrigAlt = originalWaypoints.get(i).alt();
+                    } else {
+                        if (spatialGrid == null) {
+                            spatialGrid = buildOriginalWaypointGrid();
+                        }
+                        targetOrigAlt = resolveOriginalAltitudeFromGrid(wp.lat(), wp.lon(), spatialGrid, lonScale);
+                    }
                     if (Math.abs(wp.alt() - targetOrigAlt) > 0.5) {
                         waypoints.set(i, new WaypointVm(
                                 wp.lat(), wp.lon(), targetOrigAlt, wp.speed(), wp.hoverDurationSec(), wp.headingAtWaypoint()));
@@ -3499,8 +3890,8 @@ public class SimulationServiceImpl implements SimulationService {
                 }
             }
             rebuildSegments();
-            if (currentSegment < segmentDistances.size()) {
-                distanceInSegment = progressFraction * segmentDistances.get(currentSegment);
+            if (currentSegment < cachedSegments.length) {
+                distanceInSegment = progressFraction * cachedSegments[currentSegment].len3dM();
             }
             double plannedAlt = resolveCurrentSegmentPlannedAltitude(progressFraction);
             if (Math.abs(currentAlt - plannedAlt) > 0.5) {
@@ -3508,14 +3899,54 @@ public class SimulationServiceImpl implements SimulationService {
             }
         }
 
-        private double resolveOriginalAltitudeNear(double lat, double lon) {
-            double bestDist = Double.MAX_VALUE;
-            double bestAlt = defaultCruiseAlt;
+        private Map<Long, List<WaypointVm>> buildOriginalWaypointGrid() {
+            Map<Long, List<WaypointVm>> grid = new java.util.HashMap<>(originalWaypoints.size() * 2);
             for (WaypointVm orig : originalWaypoints) {
                 if (orig != null && orig.alt() > 2.0) {
-                    double d = calculateHaversineDistance(lat, lon, orig.lat(), orig.lon());
-                    if (d < bestDist) {
-                        bestDist = d;
+                    long key = packGridCell(Math.round(orig.lat() * 1000.0), Math.round(orig.lon() * 1000.0));
+                    grid.computeIfAbsent(key, k -> new ArrayList<>(2)).add(orig);
+                }
+            }
+            return grid;
+        }
+
+        private static long packGridCell(long latCell, long lonCell) {
+            return (latCell << 32) ^ (lonCell & 0xFFFFFFFFL);
+        }
+
+        private double resolveOriginalAltitudeFromGrid(
+                double lat, double lon, Map<Long, List<WaypointVm>> grid, double lonScale) {
+            long cLat = Math.round(lat * 1000.0);
+            long cLon = Math.round(lon * 1000.0);
+            double bestDistSq = Double.MAX_VALUE;
+            double bestAlt = defaultCruiseAlt;
+            for (long dLat = -1; dLat <= 1; dLat++) {
+                for (long dLon = -1; dLon <= 1; dLon++) {
+                    List<WaypointVm> bucket = grid.get(packGridCell(cLat + dLat, cLon + dLon));
+                    if (bucket == null) {
+                        continue;
+                    }
+                    for (WaypointVm orig : bucket) {
+                        double dx = (orig.lon() - lon) * lonScale;
+                        double dy = (orig.lat() - lat) * 111320.0;
+                        double dSq = dx * dx + dy * dy;
+                        if (dSq < bestDistSq) {
+                            bestDistSq = dSq;
+                            bestAlt = orig.alt();
+                        }
+                    }
+                }
+            }
+            if (bestDistSq < Double.MAX_VALUE) {
+                return bestAlt;
+            }
+            for (WaypointVm orig : originalWaypoints) {
+                if (orig != null && orig.alt() > 2.0) {
+                    double dx = (orig.lon() - lon) * lonScale;
+                    double dy = (orig.lat() - lat) * 111320.0;
+                    double dSq = dx * dx + dy * dy;
+                    if (dSq < bestDistSq) {
+                        bestDistSq = dSq;
                         bestAlt = orig.alt();
                     }
                 }
@@ -3555,48 +3986,39 @@ public class SimulationServiceImpl implements SimulationService {
         }
 
         double targetSpeedForCurrentSegment() {
-            double baseSpeed = cruiseSpeed;
-            if (currentSegment + 1 < waypoints.size()) {
-                WaypointVm p1 = waypoints.get(currentSegment);
-                WaypointVm target = waypoints.get(currentSegment + 1);
-                if (target.speed() != null && target.speed() > 0.0) {
-                    baseSpeed = target.speed();
-                }
-                double horiz = calculateHaversineDistance(p1.lat(), p1.lon(), target.lat(), target.lon());
-                double dz = target.alt() - p1.alt();
-                double maxVertRate = dz >= 0.0 ? MAX_CONTROLLED_CLIMB_MPS : MAX_CONTROLLED_DESCENT_MPS;
-                if (horiz <= 1.0) {
-                    return Math.min(baseSpeed, maxVertRate);
-                }
-                if (Math.abs(dz) > 0.5) {
-                    double len3d = Math.hypot(horiz, Math.abs(dz));
-                    double projectedVertRate = baseSpeed * (Math.abs(dz) / len3d);
-                    if (projectedVertRate > maxVertRate) {
-                        return maxVertRate * (len3d / Math.abs(dz));
-                    }
-                }
+            if (currentSegment < cachedSegments.length) {
+                return cachedSegments[currentSegment].targetSpeed3dMps();
             }
-            return baseSpeed;
+            return cruiseSpeed;
         }
 
-        void advance(double stepDist) {
+        void advance(double dtSec) {
             boolean preserveAltitude = forcedDescentActive
                     || targetAltitudeOverride != null
                     || "motor_failure".equalsIgnoreCase(activeScenario)
                     || currentBattery <= 5.0;
 
-            double remainingStep = stepDist;
-            while (remainingStep > 0 && currentSegment < segmentDistances.size()) {
-                double segLen = segmentDistances.get(currentSegment);
-                double remInSeg = segLen - distanceInSegment;
+            if (dtSec <= 0.0) {
+                lastYawRateRadPerSec = 0.0;
+                return;
+            }
 
-                if (remainingStep < remInSeg) {
-                    distanceInSegment += remainingStep;
-                    cumulativeTraveled += remainingStep;
-                    remainingStep = 0;
+            // Time-budget stepping ensures cruise-to-vertical-descent transitions never exceed each segment's speed cap.
+            double remainingDt = dtSec;
+            while (remainingDt > 1e-9 && currentSegment < cachedSegments.length) {
+                CachedSegment seg = cachedSegments[currentSegment];
+                double segSpeed = Math.max(0.1, seg.targetSpeed3dMps());
+                double remDistInSeg = Math.max(0.0, seg.len3dM() - distanceInSegment);
+                double timeToFinishSeg = remDistInSeg / segSpeed;
+
+                if (remainingDt < timeToFinishSeg) {
+                    double moveDist = segSpeed * remainingDt;
+                    distanceInSegment += moveDist;
+                    cumulativeTraveled += moveDist;
+                    remainingDt = 0.0;
                 } else {
-                    cumulativeTraveled += remInSeg;
-                    remainingStep -= remInSeg;
+                    cumulativeTraveled += remDistInSeg;
+                    remainingDt -= timeToFinishSeg;
                     currentSegment++;
                     distanceInSegment = 0.0;
                     if (currentSegment < waypoints.size()) {
@@ -3611,13 +4033,14 @@ public class SimulationServiceImpl implements SimulationService {
                             if (!preserveAltitude) {
                                 currentAlt = reached.alt();
                             }
+                            lastYawRateRadPerSec = 0.0;
                             return;
                         }
                     }
                 }
             }
 
-            if (currentSegment >= segmentDistances.size()) {
+            if (currentSegment >= cachedSegments.length) {
                 WaypointVm last = waypoints.getLast();
                 currentLat = last.lat();
                 currentLon = last.lon();
@@ -3628,10 +4051,12 @@ public class SimulationServiceImpl implements SimulationService {
                     currentHeading = last.headingAtWaypoint();
                 }
                 cumulativeTraveled = totalDistance;
+                lastYawRateRadPerSec = 0.0;
             } else {
                 WaypointVm p1 = waypoints.get(currentSegment);
                 WaypointVm p2 = waypoints.get(currentSegment + 1);
-                double segLen = Math.max(segmentDistances.get(currentSegment), 0.001);
+                CachedSegment seg = cachedSegments[currentSegment];
+                double segLen = Math.max(seg.len3dM(), 0.001);
                 double fraction = Math.min(1.0, distanceInSegment / segLen);
 
                 currentLat = p1.lat() + fraction * (p2.lat() - p1.lat());
@@ -3639,15 +4064,21 @@ public class SimulationServiceImpl implements SimulationService {
                 if (!preserveAltitude) {
                     currentAlt = p1.alt() + fraction * (p2.alt() - p1.alt());
                 }
-                double horiz = calculateHaversineDistance(p1.lat(), p1.lon(), p2.lat(), p2.lon());
-                if (horiz > 0.1) {
-                    currentHeading = calculateBearing(p1.lat(), p1.lon(), p2.lat(), p2.lon());
+                if (seg.horizM() > 0.1) {
+                    double targetHeading = seg.bearingDeg();
+                    double deltaDeg = (((targetHeading - currentHeading) % 360.0) + 540.0) % 360.0 - 180.0;
+                    double maxTurnDeg = MAX_YAW_RATE_DEG_PER_SEC * dtSec;
+                    double appliedTurnDeg = Math.max(-maxTurnDeg, Math.min(maxTurnDeg, deltaDeg));
+                    currentHeading = (currentHeading + appliedTurnDeg + 360.0) % 360.0;
+                    lastYawRateRadPerSec = Math.toRadians(appliedTurnDeg) / dtSec;
+                } else {
+                    lastYawRateRadPerSec = 0.0;
                 }
             }
         }
 
         boolean isFinished() {
-            return currentSegment >= segmentDistances.size();
+            return currentSegment >= cachedSegments.length;
         }
 
         double calculateProgress() {

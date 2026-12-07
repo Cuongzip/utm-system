@@ -1,0 +1,18 @@
+databaseChangeLog:
+  - changeSet:
+      id: 04-add-idx-organization-created-on
+      author: utm-architecture
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - indexExists:
+                tableName: organization
+                indexName: idx_organization_created_on
+      changes:
+        - sql:
+            splitStatements: false
+            sql: CREATE INDEX IF NOT EXISTS idx_organization_created_on ON organization (created_on DESC);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: DROP INDEX IF EXISTS idx_organization_created_on;

@@ -1,0 +1,88 @@
+databaseChangeLog:
+  - changeSet:
+      id: 05-drop-idx-telemetry-drone-created
+      author: utm-architecture
+      preConditions:
+        - onFail: MARK_RAN
+        - indexExists:
+            tableName: telemetry_record
+            indexName: idx_telemetry_drone_created
+      changes:
+        - dropIndex:
+            tableName: telemetry_record
+            indexName: idx_telemetry_drone_created
+      rollback:
+        - createIndex:
+            tableName: telemetry_record
+            indexName: idx_telemetry_drone_created
+            columns:
+              - column:
+                  name: drone_id
+              - column:
+                  name: created_on
+
+  - changeSet:
+      id: 05-drop-idx-telemetry-flight-created
+      author: utm-architecture
+      preConditions:
+        - onFail: MARK_RAN
+        - indexExists:
+            tableName: telemetry_record
+            indexName: idx_telemetry_flight_created
+      changes:
+        - dropIndex:
+            tableName: telemetry_record
+            indexName: idx_telemetry_flight_created
+      rollback:
+        - createIndex:
+            tableName: telemetry_record
+            indexName: idx_telemetry_flight_created
+            columns:
+              - column:
+                  name: flight_id
+              - column:
+                  name: created_on
+
+  - changeSet:
+      id: 05-drop-idx-telemetry-created-on
+      author: utm-architecture
+      preConditions:
+        - onFail: MARK_RAN
+        - indexExists:
+            tableName: telemetry_record
+            indexName: idx_telemetry_created_on
+      changes:
+        - dropIndex:
+            tableName: telemetry_record
+            indexName: idx_telemetry_created_on
+      rollback:
+        - createIndex:
+            tableName: telemetry_record
+            indexName: idx_telemetry_created_on
+            columns:
+              - column:
+                  name: created_on
+                  descending: true
+
+  - changeSet:
+      id: 05-drop-idx-telemetry-operational-status
+      author: utm-architecture
+      preConditions:
+        - onFail: MARK_RAN
+        - indexExists:
+            tableName: telemetry_record
+            indexName: idx_telemetry_operational_status
+      changes:
+        - dropIndex:
+            tableName: telemetry_record
+            indexName: idx_telemetry_operational_status
+      rollback:
+        - createIndex:
+            tableName: telemetry_record
+            indexName: idx_telemetry_operational_status
+            columns:
+              - column:
+                  name: operational_status
+              - column:
+                  name: recorded_at
+                  descending: true

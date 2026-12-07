@@ -62,34 +62,41 @@ final class FlightContingencyPlanner {
         double horizToDep = haversineMeters(curLat, curLon, depLat, depLon);
         int bestSegIdx = -1;
         double bestSegDist = Double.MAX_VALUE;
-        double cosLat = Math.max(1e-6, Math.cos(Math.toRadians(curLat)));
+        double metersPerDegLat = EARTH_RADIUS_M * Math.PI / 180.0;
+        double metersPerDegLon = metersPerDegLat * Math.max(1e-6, Math.cos(Math.toRadians(curLat)));
         for (int i = 0; i < plannedCoords.size() - 1; i++) {
             List<Double> a = plannedCoords.get(i);
             List<Double> b = plannedCoords.get(i + 1);
-            if (a == null || b == null || a.size() < 2 || b.size() < 2) {
+            if (a == null || b == null || a.size() < 2 || b.size() < 2
+                    || a.get(0) == null || a.get(1) == null || b.get(0) == null || b.get(1) == null) {
                 continue;
             }
-            if (haversineMeters(a.get(1), a.get(0), b.get(1), b.get(0)) <= 2.0) {
-                continue;
-            }
-            double ax = (a.get(0) - curLon) * 111320.0 * cosLat;
-            double ay = (a.get(1) - curLat) * 111320.0;
-            double bx = (b.get(0) - curLon) * 111320.0 * cosLat;
-            double by = (b.get(1) - curLat) * 111320.0;
+            double ax = (a.get(0) - curLon) * metersPerDegLon;
+            double ay = (a.get(1) - curLat) * metersPerDegLat;
+            double bx = (b.get(0) - curLon) * metersPerDegLon;
+            double by = (b.get(1) - curLat) * metersPerDegLat;
             double dx = bx - ax;
             double dy = by - ay;
             double lenSq = dx * dx + dy * dy;
-            double t = lenSq > 0.01
-                    ? Math.max(0.0, Math.min(1.0, ((-ax) * dx + (-ay) * dy) / lenSq))
-                    : 0.0;
-            double projLat = a.get(1) + t * (b.get(1) - a.get(1));
-            double projLon = a.get(0) + t * (b.get(0) - a.get(0));
-            double d = haversineMeters(curLat, curLon, projLat, projLon);
+            if (lenSq <= 4.0) {
+                continue;
+            }
+            double t = Math.max(0.0, Math.min(1.0, ((-ax) * dx + (-ay) * dy) / lenSq));
+            double px = ax + t * dx;
+            double py = ay + t * dy;
+            double d = Math.hypot(px, py);
             if (d < bestSegDist) {
                 bestSegDist = d;
                 bestSegIdx = i;
             }
         }
+
+        boolean isClosedLoop = plannedCoords.getLast() != null
+                && plannedCoords.getLast().size() >= 2
+                && plannedCoords.getLast().get(0) != null
+                && plannedCoords.getLast().get(1) != null
+                && haversineMeters(depLat, depLon, plannedCoords.getLast().get(1),
+                        plannedCoords.getLast().get(0)) <= 50.0;
 
         boolean onInitialClimbSlant = bestSegIdx <= 1 && curAlt >= TAKEOFF_SAFE_CLEARANCE_M;
         double startAlt = (horizToDep > 15.0 && !onInitialClimbSlant)
@@ -101,22 +108,36 @@ final class FlightContingencyPlanner {
 
         if (horizToDep > 15.0) {
             int maxPassedIdx = bestSegIdx >= 0 ? bestSegIdx : plannedCoords.size() - 2;
-            for (int i = maxPassedIdx; i >= 1; i--) {
-                List<Double> wp = plannedCoords.get(i);
-                if (wp == null || wp.size() < 2) {
-                    continue;
+            boolean followLoopForward = false;
+            if (isClosedLoop && bestSegIdx >= 0) {
+                double backwardDist = estimateChainDistanceMeters(
+                        plannedCoords, curLat, curLon, maxPassedIdx, 1, -1, depLat, depLon);
+                double forwardDist = estimateChainDistanceMeters(
+                        plannedCoords, curLat, curLon, Math.min(plannedCoords.size() - 2, maxPassedIdx + 1),
+                        plannedCoords.size() - 2, 1, depLat, depLon);
+                followLoopForward = forwardDist < backwardDist;
+            }
+
+            if (followLoopForward) {
+                for (int i = Math.min(plannedCoords.size() - 2, maxPassedIdx + 1); i <= plannedCoords.size() - 2; i++) {
+                    appendRthWaypointIfProgress(corridor, plannedCoords.get(i), curLat, curLon, depLat, depLon,
+                            safeRtlAlt, startAlt);
                 }
-                double wpLon = wp.get(0);
-                double wpLat = wp.get(1);
-                double distFromCur = haversineMeters(curLat, curLon, wpLat, wpLon);
-                double distFromDep = haversineMeters(wpLat, wpLon, depLat, depLon);
-                if (distFromCur > 5.0 && distFromDep > 25.0) {
-                    List<Double> prevAdded = corridor.getLast();
-                    if (haversineMeters(prevAdded.get(1), prevAdded.get(0), wpLat, wpLon) > 5.0) {
-                        double rawAlt = wp.size() >= 3 && wp.get(2) != null ? wp.get(2) : safeRtlAlt;
-                        double legAlt = rawAlt > TAKEOFF_SAFE_CLEARANCE_M ? rawAlt : safeRtlAlt;
-                        corridor.add(List.of(wpLon, wpLat, Math.max(legAlt, startAlt)));
-                    }
+            } else {
+                double backtrackDist = estimateChainDistanceMeters(
+                        plannedCoords, curLat, curLon, maxPassedIdx, 1, -1, depLat, depLon);
+                List<Double> firstBtWp = maxPassedIdx >= 1 ? plannedCoords.get(maxPassedIdx) : null;
+                boolean startsMovingAway = firstBtWp != null && firstBtWp.size() >= 2
+                        && firstBtWp.get(0) != null && firstBtWp.get(1) != null
+                        && haversineMeters(firstBtWp.get(1), firstBtWp.get(0), depLat, depLon) > horizToDep + 25.0;
+                if (startsMovingAway && backtrackDist > Math.max(2.0 * horizToDep, horizToDep + 1000.0)) {
+                    return new PlannedCorridor(
+                            buildTwoPhaseContingencyCorridor(curLat, curLon, safeRtlAlt, depLat, depLon),
+                            false);
+                }
+                for (int i = maxPassedIdx; i >= 1; i--) {
+                    appendRthWaypointIfProgress(corridor, plannedCoords.get(i), curLat, curLon, depLat, depLon,
+                            safeRtlAlt, startAlt);
                 }
             }
         }
@@ -381,6 +402,105 @@ final class FlightContingencyPlanner {
 
     static double roundCoord(double value) {
         return Math.round(value * 1_000_000.0) / 1_000_000.0;
+    }
+
+    static double estimateOptimisticMaxReachMeters(
+            Flight flight,
+            DroneBriefVm drone,
+            TelemetryBriefVm telemetry) {
+        Double liveBatteryPct = telemetry != null && telemetry.batteryPercentage() != null
+                ? telemetry.batteryPercentage()
+                : (drone != null ? drone.currentBatteryPct() : null);
+        if (liveBatteryPct == null) {
+            return Double.POSITIVE_INFINITY;
+        }
+        double usablePct = liveBatteryPct - CONTINGENCY_RESERVE_BATTERY_PCT;
+        if (usablePct <= 0.0) {
+            return 0.0;
+        }
+        double capacityWh = positiveOrDefault(drone != null ? drone.batteryCapacityWh() : null, 500.0);
+        double healthPct = positiveOrDefault(drone != null ? drone.batteryHealthPct() : null,
+                FeasibilityConfig.DEFAULT_BATTERY_HEALTH_PCT);
+        double hoverPowerW = positiveOrDefault(drone != null ? drone.hoverPowerW() : null,
+                FeasibilityConfig.DEFAULT_HOVER_POWER_W);
+        double cruisePowerW = positiveOrDefault(drone != null ? drone.cruisePowerW() : null,
+                FeasibilityConfig.DEFAULT_CRUISE_POWER_W);
+        double cruiseSpeedMs = positiveOrDefault(drone != null ? drone.cruiseSpeedMs() : null,
+                FeasibilityConfig.DEFAULT_CRUISE_SPEED_MS);
+        double maxPayloadKg = positiveOrDefault(drone != null ? drone.maxPayload() : null,
+                FeasibilityConfig.DEFAULT_MAX_PAYLOAD_KG);
+        double payloadKg = flight != null && flight.getPayloadWeightKg() != null
+                ? Math.max(0.0, flight.getPayloadWeightKg())
+                : 0.0;
+
+        double effectiveCapacityWh = Math.max(1.0, capacityWh * (healthPct / 100.0));
+        double availableWh = effectiveCapacityWh * (usablePct / 100.0);
+        double payloadFactor = 1.0 + FeasibilityConfig.K_PAYLOAD * (payloadKg / maxPayloadKg);
+        double minHoverWh = hoverPowerW * (CONTINGENCY_LANDING_HOVER_S / 3600.0) * payloadFactor
+                * (1.0 + FeasibilityConfig.CLIMB_SURCHARGE);
+        double cruiseBudgetWh = availableWh - minHoverWh;
+        if (cruiseBudgetWh <= 0.0) {
+            return 0.0;
+        }
+        double whPerMeterZeroWind = (cruisePowerW / (cruiseSpeedMs * 3600.0)) * payloadFactor
+                * (1.0 + FeasibilityConfig.CLIMB_SURCHARGE);
+        return whPerMeterZeroWind > 0.0 ? (cruiseBudgetWh / whPerMeterZeroWind) * 1.05 : Double.POSITIVE_INFINITY;
+    }
+
+    private static double estimateChainDistanceMeters(
+            List<List<Double>> coords,
+            double startLat,
+            double startLon,
+            int fromIdx,
+            int toIdx,
+            int step,
+            double destLat,
+            double destLon) {
+        double total = 0.0;
+        double prevLat = startLat;
+        double prevLon = startLon;
+        for (int i = fromIdx; step > 0 ? i <= toIdx : i >= toIdx; i += step) {
+            List<Double> wp = coords.get(i);
+            if (wp == null || wp.size() < 2 || wp.get(0) == null || wp.get(1) == null) {
+                continue;
+            }
+            double wpLat = wp.get(1);
+            double wpLon = wp.get(0);
+            if (haversineMeters(wpLat, wpLon, destLat, destLon) <= 25.0) {
+                continue;
+            }
+            total += haversineMeters(prevLat, prevLon, wpLat, wpLon);
+            prevLat = wpLat;
+            prevLon = wpLon;
+        }
+        total += haversineMeters(prevLat, prevLon, destLat, destLon);
+        return total;
+    }
+
+    private static void appendRthWaypointIfProgress(
+            List<List<Double>> corridor,
+            List<Double> wp,
+            double curLat,
+            double curLon,
+            double depLat,
+            double depLon,
+            double safeRtlAlt,
+            double startAlt) {
+        if (wp == null || wp.size() < 2 || wp.get(0) == null || wp.get(1) == null) {
+            return;
+        }
+        double wpLon = wp.get(0);
+        double wpLat = wp.get(1);
+        double distFromCur = haversineMeters(curLat, curLon, wpLat, wpLon);
+        double distFromDep = haversineMeters(wpLat, wpLon, depLat, depLon);
+        if (distFromCur > 5.0 && distFromDep > 25.0) {
+            List<Double> prevAdded = corridor.getLast();
+            if (haversineMeters(prevAdded.get(1), prevAdded.get(0), wpLat, wpLon) > 5.0) {
+                double rawAlt = wp.size() >= 3 && wp.get(2) != null ? wp.get(2) : safeRtlAlt;
+                double legAlt = rawAlt > TAKEOFF_SAFE_CLEARANCE_M ? rawAlt : safeRtlAlt;
+                corridor.add(List.of(wpLon, wpLat, Math.max(legAlt, startAlt)));
+            }
+        }
     }
 
     private static double positiveOrDefault(Double value, double fallback) {

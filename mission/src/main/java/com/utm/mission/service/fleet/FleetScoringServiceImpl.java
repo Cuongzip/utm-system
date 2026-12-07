@@ -57,23 +57,27 @@ public class FleetScoringServiceImpl implements FleetScoringService {
         List<Waypoint> waypoints = waypointRepository.findByMissionIdOrderBySequenceAsc(missionId);
         Map<String, HubBriefVm> hubMap = fetchRelevantHubs(mission, waypoints);
         List<MissionLegUtils.PlannedLegSpec> legs = MissionLegUtils.decomposeIntoLegs(mission, waypoints, hubMap);
+        return scoreDronesForMission(mission, legs);
+    }
 
+    private record NormalizedCapability(String rawLabel, String lowerKey) {
+    }
+
+    private List<ScoredDroneCandidateVm> scoreDronesForMission(Mission mission, List<MissionLegUtils.PlannedLegSpec> legs) {
         List<DroneBriefVm> availableDrones = droneClientService.getAvailableDronesAtHub(mission.getDepartureHubId());
         if (availableDrones.isEmpty()) {
             log.info("No available drones returned from Drone service at hub ID: {}", mission.getDepartureHubId());
             return List.of();
         }
 
-        double maxLegPayload = legs.stream()
-                .mapToDouble(MissionLegUtils.PlannedLegSpec::payloadWeightKg)
-                .max()
-                .orElse(mission.getPayloadWeightKg() != null ? mission.getPayloadWeightKg() : 0.0);
+        double maxLegPayload = resolveMaxLegPayload(mission, legs);
+        List<NormalizedCapability> reqCaps = normalizeCapabilities(mission.getRequiredCapabilities());
+        double poolAvgHours = computePoolAverageHours(availableDrones);
 
-        List<ScoredDroneCandidateVm> candidates = new ArrayList<>();
+        List<ScoredDroneCandidateVm> candidates = new ArrayList<>(availableDrones.size());
         for (DroneBriefVm drone : availableDrones) {
-            List<MissionLegUtils.BatteryCycleSegment> segments = MissionLegUtils.calculateCumulativeBatterySegments(legs, drone, 1.0);
-            candidates.add(evaluateAndScoreDroneForSegments(
-                    drone, mission.getDepartureHubId(), maxLegPayload, segments, mission.getRequiredCapabilities()));
+            candidates.add(evaluateMissionDrone(
+                    drone, mission.getDepartureHubId(), maxLegPayload, legs, reqCaps, poolAvgHours));
         }
 
         candidates.sort(Comparator.comparing(ScoredDroneCandidateVm::finalScore).reversed());
@@ -82,13 +86,40 @@ public class FleetScoringServiceImpl implements FleetScoringService {
 
     @Override
     public ScoredDroneCandidateVm getBestCandidate(String missionId) {
-        List<ScoredDroneCandidateVm> candidates = scoreCandidateDrones(missionId);
-        return candidates.stream()
-                .filter(ScoredDroneCandidateVm::eligible)
-                .findFirst()
-                .orElseThrow(() -> new BadRequestException(
-                        MessageCode.DRONE_NOT_AVAILABLE,
-                        "No eligible drone found meeting payload, capability, and battery requirements for mission ID: " + missionId));
+        Mission mission = missionRepository.findById(missionId)
+                .orElseThrow(() -> new NotFoundException(MessageCode.MISSION_NOT_FOUND, "id", missionId));
+        List<Waypoint> waypoints = waypointRepository.findByMissionIdOrderBySequenceAsc(missionId);
+        Map<String, HubBriefVm> hubMap = fetchRelevantHubs(mission, waypoints);
+        List<MissionLegUtils.PlannedLegSpec> legs = MissionLegUtils.decomposeIntoLegs(mission, waypoints, hubMap);
+        return getBestCandidate(mission, legs);
+    }
+
+    @Override
+    public ScoredDroneCandidateVm getBestCandidate(Mission mission, List<MissionLegUtils.PlannedLegSpec> legs) {
+        List<DroneBriefVm> availableDrones = droneClientService.getAvailableDronesAtHub(mission.getDepartureHubId());
+        if (availableDrones.isEmpty()) {
+            throw new BadRequestException(
+                    MessageCode.DRONE_NOT_AVAILABLE,
+                    "No eligible drone found meeting payload, capability, and battery requirements for mission ID: " + mission.getId());
+        }
+        double maxLegPayload = resolveMaxLegPayload(mission, legs);
+        List<NormalizedCapability> reqCaps = normalizeCapabilities(mission.getRequiredCapabilities());
+        double poolAvgHours = computePoolAverageHours(availableDrones);
+
+        ScoredDroneCandidateVm best = null;
+        for (DroneBriefVm drone : availableDrones) {
+            ScoredDroneCandidateVm candidate = evaluateMissionDrone(
+                    drone, mission.getDepartureHubId(), maxLegPayload, legs, reqCaps, poolAvgHours);
+            if (candidate.eligible() && (best == null || candidate.finalScore() > best.finalScore())) {
+                best = candidate;
+            }
+        }
+        if (best == null) {
+            throw new BadRequestException(
+                    MessageCode.DRONE_NOT_AVAILABLE,
+                    "No eligible drone found meeting payload, capability, and battery requirements for mission ID: " + mission.getId());
+        }
+        return best;
     }
 
     @Override
@@ -104,18 +135,25 @@ public class FleetScoringServiceImpl implements FleetScoringService {
             return List.of();
         }
         List<DroneBriefVm> availableDrones = droneClientService.getAvailableDronesAtHub(leg.departureHubId());
-        if (availableDrones.isEmpty()) {
+        return scoreDronesForLeg(leg, availableDrones, requiredCapabilities);
+    }
+
+    @Override
+    public List<ScoredDroneCandidateVm> scoreDronesForLeg(
+            MissionLegUtils.PlannedLegSpec leg,
+            List<DroneBriefVm> candidateDrones,
+            List<String> requiredCapabilities) {
+        if (leg == null || candidateDrones == null || candidateDrones.isEmpty()) {
             return List.of();
         }
+        List<NormalizedCapability> reqCaps = normalizeCapabilities(requiredCapabilities);
+        double poolAvgHours = computePoolAverageHours(candidateDrones);
 
-        List<ScoredDroneCandidateVm> candidates = new ArrayList<>();
-        for (DroneBriefVm drone : availableDrones) {
-            double legEnergyWh = MissionLegUtils.estimateEnergyWh(
-                    leg.distanceMeters(), leg.totalHoverSeconds(), leg.payloadWeightKg(), drone);
-            MissionLegUtils.BatteryCycleSegment singleSegment = new MissionLegUtils.BatteryCycleSegment(
-                    0, leg.legIndex(), leg.legIndex(), true, legEnergyWh, List.of(leg.legIndex()));
-            candidates.add(evaluateAndScoreDroneForSegments(
-                    drone, leg.departureHubId(), leg.payloadWeightKg(), List.of(singleSegment), requiredCapabilities));
+        List<ScoredDroneCandidateVm> candidates = new ArrayList<>(candidateDrones.size());
+        for (DroneBriefVm drone : candidateDrones) {
+            if (drone != null) {
+                candidates.add(evaluateSingleLegDrone(drone, leg, reqCaps, poolAvgHours));
+            }
         }
         candidates.sort(Comparator.comparing(ScoredDroneCandidateVm::finalScore).reversed());
         return candidates;
@@ -123,12 +161,153 @@ public class FleetScoringServiceImpl implements FleetScoringService {
 
     @Override
     public ScoredDroneCandidateVm getBestCandidateForLeg(MissionLegUtils.PlannedLegSpec leg) {
-        return scoreCandidateDronesForLeg(leg).stream()
-                .filter(ScoredDroneCandidateVm::eligible)
-                .findFirst()
-                .orElseThrow(() -> new BadRequestException(
-                        MessageCode.DRONE_NOT_AVAILABLE,
-                        "No eligible drone found at hub " + leg.departureHubId() + " for leg " + (leg.legIndex() + 1)));
+        if (leg == null || leg.departureHubId() == null) {
+            throw new BadRequestException(MessageCode.DRONE_NOT_AVAILABLE, "No eligible drone found for leg");
+        }
+        List<DroneBriefVm> availableDrones = droneClientService.getAvailableDronesAtHub(leg.departureHubId());
+        if (availableDrones.isEmpty()) {
+            throw new BadRequestException(
+                    MessageCode.DRONE_NOT_AVAILABLE,
+                    "No eligible drone found at hub " + leg.departureHubId() + " for leg " + (leg.legIndex() + 1));
+        }
+        double poolAvgHours = computePoolAverageHours(availableDrones);
+        ScoredDroneCandidateVm best = null;
+        for (DroneBriefVm drone : availableDrones) {
+            ScoredDroneCandidateVm candidate = evaluateSingleLegDrone(drone, leg, List.of(), poolAvgHours);
+            if (candidate.eligible() && (best == null || candidate.finalScore() > best.finalScore())) {
+                best = candidate;
+            }
+        }
+        if (best == null) {
+            throw new BadRequestException(
+                    MessageCode.DRONE_NOT_AVAILABLE,
+                    "No eligible drone found at hub " + leg.departureHubId() + " for leg " + (leg.legIndex() + 1));
+        }
+        return best;
+    }
+
+    private double resolveMaxLegPayload(Mission mission, List<MissionLegUtils.PlannedLegSpec> legs) {
+        return legs.stream()
+                .mapToDouble(MissionLegUtils.PlannedLegSpec::payloadWeightKg)
+                .max()
+                .orElse(mission.getPayloadWeightKg() != null ? mission.getPayloadWeightKg() : 0.0);
+    }
+
+    private List<NormalizedCapability> normalizeCapabilities(List<String> requiredCapabilities) {
+        if (requiredCapabilities == null || requiredCapabilities.isEmpty()) {
+            return List.of();
+        }
+        List<NormalizedCapability> normalized = new ArrayList<>(requiredCapabilities.size());
+        Set<String> seen = new HashSet<>();
+        for (String cap : requiredCapabilities) {
+            if (cap != null && !cap.isBlank()) {
+                String trimmed = cap.trim();
+                String lower = trimmed.toLowerCase(Locale.ROOT);
+                if (seen.add(lower)) {
+                    normalized.add(new NormalizedCapability(trimmed, lower));
+                }
+            }
+        }
+        return normalized;
+    }
+
+    private double computePoolAverageHours(List<DroneBriefVm> drones) {
+        if (drones == null || drones.isEmpty()) {
+            return 0.0;
+        }
+        double sum = 0.0;
+        int count = 0;
+        for (DroneBriefVm drone : drones) {
+            if (drone != null) {
+                sum += drone.totalFlightHours() != null ? Math.max(0.0, drone.totalFlightHours()) : 0.0;
+                count++;
+            }
+        }
+        return count > 0 ? (sum / count) : 0.0;
+    }
+
+    private ScoredDroneCandidateVm evaluateMissionDrone(
+            DroneBriefVm drone,
+            String requiredHubId,
+            double requiredPayloadKg,
+            List<MissionLegUtils.PlannedLegSpec> legs,
+            List<NormalizedCapability> normalizedReqCaps,
+            double poolAvgHours) {
+        ScoredDroneCandidateVm rejected = rejectIfPayloadOrCapabilityIneligible(
+                drone, requiredPayloadKg, normalizedReqCaps);
+        if (rejected != null) {
+            return rejected;
+        }
+        List<MissionLegUtils.BatteryCycleSegment> segments = MissionLegUtils.calculateCumulativeBatterySegments(legs, drone, 1.0);
+        return evaluateAndScoreDroneForSegments(drone, requiredHubId, requiredPayloadKg, segments, poolAvgHours);
+    }
+
+    private ScoredDroneCandidateVm evaluateSingleLegDrone(
+            DroneBriefVm drone,
+            MissionLegUtils.PlannedLegSpec leg,
+            List<NormalizedCapability> normalizedReqCaps,
+            double poolAvgHours) {
+        ScoredDroneCandidateVm rejected = rejectIfPayloadOrCapabilityIneligible(
+                drone, leg.payloadWeightKg(), normalizedReqCaps);
+        if (rejected != null) {
+            return rejected;
+        }
+        double legEnergyWh = MissionLegUtils.estimateEnergyWh(
+                leg.distanceMeters(), leg.totalHoverSeconds(), leg.payloadWeightKg(), drone);
+        MissionLegUtils.BatteryCycleSegment singleSegment = new MissionLegUtils.BatteryCycleSegment(
+                0, leg.legIndex(), leg.legIndex(), true, legEnergyWh, List.of(leg.legIndex()));
+        return evaluateAndScoreDroneForSegments(
+                drone, leg.departureHubId(), leg.payloadWeightKg(), List.of(singleSegment), poolAvgHours);
+    }
+
+    private ScoredDroneCandidateVm rejectIfPayloadOrCapabilityIneligible(
+            DroneBriefVm drone,
+            double requiredPayloadKg,
+            List<NormalizedCapability> normalizedReqCaps) {
+        double maxPayload = drone.maxPayload() != null ? drone.maxPayload() : MissionLegUtils.DEFAULT_MAX_PAYLOAD_KG;
+        double batteryCapacity = drone.batteryCapacityWh() != null ? drone.batteryCapacityWh() : MissionLegUtils.DEFAULT_BATTERY_CAPACITY_WH;
+
+        if (maxPayload < requiredPayloadKg) {
+            String reason = String.format(Locale.ROOT,
+                    "Insufficient payload capacity (%.1f kg < %.1f kg required)",
+                    maxPayload, requiredPayloadKg);
+            LocalizedMessageVm message = new LocalizedMessageVm(
+                    "MISSION_INELIGIBLE_PAYLOAD",
+                    Map.of(
+                            "maxPayloadKg", fmt1(maxPayload),
+                            "requiredPayloadKg", fmt1(requiredPayloadKg)),
+                    reason);
+            return new ScoredDroneCandidateVm(
+                    drone.id(), drone.registrationNumber(), drone.manufacturer(), drone.model(),
+                    maxPayload, batteryCapacity, 0.0, 0.0, false, reason, 0.0, message);
+        }
+
+        if (!normalizedReqCaps.isEmpty()) {
+            Set<String> droneCaps = drone.capabilities() != null
+                    ? drone.capabilities().stream()
+                            .filter(c -> c != null && !c.isBlank())
+                            .map(c -> c.trim().toLowerCase(Locale.ROOT))
+                            .collect(Collectors.toSet())
+                    : Set.of();
+            List<String> missingCaps = new ArrayList<>();
+            for (NormalizedCapability req : normalizedReqCaps) {
+                if (!droneCaps.contains(req.lowerKey())) {
+                    missingCaps.add(req.rawLabel());
+                }
+            }
+            if (!missingCaps.isEmpty()) {
+                String joinedCaps = String.join(", ", missingCaps);
+                String reason = "Missing required capabilities: " + joinedCaps;
+                LocalizedMessageVm message = new LocalizedMessageVm(
+                        "MISSION_INELIGIBLE_CAPABILITIES",
+                        Map.of("capabilities", joinedCaps),
+                        reason);
+                return new ScoredDroneCandidateVm(
+                        drone.id(), drone.registrationNumber(), drone.manufacturer(), drone.model(),
+                        maxPayload, batteryCapacity, 0.0, 0.0, false, reason, 0.0, message);
+            }
+        }
+        return null;
     }
 
     private Map<String, HubBriefVm> fetchRelevantHubs(Mission mission, List<Waypoint> waypoints) {
@@ -155,7 +334,7 @@ public class FleetScoringServiceImpl implements FleetScoringService {
             String requiredHubId,
             double requiredPayloadKg,
             List<MissionLegUtils.BatteryCycleSegment> segments,
-            List<String> requiredCapabilities
+            double poolAvgHours
     ) {
         double maxPayload = drone.maxPayload() != null ? drone.maxPayload() : MissionLegUtils.DEFAULT_MAX_PAYLOAD_KG;
         double batteryCapacity = drone.batteryCapacityWh() != null ? drone.batteryCapacityWh() : MissionLegUtils.DEFAULT_BATTERY_CAPACITY_WH;
@@ -168,41 +347,6 @@ public class FleetScoringServiceImpl implements FleetScoringService {
         boolean eligible = true;
         String ineligibilityReason = null;
         LocalizedMessageVm ineligibilityMessage = null;
-
-        if (maxPayload < requiredPayloadKg) {
-            eligible = false;
-            ineligibilityReason = String.format(Locale.ROOT,
-                    "Insufficient payload capacity (%.1f kg < %.1f kg required)",
-                    maxPayload, requiredPayloadKg);
-            ineligibilityMessage = new LocalizedMessageVm(
-                    "MISSION_INELIGIBLE_PAYLOAD",
-                    Map.of(
-                            "maxPayloadKg", fmt1(maxPayload),
-                            "requiredPayloadKg", fmt1(requiredPayloadKg)),
-                    ineligibilityReason);
-        }
-
-        if (eligible && requiredCapabilities != null && !requiredCapabilities.isEmpty()) {
-            Set<String> droneCaps = drone.capabilities() != null
-                    ? drone.capabilities().stream()
-                            .filter(c -> c != null && !c.isBlank())
-                            .map(c -> c.trim().toLowerCase(Locale.ROOT))
-                            .collect(Collectors.toSet())
-                    : Set.of();
-            List<String> missingCaps = requiredCapabilities.stream()
-                    .filter(c -> c != null && !c.isBlank())
-                    .filter(c -> !droneCaps.contains(c.trim().toLowerCase(Locale.ROOT)))
-                    .toList();
-            if (!missingCaps.isEmpty()) {
-                eligible = false;
-                String joinedCaps = String.join(", ", missingCaps);
-                ineligibilityReason = "Missing required capabilities: " + joinedCaps;
-                ineligibilityMessage = new LocalizedMessageVm(
-                        "MISSION_INELIGIBLE_CAPABILITIES",
-                        Map.of("capabilities", joinedCaps),
-                        ineligibilityReason);
-            }
-        }
 
         double maxSegmentEnergyWh = 0.0;
         double worstMarginPct = 100.0;
@@ -270,7 +414,13 @@ public class FleetScoringServiceImpl implements FleetScoringService {
             }
 
             double totalHours = drone.totalFlightHours() != null ? Math.max(0.0, drone.totalFlightHours()) : 0.0;
-            double utilizationBalanceScore = Math.max(40.0, 100.0 - (totalHours * 0.5));
+            double utilizationBalanceScore;
+            if (poolAvgHours <= 1e-6) {
+                utilizationBalanceScore = 100.0;
+            } else {
+                double scale = Math.max(20.0, poolAvgHours);
+                utilizationBalanceScore = Math.max(40.0, Math.min(100.0, 80.0 - ((totalHours - poolAvgHours) / scale) * 40.0));
+            }
 
             double maintenanceHealthScore = batteryHealthPct;
 

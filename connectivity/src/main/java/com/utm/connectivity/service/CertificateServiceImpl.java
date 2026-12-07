@@ -26,6 +26,7 @@ import org.bouncycastle.operator.ContentSigner;
 import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.StringWriter;
 import java.math.BigInteger;
@@ -52,13 +53,14 @@ public class CertificateServiceImpl implements CertificateService {
     private final DeviceRegistrationRepository deviceRegistrationRepository;
     private final DeviceCertificateRepository certificateRepository;
     private final DeviceCertificateMapper certificateMapper;
+    private final TransactionTemplate transactionTemplate;
 
     public CertificateServiceImpl(
             DeviceRegistrationService deviceRegistrationService,
             DeviceRegistrationRepository deviceRegistrationRepository,
             DeviceCertificateRepository certificateRepository) {
         this(deviceRegistrationService, deviceRegistrationRepository, certificateRepository,
-                Mappers.getMapper(DeviceCertificateMapper.class));
+                Mappers.getMapper(DeviceCertificateMapper.class), null);
     }
 
     @Autowired
@@ -66,13 +68,15 @@ public class CertificateServiceImpl implements CertificateService {
             DeviceRegistrationService deviceRegistrationService,
             DeviceRegistrationRepository deviceRegistrationRepository,
             DeviceCertificateRepository certificateRepository,
-            @Autowired(required = false) DeviceCertificateMapper certificateMapper) {
+            @Autowired(required = false) DeviceCertificateMapper certificateMapper,
+            @Autowired(required = false) TransactionTemplate transactionTemplate) {
         this.deviceRegistrationService = deviceRegistrationService;
         this.deviceRegistrationRepository = deviceRegistrationRepository;
         this.certificateRepository = certificateRepository;
         this.certificateMapper = certificateMapper != null
                 ? certificateMapper
                 : Mappers.getMapper(DeviceCertificateMapper.class);
+        this.transactionTemplate = transactionTemplate;
     }
 
     private volatile KeyPair caKeyPair;
@@ -122,21 +126,10 @@ public class CertificateServiceImpl implements CertificateService {
     }
 
     @Override
-    @Transactional
     public DeviceCertificateBundleVm issueDeviceCertificate(String deviceIdOrKey) {
         ensureCaInitialized();
         DeviceRegistration device = deviceRegistrationService.requireEntityByKey(deviceIdOrKey);
-
-        List<DeviceCertificate> existingActive = certificateRepository
-                .findByDeviceRegistrationIdAndRevokedAtIsNull(device.getId());
         ZonedDateTime now = ZonedDateTime.now(ZoneOffset.UTC);
-        for (DeviceCertificate oldCert : existingActive) {
-            oldCert.setRevokedAt(now);
-            oldCert.setRevocationReason("Superseded by certificate rotation");
-        }
-        if (!existingActive.isEmpty()) {
-            certificateRepository.saveAll(existingActive);
-        }
 
         try {
             KeyPairGenerator keyGen = KeyPairGenerator.getInstance("RSA");
@@ -170,13 +163,24 @@ public class CertificateServiceImpl implements CertificateService {
             String privateKeyPem = toPem(deviceKeys.getPrivate());
             String fingerprint = sha256Hex(x509.getEncoded());
 
-            DeviceCertificate entity = certificateMapper.toEntity(
-                    device.getId(), certPem, fingerprint, commonName, serialHex, now, expiresAt);
-            certificateRepository.saveAndFlush(entity);
+            runInTransaction(() -> {
+                List<DeviceCertificate> existingActive = certificateRepository
+                        .findByDeviceRegistrationIdAndRevokedAtIsNull(device.getId());
+                for (DeviceCertificate oldCert : existingActive) {
+                    oldCert.setRevokedAt(now);
+                    oldCert.setRevocationReason("Superseded by certificate rotation");
+                }
+                if (!existingActive.isEmpty()) {
+                    certificateRepository.saveAll(existingActive);
+                }
+                DeviceCertificate entity = certificateMapper.toEntity(
+                        device.getId(), certPem, fingerprint, commonName, serialHex, now, expiresAt);
+                certificateRepository.saveAndFlush(entity);
 
-            device.setCertificateFingerprint(fingerprint);
-            device.setRegistrationStatus(DeviceRegistrationStatus.ACTIVE);
-            deviceRegistrationRepository.save(device);
+                device.setCertificateFingerprint(fingerprint);
+                device.setRegistrationStatus(DeviceRegistrationStatus.ACTIVE);
+                deviceRegistrationRepository.save(device);
+            });
 
             return new DeviceCertificateBundleVm(
                     certPem,
@@ -220,6 +224,14 @@ public class CertificateServiceImpl implements CertificateService {
         device.setCertificateFingerprint(null);
         deviceRegistrationRepository.save(device);
         return certificateMapper.toVm(saved, device.getDeviceIdentifier(), caCertificatePem);
+    }
+
+    private void runInTransaction(Runnable action) {
+        if (transactionTemplate != null) {
+            transactionTemplate.executeWithoutResult(status -> action.run());
+        } else {
+            action.run();
+        }
     }
 
     private void ensureCaInitialized() {

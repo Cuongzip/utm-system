@@ -21,6 +21,8 @@ import com.utm.intelligence.viewmodel.copilot.ToolTraceItemVm;
 import com.utm.intelligence.viewmodel.client.WeatherGoNoGoClientVm;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -29,11 +31,19 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.function.Supplier;
+import java.util.regex.Pattern;
 
 @Service
 @RequiredArgsConstructor
 @Slf4j
 public class CopilotService {
+
+    private static final Pattern UUID_PATTERN = Pattern.compile("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$");
 
     private static final String SYSTEM_PROMPT = "You are the Operations Copilot for DROPS-UTM Vietnam. "
             + "Answer the operator's questions about live flights, drones, hubs, fleet status, weather, ADS-B traffic, "
@@ -99,7 +109,7 @@ public class CopilotService {
             }
 
             List<Map<String, Object>> assistantBlocks = new ArrayList<>();
-            List<Map<String, Object>> toolResultBlocks = new ArrayList<>();
+            List<ToolUseCall> toolCalls = new ArrayList<>();
             StringBuilder textReply = new StringBuilder();
 
             for (JsonNode block : content) {
@@ -119,30 +129,30 @@ public class CopilotService {
                     Map<String, Object> input = block.has("input") && block.get("input").isObject()
                             ? CommonJacksonConfig.SHARED_MAPPER.convertValue(block.get("input"), new TypeReference<Map<String, Object>>() {})
                             : Map.of();
-
-                    assistantBlocks.add(Map.of(
-                            "type", "tool_use",
-                            "id", toolUseId,
-                            "name", name,
-                            "input", input));
-
-                    DispatchOutcome outcome = dispatchTool(name, input);
-                    toolTrace.add(new ToolTraceItemVm(name, input, outcome.result()));
-                    if (outcome.proposal() != null) {
-                        proposedActions.add(outcome.proposal());
-                    }
-
-                    String serializedResult;
-                    try {
-                        serializedResult = CommonJacksonConfig.SHARED_MAPPER.writeValueAsString(outcome.result());
-                    } catch (Exception ex) {
-                        serializedResult = String.valueOf(outcome.result());
-                    }
-                    toolResultBlocks.add(Map.of(
-                            "type", "tool_result",
-                            "tool_use_id", toolUseId,
-                            "content", serializedResult));
+                    assistantBlocks.add(Map.of("type", "tool_use", "id", toolUseId, "name", name, "input", input));
+                    toolCalls.add(new ToolUseCall(toolUseId, name, input));
                 }
+            }
+
+            List<DispatchOutcome> outcomes = executeToolCalls(toolCalls);
+            List<Map<String, Object>> toolResultBlocks = new ArrayList<>(toolCalls.size());
+            for (int i = 0; i < toolCalls.size(); i++) {
+                ToolUseCall call = toolCalls.get(i);
+                DispatchOutcome outcome = outcomes.get(i);
+                toolTrace.add(new ToolTraceItemVm(call.name(), call.input(), outcome.result()));
+                if (outcome.proposal() != null) {
+                    proposedActions.add(outcome.proposal());
+                }
+                String serializedResult;
+                try {
+                    serializedResult = CommonJacksonConfig.SHARED_MAPPER.writeValueAsString(outcome.result());
+                } catch (Exception ex) {
+                    serializedResult = String.valueOf(outcome.result());
+                }
+                toolResultBlocks.add(Map.of(
+                        "type", "tool_result",
+                        "tool_use_id", call.id(),
+                        "content", serializedResult));
             }
 
             if (toolResultBlocks.isEmpty()) {
@@ -188,7 +198,7 @@ public class CopilotService {
                         .findFirst()
                         .orElse(pool.getFirst());
                 Map<String, Object> in = Map.of("hub", target.id());
-                DispatchOutcome wxOut = dispatchTool("weather_go_no_go", in);
+                DispatchOutcome wxOut = dispatchTool("weather_go_no_go", in, hubs);
                 trace.add(new ToolTraceItemVm("weather_go_no_go", in, wxOut.result()));
                 summaryParts.add(formatWeatherSummary(target.name(), wxOut.result()));
             }
@@ -431,6 +441,10 @@ public class CopilotService {
     }
 
     public DispatchOutcome dispatchTool(String name, Map<String, Object> input) {
+        return dispatchTool(name, input, null);
+    }
+
+    private DispatchOutcome dispatchTool(String name, Map<String, Object> input, List<HubClientVm> preloadedHubs) {
         return switch (name) {
             case "list_flights" -> {
                 String status = input.get("status") != null ? String.valueOf(input.get("status")) : null;
@@ -479,7 +493,8 @@ public class CopilotService {
                 yield new DispatchOutcome(drones, null);
             }
             case "list_hubs" -> {
-                List<Map<String, Object>> hubs = interopClient.getAllHubs().stream()
+                List<HubClientVm> hubList = preloadedHubs != null ? preloadedHubs : interopClient.getAllHubs();
+                List<Map<String, Object>> hubs = hubList.stream()
                         .map(h -> {
                             Map<String, Object> m = new LinkedHashMap<>();
                             m.put("id", h.id());
@@ -502,7 +517,7 @@ public class CopilotService {
                 yield new DispatchOutcome(incidents, null);
             }
             case "weather_go_no_go" -> {
-                HubClientVm hub = resolveHub(String.valueOf(input.getOrDefault("hub", ""))).orElse(null);
+                HubClientVm hub = resolveHub(String.valueOf(input.getOrDefault("hub", "")), preloadedHubs).orElse(null);
                 if (hub == null) {
                     yield new DispatchOutcome(Map.of("error", "Hub not found"), null);
                 }
@@ -615,18 +630,80 @@ public class CopilotService {
                 .findFirst();
     }
 
-    private Optional<HubClientVm> resolveHub(String token) {
+    private Optional<HubClientVm> resolveHub(String token, List<HubClientVm> preloadedHubs) {
         if (token == null || token.isBlank()) {
             return Optional.empty();
         }
-        String t = token.trim().toLowerCase(Locale.ROOT);
-        List<HubClientVm> hubs = interopClient.getAllHubs();
+        String trimmed = token.trim();
+        String t = trimmed.toLowerCase(Locale.ROOT);
+        if (preloadedHubs != null) {
+            return matchHub(preloadedHubs, trimmed, t);
+        }
+        if (UUID_PATTERN.matcher(trimmed).matches()) {
+            Optional<HubClientVm> direct = interopClient.getHubById(trimmed);
+            if (direct.isPresent()) {
+                return direct;
+            }
+        }
+        return matchHub(interopClient.getAllHubs(), trimmed, t);
+    }
+
+    private static Optional<HubClientVm> matchHub(List<HubClientVm> hubs, String trimmed, String lower) {
+        if (hubs == null || hubs.isEmpty()) {
+            return Optional.empty();
+        }
         return hubs.stream()
-                .filter(h -> token.trim().equals(h.id())
-                        || (h.code() != null && h.code().toLowerCase(Locale.ROOT).equals(t))
-                        || (h.name() != null && h.name().toLowerCase(Locale.ROOT).contains(t)))
+                .filter(h -> trimmed.equals(h.id())
+                        || (h.code() != null && h.code().toLowerCase(Locale.ROOT).equals(lower))
+                        || (h.name() != null && h.name().toLowerCase(Locale.ROOT).contains(lower)))
                 .findFirst();
     }
+
+    private List<DispatchOutcome> executeToolCalls(List<ToolUseCall> toolCalls) {
+        if (toolCalls.isEmpty()) {
+            return List.of();
+        }
+        if (toolCalls.size() == 1) {
+            ToolUseCall single = toolCalls.getFirst();
+            return List.of(dispatchTool(single.name(), single.input()));
+        }
+        SecurityContext callerContext = SecurityContextHolder.getContext();
+        Locale callerLocale = LocaleUtils.currentLocale();
+        try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            List<CompletableFuture<DispatchOutcome>> futures = toolCalls.stream()
+                    .map(call -> CompletableFuture.supplyAsync(
+                            LocaleUtils.withLocale(callerLocale, withSecurityContext(callerContext,
+                                    () -> dispatchTool(call.name(), call.input()))),
+                            executor))
+                    .toList();
+            List<DispatchOutcome> results = new ArrayList<>(futures.size());
+            for (CompletableFuture<DispatchOutcome> f : futures) {
+                try {
+                    results.add(f.join());
+                } catch (CompletionException ex) {
+                    if (ex.getCause() instanceof RuntimeException re) throw re;
+                    throw ex;
+                }
+            }
+            return results;
+        }
+    }
+
+    private static <T> Supplier<T> withSecurityContext(SecurityContext context, Supplier<T> delegate) {
+        return () -> {
+            SecurityContext previous = SecurityContextHolder.getContext();
+            try {
+                if (context != null) SecurityContextHolder.setContext(context);
+                else SecurityContextHolder.clearContext();
+                return delegate.get();
+            } finally {
+                if (previous == null || previous.getAuthentication() == null) SecurityContextHolder.clearContext();
+                else SecurityContextHolder.setContext(previous);
+            }
+        };
+    }
+
+    private record ToolUseCall(String id, String name, Map<String, Object> input) {}
 
     private FlightClientVm findMatchingFlightInPrompt(String lowerPrompt, List<FlightClientVm> candidates) {
         if (candidates == null || candidates.isEmpty()) {

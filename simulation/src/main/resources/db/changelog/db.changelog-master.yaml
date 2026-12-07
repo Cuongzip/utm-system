@@ -5,3 +5,5 @@ databaseChangeLog:
       file: db/changelog/changes/02-standardize-simulation-schema.yaml
   - include:
       file: db/changelog/changes/03-align-drops-simulation-fields.yaml
+  - include:
+      file: db/changelog/changes/04-add-simulation-performance-indexes.yaml

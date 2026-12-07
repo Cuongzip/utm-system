@@ -62,6 +62,36 @@ public interface FlightRepository extends JpaRepository<Flight, String>, JpaSpec
 
     long countByArrivalHubIdAndStatusIn(String arrivalHubId, Collection<FlightStatus> statuses);
 
+    default List<Flight> findHubFlightsInWindow(
+            String hubId,
+            Collection<FlightStatus> statuses,
+            ZonedDateTime windowStart,
+            ZonedDateTime windowEnd,
+            String excludeId
+    ) {
+        if (hubId == null || hubId.isBlank()) {
+            return List.of();
+        }
+        Specification<Flight> spec = (root, query, cb) -> {
+            List<Predicate> predicates = new ArrayList<>();
+            predicates.add(cb.or(
+                    cb.equal(root.get("departureHubId"), hubId),
+                    cb.equal(root.get("arrivalHubId"), hubId)));
+            predicates.add(root.get("status").in(statuses));
+            if (windowEnd != null) {
+                predicates.add(cb.lessThan(root.get("scheduledDeparture"), windowEnd));
+            }
+            if (windowStart != null) {
+                predicates.add(cb.greaterThan(root.get("scheduledArrival"), windowStart));
+            }
+            if (excludeId != null && !excludeId.isBlank()) {
+                predicates.add(cb.notEqual(root.get("id"), excludeId));
+            }
+            return cb.and(predicates.toArray(Predicate[]::new));
+        };
+        return findAll(spec);
+    }
+
     default long countOverlappingHubFlights(
             String hubId,
             boolean departure,

@@ -56,6 +56,31 @@ class ForesightSeraRightOfWayTest {
     }
 
     @Test
+    @DisplayName("SERA.3210(c)(2)-(3) restricts right-of-way crossing to forward-right sector (5, 110] and weights by forward-right alignment")
+    void seraEvaluator_forwardRightConvergingSectorAndAlignmentWeight() {
+        var leadAhead = new SeraRightOfWayEvaluator.Participant(
+                "flight:ahead", false, false, 0, 10.7700, 106.7000, 0.0, 15.0);
+        var aftRightFollower = new SeraRightOfWayEvaluator.Participant(
+                "flight:aft-right", false, false, 0, 10.768268, 106.701018, 320.0, 10.0);
+
+        var aftRightDecision = SeraRightOfWayEvaluator.evaluate(leadAhead, aftRightFollower);
+        assertThat(aftRightDecision.encounterGeometry()).isEqualTo(SeraRightOfWayEvaluator.EncounterGeometry.CONVERGING);
+        assertThat(aftRightDecision.giveWayObjectId()).isEqualTo("flight:aft-right");
+        assertThat(aftRightDecision.rightOfWayObjectId()).isEqualTo("flight:ahead");
+        assertThat(aftRightDecision.rightOfWayRule()).isEqualTo("SERA_3210_CROSSING_RIGHT_YIELDS");
+
+        var peakForwardRight = new SeraRightOfWayEvaluator.Participant(
+                "flight:peak-right", false, false, 0, 10.7700, 106.7000, 35.0, 15.0);
+        var wideForwardRight = new SeraRightOfWayEvaluator.Participant(
+                "flight:wide-right", false, false, 0, 10.7700, 106.7020, 170.0, 15.0);
+
+        var tieBreakDecision = SeraRightOfWayEvaluator.evaluate(peakForwardRight, wideForwardRight);
+        assertThat(tieBreakDecision.encounterGeometry()).isEqualTo(SeraRightOfWayEvaluator.EncounterGeometry.CONVERGING);
+        assertThat(tieBreakDecision.giveWayObjectId()).isEqualTo("flight:peak-right");
+        assertThat(tieBreakDecision.rightOfWayObjectId()).isEqualTo("flight:wide-right");
+    }
+
+    @Test
     @DisplayName("ForesightService.advise targets crossing give-way UAV and emits SERA rule metadata")
     void foresightAdvise_whenConverging_assignsGiveWayToAircraftWithTrafficOnRight() {
         LlmReasoningClient disabledLlm = new LlmReasoningClient("", "https://api.anthropic.com", "claude-haiku-4-5-20251001", 5000);
@@ -76,8 +101,7 @@ class ForesightSeraRightOfWayTest {
                         List.of(106.7050, 10.7850, 100.0))),
                 "delivery");
 
-        when(interopClient.getFlights("active", null)).thenReturn(List.of(rightOfWayWest, yielderNorth));
-        when(interopClient.getFlights("diverted", null)).thenReturn(List.of());
+        when(interopClient.getFlights("active,diverted", null)).thenReturn(List.of(rightOfWayWest, yielderNorth));
         when(interopClient.getActiveTelemetry()).thenReturn(List.of(
                 new TelemetryClientVm("flt-right-way", "drn-1", 10.7750, 106.7160, 100.0, 15.0, 270.0, 0.0, "AUTONOMOUS"),
                 new TelemetryClientVm("flt-give-way", "drn-2", 10.7660, 106.7050, 100.0, 15.0, 0.0, 0.0, "AUTONOMOUS")));
@@ -115,8 +139,7 @@ class ForesightSeraRightOfWayTest {
                         List.of(106.7050, 10.7850, 100.0))),
                 "delivery");
 
-        when(interopClient.getFlights("active", null)).thenReturn(List.of(routineUas));
-        when(interopClient.getFlights("diverted", null)).thenReturn(List.of(divertedEmergency));
+        when(interopClient.getFlights("active,diverted", null)).thenReturn(List.of(routineUas, divertedEmergency));
         when(interopClient.getActiveTelemetry()).thenReturn(List.of(
                 new TelemetryClientVm("flt-diverted", "drn-1", 10.7750, 106.7160, 100.0, 15.0, 270.0, 0.0, "DIVERT"),
                 new TelemetryClientVm("flt-routine", "drn-2", 10.7660, 106.7050, 100.0, 15.0, 0.0, 0.0, "AUTONOMOUS")));
@@ -158,8 +181,7 @@ class ForesightSeraRightOfWayTest {
                         List.of(106.7050, 10.7850, 100.0))),
                 "delivery");
 
-        when(interopClient.getFlights("active", null)).thenReturn(List.of(routineNorth));
-        when(interopClient.getFlights("diverted", null)).thenReturn(List.of(returningHome));
+        when(interopClient.getFlights("active,diverted", null)).thenReturn(List.of(routineNorth, returningHome));
         when(interopClient.getActiveTelemetry()).thenReturn(List.of(
                 new TelemetryClientVm("flt-rth-home", "drn-1", 10.7750, 106.7160, 100.0, 15.0, 90.0, 0.0, "RTL"),
                 new TelemetryClientVm("flt-routine-n", "drn-2", 10.7660, 106.7050, 100.0, 15.0, 0.0, 0.0, "AUTONOMOUS")));
@@ -197,8 +219,7 @@ class ForesightSeraRightOfWayTest {
                         List.of(106.7050, 10.7850, 100.0))),
                 "delivery");
 
-        when(interopClient.getFlights("active", null)).thenReturn(List.of(routineCrossing));
-        when(interopClient.getFlights("diverted", null)).thenReturn(List.of(landingHome));
+        when(interopClient.getFlights("active,diverted", null)).thenReturn(List.of(routineCrossing, landingHome));
         when(interopClient.getActiveTelemetry()).thenReturn(List.of(
                 new TelemetryClientVm("flt-landing", "drn-1", 10.7750, 106.7250, 12.0, 0.2, 90.0, -2.5, "LANDING"),
                 new TelemetryClientVm("flt-cross", "drn-2", 10.7660, 106.7050, 100.0, 15.0, 0.0, 0.0, "AUTONOMOUS")));
@@ -238,8 +259,7 @@ class ForesightSeraRightOfWayTest {
                         List.of(106.7050, 10.7850, 100.0))),
                 "delivery");
 
-        when(interopClient.getFlights("active", null)).thenReturn(List.of(reversedFlight, routineNorth));
-        when(interopClient.getFlights("diverted", null)).thenReturn(List.of());
+        when(interopClient.getFlights("active,diverted", null)).thenReturn(List.of(reversedFlight, routineNorth));
         when(interopClient.getActiveTelemetry()).thenReturn(List.of(
                 new TelemetryClientVm("flt-rev", "drn-1", 10.7750, 106.7160, 100.0, 15.0, 90.0, 0.0, "AUTONOMOUS"),
                 new TelemetryClientVm("flt-north-2", "drn-2", 10.7660, 106.7050, 100.0, 15.0, 0.0, 0.0, "AUTONOMOUS")));

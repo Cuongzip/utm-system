@@ -30,8 +30,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.function.Supplier;
 
 @Service
@@ -49,39 +53,57 @@ public class BriefingService {
         FlightClientVm flight = interopClient.getFlightById(flightId)
                 .orElseThrow(() -> new NotFoundException(MessageCode.FLIGHT_NOT_FOUND, "id", flightId));
 
-        HubClientVm depHub = flight.departureHubId() != null
-                ? interopClient.getHubById(flight.departureHubId()).orElse(null)
-                : null;
-        HubClientVm arrHub = flight.arrivalHubId() != null
-                ? interopClient.getHubById(flight.arrivalHubId()).orElse(null)
-                : null;
-
+        SecurityContext callerContext = SecurityContextHolder.getContext();
+        Locale callerLocale = LocaleUtils.currentLocale();
         double altM = flight.maxAltitudeM() != null
                 ? flight.maxAltitudeM()
                 : (flight.cruisingAltitudeM() != null ? flight.cruisingAltitudeM() : 120.0);
-        List<RoutePointVm> routePoints = extractRoutePoints(flight, depHub, arrHub, altM);
+        HubClientVm depHub;
+        HubClientVm arrHub;
+        List<RoutePointVm> routePoints;
+        Optional<WeatherGoNoGoClientVm> weatherOpt;
+        Optional<AirspaceCheckPathClientVm> airspaceOpt;
+        List<AdsbAircraftClientVm> adsbList;
+        List<NotamItemClientVm> notamList;
+        try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            CompletableFuture<Optional<HubClientVm>> depHubFuture = flight.departureHubId() != null
+                    ? CompletableFuture.supplyAsync(withExecutionContext(callerContext, callerLocale,
+                            () -> interopClient.getHubById(flight.departureHubId())), executor)
+                    : CompletableFuture.completedFuture(Optional.empty());
+            CompletableFuture<Optional<HubClientVm>> arrHubFuture = flight.arrivalHubId() != null
+                    ? (Objects.equals(flight.arrivalHubId(), flight.departureHubId()) ? depHubFuture
+                            : CompletableFuture.supplyAsync(withExecutionContext(callerContext, callerLocale,
+                                    () -> interopClient.getHubById(flight.arrivalHubId())), executor))
+                    : CompletableFuture.completedFuture(Optional.empty());
+            CompletableFuture<Optional<WeatherGoNoGoClientVm>> weatherFuture = CompletableFuture.supplyAsync(
+                    withExecutionContext(callerContext, callerLocale,
+                            () -> flight.departureHubId() != null ? interopClient.getWeatherGoNoGo(flight.departureHubId()) : Optional.empty()),
+                    executor);
+            CompletableFuture<List<AdsbAircraftClientVm>> adsbFuture = CompletableFuture.supplyAsync(
+                    withExecutionContext(callerContext, callerLocale, interopClient::getAdsbAircraft), executor);
+            CompletableFuture<List<NotamItemClientVm>> notamFuture = CompletableFuture.supplyAsync(
+                    withExecutionContext(callerContext, callerLocale, interopClient::getNotams), executor);
 
-        SecurityContext callerContext = SecurityContextHolder.getContext();
-        Locale callerLocale = LocaleUtils.currentLocale();
-        CompletableFuture<Optional<WeatherGoNoGoClientVm>> weatherFuture = CompletableFuture.supplyAsync(
-                withExecutionContext(callerContext, callerLocale,
-                        () -> flight.departureHubId() != null ? interopClient.getWeatherGoNoGo(flight.departureHubId()) : Optional.empty()));
-        CompletableFuture<Optional<AirspaceCheckPathClientVm>> airspaceFuture = CompletableFuture.supplyAsync(
-                withExecutionContext(callerContext, callerLocale,
-                        () -> routePoints.isEmpty() ? Optional.empty() : interopClient.checkAirspacePath(routePoints)));
-        CompletableFuture<List<AdsbAircraftClientVm>> adsbFuture = CompletableFuture.supplyAsync(
-                withExecutionContext(callerContext, callerLocale, interopClient::getAdsbAircraft));
-        CompletableFuture<List<NotamItemClientVm>> notamFuture = CompletableFuture.supplyAsync(
-                withExecutionContext(callerContext, callerLocale, interopClient::getNotams));
+            depHub = joinUnchecked(depHubFuture).orElse(null);
+            arrHub = joinUnchecked(arrHubFuture).orElse(null);
+            routePoints = extractRoutePoints(flight, depHub, arrHub, altM);
+            CompletableFuture<Optional<AirspaceCheckPathClientVm>> airspaceFuture = routePoints.isEmpty()
+                    ? CompletableFuture.completedFuture(Optional.empty())
+                    : CompletableFuture.supplyAsync(withExecutionContext(callerContext, callerLocale,
+                            () -> interopClient.checkAirspacePath(routePoints)), executor);
 
-        CompletableFuture.allOf(weatherFuture, airspaceFuture, adsbFuture, notamFuture).join();
+            weatherOpt = joinUnchecked(weatherFuture);
+            airspaceOpt = joinUnchecked(airspaceFuture);
+            adsbList = joinUnchecked(adsbFuture);
+            notamList = joinUnchecked(notamFuture);
+        }
 
-        int[] verdictRank = new int[] { 0 }; // 0=GREEN, 1=AMBER, 2=RED
+        int[] verdictRank = new int[] { 0 };
 
-        Map<String, Object> weatherSection = buildWeatherSection(weatherFuture.join(), verdictRank);
-        Map<String, Object> airspaceSection = buildAirspaceSection(airspaceFuture.join(), verdictRank);
-        Map<String, Object> trafficSection = buildTrafficSection(routePoints, adsbFuture.join(), verdictRank);
-        Map<String, Object> notamSection = buildNotamSection(routePoints, altM, notamFuture.join(), verdictRank);
+        Map<String, Object> weatherSection = buildWeatherSection(weatherOpt, verdictRank);
+        Map<String, Object> airspaceSection = buildAirspaceSection(airspaceOpt, verdictRank);
+        Map<String, Object> trafficSection = buildTrafficSection(routePoints, adsbList, verdictRank);
+        Map<String, Object> notamSection = buildNotamSection(routePoints, altM, notamList, verdictRank);
 
         String verdict = verdictRank[0] == 2 ? "RED" : (verdictRank[0] == 1 ? "AMBER" : "GREEN");
 
@@ -455,6 +477,15 @@ public class BriefingService {
                 }
             }
         };
+    }
+
+    private static <T> T joinUnchecked(CompletableFuture<T> future) {
+        try {
+            return future.join();
+        } catch (CompletionException ex) {
+            if (ex.getCause() instanceof RuntimeException re) throw re;
+            throw ex;
+        }
     }
 
     private void raise(int[] current, int target) {

@@ -17,7 +17,9 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -51,13 +53,15 @@ class DeviceConnectivitySweeperTest {
                 .lastSeenAt(ZonedDateTime.now().minusSeconds(5))
                 .build();
 
-        when(repository.findByConnectionStatus(DeviceConnectionStatus.ONLINE)).thenReturn(List.of(stale, fresh));
+        when(repository.findExpiredByConnectionStatus(eq(DeviceConnectionStatus.ONLINE), any(ZonedDateTime.class)))
+                .thenReturn(List.of(stale));
 
         service.sweepExpiredDevices();
 
         assertThat(stale.getConnectionStatus()).isEqualTo(DeviceConnectionStatus.OFFLINE);
         assertThat(fresh.getConnectionStatus()).isEqualTo(DeviceConnectionStatus.ONLINE);
-        verify(repository).saveAll(anyList());
+        verify(repository).saveAll(List.of(stale));
+        verify(repository, never()).findByConnectionStatus(any());
     }
 
     @Test

@@ -1,0 +1,22 @@
+databaseChangeLog:
+  - changeSet:
+      id: 06-add-drone-created-on-index
+      author: utm-system
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            indexExists:
+              tableName: drone
+              indexName: idx_drone_created_on
+      changes:
+        - createIndex:
+            tableName: drone
+            indexName: idx_drone_created_on
+            columns:
+              - column:
+                  name: created_on
+                  descending: true
+      rollback:
+        - dropIndex:
+            tableName: drone
+            indexName: idx_drone_created_on

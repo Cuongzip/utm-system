@@ -24,7 +24,10 @@ public interface DeviceRegistrationRepository extends JpaRepository<DeviceRegist
 
     Optional<DeviceRegistration> findByDeviceIdentifierAndRegistrationStatusNot(String deviceIdentifier, DeviceRegistrationStatus status);
 
-    Optional<DeviceRegistration> findByDeviceIdentifierIgnoreCaseAndRegistrationStatusNot(String deviceIdentifier, DeviceRegistrationStatus status);
+    @Query("SELECT d FROM DeviceRegistration d WHERE LOWER(d.deviceIdentifier) = LOWER(:deviceIdentifier) AND d.registrationStatus <> :status")
+    Optional<DeviceRegistration> findByDeviceIdentifierIgnoreCaseAndRegistrationStatusNot(
+            @Param("deviceIdentifier") String deviceIdentifier,
+            @Param("status") DeviceRegistrationStatus status);
 
     Optional<DeviceRegistration> findFirstByDeviceIdentifierIgnoreCaseOrderByCreatedOnDesc(String deviceIdentifier);
 
@@ -32,6 +35,12 @@ public interface DeviceRegistrationRepository extends JpaRepository<DeviceRegist
             String id, String deviceIdentifier, String droneId);
 
     List<DeviceRegistration> findByConnectionStatus(DeviceConnectionStatus connectionStatus);
+
+    @Query("SELECT d FROM DeviceRegistration d WHERE d.connectionStatus = :status "
+            + "AND (d.lastSeenAt IS NULL OR d.lastSeenAt < :cutoff)")
+    List<DeviceRegistration> findExpiredByConnectionStatus(
+            @Param("status") DeviceConnectionStatus status,
+            @Param("cutoff") ZonedDateTime cutoff);
 
     List<DeviceRegistration> findByRegistrationStatusNot(DeviceRegistrationStatus status);
 

@@ -30,6 +30,8 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -37,6 +39,11 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.function.Supplier;
 
 @Service
 @Slf4j
@@ -126,21 +133,37 @@ public class DroneServiceImpl implements DroneService {
             return droneMapper.toVm(drone);
         }
 
-        Optional<OrganizationBriefVm> owner = Optional.empty();
-        if (drone.getOwnerId() != null && !drone.getOwnerId().isBlank()) {
-            owner = organizationClientService.getOrganizationById(drone.getOwnerId());
+        SecurityContext callerContext = SecurityContextHolder.getContext();
+        try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            CompletableFuture<Optional<OrganizationBriefVm>> ownerFuture = (drone.getOwnerId() != null
+                    && !drone.getOwnerId().isBlank())
+                            ? CompletableFuture.supplyAsync(
+                                    withSecurityContext(callerContext,
+                                            () -> organizationClientService.getOrganizationById(drone.getOwnerId())),
+                                    executor)
+                            : CompletableFuture.completedFuture(Optional.empty());
+
+            CompletableFuture<Optional<HubBriefVm>> hubFuture = (drone.getHomeHubId() != null
+                    && !drone.getHomeHubId().isBlank())
+                            ? CompletableFuture.supplyAsync(
+                                    withSecurityContext(callerContext,
+                                            () -> hubClientService.getHubById(drone.getHomeHubId())),
+                                    executor)
+                            : CompletableFuture.completedFuture(Optional.empty());
+
+            CompletableFuture<DeviceRegistrationBriefVm> deviceFuture = connectivityClientService != null
+                    ? CompletableFuture.supplyAsync(
+                            withSecurityContext(callerContext,
+                                    () -> connectivityClientService.getDeviceByDroneId(drone.getId()).orElse(null)),
+                            executor)
+                    : CompletableFuture.completedFuture(null);
+
+            return droneMapper.toVm(
+                    drone,
+                    joinUnchecked(ownerFuture).orElse(null),
+                    joinUnchecked(hubFuture).orElse(null),
+                    joinUnchecked(deviceFuture));
         }
-
-        Optional<HubBriefVm> hub = Optional.empty();
-        if (drone.getHomeHubId() != null && !drone.getHomeHubId().isBlank()) {
-            hub = hubClientService.getHubById(drone.getHomeHubId());
-        }
-
-        DeviceRegistrationBriefVm deviceRegistration = connectivityClientService != null
-                ? connectivityClientService.getDeviceByDroneId(drone.getId()).orElse(null)
-                : null;
-
-        return droneMapper.toVm(drone, owner.orElse(null), hub.orElse(null), deviceRegistration);
     }
 
     @Override
@@ -274,6 +297,82 @@ public class DroneServiceImpl implements DroneService {
     }
 
     @Override
+    public DroneVm updateDroneStatus(String id, DroneStatus newStatus) {
+        Drone drone = droneRepository.findById(id)
+                .orElseThrow(() -> new NotFoundException(MessageCode.DRONE_NOT_FOUND, "id", id));
+        validateInFlightStatusChange(drone, newStatus);
+
+        Drone updatedDrone;
+        if (transactionTemplate != null) {
+            updatedDrone = transactionTemplate.execute(status -> {
+                Drone managed = droneRepository.findById(id)
+                        .orElseThrow(() -> new NotFoundException(MessageCode.DRONE_NOT_FOUND, "id", id));
+                validateInFlightStatusChange(managed, newStatus);
+                if (newStatus != null) {
+                    managed.setStatus(newStatus);
+                }
+                return droneRepository.saveAndFlush(managed);
+            });
+        } else {
+            if (newStatus != null) {
+                drone.setStatus(newStatus);
+            }
+            updatedDrone = droneRepository.saveAndFlush(drone);
+        }
+        log.info("Updated drone status for ID: {} to {}", id, updatedDrone.getStatus());
+        return droneMapper.toVm(updatedDrone);
+    }
+
+    @Override
+    public DroneVm updateDroneHub(String id, String homeHubId, String currentHubId) {
+        Drone drone = droneRepository.findById(id)
+                .orElseThrow(() -> new NotFoundException(MessageCode.DRONE_NOT_FOUND, "id", id));
+        validateInFlightHubChange(drone, homeHubId, currentHubId);
+
+        String trimmedHomeHub = trimToNull(homeHubId);
+        String trimmedCurrentHub = trimToNull(currentHubId);
+        String validatedHubId = null;
+        if (trimmedCurrentHub != null && !trimmedCurrentHub.equals(drone.getCurrentHubId())) {
+            HubBriefVm curHub = hubClientService.getHubById(trimmedCurrentHub)
+                    .orElseThrow(() -> new NotFoundException(MessageCode.HUB_NOT_FOUND, "id", trimmedCurrentHub));
+            validateHubActive(curHub);
+            validatedHubId = trimmedCurrentHub;
+        }
+        if (trimmedHomeHub != null && !trimmedHomeHub.equals(drone.getHomeHubId())
+                && !trimmedHomeHub.equals(validatedHubId)) {
+            HubBriefVm homeHub = hubClientService.getHubById(trimmedHomeHub)
+                    .orElseThrow(() -> new NotFoundException(MessageCode.HUB_NOT_FOUND, "id", trimmedHomeHub));
+            validateHubActive(homeHub);
+        }
+
+        Drone updatedDrone;
+        if (transactionTemplate != null) {
+            updatedDrone = transactionTemplate.execute(status -> {
+                Drone managed = droneRepository.findById(id)
+                        .orElseThrow(() -> new NotFoundException(MessageCode.DRONE_NOT_FOUND, "id", id));
+                validateInFlightHubChange(managed, homeHubId, currentHubId);
+                if (trimmedHomeHub != null) {
+                    managed.setHomeHubId(trimmedHomeHub);
+                }
+                if (trimmedCurrentHub != null) {
+                    managed.setCurrentHubId(trimmedCurrentHub);
+                }
+                return droneRepository.saveAndFlush(managed);
+            });
+        } else {
+            if (trimmedHomeHub != null) {
+                drone.setHomeHubId(trimmedHomeHub);
+            }
+            if (trimmedCurrentHub != null) {
+                drone.setCurrentHubId(trimmedCurrentHub);
+            }
+            updatedDrone = droneRepository.saveAndFlush(drone);
+        }
+        log.info("Updated drone hub assignment for ID: {}", id);
+        return droneMapper.toVm(updatedDrone);
+    }
+
+    @Override
     @Transactional
     public void deleteDrone(String id) {
         Drone drone = droneRepository.findById(id)
@@ -316,6 +415,64 @@ public class DroneServiceImpl implements DroneService {
     private void validateHubActive(HubBriefVm hub) {
         if (hub != null && hub.status() != null && !"active".equalsIgnoreCase(hub.status())) {
             throw new BadRequestException(MessageCode.HUB_NOT_ACTIVE, "id", hub.id());
+        }
+    }
+
+    private void validateInFlightStatusChange(Drone drone, DroneStatus newStatus) {
+        if (drone.getStatus() == DroneStatus.IN_FLIGHT
+                && (newStatus == DroneStatus.MAINTENANCE
+                        || newStatus == DroneStatus.OFFLINE
+                        || newStatus == DroneStatus.RETIRED)) {
+            log.warn("Attempted unsafe status update for in-flight drone ID: {}", drone.getId());
+            throw new BadRequestException(MessageCode.DRONE_IN_FLIGHT_CANNOT_UPDATE, "registrationNumber",
+                    drone.getRegistrationNumber() != null ? drone.getRegistrationNumber() : drone.getId());
+        }
+    }
+
+    private void validateInFlightHubChange(Drone drone, String homeHubId, String currentHubId) {
+        if (drone.getStatus() == DroneStatus.IN_FLIGHT) {
+            boolean changingHub = (homeHubId != null && !homeHubId.trim().equals(drone.getHomeHubId()))
+                    || (currentHubId != null && !currentHubId.trim().equals(drone.getCurrentHubId()));
+            if (changingHub) {
+                log.warn("Attempted unsafe hub update for in-flight drone ID: {}", drone.getId());
+                throw new BadRequestException(MessageCode.DRONE_IN_FLIGHT_CANNOT_UPDATE, "registrationNumber",
+                        drone.getRegistrationNumber() != null ? drone.getRegistrationNumber() : drone.getId());
+            }
+        }
+    }
+
+    private static String trimToNull(String value) {
+        return (value != null && !value.isBlank()) ? value.trim() : null;
+    }
+
+    private static <T> Supplier<T> withSecurityContext(SecurityContext context, Supplier<T> delegate) {
+        return () -> {
+            SecurityContext previous = SecurityContextHolder.getContext();
+            try {
+                if (context != null) {
+                    SecurityContextHolder.setContext(context);
+                } else {
+                    SecurityContextHolder.clearContext();
+                }
+                return delegate.get();
+            } finally {
+                if (previous == null || previous.getAuthentication() == null) {
+                    SecurityContextHolder.clearContext();
+                } else {
+                    SecurityContextHolder.setContext(previous);
+                }
+            }
+        };
+    }
+
+    private static <T> T joinUnchecked(CompletableFuture<T> future) {
+        try {
+            return future.join();
+        } catch (CompletionException ex) {
+            if (ex.getCause() instanceof RuntimeException re) {
+                throw re;
+            }
+            throw ex;
         }
     }
 }

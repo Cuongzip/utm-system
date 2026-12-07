@@ -2,6 +2,8 @@ package com.utm.connectivity.repository;
 
 import com.utm.connectivity.model.DeviceCertificate;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
@@ -14,5 +16,6 @@ public interface DeviceCertificateRepository extends JpaRepository<DeviceCertifi
 
     Optional<DeviceCertificate> findFirstByDeviceRegistrationIdAndRevokedAtIsNullOrderByIssuedAtDesc(String deviceRegistrationId);
 
-    Optional<DeviceCertificate> findByFingerprintIgnoreCaseAndRevokedAtIsNull(String fingerprint);
+    @Query("SELECT c FROM DeviceCertificate c WHERE LOWER(c.fingerprint) = LOWER(:fingerprint) AND c.revokedAt IS NULL")
+    Optional<DeviceCertificate> findByFingerprintIgnoreCaseAndRevokedAtIsNull(@Param("fingerprint") String fingerprint);
 }

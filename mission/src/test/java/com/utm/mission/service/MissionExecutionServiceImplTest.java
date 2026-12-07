@@ -40,6 +40,8 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -361,7 +363,7 @@ class MissionExecutionServiceImplTest {
 
                 when(missionRepository.findById(MISSION_ID)).thenReturn(Optional.of(draftMission));
                 when(waypointRepository.findByMissionIdOrderBySequenceAsc(MISSION_ID)).thenReturn(waypoints);
-                when(fleetScoringService.getBestCandidate(MISSION_ID)).thenReturn(bestDrone);
+                when(fleetScoringService.getBestCandidate(eq(draftMission), anyList())).thenReturn(bestDrone);
                 when(missionExecutionMapper.toEntity(postVm, MISSION_ID)).thenReturn(executionEntity);
                 when(missionExecutionRepository.saveAndFlush(executionEntity)).thenReturn(executionEntity);
                 when(flightClientService.createFlight(any(FlightCreateRequestVm.class)))
@@ -372,7 +374,7 @@ class MissionExecutionServiceImplTest {
 
                 assertThat(result).isNotNull();
                 assertThat(result.flight().droneId()).isEqualTo("best-drone-uuid");
-                verify(fleetScoringService).getBestCandidate(MISSION_ID);
+                verify(fleetScoringService).getBestCandidate(eq(draftMission), anyList());
                 verify(droneClientService, never()).getDroneById(any());
         }
 

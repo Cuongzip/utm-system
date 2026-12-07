@@ -21,3 +21,5 @@ databaseChangeLog:
       file: db/changelog/changes/11-add-annex-iv-sora-and-activation-fields.yaml
   - include:
       file: db/changelog/changes/12-add-contingency-route-to-flight.yaml
+  - include:
+      file: db/changelog/changes/13-add-flight-performance-indexes.yaml

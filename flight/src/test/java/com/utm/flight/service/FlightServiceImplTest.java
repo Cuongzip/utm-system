@@ -515,7 +515,7 @@ class FlightServiceImplTest {
         void updateFlight_feasibilityImpactingChange_clearsExistingOverride() {
             testFlight.setFeasibilityOverride("Override by atc_hanoi: Urgent");
             when(flightRepository.findById("flight-123")).thenReturn(Optional.of(testFlight));
-            when(droneClientService.checkDroneExists("drone-456")).thenReturn(true);
+            when(droneClientService.getDroneById("drone-456")).thenReturn(Optional.of(new com.utm.flight.viewmodel.client.DroneBriefVm("drone-456", "VN-TEST", "available", 500.0, 5.0, 250.0, 200.0, 15.0, 100.0, 12.0, 40.0)));
             when(flightRepository.saveAndFlush(any(Flight.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
             FlightPutVm putVm = new FlightPutVm("drone-456", null, null, null, null, null, null, null, null, null);
@@ -531,7 +531,7 @@ class FlightServiceImplTest {
             testFlight.setCruisingAltitudeM(100.0);
             testFlight.setFeasibilityOverride("Override by atc_hanoi: Urgent");
             when(flightRepository.findById("flight-123")).thenReturn(Optional.of(testFlight));
-            when(droneClientService.checkDroneExists("drone-123")).thenReturn(true);
+            when(droneClientService.getDroneById("drone-123")).thenReturn(Optional.of(new com.utm.flight.viewmodel.client.DroneBriefVm("drone-123", "VN-TEST", "available", 500.0, 5.0, 250.0, 200.0, 15.0, 100.0, 12.0, 40.0)));
             when(flightRepository.saveAndFlush(any(Flight.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
             FlightPutVm putVm = new FlightPutVm("drone-123", null, null, null, null, null, 100.0, "Updated notes",
@@ -546,7 +546,7 @@ class FlightServiceImplTest {
         @DisplayName("Should throw NotFoundException when updated drone does not exist")
         void updateFlight_droneNotFound_throwsNotFoundException() {
             when(flightRepository.findById("flight-123")).thenReturn(Optional.of(testFlight));
-            when(droneClientService.checkDroneExists("unknown-drone")).thenReturn(false);
+            when(droneClientService.getDroneById("unknown-drone")).thenReturn(Optional.empty());
 
             FlightPutVm putVm = new FlightPutVm("unknown-drone", null, null, null, null, null, null, null, null, null);
             assertThatThrownBy(() -> flightService.updateFlight("flight-123", putVm))
@@ -616,7 +616,7 @@ class FlightServiceImplTest {
                     ZonedDateTime.now().plusHours(1), ZonedDateTime.now().plusHours(2),
                     100.0, "Notes", null, null);
             when(flightRepository.existsByFlightNumber("FL-NEW")).thenReturn(false);
-            when(droneClientService.checkDroneExists("drone-unknown")).thenReturn(false);
+            when(droneClientService.getDroneById("drone-unknown")).thenReturn(Optional.empty());
 
             assertThatThrownBy(() -> flightService.createFlight(postVm))
                     .isInstanceOf(NotFoundException.class);
@@ -630,7 +630,7 @@ class FlightServiceImplTest {
                     ZonedDateTime.now().plusHours(1), ZonedDateTime.now().plusHours(2),
                     100.0, "Notes", null, null);
             when(flightRepository.existsByFlightNumber("FL-NEW")).thenReturn(false);
-            when(droneClientService.checkDroneExists("drone-123")).thenReturn(true);
+            when(droneClientService.getDroneById("drone-123")).thenReturn(Optional.of(new com.utm.flight.viewmodel.client.DroneBriefVm("drone-123", "VN-TEST", "available", 500.0, 5.0, 250.0, 200.0, 15.0, 100.0, 12.0, 40.0)));
             when(hubClientService.getHubById("hub-unknown")).thenReturn(Optional.empty());
 
             assertThatThrownBy(() -> flightService.createFlight(postVm))
@@ -645,7 +645,7 @@ class FlightServiceImplTest {
                     ZonedDateTime.now().plusHours(1), ZonedDateTime.now().plusHours(2),
                     100.0, "Notes", null, null);
             when(flightRepository.existsByFlightNumber("FL-NEW")).thenReturn(false);
-            when(droneClientService.checkDroneExists("drone-123")).thenReturn(true);
+            when(droneClientService.getDroneById("drone-123")).thenReturn(Optional.of(new com.utm.flight.viewmodel.client.DroneBriefVm("drone-123", "VN-TEST", "available", 500.0, 5.0, 250.0, 200.0, 15.0, 100.0, 12.0, 40.0)));
             when(hubClientService.getHubById("hub-dep")).thenReturn(Optional.of(depHub));
             when(hubClientService.getHubById("hub-unknown")).thenReturn(Optional.empty());
 
@@ -665,7 +665,7 @@ class FlightServiceImplTest {
                     100.0, "Notes", "exec-uuid-999", route);
 
             when(flightRepository.existsByFlightNumber("FL-NEW")).thenReturn(false);
-            when(droneClientService.checkDroneExists("drone-123")).thenReturn(true);
+            when(droneClientService.getDroneById("drone-123")).thenReturn(Optional.of(new com.utm.flight.viewmodel.client.DroneBriefVm("drone-123", "VN-TEST", "available", 500.0, 5.0, 250.0, 200.0, 15.0, 100.0, 12.0, 40.0)));
             when(hubClientService.getHubById("hub-dep")).thenReturn(Optional.of(depHub));
             when(hubClientService.getHubById("hub-arr")).thenReturn(Optional.of(arrHub));
             when(flightMapper.toEntity(postVm)).thenAnswer(inv -> {
@@ -697,7 +697,7 @@ class FlightServiceImplTest {
                     100.0, "Notes", null, null);
 
             when(flightRepository.existsByFlightNumber(anyString())).thenReturn(false);
-            when(droneClientService.checkDroneExists("drone-123")).thenReturn(true);
+            when(droneClientService.getDroneById("drone-123")).thenReturn(Optional.of(new com.utm.flight.viewmodel.client.DroneBriefVm("drone-123", "VN-TEST", "available", 500.0, 5.0, 250.0, 200.0, 15.0, 100.0, 12.0, 40.0)));
             when(hubClientService.getHubById("hub-dep")).thenReturn(Optional.of(depHub));
             when(hubClientService.getHubById("hub-arr")).thenReturn(Optional.of(arrHub));
             when(flightMapper.toEntity(postVm)).thenAnswer(inv -> {
@@ -728,7 +728,7 @@ class FlightServiceImplTest {
                     100.0, "Two-phase route", null, null, wps);
 
             when(flightRepository.existsByFlightNumber("FL-2PHASE")).thenReturn(false);
-            when(droneClientService.checkDroneExists("drone-123")).thenReturn(true);
+            when(droneClientService.getDroneById("drone-123")).thenReturn(Optional.of(new com.utm.flight.viewmodel.client.DroneBriefVm("drone-123", "VN-TEST", "available", 500.0, 5.0, 250.0, 200.0, 15.0, 100.0, 12.0, 40.0)));
             when(hubClientService.getHubById("hub-dep")).thenReturn(Optional.of(depHub));
             when(hubClientService.getHubById("hub-arr")).thenReturn(Optional.of(arrHub));
             when(flightMapper.toEntity(postVm)).thenAnswer(inv -> {
@@ -907,7 +907,6 @@ class FlightServiceImplTest {
                     "SN-EMG-01", 22.0, 150.0, 5.5);
 
             when(flightRepository.existsByFlightNumber("FL-EMG-01")).thenReturn(false);
-            when(droneClientService.checkDroneExists("drone-123")).thenReturn(true);
             when(droneClientService.getDroneById("drone-123")).thenReturn(Optional.of(droneBrief));
             when(flightRepository.findOverlappingFlights(anyString(), any(), any(), any(), any()))
                     .thenReturn(List.of());

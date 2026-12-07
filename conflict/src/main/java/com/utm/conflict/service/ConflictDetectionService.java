@@ -17,4 +17,7 @@ public interface ConflictDetectionService {
 
     default void registerResolutionGraceWindow(String primaryFlightId, String secondaryFlightId, long durationSeconds) {
     }
+
+    default void trackActiveConflict(String primaryFlightId, String secondaryFlightId, boolean airspaceBreach) {
+    }
 }

@@ -1558,4 +1558,129 @@ class SimulationCommandReactionTest {
         assertThat(entity.getStatus()).isEqualTo(SimulationStatus.COMPLETED);
         assertThat(entity.getCurrentAlt()).isEqualTo(0.0);
     }
+
+    @Test
+    @DisplayName("tickRate and timeScale physics integration preserve invariant distance and battery SoC drain")
+    void tickRateAndTimeScale_produceInvariantDistanceAndBatteryDrain() {
+        List<com.utm.simulation.viewmodel.client.WaypointVm> route = List.of(
+                new com.utm.simulation.viewmodel.client.WaypointVm(10.7700, 106.7000, 60.0),
+                new com.utm.simulation.viewmodel.client.WaypointVm(10.7700, 106.7300, 60.0));
+
+        SimulationSession entity1Hz = SimulationSession.builder()
+                .id("sim-inv-1hz").droneId("drn-inv-1hz").status(SimulationStatus.RUNNING)
+                .speed(15.0).timeScale(1.0).currentBattery(90.0).build();
+        SimulationSession entity5Hz = SimulationSession.builder()
+                .id("sim-inv-5hz").droneId("drn-inv-5hz").status(SimulationStatus.RUNNING)
+                .speed(15.0).timeScale(1.0).currentBattery(90.0).build();
+        SimulationSession entity5x = SimulationSession.builder()
+                .id("sim-inv-5x").droneId("drn-inv-5x").status(SimulationStatus.RUNNING)
+                .speed(15.0).timeScale(5.0).currentBattery(90.0).build();
+
+        SimulationSessionCreateVm vm1Hz = new SimulationSessionCreateVm(null, 15.0, 1.0, 90.0, null, "drn-inv-1hz", route, 1.0);
+        SimulationSessionCreateVm vm5Hz = new SimulationSessionCreateVm(null, 15.0, 1.0, 90.0, null, "drn-inv-5hz", route, 5.0);
+        SimulationSessionCreateVm vm5x = new SimulationSessionCreateVm(null, 15.0, 5.0, 90.0, null, "drn-inv-5x", route, 1.0);
+
+        when(sessionRepository.existsByDroneIdAndStatusIn(anyString(), anyList())).thenReturn(false);
+        when(simulationMapper.toEntity(vm1Hz)).thenReturn(entity1Hz);
+        when(simulationMapper.toEntity(vm5Hz)).thenReturn(entity5Hz);
+        when(simulationMapper.toEntity(vm5x)).thenReturn(entity5x);
+        when(sessionRepository.saveAndFlush(entity1Hz)).thenReturn(entity1Hz);
+        when(sessionRepository.saveAndFlush(entity5Hz)).thenReturn(entity5Hz);
+        when(sessionRepository.saveAndFlush(entity5x)).thenReturn(entity5x);
+        when(sessionRepository.findById("sim-inv-1hz")).thenReturn(Optional.of(entity1Hz));
+        when(sessionRepository.findById("sim-inv-5hz")).thenReturn(Optional.of(entity5Hz));
+        when(sessionRepository.findById("sim-inv-5x")).thenReturn(Optional.of(entity5x));
+        when(sessionRepository.save(any(SimulationSession.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        simulationService.createSession(vm1Hz);
+        simulationService.createSession(vm5Hz);
+        simulationService.createSession(vm5x);
+        simulationService.suspendScheduledTicker("sim-inv-1hz");
+        simulationService.suspendScheduledTicker("sim-inv-5hz");
+        simulationService.suspendScheduledTicker("sim-inv-5x");
+
+        // Advance each session by exactly 25.0 simulated seconds (25 ticks @ 1Hz, 125 ticks @ 5Hz, 5 ticks @ 5x).
+        for (int i = 0; i < 25; i++) {
+            simulationService.stepSessionOnce("sim-inv-1hz");
+        }
+        for (int i = 0; i < 125; i++) {
+            simulationService.stepSessionOnce("sim-inv-5hz");
+        }
+        for (int i = 0; i < 5; i++) {
+            simulationService.stepSessionOnce("sim-inv-5x");
+        }
+
+        assertThat(entity1Hz.getTraveledDistance()).isNotNull();
+        assertThat(entity5Hz.getTraveledDistance()).isCloseTo(entity1Hz.getTraveledDistance(), org.assertj.core.data.Offset.offset(0.1));
+        assertThat(entity5x.getTraveledDistance()).isCloseTo(entity1Hz.getTraveledDistance(), org.assertj.core.data.Offset.offset(0.1));
+        assertThat(entity5Hz.getCurrentBattery()).isCloseTo(entity1Hz.getCurrentBattery(), org.assertj.core.data.Offset.offset(0.01));
+        assertThat(entity5x.getCurrentBattery()).isCloseTo(entity1Hz.getCurrentBattery(), org.assertj.core.data.Offset.offset(0.01));
+    }
+
+    @Test
+    @DisplayName("CachedSegment time-budget stepping clamps cruise-to-vertical-descent transition to MAX_CONTROLLED_DESCENT_MPS")
+    void cachedSegment_timeBudgetTransitionFromCruiseToVerticalDescent_clampsDescentRate() {
+        List<com.utm.simulation.viewmodel.client.WaypointVm> route = List.of(
+                new com.utm.simulation.viewmodel.client.WaypointVm(10.7700, 106.7000, 60.0),
+                new com.utm.simulation.viewmodel.client.WaypointVm(10.7700, 106.7002, 60.0),
+                new com.utm.simulation.viewmodel.client.WaypointVm(10.7700, 106.7002, 0.0));
+        SimulationSession entity = SimulationSession.builder()
+                .id("sim-tb-1").droneId("drn-tb-1").status(SimulationStatus.RUNNING)
+                .speed(20.0).timeScale(5.0).currentBattery(95.0).build();
+        SimulationSessionCreateVm createVm = new SimulationSessionCreateVm(null, 20.0, 5.0, 95.0, null, "drn-tb-1", route, 1.0);
+
+        when(sessionRepository.existsByDroneIdAndStatusIn(eq("drn-tb-1"), anyList())).thenReturn(false);
+        when(simulationMapper.toEntity(createVm)).thenReturn(entity);
+        when(sessionRepository.saveAndFlush(entity)).thenReturn(entity);
+        when(sessionRepository.findById("sim-tb-1")).thenReturn(Optional.of(entity));
+        when(sessionRepository.save(any(SimulationSession.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        simulationService.createSession(createVm);
+        simulationService.suspendScheduledTicker("sim-tb-1");
+        simulationService.stepSessionOnce("sim-tb-1");
+
+        // 22m horizontal at 20 m/s takes ~1.1s of the 5.0s tick, leaving ~3.9s at max 3.5 m/s descent (~13.65m drop -> alt >= 45m).
+        assertThat(entity.getCurrentAlt()).isGreaterThan(44.0);
+        assertThat(entity.getCurrentAlt()).isLessThan(55.0);
+        assertThat(entity.getStatus()).isEqualTo(SimulationStatus.RUNNING);
+    }
+
+    @Test
+    @DisplayName("scenarioRemainingSimSeconds auto-clears by simulation time respecting PAUSED state and timeScale")
+    void scenarioDuration_respectsPausedStateAndTimeScaleInSimTime() {
+        List<com.utm.simulation.viewmodel.client.WaypointVm> route = List.of(
+                new com.utm.simulation.viewmodel.client.WaypointVm(10.7700, 106.7000, 60.0),
+                new com.utm.simulation.viewmodel.client.WaypointVm(10.7700, 106.7300, 60.0));
+        SimulationSession entity = SimulationSession.builder()
+                .id("sim-dur-1").droneId("drn-dur-1").status(SimulationStatus.RUNNING)
+                .speed(15.0).timeScale(5.0).currentBattery(95.0).build();
+        SimulationSessionCreateVm createVm = new SimulationSessionCreateVm(null, 15.0, 5.0, 95.0, null, "drn-dur-1", route, 1.0);
+
+        when(sessionRepository.existsByDroneIdAndStatusIn(eq("drn-dur-1"), anyList())).thenReturn(false);
+        when(simulationMapper.toEntity(createVm)).thenReturn(entity);
+        when(sessionRepository.saveAndFlush(entity)).thenReturn(entity);
+        when(sessionRepository.findById("sim-dur-1")).thenReturn(Optional.of(entity));
+        when(sessionRepository.save(any(SimulationSession.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(simulationMapper.toEventEntity(eq("sim-dur-1"), anyString(), any(), anyString(), anyString(), any()))
+                .thenReturn(SimulationEvent.builder().id("evt-dur").sessionId("sim-dur-1").build());
+        when(eventRepository.save(any(SimulationEvent.class)))
+                .thenReturn(SimulationEvent.builder().id("evt-dur").sessionId("sim-dur-1").build());
+
+        simulationService.createSession(createVm);
+        simulationService.suspendScheduledTicker("sim-dur-1");
+        simulationService.injectScenario("sim-dur-1", new com.utm.simulation.viewmodel.scenario.InjectScenarioVm(
+                com.utm.simulation.model.enumeration.EmergencyScenarioType.GPS_FAILURE,
+                java.util.Map.of("durationSeconds", 10)));
+
+        simulationService.pauseSession("sim-dur-1");
+        simulationService.stepSessionOnce("sim-dur-1");
+        assertThat(entity.getActiveScenario()).isEqualTo("gps_failure");
+
+        simulationService.resumeSession("sim-dur-1");
+        simulationService.stepSessionOnce("sim-dur-1");
+        assertThat(entity.getActiveScenario()).isEqualTo("gps_failure");
+
+        simulationService.stepSessionOnce("sim-dur-1");
+        assertThat(entity.getActiveScenario()).isNull();
+    }
 }

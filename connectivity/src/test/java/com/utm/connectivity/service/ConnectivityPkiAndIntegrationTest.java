@@ -181,8 +181,8 @@ class ConnectivityPkiAndIntegrationTest {
 
         assertThat(vm.deviceId()).isEqualTo("dev-001");
         assertThat(vm.telemetryMode()).isEqualTo(TelemetryMode.NORMAL);
-        assertThat(vm.rateHz()).isEqualTo(0.5);
-        assertThat(vm.intervalMs()).isEqualTo(2000);
+        assertThat(vm.rateHz()).isEqualTo(1.0);
+        assertThat(vm.intervalMs()).isEqualTo(1000);
         assertThat(vm.updatedAt()).isEqualTo(createdAt);
     }
 

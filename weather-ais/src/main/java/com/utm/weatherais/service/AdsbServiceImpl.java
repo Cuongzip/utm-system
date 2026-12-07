@@ -6,6 +6,8 @@ import com.utm.weatherais.viewmodel.adsb.AdsbFeedVm;
 import com.utm.weatherais.viewmodel.adsb.AdsbFeedVm.AdsbAircraftVm;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 
 import java.time.ZoneOffset;
@@ -15,6 +17,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
 
 @Slf4j
 @Service
@@ -23,6 +29,7 @@ public class AdsbServiceImpl implements AdsbService {
     private static final double FEET_TO_M = 0.3048;
     private static final double KNOT_TO_MS = 0.514444;
     private static final double FPM_TO_MS = 0.00508;
+    private static final Executor VIRTUAL_EXECUTOR = Executors.newVirtualThreadPerTaskExecutor();
 
     private record CenterPoint(double lat, double lon, int radiusNm) {
     }
@@ -45,7 +52,7 @@ public class AdsbServiceImpl implements AdsbService {
 
     @Override
     public AdsbFeedVm getAircraft() {
-        List<AdsbAircraftVm> aircraft = aircraftCache.getOrLoad("adsb:live", this::fetchAllCenters, List::of);
+        List<AdsbAircraftVm> aircraft = aircraftCache.getStaleWhileRevalidate("adsb:live", this::fetchAllCenters, List::of);
         return new AdsbFeedVm(
                 aircraft.size(),
                 ZonedDateTime.now(ZoneOffset.UTC),
@@ -59,9 +66,28 @@ public class AdsbServiceImpl implements AdsbService {
         Map<String, AdsbAircraftVm> deduplicated = new LinkedHashMap<>();
         boolean anySucceeded = false;
 
-        for (CenterPoint c : centers) {
-            String url = String.format(Locale.US, "%s/v2/point/%.4f/%.4f/%d", baseUrl, c.lat(), c.lon(), c.radiusNm());
-            var bodyOpt = httpExecutor.getString(url, Map.of(), 5000);
+        List<Optional<String>> responses;
+        if (centers.size() <= 1) {
+            responses = centers.stream().map(this::fetchCenterBody).toList();
+        } else {
+            SecurityContext ctx = SecurityContextHolder.getContext();
+            List<CompletableFuture<Optional<String>>> futures = centers.stream()
+                    .map(c -> CompletableFuture.supplyAsync(() -> {
+                        try {
+                            SecurityContextHolder.setContext(ctx);
+                            return fetchCenterBody(c);
+                        } finally {
+                            SecurityContextHolder.clearContext();
+                        }
+                    }, VIRTUAL_EXECUTOR))
+                    .toList();
+            responses = futures.stream().map(CompletableFuture::join).toList();
+        }
+
+        for (int i = 0; i < centers.size(); i++) {
+            CenterPoint c = centers.get(i);
+            String url = buildCenterUrl(c);
+            var bodyOpt = responses.get(i);
             if (bodyOpt.isEmpty()) {
                 continue;
             }
@@ -125,6 +151,14 @@ public class AdsbServiceImpl implements AdsbService {
             throw new IllegalStateException("All ADS-B centers unreachable");
         }
         return new ArrayList<>(deduplicated.values());
+    }
+
+    private Optional<String> fetchCenterBody(CenterPoint c) {
+        return httpExecutor.getString(buildCenterUrl(c), Map.of(), 5000);
+    }
+
+    private String buildCenterUrl(CenterPoint c) {
+        return String.format(Locale.US, "%s/v2/point/%.4f/%.4f/%d", baseUrl, c.lat(), c.lon(), c.radiusNm());
     }
 
     private static List<CenterPoint> parseCenters(String raw) {

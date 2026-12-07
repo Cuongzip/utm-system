@@ -1302,4 +1302,368 @@ class ConflictDetectionServiceImplTest {
                         assertThat(result.conflicts()).isEmpty();
                 }
         }
+
+        @Nested
+        @DisplayName("Performance Optimization Tests")
+        class PerformanceOptimizationTests {
+
+                @Test
+                @DisplayName("skips airspace and pair conflict DB queries on non-conflicting telemetry after hydration")
+                void evaluateLiveTelemetry_afterHydrationWithNoOpenConflicts_skipsUnconditionalDbQueries() {
+                        when(conflictRepository.findByStatusInOrderByDetectedAtDesc(anyList())).thenReturn(Collections.emptyList());
+                        conflictDetectionService.hydrateActiveConflictSets();
+                        TelemetryBriefVm clear1 = new TelemetryBriefVm(FLIGHT_1_ID, DRONE_1_ID, 10.7700, 106.7000, 100.0, 15.0, 0.0);
+                        TelemetryBriefVm clear2 = new TelemetryBriefVm(FLIGHT_2_ID, DRONE_2_ID, 10.7900, 106.7200, 100.0, 15.0, 180.0);
+                        when(postResponseSpec.body(AirspaceCheckResponseVm.class)).thenReturn(new AirspaceCheckResponseVm(true, Collections.emptyList()));
+                        when(responseSpec.body(FlightListBriefVm.class)).thenReturn(new FlightListBriefVm(List.of(flight1, flight2), 2));
+                        conflictDetectionService.evaluateLiveTelemetry(clear2);
+                        conflictDetectionService.evaluateLiveTelemetry(clear1);
+                        verify(conflictRepository, never()).findByPrimaryFlightIdAndStatusIn(anyString(), anyList());
+                        verify(conflictRepository, never()).findActivePairConflictsForFlight(anyString(), anyList());
+                }
+
+                @Test
+                @DisplayName("caches safe airspace check within 15m horizontal, 3m vertical, and 2s TTL")
+                void evaluateLiveTelemetry_safeAirspaceSmallMovement_reusesCachedResponse() {
+                        when(postResponseSpec.body(AirspaceCheckResponseVm.class)).thenReturn(new AirspaceCheckResponseVm(true, Collections.emptyList()));
+                        when(responseSpec.body(FlightListBriefVm.class)).thenReturn(new FlightListBriefVm(List.of(flight1), 1));
+                        TelemetryBriefVm p1 = new TelemetryBriefVm(FLIGHT_1_ID, DRONE_1_ID, 10.77000, 106.70000, 100.0, 2.0, 0.0);
+                        TelemetryBriefVm p2 = new TelemetryBriefVm(FLIGHT_1_ID, DRONE_1_ID, 10.77004, 106.70000, 101.0, 2.0, 0.0);
+                        TelemetryBriefVm p3 = new TelemetryBriefVm(FLIGHT_1_ID, DRONE_1_ID, 10.77050, 106.70000, 101.0, 2.0, 0.0);
+                        conflictDetectionService.evaluateLiveTelemetry(p1);
+                        conflictDetectionService.evaluateLiveTelemetry(p2);
+                        verify(postResponseSpec, org.mockito.Mockito.times(1)).body(AirspaceCheckResponseVm.class);
+                        conflictDetectionService.evaluateLiveTelemetry(p3);
+                        verify(postResponseSpec, org.mockito.Mockito.times(2)).body(AirspaceCheckResponseVm.class);
+                }
+
+                @Test
+                @DisplayName("throttles repeat pair snapshots within 2s unless severity changes")
+                void evaluateLiveTelemetry_activePairUpdate_throttlesSameSeveritySnapshots() {
+                        TelemetryBriefVm close2 = new TelemetryBriefVm(FLIGHT_2_ID, DRONE_2_ID, 10.7770, 106.7010, 100.0, 15.0, 180.0);
+                        TelemetryBriefVm close1 = new TelemetryBriefVm(FLIGHT_1_ID, DRONE_1_ID, 10.7769, 106.7009, 100.0, 15.0, 0.0);
+                        when(postResponseSpec.body(AirspaceCheckResponseVm.class)).thenReturn(new AirspaceCheckResponseVm(true, Collections.emptyList()));
+                        when(responseSpec.body(FlightListBriefVm.class)).thenReturn(new FlightListBriefVm(List.of(flight1, flight2), 2));
+                        when(conflictRepository.findActiveBetweenFlights(anyString(), anyString(), anyList())).thenReturn(List.of(testConflict));
+                        when(conflictRepository.save(testConflict)).thenReturn(testConflict);
+                        conflictDetectionService.evaluateLiveTelemetry(close2);
+                        conflictDetectionService.evaluateLiveTelemetry(close1);
+                        conflictDetectionService.evaluateLiveTelemetry(close1);
+                        verify(conflictSnapshotService, org.mockito.Mockito.times(1)).recordSnapshot(any(), any(), any(), any(), any(), any(), any(), anyDouble(), anyDouble(), anyInt(), any());
+                        TelemetryBriefVm med1 = new TelemetryBriefVm(FLIGHT_1_ID, DRONE_1_ID, 10.7781, 106.7010, 100.0, 15.0, 0.0);
+                        conflictDetectionService.evaluateLiveTelemetry(med1);
+                        verify(conflictSnapshotService, org.mockito.Mockito.times(2)).recordSnapshot(any(), any(), any(), any(), any(), any(), any(), anyDouble(), anyDouble(), anyInt(), any());
+                }
+
+                @Test
+                @DisplayName("evicts oldest 20 percent of telemetry cache instead of clearing all entries at capacity")
+                void evaluateLiveTelemetry_telemetryCacheAtCapacity_evictsOnlyOldest20Percent() {
+                        @SuppressWarnings("unchecked")
+                        var cache = (java.util.Map<String, Object>) ReflectionTestUtils.getField(conflictDetectionService, "latestTelemetryCache");
+                        when(postResponseSpec.body(AirspaceCheckResponseVm.class)).thenReturn(new AirspaceCheckResponseVm(true, Collections.emptyList()));
+                        when(responseSpec.body(FlightListBriefVm.class)).thenReturn(new FlightListBriefVm(Collections.emptyList(), 0));
+                        for (int i = 0; i < 501; i++) {
+                                conflictDetectionService.evaluateLiveTelemetry(new TelemetryBriefVm("fl-" + i, "dr-" + i, 10.77, 106.70, 100.0, 0.0, 0.0));
+                        }
+                        assertThat(cache).hasSize(401);
+                        assertThat(cache).containsKey("fl-500");
+                }
+
+                @Test
+                @DisplayName("checkTrajectory4D queries only non-terminal statuses and filters multi-segment routes")
+                void checkTrajectory4D_filtersStatusQueryParamAndHandlesMultiSegmentRoute() {
+                        ZonedDateTime dep = ZonedDateTime.parse("2026-11-24T09:00:00Z");
+                        ZonedDateTime arr = dep.plusMinutes(10);
+                        GeoJsonLineStringVm otherRoute = GeoJsonLineStringVm.of(List.of(List.of(106.7000, 10.7700, 70.0), List.of(106.7050, 10.7700, 70.0), List.of(106.7100, 10.7700, 70.0)));
+                        GeoJsonLineStringVm farRoute = GeoJsonLineStringVm.of(List.of(List.of(106.9000, 10.9500, 70.0), List.of(106.9200, 10.9500, 70.0)));
+                        FlightBriefVm nearFlight = new FlightBriefVm(FLIGHT_2_ID, "FL-NEAR", DRONE_2_ID, HUB_ID, "scheduled", 70.0, dep, arr, otherRoute);
+                        FlightBriefVm farFlight = new FlightBriefVm("flight-far", "FL-FAR", "drone-far", HUB_ID, "authorized", 70.0, dep, arr, farRoute);
+                        when(responseSpec.body(FlightListBriefVm.class)).thenReturn(new FlightListBriefVm(List.of(nearFlight, farFlight), 2));
+                        StrategicTrajectoryCheckPostVm req = new StrategicTrajectoryCheckPostVm(List.of(new StrategicTrajectoryPointVm(10.7650, 106.7050, 70.0), new StrategicTrajectoryPointVm(10.7700, 106.7050, 70.0), new StrategicTrajectoryPointVm(10.7750, 106.7050, 70.0)), dep, arr, 15.0, null);
+                        StrategicTrajectoryCheckResultVm res = conflictDetectionService.checkTrajectory4D(req);
+                        verify(requestHeadersUriSpec).uri("http://localhost:8081/flight/api/v1/flights?status=planned,scheduled,authorized,active,diverted&limit=0");
+                        assertThat(res.clear()).isFalse();
+                        assertThat(res.evaluatedFlightsCount()).isEqualTo(2);
+                        assertThat(res.conflicts()).hasSize(1);
+                        assertThat(res.conflicts().getFirst().conflictingFlightId()).isEqualTo(FLIGHT_2_ID);
+                }
+        }
+
+        @Nested
+        @DisplayName("Algorithmic Optimization & Exact 3D/4D CPA Tests")
+        class AlgorithmicOptimizationTests {
+
+                @Test
+                @DisplayName("3D cylinder-overlap detects vertical crossing occurring before horizontal t_cpa")
+                void evaluateLiveTelemetry_verticalCrossingBeforeHorizontalTcpa_detectsPredictedConflict() {
+                        TelemetryBriefVm descendingOther = new TelemetryBriefVm(
+                                        FLIGHT_2_ID, DRONE_2_ID, 10.7727, 106.7000, 135.0, 0.0, 180.0, -2.5);
+                        TelemetryBriefVm climbingPrimary = new TelemetryBriefVm(
+                                        FLIGHT_1_ID, DRONE_1_ID, 10.7700, 106.7000, 60.0, 10.0, 0.0, 2.5);
+
+                        when(postResponseSpec.body(AirspaceCheckResponseVm.class))
+                                        .thenReturn(new AirspaceCheckResponseVm(true, Collections.emptyList()));
+                        when(responseSpec.body(FlightListBriefVm.class))
+                                        .thenReturn(new FlightListBriefVm(List.of(flight1, flight2), 2));
+                        when(conflictRepository.findActiveBetweenFlights(eq(FLIGHT_1_ID), eq(FLIGHT_2_ID), anyList()))
+                                        .thenReturn(Collections.emptyList());
+
+                        Conflict created = Conflict.builder()
+                                        .id("vert-cross-cpa-1")
+                                        .primaryFlightId(FLIGHT_1_ID)
+                                        .secondaryFlightId(FLIGHT_2_ID)
+                                        .status(ConflictStatus.DETECTED)
+                                        .severity(ConflictSeverity.MEDIUM)
+                                        .conflictType(ConflictType.HEAD_ON)
+                                        .build();
+                        when(conflictDetectionMapper.toLiveEntity(
+                                        eq(FLIGHT_1_ID), eq(flight2), any(ConflictType.class),
+                                        any(ConflictSeverity.class), eq(HUB_ID), any(), any(), any(), any(), any(),
+                                        any()))
+                                        .thenReturn(created);
+                        when(conflictRepository.save(created)).thenReturn(created);
+
+                        conflictDetectionService.evaluateLiveTelemetry(descendingOther);
+                        conflictDetectionService.evaluateLiveTelemetry(climbingPrimary);
+
+                        org.mockito.ArgumentCaptor<Integer> tcpaCaptor = org.mockito.ArgumentCaptor.forClass(Integer.class);
+                        verify(conflictDetectionMapper).toLiveEntity(
+                                        eq(FLIGHT_1_ID), eq(flight2), any(ConflictType.class),
+                                        any(ConflictSeverity.class), eq(HUB_ID), any(), any(), any(), any(), any(),
+                                        tcpaCaptor.capture());
+                        assertThat(tcpaCaptor.getValue()).isBetween(14, 21);
+                        verify(conflictRepository).save(created);
+                }
+
+                @Test
+                @DisplayName("3D cylinder-overlap detects vertical-only convergence with zero horizontal relative speed")
+                void evaluateLiveTelemetry_verticalOnlyConvergence_detectsConflictAndTriggersAcasRa() {
+                        when(serviceUrlConfig.getDroneUrl()).thenReturn("http://localhost:8085/drone");
+
+                        TelemetryBriefVm hoveringUpper = new TelemetryBriefVm(
+                                        FLIGHT_2_ID, DRONE_2_ID, 10.77018, 106.7000, 120.0, 0.0, 0.0, -2.0);
+                        TelemetryBriefVm hoveringLower = new TelemetryBriefVm(
+                                        FLIGHT_1_ID, DRONE_1_ID, 10.7700, 106.7000, 60.0, 0.0, 0.0, 2.0);
+
+                        when(postResponseSpec.body(AirspaceCheckResponseVm.class))
+                                        .thenReturn(new AirspaceCheckResponseVm(true, Collections.emptyList()));
+                        when(responseSpec.body(FlightListBriefVm.class))
+                                        .thenReturn(new FlightListBriefVm(List.of(flight1, flight2), 2));
+                        when(conflictRepository.findActiveBetweenFlights(eq(FLIGHT_1_ID), eq(FLIGHT_2_ID), anyList()))
+                                        .thenReturn(Collections.emptyList());
+
+                        Conflict created = Conflict.builder()
+                                        .id("vert-only-cpa-1")
+                                        .primaryFlightId(FLIGHT_1_ID)
+                                        .secondaryFlightId(FLIGHT_2_ID)
+                                        .status(ConflictStatus.DETECTED)
+                                        .severity(ConflictSeverity.CRITICAL)
+                                        .conflictType(ConflictType.CONVERGENCE)
+                                        .build();
+                        when(conflictDetectionMapper.toLiveEntity(
+                                        eq(FLIGHT_1_ID), eq(flight2), any(ConflictType.class),
+                                        eq(ConflictSeverity.CRITICAL), eq(HUB_ID), any(), any(), any(), any(), any(),
+                                        any()))
+                                        .thenReturn(created);
+                        when(conflictRepository.save(created)).thenReturn(created);
+
+                        conflictDetectionService.evaluateLiveTelemetry(hoveringUpper);
+                        conflictDetectionService.evaluateLiveTelemetry(hoveringLower);
+
+                        verify(conflictDetectionMapper).markAcasResolving(eq(created), any());
+                        verify(conflictRepository).save(created);
+                }
+
+                @Test
+                @DisplayName("3D cylinder-overlap triggers ACAS RA when critical cylinder entry occurs within 18s despite tcpa > 18s")
+                void evaluateLiveTelemetry_slowClosingEarlyCriticalCylinderEntry_triggersAcasRa() {
+                        when(serviceUrlConfig.getDroneUrl()).thenReturn("http://localhost:8085/drone");
+
+                        TelemetryBriefVm slowSouth = new TelemetryBriefVm(
+                                        FLIGHT_2_ID, DRONE_2_ID, 10.7718, 106.7000, 100.0, 5.0, 180.0);
+                        TelemetryBriefVm slowNorth = new TelemetryBriefVm(
+                                        FLIGHT_1_ID, DRONE_1_ID, 10.7700, 106.7000, 100.0, 5.0, 0.0);
+
+                        Conflict active = Conflict.builder()
+                                        .id("slow-entry-ra-1")
+                                        .primaryFlightId(FLIGHT_1_ID)
+                                        .secondaryFlightId(FLIGHT_2_ID)
+                                        .status(ConflictStatus.DETECTED)
+                                        .severity(ConflictSeverity.HIGH)
+                                        .maxSeverity(ConflictSeverity.HIGH)
+                                        .conflictType(ConflictType.HEAD_ON)
+                                        .build();
+                        when(postResponseSpec.body(AirspaceCheckResponseVm.class))
+                                        .thenReturn(new AirspaceCheckResponseVm(true, Collections.emptyList()));
+                        when(responseSpec.body(FlightListBriefVm.class))
+                                        .thenReturn(new FlightListBriefVm(List.of(flight1, flight2), 2));
+                        when(conflictRepository.findActiveBetweenFlights(anyString(), anyString(), anyList()))
+                                        .thenReturn(List.of(active));
+                        when(conflictRepository.save(active)).thenReturn(active);
+
+                        conflictDetectionService.evaluateLiveTelemetry(slowSouth);
+                        conflictDetectionService.evaluateLiveTelemetry(slowNorth);
+
+                        verify(conflictDetectionMapper).markAcasResolving(eq(active), any());
+                        verify(conflictRepository).save(active);
+                }
+
+                @Test
+                @DisplayName("checkTrajectory4D detects fast head-on crossing that 10s discrete sampling would tunnel past")
+                void checkTrajectory4D_fastHeadOnCrossingBetweenDiscreteSamples_detectsExactCollision() {
+                        ZonedDateTime dep = ZonedDateTime.parse("2026-12-07T09:00:00Z");
+                        ZonedDateTime arr = dep.plusSeconds(100);
+                        GeoJsonLineStringVm southBoundRoute = GeoJsonLineStringVm.of(List.of(
+                                        List.of(106.7000, 10.78305, 80.0),
+                                        List.of(106.7000, 10.75157, 80.0)));
+                        FlightBriefVm headOnOther = new FlightBriefVm(
+                                        FLIGHT_2_ID, "FL-FAST-S", DRONE_2_ID, HUB_ID, "authorized", 80.0,
+                                        dep, arr, southBoundRoute);
+                        FlightBriefVm nonOverlapping = new FlightBriefVm(
+                                        "flight-past", "FL-PAST", "drn-past", HUB_ID, "authorized", 80.0,
+                                        dep.minusHours(2), dep.minusHours(1), null);
+                        when(responseSpec.body(FlightListBriefVm.class))
+                                        .thenReturn(new FlightListBriefVm(List.of(nonOverlapping, headOnOther), 2));
+
+                        StrategicTrajectoryCheckPostVm northBoundReq = new StrategicTrajectoryCheckPostVm(
+                                        List.of(
+                                                        new StrategicTrajectoryPointVm(10.7500, 106.7000, 80.0),
+                                                        new StrategicTrajectoryPointVm(10.78148, 106.7000, 80.0)),
+                                        dep, arr, 35.0, null);
+
+                        StrategicTrajectoryCheckResultVm result = conflictDetectionService.checkTrajectory4D(northBoundReq);
+
+                        assertThat(result.clear()).isFalse();
+                        assertThat(result.evaluatedFlightsCount()).isEqualTo(1);
+                        assertThat(result.conflicts()).hasSize(1);
+                        assertThat(result.conflicts().getFirst().conflictingFlightId()).isEqualTo(FLIGHT_2_ID);
+                        assertThat(result.conflicts().getFirst().horizontalDistanceM()).isLessThan(1.0);
+                        assertThat(result.conflicts().getFirst().verticalDistanceM()).isZero();
+                        assertThat(result.conflicts().getFirst().conflictTimestamp())
+                                        .isAfter(dep.plusSeconds(51))
+                                        .isBefore(dep.plusSeconds(54));
+                }
+
+                @Test
+                @DisplayName("M-of-N persistence coalesces opposite-flight packet 100ms later into single epoch and promotes on next epoch")
+                void evaluateLiveTelemetry_singleEpochOppositePacket_doesNotDoubleCountPersistence() {
+                        ZonedDateTime t0 = ZonedDateTime.parse("2026-12-07T10:00:00.000Z");
+                        TelemetryBriefVm f2Initial = new TelemetryBriefVm(
+                                        FLIGHT_2_ID, DRONE_2_ID, 10.7785, 106.7000, 100.0, 5.0, 180.0, 0.0,
+                                        "AUTONOMOUS", null, null, null, null, null, "airborne", t0);
+                        TelemetryBriefVm f1Epoch1 = new TelemetryBriefVm(
+                                        FLIGHT_1_ID, DRONE_1_ID, 10.7700, 106.7000, 100.0, 9.0, 0.0, 0.0,
+                                        "AUTONOMOUS", null, null, null, null, null, "airborne", t0.plusNanos(50_000_000L));
+                        TelemetryBriefVm f2SameEpoch = new TelemetryBriefVm(
+                                        FLIGHT_2_ID, DRONE_2_ID, 10.77849, 106.7000, 100.0, 5.0, 180.0, 0.0,
+                                        "AUTONOMOUS", null, null, null, null, null, "airborne", t0.plusNanos(150_000_000L));
+                        TelemetryBriefVm f1Epoch2 = new TelemetryBriefVm(
+                                        FLIGHT_1_ID, DRONE_1_ID, 10.77008, 106.7000, 100.0, 9.0, 0.0, 0.0,
+                                        "AUTONOMOUS", null, null, null, null, null, "airborne", t0.plusNanos(1_050_000_000L));
+
+                        when(postResponseSpec.body(AirspaceCheckResponseVm.class))
+                                        .thenReturn(new AirspaceCheckResponseVm(true, Collections.emptyList()));
+                        when(responseSpec.body(FlightListBriefVm.class))
+                                        .thenReturn(new FlightListBriefVm(List.of(flight1, flight2), 2));
+                        when(conflictRepository.findActiveBetweenFlights(anyString(), anyString(), anyList()))
+                                        .thenReturn(Collections.emptyList());
+
+                        Conflict persisted = Conflict.builder()
+                                        .id("mofn-epoch-1")
+                                        .primaryFlightId(FLIGHT_1_ID)
+                                        .secondaryFlightId(FLIGHT_2_ID)
+                                        .status(ConflictStatus.DETECTED)
+                                        .severity(ConflictSeverity.MEDIUM)
+                                        .conflictType(ConflictType.HEAD_ON)
+                                        .build();
+                        when(conflictDetectionMapper.toLiveEntity(
+                                        anyString(), any(FlightBriefVm.class), any(ConflictType.class),
+                                        any(ConflictSeverity.class), any(), any(), any(), any(), any(), any(),
+                                        any()))
+                                        .thenReturn(persisted);
+                        when(conflictRepository.save(persisted)).thenReturn(persisted);
+
+                        conflictDetectionService.evaluateLiveTelemetry(f2Initial);
+                        conflictDetectionService.evaluateLiveTelemetry(f1Epoch1);
+                        verify(conflictRepository, never()).save(any());
+
+                        conflictDetectionService.evaluateLiveTelemetry(f2SameEpoch);
+                        verify(conflictRepository, never()).save(any());
+
+                        conflictDetectionService.evaluateLiveTelemetry(f1Epoch2);
+                        verify(conflictRepository).save(persisted);
+                        assertThat(persisted.getDaaPersistenceCount()).isEqualTo(2);
+                }
+
+                @Test
+                @DisplayName("Single-sided ACAS RA avoids commanding higher yielding aircraft to descend through lower keeper on tcpa < 12s")
+                @SuppressWarnings("unchecked")
+                void evaluateLiveTelemetry_imminentSingleSidedAcasRa_preservesNonCrossingClimbForHigherYielder() {
+                        when(serviceUrlConfig.getDroneUrl()).thenReturn("http://localhost:8085/drone");
+
+                        FlightBriefVm keeperSpecial = new FlightBriefVm(
+                                        FLIGHT_1_ID, "FL-MED-1", DRONE_1_ID, HUB_ID, "hub-arr", "active", 115.0,
+                                        null, null, null, 15.0, 10.0, 100, true, null, "emergency");
+                        TelemetryBriefVm keeperTel = new TelemetryBriefVm(
+                                        FLIGHT_1_ID, DRONE_1_ID, 10.7740, 106.7000, 115.0, 15.0, 0.0);
+                        TelemetryBriefVm higherYielderTel = new TelemetryBriefVm(
+                                        FLIGHT_2_ID, DRONE_2_ID, 10.7767, 106.7000, 125.0, 15.0, 180.0);
+
+                        Conflict active = Conflict.builder()
+                                        .id("non-crossing-ra-1")
+                                        .primaryFlightId(FLIGHT_1_ID)
+                                        .secondaryFlightId(FLIGHT_2_ID)
+                                        .status(ConflictStatus.DETECTED)
+                                        .severity(ConflictSeverity.HIGH)
+                                        .maxSeverity(ConflictSeverity.HIGH)
+                                        .conflictType(ConflictType.HEAD_ON)
+                                        .build();
+
+                        when(postResponseSpec.body(AirspaceCheckResponseVm.class))
+                                        .thenReturn(new AirspaceCheckResponseVm(true, Collections.emptyList()));
+                        when(responseSpec.body(FlightListBriefVm.class))
+                                        .thenReturn(new FlightListBriefVm(List.of(keeperSpecial, flight2), 2));
+                        when(conflictRepository.findActiveBetweenFlights(anyString(), anyString(), anyList()))
+                                        .thenReturn(List.of(active));
+                        when(conflictRepository.save(active)).thenReturn(active);
+
+                        conflictDetectionService.evaluateLiveTelemetry(higherYielderTel);
+                        conflictDetectionService.evaluateLiveTelemetry(keeperTel);
+
+                        org.mockito.ArgumentCaptor<java.util.Map<String, Object>> actionsCaptor =
+                                        org.mockito.ArgumentCaptor.forClass(java.util.Map.class);
+                        verify(conflictDetectionMapper).markAcasResolving(eq(active), actionsCaptor.capture());
+                        assertThat(actionsCaptor.getValue())
+                                        .containsEntry("climberFlightId", FLIGHT_2_ID)
+                                        .containsEntry("climberTargetAltM", 145.0)
+                                        .doesNotContainKey("descenderFlightId");
+                }
+
+                @Test
+                @DisplayName("autoResolvePairConflictsLive prunes cleared flights from flightsWithActivePairConflicts set")
+                @SuppressWarnings("unchecked")
+                void evaluateLiveTelemetry_whenPairAutoResolved_prunesClearedFlightsFromActivePairSet() {
+                        TelemetryBriefVm otherAt100m = new TelemetryBriefVm(
+                                        FLIGHT_2_ID, DRONE_2_ID, 10.7769, 106.7009, 100.0, 15.0, 180.0);
+                        TelemetryBriefVm primaryClimbedTo145m = new TelemetryBriefVm(
+                                        FLIGHT_1_ID, DRONE_1_ID, 10.77695, 106.70095, 145.0, 15.0, 0.0);
+
+                        when(postResponseSpec.body(AirspaceCheckResponseVm.class))
+                                        .thenReturn(new AirspaceCheckResponseVm(true, Collections.emptyList()));
+                        when(responseSpec.body(FlightListBriefVm.class))
+                                        .thenReturn(new FlightListBriefVm(List.of(flight1, flight2), 2));
+                        when(conflictRepository.findActivePairConflictsForFlight(eq(FLIGHT_1_ID), anyList()))
+                                        .thenReturn(List.of(testConflict));
+                        when(conflictRepository.findActiveBetweenFlights(eq(FLIGHT_1_ID), eq(FLIGHT_2_ID), anyList()))
+                                        .thenReturn(List.of(testConflict));
+                        when(conflictRepository.save(testConflict)).thenReturn(testConflict);
+
+                        conflictDetectionService.evaluateLiveTelemetry(otherAt100m);
+                        conflictDetectionService.evaluateLiveTelemetry(primaryClimbedTo145m);
+
+                        var activePairFlights = (java.util.Set<String>) ReflectionTestUtils.getField(
+                                        conflictDetectionService, "flightsWithActivePairConflicts");
+                        assertThat(activePairFlights).doesNotContain(FLIGHT_1_ID, FLIGHT_2_ID);
+                }
+        }
 }

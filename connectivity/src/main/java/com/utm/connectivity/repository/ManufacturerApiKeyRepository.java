@@ -2,8 +2,13 @@ package com.utm.connectivity.repository;
 
 import com.utm.connectivity.model.ManufacturerApiKey;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -13,4 +18,9 @@ public interface ManufacturerApiKeyRepository extends JpaRepository<Manufacturer
     Optional<ManufacturerApiKey> findByKeyHash(String keyHash);
 
     List<ManufacturerApiKey> findAllByOrderByCreatedOnDesc();
+
+    @Transactional
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("UPDATE ManufacturerApiKey k SET k.lastUsedAt = :lastUsedAt WHERE k.id = :id")
+    int touchLastUsedAt(@Param("id") String id, @Param("lastUsedAt") ZonedDateTime lastUsedAt);
 }

@@ -1,0 +1,35 @@
+databaseChangeLog:
+  - changeSet:
+      id: 06-add-idx-hub-created-on
+      author: utm-architecture
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - indexExists:
+                tableName: hub
+                indexName: idx_hub_created_on
+      changes:
+        - sql:
+            splitStatements: false
+            sql: CREATE INDEX IF NOT EXISTS idx_hub_created_on ON hub (created_on DESC);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: DROP INDEX IF EXISTS idx_hub_created_on;
+  - changeSet:
+      id: 06-add-idx-hub-organization-id
+      author: utm-architecture
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - indexExists:
+                tableName: hub
+                indexName: idx_hub_organization_id
+      changes:
+        - sql:
+            splitStatements: false
+            sql: CREATE INDEX IF NOT EXISTS idx_hub_organization_id ON hub (organization_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: DROP INDEX IF EXISTS idx_hub_organization_id;

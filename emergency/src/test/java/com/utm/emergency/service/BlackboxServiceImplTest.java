@@ -242,7 +242,7 @@ class BlackboxServiceImplTest {
             TelemetryStreamVm preSample = new TelemetryStreamVm(
                     "drone-bf", "flight-bf", 10.7650, 106.6850, 100.0, 14.0, 88.0, 22.0, tMinus3m);
             TelemetryStreamVm dupSample = new TelemetryStreamVm(
-                    "drone-bf", "flight-bf", 10.7700, 106.6900, 95.0, 11.0, 90.0, 12.0, detectedAt.plusNanos(200_000_000));
+                    "drone-bf", "flight-bf", 10.7700, 106.6900, 95.0, 11.0, 90.0, 12.0, detectedAt.plusNanos(20_000_000));
             TelemetryStreamVm postSample = new TelemetryStreamVm(
                     "drone-bf", "flight-bf", 10.7710, 106.6910, 40.0, 2.0, 90.0, 10.0, tPlus1m);
 

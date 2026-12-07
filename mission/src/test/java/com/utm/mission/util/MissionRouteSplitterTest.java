@@ -274,4 +274,161 @@ class MissionRouteSplitterTest {
                 mission, res.plannedWaypoints(), res.enrichedHubMap());
         assertThat(legs).hasSize(3);
     }
+
+    @Test
+    @DisplayName("planWaypointsWithHubs diverts to closer hub before hover-heavy waypoint without ping-ponging")
+    void planWaypointsWithHubs_hoverHeavyWaypoint_divertsToCloserHubWithoutPingPong() {
+        HubBriefVm dep = new HubBriefVm("hub-dep", "H-DEP", "Origin", 10.0000, 106.7000, null);
+        HubBriefVm field = new HubBriefVm("hub-field", "H-FLD", "Field Hub", 10.1200, 106.7000, null);
+        HubBriefVm arr = new HubBriefVm("hub-arr", "H-ARR", "Destination", 10.1800, 106.7000, null);
+
+        Mission mission = Mission.builder()
+                .id("msn-hover-ok")
+                .departureHubId(dep.id())
+                .arrivalHubId(arr.id())
+                .payloadWeightKg(0.0)
+                .build();
+
+        DroneBriefVm drone = new DroneBriefVm(
+                "d-hover", "VN-HOV-01", "DJI", "M350", "available",
+                dep.id(), dep.id(), 200.0, 100.0, 5.0,
+                300.0, 240.0, 12.0, 100.0, 12.0, 30, 24000.0, 5.0, 5, List.of());
+
+        List<Waypoint> raw = List.of(
+                Waypoint.builder().id("wp-hover").sequence(1).name("Tower Inspection")
+                        .waypointType(WaypointType.COORDINATE)
+                        .latitude(10.1250).longitude(106.7000).altitude(60.0)
+                        .hoverDurationSec(1000).stopoverType(StopoverType.NONE).build());
+
+        MissionRouteSplitter.RoutePlanResult result = MissionRouteSplitter.planWaypointsWithHubs(
+                mission, raw, Map.of(dep.id(), dep, arr.id(), arr), List.of(dep, field, arr),
+                drone, StopoverType.RECHARGE, 1.0);
+
+        assertThat(result.insertedHubCount()).isEqualTo(1);
+        assertThat(result.plannedWaypoints()).hasSize(2);
+        assertThat(result.plannedWaypoints().getFirst().getHubId()).isEqualTo("hub-field");
+        assertThat(result.plannedWaypoints().getLast().getId()).isEqualTo("wp-hover");
+
+        List<MissionLegUtils.PlannedLegSpec> legs = MissionLegUtils.decomposeIntoLegs(
+                mission, result.plannedWaypoints(), result.enrichedHubMap());
+        double usableWh = MissionLegUtils.usableBatteryWh(drone, 100.0);
+        assertThat(legs).hasSize(2);
+        assertThat(legs).allSatisfy(leg -> assertThat(
+                MissionLegUtils.estimateEnergyWh(leg.distanceMeters(), leg.totalHoverSeconds(), leg.payloadWeightKg(), drone, 1.0))
+                .isLessThanOrEqualTo(usableWh));
+    }
+
+    @Test
+    @DisplayName("planWaypointsWithHubs throws MISSION_SEGMENT_EXCEEDS_HUB_NETWORK_RANGE when hover duration alone exceeds usable battery")
+    void planWaypointsWithHubs_unflyableHoverDuration_throwsExceedsHubRange() {
+        HubBriefVm dep = new HubBriefVm("hub-dep", "H-DEP", "Origin", 10.0000, 106.7000, null);
+        HubBriefVm field = new HubBriefVm("hub-field", "H-FLD", "Field Hub", 10.0200, 106.7000, null);
+        HubBriefVm arr = new HubBriefVm("hub-arr", "H-ARR", "Destination", 10.0400, 106.7000, null);
+
+        Mission mission = Mission.builder()
+                .id("msn-hover-fail")
+                .departureHubId(dep.id())
+                .arrivalHubId(arr.id())
+                .payloadWeightKg(0.0)
+                .build();
+
+        DroneBriefVm drone = new DroneBriefVm(
+                "d-hover", "VN-HOV-02", "DJI", "M350", "available",
+                dep.id(), dep.id(), 200.0, 100.0, 5.0,
+                300.0, 240.0, 12.0, 100.0, 12.0, 30, 24000.0, 5.0, 5, List.of());
+
+        List<Waypoint> raw = List.of(
+                Waypoint.builder().id("wp-imp").sequence(1).name("Impossible Hover")
+                        .waypointType(WaypointType.COORDINATE)
+                        .latitude(10.0200).longitude(106.7000).altitude(60.0)
+                        .hoverDurationSec(2400).stopoverType(StopoverType.NONE).build());
+
+        assertThatThrownBy(() -> MissionRouteSplitter.planWaypointsWithHubs(
+                mission, raw, Map.of(dep.id(), dep, arr.id(), arr), List.of(dep, field, arr),
+                drone, StopoverType.RECHARGE, 1.0))
+                .isInstanceOf(BadRequestException.class)
+                .satisfies(ex -> assertThat(((BadRequestException) ex).getErrorCode())
+                        .isEqualTo(MessageCode.MISSION_SEGMENT_EXCEEDS_HUB_NETWORK_RANGE));
+    }
+
+    @Test
+    @DisplayName("planWaypointsWithHubs bypasses closer dead-end hub and routes through reachable bridge hub")
+    void planWaypointsWithHubs_deadEndNearestHub_bypassesDeadEndViaBridgeHub() {
+        HubBriefVm dep = new HubBriefVm("hub-dep", "H-DEP", "Origin", 10.0000, 106.7000, null);
+        HubBriefVm deadEnd = new HubBriefVm("hub-deadend", "H-DEAD", "Isolated West Hub", 10.0700, 106.6150, null);
+        HubBriefVm bridge = new HubBriefVm("hub-bridge", "H-BRG", "East Bridge Hub", 10.0700, 106.7900, null);
+        HubBriefVm arr = new HubBriefVm("hub-arr", "H-ARR", "Destination", 10.1700, 106.8300, null);
+
+        Mission mission = Mission.builder()
+                .id("msn-deadend")
+                .departureHubId(dep.id())
+                .arrivalHubId(arr.id())
+                .payloadWeightKg(0.0)
+                .build();
+
+        DroneBriefVm drone = new DroneBriefVm(
+                "d-short", "VN-SH-01", "DJI", "M30", "available",
+                dep.id(), dep.id(), 150.0, 100.0, 5.0,
+                300.0, 240.0, 12.0, 100.0, 12.0, 25, 18000.0, 5.0, 5, List.of());
+
+        List<Waypoint> raw = List.of(
+                Waypoint.builder().id("wp-1").sequence(1).name("Mid Point").waypointType(WaypointType.COORDINATE)
+                        .latitude(10.0700).longitude(106.7000).altitude(60.0).stopoverType(StopoverType.NONE).build(),
+                Waypoint.builder().id("wp-2").sequence(2).name("East Point").waypointType(WaypointType.COORDINATE)
+                        .latitude(10.1400).longitude(106.8200).altitude(60.0).stopoverType(StopoverType.NONE).build());
+
+        MissionRouteSplitter.RoutePlanResult result = MissionRouteSplitter.planWaypointsWithHubs(
+                mission, raw, Map.of(dep.id(), dep, arr.id(), arr),
+                List.of(dep, deadEnd, bridge, arr), drone, StopoverType.RECHARGE, 1.0);
+
+        List<String> insertedIds = result.plannedWaypoints().stream()
+                .filter(wp -> wp.getWaypointType() == WaypointType.HUB)
+                .map(Waypoint::getHubId)
+                .toList();
+        assertThat(insertedIds).containsExactly("hub-bridge");
+        assertThat(insertedIds).doesNotContain("hub-deadend");
+    }
+
+    @Test
+    @DisplayName("planWaypointsWithHubs respects partial initial battery on Leg 0 and full 100 percent budget after recharge")
+    void planWaypointsWithHubs_partialInitialBattery50Pct_insertsLeg0RechargeThenUsesFullBattery() {
+        HubBriefVm dep = new HubBriefVm("hub-dep", "H-DEP", "Origin", 10.0000, 106.7000, null);
+        HubBriefVm mid = new HubBriefVm("hub-mid", "H-MID", "Mid Hub", 10.0800, 106.7000, null);
+        HubBriefVm arr = new HubBriefVm("hub-arr", "H-ARR", "Destination", 10.2200, 106.7000, null);
+
+        Mission mission = Mission.builder()
+                .id("msn-partial-soc")
+                .departureHubId(dep.id())
+                .arrivalHubId(arr.id())
+                .payloadWeightKg(0.0)
+                .build();
+
+        List<Waypoint> raw = List.of(
+                Waypoint.builder().id("wp-1").sequence(1).name("South Point").waypointType(WaypointType.COORDINATE)
+                        .latitude(10.0400).longitude(106.7000).altitude(60.0).stopoverType(StopoverType.NONE).build(),
+                Waypoint.builder().id("wp-2").sequence(2).name("North Point").waypointType(WaypointType.COORDINATE)
+                        .latitude(10.1800).longitude(106.7000).altitude(60.0).stopoverType(StopoverType.NONE).build());
+
+        DroneBriefVm fullDrone = new DroneBriefVm(
+                "d-full", "VN-FL-01", "DJI", "FlyCart", "available",
+                dep.id(), dep.id(), 240.0, 100.0, 5.0,
+                300.0, 240.0, 12.0, 100.0, 12.0, 30, 26000.0, 5.0, 5, List.of());
+        DroneBriefVm halfDrone = new DroneBriefVm(
+                "d-half", "VN-HL-01", "DJI", "FlyCart", "available",
+                dep.id(), dep.id(), 240.0, 50.0, 5.0,
+                300.0, 240.0, 12.0, 100.0, 12.0, 30, 26000.0, 5.0, 5, List.of());
+
+        MissionRouteSplitter.RoutePlanResult fullRes = MissionRouteSplitter.planWaypointsWithHubs(
+                mission, raw, Map.of(dep.id(), dep, arr.id(), arr), List.of(dep, mid, arr),
+                fullDrone, StopoverType.RECHARGE, 1.0);
+        MissionRouteSplitter.RoutePlanResult halfRes = MissionRouteSplitter.planWaypointsWithHubs(
+                mission, raw, Map.of(dep.id(), dep, arr.id(), arr), List.of(dep, mid, arr),
+                halfDrone, StopoverType.RECHARGE, 1.0);
+
+        assertThat(fullRes.insertedHubCount()).isZero();
+        assertThat(halfRes.insertedHubCount()).isEqualTo(1);
+        assertThat(halfRes.plannedWaypoints().stream()
+                .filter(wp -> wp.getWaypointType() == WaypointType.HUB)
+                .map(Waypoint::getHubId)).containsExactly("hub-mid");
+    }
 }

@@ -42,6 +42,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -52,6 +53,11 @@ public class IntegrationServiceImpl implements IntegrationService {
     private static final String KEY_CHARS = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final List<String> DEFAULT_SCOPES = List.of("telemetry:write", "drone:register", "status:read");
+    private static final long KEY_TOUCH_INTERVAL_MS = 60_000L;
+    private static final long DEVICE_TOUCH_INTERVAL_MS = 5_000L;
+    private static final long DRONE_RESOLVE_CACHE_TTL_MS = 60_000L;
+    private static final int DRONE_RESOLVE_CACHE_MAX_SIZE = 1_000;
+    private static final int TOUCH_TRACKER_MAX_SIZE = 2_000;
 
     private final ManufacturerApiKeyRepository apiKeyRepository;
     private final DeviceRegistrationRepository deviceRegistrationRepository;
@@ -60,6 +66,9 @@ public class IntegrationServiceImpl implements IntegrationService {
     private final ManufacturerApiKeyMapper apiKeyMapper;
     private final DeviceRegistrationMapper deviceRegistrationMapper;
     private final TransactionTemplate transactionTemplate;
+    private final Map<String, Long> lastKeyTouchAt = new ConcurrentHashMap<>();
+    private final Map<String, Long> lastDeviceTouchAt = new ConcurrentHashMap<>();
+    private final Map<String, CachedDroneResolution> resolvedDroneIdCache = new ConcurrentHashMap<>();
 
     public IntegrationServiceImpl(
             ManufacturerApiKeyRepository apiKeyRepository,
@@ -125,27 +134,30 @@ public class IntegrationServiceImpl implements IntegrationService {
                 .orElseThrow(() -> new NotFoundException(MessageCode.API_KEY_NOT_FOUND, "id", id));
         key.setActive(false);
         key.setRevokedAt(ZonedDateTime.now(ZoneOffset.UTC));
+        lastKeyTouchAt.remove(id);
         return apiKeyMapper.toVm(apiKeyRepository.saveAndFlush(key));
     }
 
     @Override
     public IntegrationTelemetryResultVm ingestManufacturerTelemetry(String rawApiKey, IntegrationTelemetryPostVm postVm) {
-        runInTransactionResult(() -> verifyAndTouchKey(rawApiKey, "telemetry:write"));
+        verifyAndTouchKey(rawApiKey, "telemetry:write");
         ZonedDateTime now = ZonedDateTime.now(ZoneOffset.UTC);
 
         String resolvedDroneId = resolveDroneId(postVm.droneId());
-        String deviceId = runInTransactionResult(() -> {
-            Optional<DeviceRegistration> regOpt = deviceRegistrationRepository
-                    .findByDroneIdAndRegistrationStatusNot(resolvedDroneId, DeviceRegistrationStatus.REVOKED);
-            if (regOpt.isPresent()) {
-                DeviceRegistration reg = regOpt.get();
-                reg.setConnectionStatus(DeviceConnectionStatus.ONLINE);
-                reg.setLastSeenAt(now);
-                deviceRegistrationRepository.save(reg);
-                return reg.getId();
+        long nowMs = System.currentTimeMillis();
+        Optional<DeviceRegistration> regOpt = deviceRegistrationRepository
+                .findByDroneIdAndRegistrationStatusNot(resolvedDroneId, DeviceRegistrationStatus.REVOKED);
+        String deviceId = null;
+        if (regOpt.isPresent()) {
+            deviceId = regOpt.get().getId();
+            if (claimTouchIfDue(lastDeviceTouchAt, deviceId, nowMs, DEVICE_TOUCH_INTERVAL_MS)) {
+                final String targetDeviceId = deviceId;
+                runInTransactionResult(() -> {
+                    deviceRegistrationRepository.touchPresence(targetDeviceId, DeviceConnectionStatus.ONLINE, now);
+                    return null;
+                });
             }
-            return null;
-        });
+        }
 
         telemetryClientService.forwardTelemetry(new TelemetryIngestClientVm(
                 resolvedDroneId,
@@ -205,6 +217,9 @@ public class IntegrationServiceImpl implements IntegrationService {
                     return deviceRegistrationRepository.saveAndFlush(created);
                 }));
 
+        long nowMs = System.currentTimeMillis();
+        cacheDroneResolution(drone.id(), drone.id(), nowMs);
+        cacheDroneResolution(regNum, drone.id(), nowMs);
         return new IntegrationDroneRegisteredVm(
                 drone.id(),
                 drone.registrationNumber(),
@@ -281,22 +296,78 @@ public class IntegrationServiceImpl implements IntegrationService {
             throw new AccessDeniedException(MessageCode.API_KEY_SCOPE_FORBIDDEN);
         }
 
-        key.setLastUsedAt(now);
-        apiKeyRepository.save(key);
+        String touchKey = key.getId() != null ? key.getId() : hash;
+        if (claimTouchIfDue(lastKeyTouchAt, touchKey, System.currentTimeMillis(), KEY_TOUCH_INTERVAL_MS)) {
+            key.setLastUsedAt(now);
+            runInTransactionResult(() -> {
+                if (key.getId() != null) {
+                    apiKeyRepository.touchLastUsedAt(key.getId(), now);
+                } else {
+                    apiKeyRepository.save(key);
+                }
+                return null;
+            });
+        }
         return key;
     }
 
     private String resolveDroneId(String idOrRegistrationNumber) {
         String trimmed = idOrRegistrationNumber.trim();
-        Optional<DroneBriefVm> direct = droneClientService.getDroneById(trimmed);
-        if (direct.isPresent()) {
-            return direct.get().id();
+        String cacheKey = trimmed.toLowerCase(Locale.ROOT);
+        long nowMs = System.currentTimeMillis();
+        CachedDroneResolution cached = resolvedDroneIdCache.get(cacheKey);
+        if (cached != null) {
+            if (nowMs < cached.expiresAtMs()) {
+                return cached.droneId();
+            }
+            resolvedDroneIdCache.remove(cacheKey, cached);
         }
-        return droneClientService.getAllDrones().stream()
-                .filter(d -> trimmed.equalsIgnoreCase(d.registrationNumber()))
-                .map(DroneBriefVm::id)
-                .findFirst()
-                .orElse(trimmed);
+        Optional<DroneBriefVm> direct = droneClientService.getDroneById(trimmed);
+        String resolved;
+        if (direct.isPresent()) {
+            resolved = direct.get().id();
+        } else {
+            resolved = droneClientService.getAllDrones().stream()
+                    .filter(d -> trimmed.equalsIgnoreCase(d.registrationNumber()))
+                    .map(DroneBriefVm::id)
+                    .findFirst()
+                    .orElse(trimmed);
+        }
+        cacheDroneResolution(trimmed, resolved, nowMs);
+        return resolved;
+    }
+
+    private void cacheDroneResolution(String rawKey, String droneId, long nowMs) {
+        if (rawKey == null || rawKey.isBlank() || droneId == null) {
+            return;
+        }
+        if (resolvedDroneIdCache.size() >= DRONE_RESOLVE_CACHE_MAX_SIZE) {
+            resolvedDroneIdCache.entrySet().removeIf(e -> e.getValue().expiresAtMs() <= nowMs);
+            if (resolvedDroneIdCache.size() >= DRONE_RESOLVE_CACHE_MAX_SIZE) {
+                resolvedDroneIdCache.clear();
+            }
+        }
+        resolvedDroneIdCache.put(rawKey.trim().toLowerCase(Locale.ROOT),
+                new CachedDroneResolution(droneId, nowMs + DRONE_RESOLVE_CACHE_TTL_MS));
+    }
+
+    private boolean claimTouchIfDue(Map<String, Long> tracker, String key, long nowMs, long intervalMs) {
+        if (key == null || key.isBlank()) {
+            return false;
+        }
+        if (tracker.size() >= TOUCH_TRACKER_MAX_SIZE) {
+            tracker.entrySet().removeIf(e -> nowMs - e.getValue() >= intervalMs);
+        }
+        Long prev = tracker.get(key);
+        if (prev != null && (nowMs - prev) < intervalMs) {
+            return false;
+        }
+        return prev == null
+                ? tracker.putIfAbsent(key, nowMs) == null
+                : tracker.replace(key, prev, nowMs);
+    }
+
+    private record CachedDroneResolution(String droneId, long expiresAtMs) {
     }
 
     private static String generateRawApiKey() {

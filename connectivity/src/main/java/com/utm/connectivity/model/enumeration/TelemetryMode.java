@@ -5,7 +5,7 @@ import com.fasterxml.jackson.annotation.JsonValue;
 
 public enum TelemetryMode {
     IDLE("idle", 0.033, 30_000, "Drone on ground", 0),
-    NORMAL("normal", 0.5, 2_000, "Standard flight", 1),
+    NORMAL("normal", 1.0, 1_000, "Standard flight", 1),
     ENHANCED("enhanced", 2.0, 500, "Near geofence or traffic", 2),
     EMERGENCY("emergency", 10.0, 100, "Active incident", 3);
 

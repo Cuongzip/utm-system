@@ -3,6 +3,7 @@ package com.utm.connectivity.protocol;
 import com.utm.commonlibrary.kafka.event.FlightLifecycleEvent;
 import com.utm.connectivity.model.DeviceRegistration;
 import com.utm.connectivity.model.enumeration.DeviceRegistrationStatus;
+import com.utm.connectivity.model.enumeration.TelemetryMode;
 import com.utm.connectivity.protocol.mavlink.MavlinkProperties;
 import com.utm.connectivity.repository.DeviceRegistrationRepository;
 import com.utm.connectivity.service.client.FlightClientService;
@@ -116,5 +117,29 @@ class ProtocolGatewayServiceTest {
 
         verify(adapter).clearFlightMission("dev-1");
         gateway.shutdown();
+    }
+
+    @Test
+    @DisplayName("resolveForwardIntervalMs enforces ASTM F3411-22a <= 1000ms for active airborne NORMAL/ENHANCED and 100ms for EMERGENCY")
+    @SuppressWarnings("unchecked")
+    void resolveForwardIntervalMs_enforcesAstm1HzAirborneCeilingAndEmergency10Hz() {
+        MavlinkProperties props = new MavlinkProperties();
+        props.setTelemetryMinIntervalMs(2_000L);
+        ProtocolGatewayService gateway = new ProtocolGatewayService(
+                List.of(),
+                mock(DeviceRegistrationRepository.class),
+                mock(TelemetryClientService.class),
+                mock(FlightClientService.class),
+                new MessageNormalizerService(),
+                props,
+                Mockito.mock(ObjectProvider.class));
+        try {
+            assertThat(gateway.resolveForwardIntervalMs(TelemetryMode.NORMAL)).isEqualTo(1_000L);
+            assertThat(gateway.resolveForwardIntervalMs(TelemetryMode.ENHANCED)).isEqualTo(1_000L);
+            assertThat(gateway.resolveForwardIntervalMs(TelemetryMode.EMERGENCY)).isEqualTo(100L);
+            assertThat(gateway.resolveForwardIntervalMs(TelemetryMode.IDLE)).isEqualTo(30_000L);
+        } finally {
+            gateway.shutdown();
+        }
     }
 }

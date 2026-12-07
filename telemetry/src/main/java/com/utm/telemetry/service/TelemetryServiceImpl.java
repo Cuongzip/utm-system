@@ -14,6 +14,7 @@ import com.utm.telemetry.model.enumeration.VerticalAccuracy;
 import com.utm.telemetry.repository.TelemetryRecordRepository;
 import com.utm.telemetry.viewmodel.telemetry.TelemetryIngestVm;
 import com.utm.telemetry.viewmodel.telemetry.TelemetryRecordVm;
+import jakarta.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -33,7 +34,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.locks.ReentrantLock;
 
 @Service
 @RequiredArgsConstructor
@@ -61,15 +66,22 @@ public class TelemetryServiceImpl implements TelemetryService {
     private final Map<String, TelemetryRecordVm> latestByDroneCache = new ConcurrentHashMap<>();
     private final Map<String, TelemetryRecordVm> latestByFlightCache = new ConcurrentHashMap<>();
     private final AtomicBoolean activeCacheHydrated = new AtomicBoolean(false);
+    private final ReentrantLock activeCacheHydrationLock = new ReentrantLock();
+    private final ExecutorService broadcastExecutor = Executors.newVirtualThreadPerTaskExecutor();
 
     @Value("${utm.kafka.topic.telemetry-ingest:utm.telemetry.ingest}")
     private String telemetryTopic;
+
+    @PreDestroy
+    void shutdownBroadcastExecutor() {
+        broadcastExecutor.shutdown();
+    }
 
     @Override
     @Transactional
     public TelemetryRecordVm ingestTelemetry(TelemetryIngestVm ingestVm) {
         TelemetryRecord record = prepareEntity(ingestVm);
-        TelemetryRecord saved = telemetryRecordRepository.saveAndFlush(record);
+        TelemetryRecord saved = telemetryRecordRepository.save(record);
         TelemetryRecordVm vm = telemetryMapper.toVm(saved);
 
         if (vm != null) {
@@ -88,7 +100,7 @@ public class TelemetryServiceImpl implements TelemetryService {
         for (TelemetryIngestVm ingestVm : batch) {
             entities.add(prepareEntity(ingestVm));
         }
-        List<TelemetryRecord> saved = telemetryRecordRepository.saveAllAndFlush(entities);
+        List<TelemetryRecord> saved = telemetryRecordRepository.saveAll(entities);
         List<TelemetryRecordVm> vms = telemetryMapper.toVmList(saved);
 
         scheduleSideEffects(vms);
@@ -96,32 +108,36 @@ public class TelemetryServiceImpl implements TelemetryService {
     }
 
     @Override
-    @Transactional(readOnly = true)
     public List<TelemetryRecordVm> getActiveTelemetry() {
         ZonedDateTime cutoff = ZonedDateTime.now().minusMinutes(ACTIVE_WINDOW_MINUTES);
         if (activeCacheHydrated.get()) {
             return filterActiveCached(cutoff);
         }
 
-        List<TelemetryRecord> recentRecords = telemetryRecordRepository
-                .findByRecordedAtGreaterThanEqualOrderByRecordedAtDesc(cutoff, PageRequest.of(0, MAX_TRACK_RECORDS));
-        if (recentRecords != null && !recentRecords.isEmpty()) {
-            Map<String, TelemetryRecord> latestPerDrone = new LinkedHashMap<>();
-            for (TelemetryRecord record : recentRecords) {
-                if (record != null && record.getDroneId() != null && !record.getDroneId().isBlank()) {
-                    latestPerDrone.putIfAbsent(record.getDroneId(), record);
-                }
-            }
+        activeCacheHydrationLock.lock();
+        try {
+            if (!activeCacheHydrated.get()) {
+                List<TelemetryRecord> recentRecords = telemetryRecordRepository.findLatestPerDroneSince(cutoff);
+                if (recentRecords != null && !recentRecords.isEmpty()) {
+                    Map<String, TelemetryRecord> latestPerDrone = new LinkedHashMap<>();
+                    for (TelemetryRecord record : recentRecords) {
+                        if (record != null && record.getDroneId() != null && !record.getDroneId().isBlank()) {
+                            latestPerDrone.putIfAbsent(record.getDroneId(), record);
+                        }
+                    }
 
-            List<TelemetryRecordVm> vms = telemetryMapper.toVmList(new ArrayList<>(latestPerDrone.values()));
-            if (vms != null) {
-                for (TelemetryRecordVm vm : vms) {
-                    cacheLatestIfNewer(vm);
+                    List<TelemetryRecordVm> vms = telemetryMapper.toVmList(new ArrayList<>(latestPerDrone.values()));
+                    if (vms != null) {
+                        for (TelemetryRecordVm vm : vms) {
+                            cacheLatestIfNewer(vm);
+                        }
+                    }
                 }
+                activeCacheHydrated.set(true);
             }
+        } finally {
+            activeCacheHydrationLock.unlock();
         }
-
-        activeCacheHydrated.set(true);
         return filterActiveCached(cutoff);
     }
 
@@ -249,12 +265,13 @@ public class TelemetryServiceImpl implements TelemetryService {
         if (vms == null || vms.isEmpty()) {
             return;
         }
+        List<TelemetryRecordVm> snapshot = new ArrayList<>(vms);
         Runnable emitSideEffects = () -> {
-            for (TelemetryRecordVm vm : vms) {
+            for (TelemetryRecordVm vm : snapshot) {
                 cacheLatestIfNewer(vm);
-                broadcastTelemetry(vm);
                 publishTelemetryToKafka(vm);
             }
+            dispatchBroadcastAsync(snapshot);
         };
 
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
@@ -335,7 +352,23 @@ public class TelemetryServiceImpl implements TelemetryService {
         }
     }
 
+    private void dispatchBroadcastAsync(List<TelemetryRecordVm> vms) {
+        try {
+            broadcastExecutor.execute(() -> {
+                for (TelemetryRecordVm vm : vms) {
+                    broadcastTelemetry(vm);
+                }
+            });
+        } catch (RejectedExecutionException ex) {
+            log.warn("Dropped WebSocket telemetry broadcast for {} record(s) during shutdown: {}",
+                    vms.size(), ex.getMessage());
+        }
+    }
+
     private void broadcastTelemetry(TelemetryRecordVm vm) {
+        if (vm == null) {
+            return;
+        }
         try {
             messagingTemplate.convertAndSend("/topic/telemetry/live", vm);
             messagingTemplate.convertAndSend("/topic/telemetry/drone/" + vm.droneId(), vm);
@@ -348,7 +381,6 @@ public class TelemetryServiceImpl implements TelemetryService {
     }
 
     @Override
-    @Transactional(readOnly = true)
     public TelemetryRecordVm getLatestByDroneId(String droneId) {
         TelemetryRecordVm cached = latestByDroneCache.get(droneId);
         if (cached != null) {
@@ -362,7 +394,6 @@ public class TelemetryServiceImpl implements TelemetryService {
     }
 
     @Override
-    @Transactional(readOnly = true)
     public TelemetryRecordVm getLatestByFlightId(String flightId) {
         TelemetryRecordVm cached = latestByFlightCache.get(flightId);
         if (cached != null) {

@@ -34,11 +34,14 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 
 @Component
 @Slf4j
 public class WebSocketProtocolAdapter extends TextWebSocketHandler implements ProtocolAdapter {
+
+    private static final long HEARTBEAT_DB_TOUCH_INTERVAL_MS = 5_000L;
 
     private final DeviceRegistrationRepository deviceRegistrationRepository;
     private final DeviceCertificateRepository deviceCertificateRepository;
@@ -405,10 +408,15 @@ public class WebSocketProtocolAdapter extends TextWebSocketHandler implements Pr
             return;
         }
         ws.lastSeenAt = ZonedDateTime.now(ZoneOffset.UTC);
-        try {
-            deviceRegistrationRepository.touchPresence(ws.deviceId, DeviceConnectionStatus.ONLINE, ws.lastSeenAt);
-        } catch (Exception ex) {
-            log.debug("Failed to touch heartbeat presence for WebSocket device {}: {}", ws.deviceId, ex.getMessage());
+        long nowMs = System.currentTimeMillis();
+        long prevTouchMs = ws.lastDbTouchMs.get();
+        if (nowMs - prevTouchMs >= HEARTBEAT_DB_TOUCH_INTERVAL_MS
+                && ws.lastDbTouchMs.compareAndSet(prevTouchMs, nowMs)) {
+            try {
+                deviceRegistrationRepository.touchPresence(ws.deviceId, DeviceConnectionStatus.ONLINE, ws.lastSeenAt);
+            } catch (Exception ex) {
+                log.debug("Failed to touch heartbeat presence for WebSocket device {}: {}", ws.deviceId, ex.getMessage());
+            }
         }
         sendJson(ws, Map.of(
                 "type", "heartbeat_ack",
@@ -438,8 +446,11 @@ public class WebSocketProtocolAdapter extends TextWebSocketHandler implements Pr
         if (ws == null || !ws.session.isOpen()) {
             return false;
         }
-        synchronized (ws.sendLock) {
+        ws.sendLock.lock();
+        try {
             return sendDirectJson(ws.session, payload);
+        } finally {
+            ws.sendLock.unlock();
         }
     }
 
@@ -497,7 +508,8 @@ public class WebSocketProtocolAdapter extends TextWebSocketHandler implements Pr
         final WebSocketSession session;
         final ZonedDateTime connectedAt = ZonedDateTime.now(ZoneOffset.UTC);
         volatile ZonedDateTime lastSeenAt = ZonedDateTime.now(ZoneOffset.UTC);
-        final Object sendLock = new Object();
+        final ReentrantLock sendLock = new ReentrantLock();
+        final AtomicLong lastDbTouchMs = new AtomicLong(System.currentTimeMillis());
 
         WsDeviceSession(String deviceId, String deviceIdentifier, String droneId, WebSocketSession session) {
             this.deviceId = deviceId;

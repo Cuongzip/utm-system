@@ -16,6 +16,7 @@ import com.utm.flight.mapper.FeasibilityMapper;
 import com.utm.flight.mapper.FlightMapper;
 import com.utm.flight.model.FeasibilityEvaluation;
 import com.utm.flight.model.Flight;
+import com.utm.flight.model.FlightWaypoint;
 import com.utm.flight.model.GeoJsonLineString;
 import com.utm.flight.model.enumeration.FlightAuthorizationStatus;
 import com.utm.flight.model.enumeration.FlightStatus;
@@ -29,6 +30,7 @@ import com.utm.flight.service.client.ConflictClientService;
 import com.utm.flight.service.client.DroneClientService;
 import com.utm.flight.service.client.MissionClientService;
 import com.utm.flight.service.client.WeatherAisClientService;
+import com.utm.flight.viewmodel.client.DroneBriefVm;
 import com.utm.flight.viewmodel.client.MissionBriefClientVm;
 import com.utm.flight.viewmodel.client.WeatherGoNoGoClientVm;
 import com.utm.flight.viewmodel.feasibility.DroneEnergySpecVm;
@@ -43,6 +45,8 @@ import com.utm.flight.viewmodel.feasibility.MissionProfileVm;
 import com.utm.flight.viewmodel.feasibility.StandaloneFeasibilityCheckPostVm;
 import com.utm.flight.viewmodel.feasibility.WindUsedVm;
 import com.utm.flight.viewmodel.flight.FlightVm;
+import com.utm.flight.viewmodel.flight.SoraAssessmentVm;
+import jakarta.annotation.PreDestroy;
 import jakarta.persistence.criteria.Predicate;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -50,6 +54,8 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -60,7 +66,14 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Locale;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Supplier;
 
 @Service
 @Slf4j
@@ -82,6 +95,12 @@ public class FeasibilityServiceImpl implements FeasibilityService {
     private final AirspaceClientService airspaceClientService;
     private final ConflictClientService conflictClientService;
     private final SoraAssessmentService soraAssessmentService;
+    private final ExecutorService llmEnrichmentExecutor = Executors.newVirtualThreadPerTaskExecutor();
+
+    @PreDestroy
+    void shutdownLlmEnrichmentExecutor() {
+        llmEnrichmentExecutor.shutdown();
+    }
 
     public FeasibilityServiceImpl(
             FlightRepository flightRepository,
@@ -154,10 +173,21 @@ public class FeasibilityServiceImpl implements FeasibilityService {
 
     @Override
     public FeasibilityResultVm checkFeasibility(String flightId, FeasibilityCheckPostVm request) {
+        return checkFeasibility(flightId, request, null, false);
+    }
+
+    @Override
+    public FeasibilityResultVm checkFeasibility(
+            String flightId,
+            FeasibilityCheckPostVm request,
+            DroneBriefVm preloadedDrone,
+            boolean asyncLlmEnrichment) {
         Flight flight = flightRepository.findById(flightId)
                 .orElseThrow(() -> new NotFoundException(MessageCode.FLIGHT_NOT_FOUND, "id", flightId));
 
-        DroneEnergySpecVm droneSpec = resolveDroneSpec(flight.getDroneId());
+        DroneEnergySpecVm droneSpec = preloadedDrone != null
+                ? toDroneEnergySpec(preloadedDrone)
+                : resolveDroneSpec(flight.getDroneId());
         if (flight.getExpectedInitialBatteryPct() != null
                 && (flight.getStatus() == FlightStatus.PLANNED || flight.getStatus() == FlightStatus.SCHEDULED)) {
             droneSpec = new DroneEnergySpecVm(
@@ -179,9 +209,7 @@ public class FeasibilityServiceImpl implements FeasibilityService {
             distanceM = calculateRouteDistance(flight.getPlannedRoute());
         }
 
-        double hoverTimeS = (request != null && request.hoverTimeS() != null && request.hoverTimeS() >= 0)
-                ? request.hoverTimeS()
-                : FeasibilityConfig.DEFAULT_HOVER_TIME_S;
+        double hoverTimeS = resolveFlightHoverTime(request, flight);
 
         double payloadKg = (request != null && request.payloadKg() != null && request.payloadKg() >= 0)
                 ? request.payloadKg()
@@ -190,6 +218,8 @@ public class FeasibilityServiceImpl implements FeasibilityService {
                         : 0.0);
 
         Double windSpeedMs = null;
+        Double windDirectionDeg = null;
+        Double windGustMs = null;
         String windSource = "default";
         Optional<WeatherGoNoGoClientVm> liveWeather = Optional.empty();
         if (request != null && request.weatherOverride() != null && request.weatherOverride().windSpeedMs() != null) {
@@ -197,36 +227,55 @@ public class FeasibilityServiceImpl implements FeasibilityService {
             windSource = "override";
         } else if (weatherAisClientService != null && flight.getDepartureHubId() != null) {
             liveWeather = weatherAisClientService.getWeatherGoNoGo(flight.getDepartureHubId());
-            if (liveWeather.isPresent() && liveWeather.get().windSpeedMs() != null) {
-                windSpeedMs = Math.max(0.0, liveWeather.get().windSpeedMs());
-                windSource = liveWeather.get().windSource() != null ? liveWeather.get().windSource() : "metar";
+            if (liveWeather.isPresent()) {
+                WeatherGoNoGoClientVm weather = liveWeather.get();
+                if (weather.windSpeedMs() != null) {
+                    windSpeedMs = Math.max(0.0, weather.windSpeedMs());
+                    windSource = weather.windSource() != null ? weather.windSource() : "metar";
+                }
+                if (weather.windDirectionDeg() != null) {
+                    windDirectionDeg = weather.windDirectionDeg().doubleValue();
+                }
+                if (weather.windGustMs() != null && weather.windGustMs() > 0) {
+                    windGustMs = weather.windGustMs();
+                }
             }
         }
 
-        MissionProfileVm missionProfile = new MissionProfileVm(distanceM, hoverTimeS, payloadKg);
-        EnvConditionsVm envConditions = new EnvConditionsVm(windSpeedMs);
+        List<List<Double>> routeCoords = flight.getPlannedRoute() != null ? flight.getPlannedRoute().coordinates() : null;
+        MissionProfileVm missionProfile = new MissionProfileVm(distanceM, hoverTimeS, payloadKg, routeCoords);
+        EnvConditionsVm envConditions = new EnvConditionsVm(windSpeedMs, windDirectionDeg, windGustMs);
 
-        EnergyCalculationResultVm calculated = enrichExplanationWithLlm(
-                energyModelService.calculateEnergy(droneSpec, missionProfile, envConditions),
-                flight.getDroneId(), missionProfile, windSpeedMs, windSource);
+        EnergyCalculationResultVm deterministic = energyModelService.calculateEnergy(droneSpec, missionProfile, envConditions);
+        EnergyCalculationResultVm calculated = asyncLlmEnrichment
+                ? deterministic
+                : enrichExplanationWithLlm(deterministic, flight.getDroneId(), missionProfile, windSpeedMs, windSource);
         boolean hasWindOverride = request != null && request.weatherOverride() != null
                 && request.weatherOverride().windSpeedMs() != null;
-        EnergyCalculationResultVm result = applyWeatherNoGoIfNeeded(calculated, liveWeather.orElse(null), hasWindOverride);
+        WeatherGoNoGoClientVm weatherSnapshot = liveWeather.orElse(null);
+        EnergyCalculationResultVm result = applyWeatherNoGoIfNeeded(calculated, weatherSnapshot, hasWindOverride);
 
         final Double finalWindSpeedMs = windSpeedMs;
+        String savedEvalId;
         if (transactionTemplate != null) {
-            transactionTemplate.executeWithoutResult(status -> {
+            savedEvalId = transactionTemplate.execute(status -> {
                 Flight managed = flightRepository.findById(flightId).orElse(flight);
                 FeasibilityEvaluation evaluation = feasibilityMapper.toEntity(managed, result, finalWindSpeedMs);
-                evaluationRepository.save(evaluation);
+                FeasibilityEvaluation persisted = evaluationRepository.save(evaluation);
                 managed.setFeasibilityVerdict(result.verdict());
                 flightRepository.save(managed);
+                return persisted != null ? persisted.getId() : (evaluation != null ? evaluation.getId() : null);
             });
         } else {
             FeasibilityEvaluation evaluation = feasibilityMapper.toEntity(flight, result, finalWindSpeedMs);
-            evaluationRepository.save(evaluation);
+            FeasibilityEvaluation persisted = evaluationRepository.save(evaluation);
             flight.setFeasibilityVerdict(result.verdict());
             flightRepository.save(flight);
+            savedEvalId = persisted != null ? persisted.getId() : (evaluation != null ? evaluation.getId() : null);
+        }
+        if (asyncLlmEnrichment && savedEvalId != null && llmReasoningClient != null && llmReasoningClient.isEnabled()) {
+            dispatchAsyncLlmEnrichment(savedEvalId, deterministic, flight.getDroneId(), missionProfile,
+                    finalWindSpeedMs, windSource, weatherSnapshot, hasWindOverride);
         }
 
         WindUsedVm windUsed = new WindUsedVm(windSpeedMs != null ? windSpeedMs : 0.0, windSource);
@@ -251,24 +300,39 @@ public class FeasibilityServiceImpl implements FeasibilityService {
                 : missionOpt.map(MissionBriefClientVm::departureHubId).orElse(null);
 
         Double windSpeedMs = null;
+        Double windDirectionDeg = null;
+        Double windGustMs = null;
         String windSource = "default";
-        if (request.windSpeedMs() != null) {
+        Optional<WeatherGoNoGoClientVm> liveWeather = Optional.empty();
+        boolean hasWindOverride = request.windSpeedMs() != null;
+        if (hasWindOverride) {
             windSpeedMs = Math.max(0.0, request.windSpeedMs());
             windSource = "override";
         } else if (weatherAisClientService != null && hubId != null) {
-            Optional<WeatherGoNoGoClientVm> liveWeather = weatherAisClientService.getWeatherGoNoGo(hubId);
-            if (liveWeather.isPresent() && liveWeather.get().windSpeedMs() != null) {
-                windSpeedMs = Math.max(0.0, liveWeather.get().windSpeedMs());
-                windSource = liveWeather.get().windSource() != null ? liveWeather.get().windSource() : "metar";
+            liveWeather = weatherAisClientService.getWeatherGoNoGo(hubId);
+            if (liveWeather.isPresent()) {
+                WeatherGoNoGoClientVm weather = liveWeather.get();
+                if (weather.windSpeedMs() != null) {
+                    windSpeedMs = Math.max(0.0, weather.windSpeedMs());
+                    windSource = weather.windSource() != null ? weather.windSource() : "metar";
+                }
+                if (weather.windDirectionDeg() != null) {
+                    windDirectionDeg = weather.windDirectionDeg().doubleValue();
+                }
+                if (weather.windGustMs() != null && weather.windGustMs() > 0) {
+                    windGustMs = weather.windGustMs();
+                }
             }
         }
 
-        MissionProfileVm missionProfile = new MissionProfileVm(distanceM, hoverTimeS, payloadKg);
-        EnvConditionsVm envConditions = new EnvConditionsVm(windSpeedMs);
+        List<List<Double>> missionRouteCoords = extractMissionRouteCoordinates(missionOpt.orElse(null));
+        MissionProfileVm missionProfile = new MissionProfileVm(distanceM, hoverTimeS, payloadKg, missionRouteCoords);
+        EnvConditionsVm envConditions = new EnvConditionsVm(windSpeedMs, windDirectionDeg, windGustMs);
 
-        EnergyCalculationResultVm result = enrichExplanationWithLlm(
+        EnergyCalculationResultVm calculated = enrichExplanationWithLlm(
                 energyModelService.calculateEnergy(droneSpec, missionProfile, envConditions),
                 droneId, missionProfile, windSpeedMs, windSource);
+        EnergyCalculationResultVm result = applyWeatherNoGoIfNeeded(calculated, liveWeather.orElse(null), hasWindOverride);
 
         final Double finalWindSpeedMs = windSpeedMs;
         if (transactionTemplate != null) {
@@ -321,6 +385,49 @@ public class FeasibilityServiceImpl implements FeasibilityService {
             }
         }
         return 1000.0;
+    }
+
+    private double resolveFlightHoverTime(FeasibilityCheckPostVm request, Flight flight) {
+        if (request != null && request.hoverTimeS() != null && request.hoverTimeS() >= 0) {
+            return request.hoverTimeS();
+        }
+        if (flight != null && flight.getWaypoints() != null && !flight.getWaypoints().isEmpty()) {
+            double totalHover = 0.0;
+            for (FlightWaypoint wp : flight.getWaypoints()) {
+                if (wp == null) {
+                    continue;
+                }
+                if (wp.hoverDurationSec() != null && wp.hoverDurationSec() > 0) {
+                    totalHover += wp.hoverDurationSec();
+                } else if (wp.actions() != null) {
+                    Object raw = wp.actions().get("durationS");
+                    if (raw == null) {
+                        raw = wp.actions().get("hoverDurationSec");
+                    }
+                    if (raw instanceof Number n && n.doubleValue() > 0) {
+                        totalHover += n.doubleValue();
+                    }
+                }
+            }
+            if (totalHover > 0.0) {
+                return totalHover;
+            }
+        }
+        return FeasibilityConfig.DEFAULT_HOVER_TIME_S;
+    }
+
+    private List<List<Double>> extractMissionRouteCoordinates(MissionBriefClientVm mission) {
+        if (mission == null || mission.waypoints() == null || mission.waypoints().size() < 2) {
+            return null;
+        }
+        List<List<Double>> coords = mission.waypoints().stream()
+                .filter(wp -> wp.latitude() != null && wp.longitude() != null)
+                .sorted(Comparator.comparingInt(wp -> wp.sequence() != null ? wp.sequence() : 0))
+                .map(wp -> wp.altitude() != null
+                        ? List.of(wp.longitude(), wp.latitude(), wp.altitude())
+                        : List.of(wp.longitude(), wp.latitude()))
+                .toList();
+        return coords.size() >= 2 ? coords : null;
     }
 
     private double resolveStandaloneHoverTime(StandaloneFeasibilityCheckPostVm request, MissionBriefClientVm mission) {
@@ -386,19 +493,14 @@ public class FeasibilityServiceImpl implements FeasibilityService {
     }
 
     @Override
-    @Transactional
     public FlightVm overrideFeasibility(String flightId, FeasibilityOverridePostVm request) {
         Flight flight = flightRepository.findById(flightId)
                 .orElseThrow(() -> new NotFoundException(MessageCode.FLIGHT_NOT_FOUND, "id", flightId));
-
-        if (flight.getStatus() == FlightStatus.ACTIVE || flight.getStatus() == FlightStatus.COMPLETED
-                || flight.getStatus() == FlightStatus.CANCELLED || flight.getStatus() == FlightStatus.EMERGENCY_LANDING
-                || flight.getStatus() == FlightStatus.DIVERTED) {
-            throw new BadRequestException(MessageCode.INVALID_FLIGHT_STATE,
-                    "Cannot override feasibility for an active, completed, cancelled, diverted, or emergency landing flight");
-        }
+        validateOverridableStatus(flight);
 
         boolean pendingAuthorization = flight.getAuthorizationStatus() == FlightAuthorizationStatus.PENDING;
+        DroneBriefVm resolvedDroneBrief = null;
+        SoraAssessmentVm assessedSora = null;
         if (pendingAuthorization) {
             validateMandatoryAnnexIvFields(flight);
             if (flight.getSailLevel() == SailLevel.CERTIFIED
@@ -407,60 +509,57 @@ public class FeasibilityServiceImpl implements FeasibilityService {
                 throw new BadRequestException(MessageCode.FLIGHT_SORA_CERTIFIED_REQUIRED,
                         "finalGrc", flight.getFinalGrc() != null ? String.valueOf(flight.getFinalGrc()) : "8+");
             }
-            if (soraAssessmentService != null) {
-                var droneBrief = (droneClientService != null && flight.getDroneId() != null)
-                        ? droneClientService.getDroneById(flight.getDroneId()).orElse(null)
-                        : null;
-                var assessed = soraAssessmentService.assess(flight, droneBrief);
-                if (assessed != null && (assessed.sailLevel() == SailLevel.CERTIFIED
-                        || Boolean.TRUE.equals(assessed.certifiedCategoryRequired()))) {
-                    throw new BadRequestException(MessageCode.FLIGHT_SORA_CERTIFIED_REQUIRED,
-                            "finalGrc", assessed.finalGrc() != null ? String.valueOf(assessed.finalGrc()) : "8+");
+            SecurityContext callerContext = SecurityContextHolder.getContext();
+            try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+                CompletableFuture<DroneBriefVm> droneFuture = (soraAssessmentService != null
+                        && droneClientService != null && flight.getDroneId() != null)
+                                ? CompletableFuture.supplyAsync(
+                                        withSecurityContext(callerContext,
+                                                () -> droneClientService.getDroneById(flight.getDroneId()).orElse(null)),
+                                        executor)
+                                : CompletableFuture.completedFuture(null);
+                CompletableFuture<Void> airspaceFuture = CompletableFuture.runAsync(
+                        withSecurityContextRunnable(callerContext,
+                                () -> FlightAuthorizationSafetyGuard.validateAirspaceCompliance(airspaceClientService, flight)),
+                        executor);
+                CompletableFuture<Void> conflictFuture = CompletableFuture.runAsync(
+                        withSecurityContextRunnable(callerContext,
+                                () -> FlightAuthorizationSafetyGuard.validateStrategicTrajectoryDeconfliction(conflictClientService, flight)),
+                        executor);
+
+                resolvedDroneBrief = joinUnchecked(droneFuture);
+                if (soraAssessmentService != null) {
+                    assessedSora = soraAssessmentService.assess(flight, resolvedDroneBrief);
+                    if (assessedSora != null && (assessedSora.sailLevel() == SailLevel.CERTIFIED
+                            || Boolean.TRUE.equals(assessedSora.certifiedCategoryRequired()))) {
+                        throw new BadRequestException(MessageCode.FLIGHT_SORA_CERTIFIED_REQUIRED,
+                                "finalGrc", assessedSora.finalGrc() != null ? String.valueOf(assessedSora.finalGrc()) : "8+");
+                    }
                 }
+                joinUnchecked(airspaceFuture);
+                joinUnchecked(conflictFuture);
             }
-            FlightAuthorizationSafetyGuard.validateAirspaceCompliance(airspaceClientService, flight);
-            FlightAuthorizationSafetyGuard.validateStrategicTrajectoryDeconfliction(conflictClientService, flight);
         }
 
         String approver = resolveApprover(request.approvedBy());
-        String justification = String.format("Override by %s: %s", approver,
-                request.reason().trim());
-        flight.setFeasibilityOverride(justification);
+        String justification = String.format("Override by %s: %s", approver, request.reason().trim());
+        final DroneBriefVm finalDroneBrief = resolvedDroneBrief;
+        final SoraAssessmentVm finalAssessedSora = assessedSora;
+        AtomicBoolean newlyAuthorized = new AtomicBoolean(false);
 
-        boolean newlyAuthorized = false;
-        if (pendingAuthorization) {
-            if (soraAssessmentService != null) {
-                var droneBrief = (droneClientService != null && flight.getDroneId() != null)
-                        ? droneClientService.getDroneById(flight.getDroneId()).orElse(null)
-                        : null;
-                soraAssessmentService.applyAssessment(flight, droneBrief);
-            }
-            flight.setAuthorizationStatus(FlightAuthorizationStatus.APPROVED);
-            flight.setStatus(FlightStatus.AUTHORIZED);
-            flight.setOperationalIntentState(OperationalIntentState.ACCEPTED);
-            if (flight.getAuthorizationUuid() == null || flight.getAuthorizationUuid().isBlank()) {
-                flight.setAuthorizationUuid(UUID.randomUUID().toString());
-            }
-            if (flight.getActivationDeadline() == null && flight.getScheduledDeparture() != null) {
-                ZonedDateTime baseDeadline = flight.getScheduledDeparture().plusMinutes(15L);
-                ZonedDateTime cappedDeadline = (flight.getScheduledArrival() != null
-                        && baseDeadline.isAfter(flight.getScheduledArrival()))
-                                ? flight.getScheduledArrival()
-                                : baseDeadline;
-                flight.setActivationDeadline(cappedDeadline);
-            }
-            if (flight.getAuthorizationNumber() == null || flight.getAuthorizationNumber().isBlank()) {
-                flight.setAuthorizationNumber(BusinessCodeGenerator.generateUnique(
-                        new CodePatternRule("AUTH", "yyyyMMdd", 4, "-"),
-                        flightRepository::existsByAuthorizationNumber));
-            }
-            flight.setAuthorizedBy(approver);
-            flight.setAuthorizedAt(ZonedDateTime.now());
-            newlyAuthorized = true;
+        Flight saved;
+        if (transactionTemplate != null) {
+            saved = transactionTemplate.execute(status -> {
+                Flight managed = flightRepository.findByIdForUpdate(flightId)
+                        .or(() -> flightRepository.findById(flightId))
+                        .orElseThrow(() -> new NotFoundException(MessageCode.FLIGHT_NOT_FOUND, "id", flightId));
+                validateOverridableStatus(managed);
+                return applyOverrideAndSave(managed, pendingAuthorization, justification, approver, finalDroneBrief, finalAssessedSora, newlyAuthorized);
+            });
+        } else {
+            saved = applyOverrideAndSave(flight, pendingAuthorization, justification, approver, finalDroneBrief, finalAssessedSora, newlyAuthorized);
         }
-
-        Flight saved = flightRepository.save(flight);
-        if (newlyAuthorized && flightEventPublisher != null) {
+        if (newlyAuthorized.get() && flightEventPublisher != null) {
             flightEventPublisher.publish(FlightLifecycleEvent.FLIGHT_AUTHORIZED, saved, null, null, justification);
         }
         log.info("Feasibility override applied to flight {} by {}", flightId, approver);
@@ -592,5 +691,139 @@ public class FeasibilityServiceImpl implements FeasibilityService {
                         * Math.sin(dLon / 2.0) * Math.sin(dLon / 2.0);
         double c = 2.0 * Math.atan2(Math.sqrt(a), Math.sqrt(1.0 - a));
         return EARTH_RADIUS_M * c;
+    }
+
+    private static DroneEnergySpecVm toDroneEnergySpec(DroneBriefVm drone) {
+        return new DroneEnergySpecVm(
+                drone.batteryCapacityWh(),
+                drone.hoverPowerW(),
+                drone.cruisePowerW(),
+                drone.cruiseSpeedMs(),
+                drone.batteryHealthPct(),
+                drone.windToleranceMs(),
+                drone.maxPayload(),
+                drone.maxFlightTimeMin(),
+                drone.currentBatteryPct());
+    }
+
+    private void dispatchAsyncLlmEnrichment(
+            String evaluationId,
+            EnergyCalculationResultVm deterministic,
+            String droneId,
+            MissionProfileVm missionProfile,
+            Double windSpeedMs,
+            String windSource,
+            WeatherGoNoGoClientVm weatherSnapshot,
+            boolean hasWindOverride) {
+        SecurityContext callerContext = SecurityContextHolder.getContext();
+        Locale callerLocale = LocaleUtils.currentLocale();
+        Supplier<Void> wrapped = LocaleUtils.withLocale(callerLocale, withSecurityContext(callerContext, () -> {
+            try {
+                EnergyCalculationResultVm enriched = enrichExplanationWithLlm(
+                        deterministic, droneId, missionProfile, windSpeedMs, windSource);
+                if (enriched == null || !"llm".equals(enriched.explanationSource())) {
+                    return null;
+                }
+                EnergyCalculationResultVm finalResult = applyWeatherNoGoIfNeeded(enriched, weatherSnapshot, hasWindOverride);
+                Runnable update = () -> evaluationRepository.findById(evaluationId).ifPresent(eval -> {
+                    eval.setExplanation(finalResult.explanation());
+                    eval.setExplanationSource("llm");
+                    evaluationRepository.save(eval);
+                });
+                if (transactionTemplate != null) {
+                    transactionTemplate.executeWithoutResult(status -> update.run());
+                } else {
+                    update.run();
+                }
+            } catch (Exception ex) {
+                log.warn("Async LLM feasibility explanation enrichment failed for evaluation {}: {}",
+                        evaluationId, ex.getMessage());
+            }
+            return null;
+        }));
+        try {
+            llmEnrichmentExecutor.execute(wrapped::get);
+        } catch (Exception ex) {
+            log.debug("Skipped async LLM feasibility enrichment for evaluation {}: {}", evaluationId, ex.getMessage());
+        }
+    }
+
+    private static void validateOverridableStatus(Flight flight) {
+        if (flight.getStatus() == FlightStatus.ACTIVE || flight.getStatus() == FlightStatus.COMPLETED
+                || flight.getStatus() == FlightStatus.CANCELLED || flight.getStatus() == FlightStatus.EMERGENCY_LANDING
+                || flight.getStatus() == FlightStatus.DIVERTED) {
+            throw new BadRequestException(MessageCode.INVALID_FLIGHT_STATE,
+                    "Cannot override feasibility for an active, completed, cancelled, diverted, or emergency landing flight");
+        }
+    }
+
+    private Flight applyOverrideAndSave(
+            Flight target,
+            boolean preValidatedPending,
+            String justification,
+            String approver,
+            DroneBriefVm droneBrief,
+            SoraAssessmentVm precomputedSora,
+            AtomicBoolean newlyAuthorized) {
+        target.setFeasibilityOverride(justification);
+        if (preValidatedPending && target.getAuthorizationStatus() == FlightAuthorizationStatus.PENDING) {
+            if (soraAssessmentService != null) {
+                if (precomputedSora != null) {
+                    soraAssessmentService.applyAssessment(target, precomputedSora);
+                } else {
+                    soraAssessmentService.applyAssessment(target, droneBrief);
+                }
+            }
+            target.setAuthorizationStatus(FlightAuthorizationStatus.APPROVED);
+            target.setStatus(FlightStatus.AUTHORIZED);
+            target.setOperationalIntentState(OperationalIntentState.ACCEPTED);
+            if (target.getAuthorizationUuid() == null || target.getAuthorizationUuid().isBlank()) {
+                target.setAuthorizationUuid(UUID.randomUUID().toString());
+            }
+            if (target.getActivationDeadline() == null && target.getScheduledDeparture() != null) {
+                ZonedDateTime baseDeadline = target.getScheduledDeparture().plusMinutes(15L);
+                ZonedDateTime cappedDeadline = (target.getScheduledArrival() != null
+                        && baseDeadline.isAfter(target.getScheduledArrival()))
+                                ? target.getScheduledArrival()
+                                : baseDeadline;
+                target.setActivationDeadline(cappedDeadline);
+            }
+            if (target.getAuthorizationNumber() == null || target.getAuthorizationNumber().isBlank()) {
+                target.setAuthorizationNumber(BusinessCodeGenerator.generateUnique(
+                        new CodePatternRule("AUTH", "yyyyMMdd", 4, "-"),
+                        flightRepository::existsByAuthorizationNumber));
+            }
+            target.setAuthorizedBy(approver);
+            target.setAuthorizedAt(ZonedDateTime.now());
+            newlyAuthorized.set(true);
+        }
+        return flightRepository.save(target);
+    }
+
+    private static <T> Supplier<T> withSecurityContext(SecurityContext context, Supplier<T> delegate) {
+        return () -> {
+            SecurityContext previous = SecurityContextHolder.getContext();
+            try {
+                if (context != null) SecurityContextHolder.setContext(context);
+                else SecurityContextHolder.clearContext();
+                return delegate.get();
+            } finally {
+                if (previous == null || previous.getAuthentication() == null) SecurityContextHolder.clearContext();
+                else SecurityContextHolder.setContext(previous);
+            }
+        };
+    }
+
+    private static Runnable withSecurityContextRunnable(SecurityContext context, Runnable delegate) {
+        return () -> withSecurityContext(context, () -> { delegate.run(); return null; }).get();
+    }
+
+    private static <T> T joinUnchecked(CompletableFuture<T> future) {
+        try {
+            return future.join();
+        } catch (CompletionException ex) {
+            if (ex.getCause() instanceof RuntimeException re) throw re;
+            throw ex;
+        }
     }
 }

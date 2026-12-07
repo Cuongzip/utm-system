@@ -261,4 +261,57 @@ class TelemetryEmergencyDetectorConsumerTest {
         verify(emergencyIncidentService, times(1)).createIncident(captor.capture(), eq("telemetry-detector"));
         assertThat(captor.getValue().emergencyType()).isEqualTo(EmergencyType.BATTERY_CRITICAL);
     }
+
+    @Test
+    @DisplayName("ADS-B spatial grid evaluates all nearby aircraft so a cooled-down warning aircraft never masks a closer imminent threat")
+    void onTelemetryReceived_farCooledDownAircraftDoesNotMaskCloserImminentThreat() {
+        WeatherAisClientService weatherAisClient = org.mockito.Mockito.mock(WeatherAisClientService.class);
+        TelemetryEmergencyDetectorConsumer adsbConsumer = new TelemetryEmergencyDetectorConsumer(
+                emergencyIncidentService, weatherAisClient);
+
+        AdsbAircraftBriefVm farWarn = new AdsbAircraftBriefVm("AAA111", "VNA750", 10.7768, 106.7000, 90.0, null, false);
+        AdsbAircraftBriefVm closeImminent = new AdsbAircraftBriefVm("BBB222", "HVN200", 10.7718, 106.7000, 90.0, null, false);
+        when(weatherAisClient.getLiveAircraft()).thenReturn(List.of(farWarn));
+
+        ZonedDateTime t0 = ZonedDateTime.parse("2026-11-23T12:00:00Z");
+        adsbConsumer.onTelemetryReceived("drone-adsb-mask", new TelemetryStreamVm(
+                "drone-adsb-mask", "flight-adsb-mask", 10.7700, 106.7000, 80.0, 12.0, 0.0, 85.0, t0));
+
+        // Recreate consumer with both aircraft in the same snapshot (far aircraft listed first) after warming warning cooldown.
+        TelemetryEmergencyDetectorConsumer multiConsumer = new TelemetryEmergencyDetectorConsumer(
+                emergencyIncidentService, weatherAisClient);
+        when(weatherAisClient.getLiveAircraft()).thenReturn(List.of(farWarn, closeImminent));
+        org.mockito.Mockito.clearInvocations(emergencyIncidentService);
+
+        multiConsumer.onTelemetryReceived("drone-adsb-2", new TelemetryStreamVm(
+                "drone-adsb-2", "flight-adsb-2", 10.7700, 106.7000, 80.0, 12.0, 0.0, 85.0, t0));
+
+        ArgumentCaptor<EmergencyIncidentPostVm> captor = ArgumentCaptor.forClass(EmergencyIncidentPostVm.class);
+        verify(emergencyIncidentService, times(1)).createIncident(captor.capture(), eq("telemetry-detector"));
+        assertThat(captor.getValue().emergencyType()).isEqualTo(EmergencyType.COLLISION_AIRCRAFT);
+        assertThat(captor.getValue().severity()).isEqualTo(EmergencySeverity.EMERGENCY);
+        assertThat(captor.getValue().detectionData())
+                .asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.MAP)
+                .containsEntry("aircraftCallsign", "HVN200");
+    }
+
+    @Test
+    @DisplayName("applies 2-of-3 persistence filter for noisy SIGNAL_WEAK warning while triggering on persistent degradation")
+    void onTelemetryReceived_signalWeak_requiresTwoOfThreePersistence() {
+        ZonedDateTime t0 = ZonedDateTime.parse("2026-11-23T12:10:00Z");
+
+        consumer.onTelemetryReceived("drone-weak-1", new TelemetryStreamVm(
+                "drone-weak-1", "flight-weak-1", 10.77, 106.70, 60.0, 12.0, 90.0, 85.0, t0,
+                35.0, 0.9, 14, 0.0, "CRUISE"));
+        verify(emergencyIncidentService, never()).createIncident(any(), any());
+
+        consumer.onTelemetryReceived("drone-weak-1", new TelemetryStreamVm(
+                "drone-weak-1", "flight-weak-1", 10.77, 106.70, 60.0, 12.0, 90.0, 85.0, t0.plusSeconds(1),
+                32.0, 0.9, 14, 0.0, "CRUISE"));
+
+        ArgumentCaptor<EmergencyIncidentPostVm> captor = ArgumentCaptor.forClass(EmergencyIncidentPostVm.class);
+        verify(emergencyIncidentService, times(1)).createIncident(captor.capture(), eq("telemetry-detector"));
+        assertThat(captor.getValue().emergencyType()).isEqualTo(EmergencyType.SIGNAL_WEAK);
+        assertThat(captor.getValue().severity()).isEqualTo(EmergencySeverity.WARNING);
+    }
 }

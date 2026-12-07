@@ -29,9 +29,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
@@ -40,7 +40,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.HashMap;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 @Service
 @Slf4j
@@ -54,7 +56,8 @@ public class ResponseExecutorServiceImpl implements ResponseExecutorService {
     private static final double DEFAULT_WIND_TOLERANCE_MS = 12.0;
     private static final double RESERVE_BATTERY_PCT = 10.0;
     private static final double LANDING_HOVER_SECONDS = 90.0;
-    private static final double CLIMB_SURCHARGE_FRACTION = 0.15;
+    private static final double CLIMB_SPEED_MPS = 4.0;
+    private static final double CLIMB_POWER_MULTIPLIER = 1.25;
     private static final double WIND_DRAG_COEFFICIENT = 0.25;
     private static final double TAKEOFF_SAFE_CLEARANCE_M = 20.0;
     private static final double SLANT_CLIMB_GRADIENT = 0.30;
@@ -70,7 +73,10 @@ public class ResponseExecutorServiceImpl implements ResponseExecutorService {
     private final BlackboxEntryMapper blackboxMapper;
     private final SimpMessagingTemplate messagingTemplate;
     private final EmergencyEventPublisher emergencyEventPublisher;
+    private static final ThreadLocal<FlightSummaryVm> PRELOADED_FLIGHT = new ThreadLocal<>();
+
     private final AirspaceClientService airspaceClient;
+    private final TransactionTemplate transactionTemplate;
 
     public ResponseExecutorServiceImpl(
             EmergencyIncidentRepository incidentRepo,
@@ -101,19 +107,28 @@ public class ResponseExecutorServiceImpl implements ResponseExecutorService {
                 telemetryClient, incidentMapper, blackboxMapper, messagingTemplate, emergencyEventPublisher, null);
     }
 
+    public ResponseExecutorServiceImpl(
+            EmergencyIncidentRepository incidentRepo, BlackboxEntryRepository blackboxRepo,
+            DroneClientService droneClient, FlightClientService flightClient,
+            HubClientService hubClient, TelemetryClientService telemetryClient,
+            EmergencyIncidentMapper incidentMapper, BlackboxEntryMapper blackboxMapper,
+            SimpMessagingTemplate messagingTemplate, EmergencyEventPublisher emergencyEventPublisher,
+            AirspaceClientService airspaceClient) {
+        this(incidentRepo, blackboxRepo, droneClient, flightClient, hubClient,
+                telemetryClient, incidentMapper, blackboxMapper, messagingTemplate,
+                emergencyEventPublisher, airspaceClient, null);
+    }
+
     @Autowired
     public ResponseExecutorServiceImpl(
-            EmergencyIncidentRepository incidentRepo,
-            BlackboxEntryRepository blackboxRepo,
-            DroneClientService droneClient,
-            FlightClientService flightClient,
-            HubClientService hubClient,
-            TelemetryClientService telemetryClient,
-            EmergencyIncidentMapper incidentMapper,
-            BlackboxEntryMapper blackboxMapper,
+            EmergencyIncidentRepository incidentRepo, BlackboxEntryRepository blackboxRepo,
+            DroneClientService droneClient, FlightClientService flightClient,
+            HubClientService hubClient, TelemetryClientService telemetryClient,
+            EmergencyIncidentMapper incidentMapper, BlackboxEntryMapper blackboxMapper,
             SimpMessagingTemplate messagingTemplate,
             @Autowired(required = false) EmergencyEventPublisher emergencyEventPublisher,
-            @Autowired(required = false) AirspaceClientService airspaceClient) {
+            @Autowired(required = false) AirspaceClientService airspaceClient,
+            @Autowired(required = false) TransactionTemplate transactionTemplate) {
         this.incidentRepo = incidentRepo;
         this.blackboxRepo = blackboxRepo;
         this.droneClient = droneClient;
@@ -125,32 +140,44 @@ public class ResponseExecutorServiceImpl implements ResponseExecutorService {
         this.messagingTemplate = messagingTemplate;
         this.emergencyEventPublisher = emergencyEventPublisher;
         this.airspaceClient = airspaceClient;
+        this.transactionTemplate = transactionTemplate;
+    }
+
+    static void runWithPreloadedFlight(FlightSummaryVm flight, Runnable action) {
+        FlightSummaryVm previous = PRELOADED_FLIGHT.get();
+        if (flight != null) { PRELOADED_FLIGHT.set(flight); } else { PRELOADED_FLIGHT.remove(); }
+        try { action.run(); } finally {
+            if (previous != null) { PRELOADED_FLIGHT.set(previous); } else { PRELOADED_FLIGHT.remove(); }
+        }
     }
 
     @Override
     public ValidationResult validateAction(EmergencyIncident incident, ResponseAction action) {
+        return validateAction(incident, action, new ExecutionCache(PRELOADED_FLIGHT.get()));
+    }
+
+    private ValidationResult validateAction(EmergencyIncident incident, ResponseAction action, ExecutionCache cache) {
         if (action == null) {
             return new ValidationResult(false, "Action is null", ResponseAction.LAND);
         }
-
-        double battery = extractBatteryLevel(incident);
 
         return switch (action) {
             case RTH -> {
                 if (incident.getFlightId() == null || incident.getFlightId().isBlank()) {
                     yield new ValidationResult(false, "No flight associated with incident", ResponseAction.LAND);
                 }
-                var flightOpt = flightClient.getFlightById(incident.getFlightId());
+                double battery = extractBatteryLevel(incident, cache);
+                var flightOpt = cache.getFlight(incident.getFlightId());
                 if (flightOpt.isEmpty() || flightOpt.get().departureHubId() == null) {
                     yield new ValidationResult(false, "Departure hub unknown for RTH", ResponseAction.LAND);
                 }
 
-                var hubOpt = hubClient.getHubById(flightOpt.get().departureHubId());
+                var hubOpt = cache.getHub(flightOpt.get().departureHubId());
                 if (hubOpt.isEmpty() || hubOpt.get().latitude() == null || hubOpt.get().longitude() == null) {
                     yield new ValidationResult(false, "Hub location coordinates unavailable", ResponseAction.LAND);
                 }
 
-                hydrateIncidentCoordinatesIfMissing(incident);
+                hydrateIncidentCoordinatesIfMissing(incident, cache);
                 if (incident.getLatitude() == null || incident.getLongitude() == null) {
                     yield new ValidationResult(false, "Current drone position unknown", ResponseAction.LAND);
                 }
@@ -167,6 +194,28 @@ public class ResponseExecutorServiceImpl implements ResponseExecutorService {
                 double altM = incident.getAltitude() != null && incident.getAltitude() > 0.0
                         ? Math.max(40.0, incident.getAltitude())
                         : 50.0;
+                double currentAltM = incident.getAltitude() != null && incident.getAltitude() > 0.0
+                        ? incident.getAltitude()
+                        : altM;
+                DroneBriefVm cachedDrone = cache.getDrone(incident.getDroneId()).orElse(null);
+
+                // Fail-fast on straight-line lower-bound energy before making airspace HTTP calls.
+                double directBearingDeg = calculateBearing(
+                        incident.getLatitude(), incident.getLongitude(),
+                        hubOpt.get().latitude(), hubOpt.get().longitude());
+                double directClimbM = Math.max(0.0, altM - currentAltM);
+                PhysicsEnergyResult directEnergy = evaluatePhysicsEnergy(
+                        incident, distanceMeters, directBearingDeg, directClimbM, battery, cachedDrone);
+                if (!directEnergy.feasible()) {
+                    incident.setDiversionEnergyMarginPct(directEnergy.marginPct());
+                    log.warn("RTH physics energy validation failed: needed {}% battery, current is {}%",
+                            directEnergy.requiredPct(), battery);
+                    yield new ValidationResult(false,
+                            "Insufficient battery for RTH (needed " + Math.round(directEnergy.requiredPct()) + "%, have "
+                                    + Math.round(battery) + "%)",
+                            ResponseAction.LAND);
+                }
+
                 List<AirspaceCheckPointClientVm> backtrackPts = buildBacktrackPoints(
                         flight.plannedRoute(),
                         incident.getLatitude(), incident.getLongitude(), altM,
@@ -185,8 +234,8 @@ public class ResponseExecutorServiceImpl implements ResponseExecutorService {
                         }
                     }
                     if (backtrackSafe) {
-                        double btDistM = calculatePathDistanceMeters(backtrackPts);
-                        PhysicsEnergyResult btEnergy = evaluatePhysicsEnergy(incident, btDistM, battery);
+                        PhysicsEnergyResult btEnergy = evaluatePathPhysicsEnergy(
+                                incident, backtrackPts, currentAltM, battery, cachedDrone);
                         if (verified) {
                             incident.setDiversionAirspaceVerified(true);
                         }
@@ -227,32 +276,25 @@ public class ResponseExecutorServiceImpl implements ResponseExecutorService {
                     }
                 }
 
-                PhysicsEnergyResult energy = evaluatePhysicsEnergy(incident, distanceMeters, battery);
-                incident.setDiversionEnergyMarginPct(energy.marginPct());
-                if (!energy.feasible()) {
-                    log.warn("RTH physics energy validation failed: needed {}% battery, current is {}%",
-                            energy.requiredPct(), battery);
-                    yield new ValidationResult(false,
-                            "Insufficient battery for RTH (needed " + Math.round(energy.requiredPct()) + "%, have "
-                                    + Math.round(battery) + "%)",
-                            ResponseAction.LAND);
-                }
+                incident.setDiversionEnergyMarginPct(directEnergy.marginPct());
                 attachRthRouteData(incident, "DIRECT", directPts);
                 yield new ValidationResult(true, "RTH feasible", ResponseAction.RTH);
             }
             case DIVERT -> {
-                hydrateIncidentCoordinatesIfMissing(incident);
+                double battery = extractBatteryLevel(incident, cache);
+                hydrateIncidentCoordinatesIfMissing(incident, cache);
                 if (incident.getLatitude() == null || incident.getLongitude() == null) {
                     yield new ValidationResult(false, "Position unknown for divert", ResponseAction.LAND);
                 }
-                List<HubLocationVm> activeHubs = hubClient.getActiveHubs();
+                List<HubLocationVm> activeHubs = cache.getActiveHubs();
                 if (activeHubs == null || activeHubs.isEmpty()) {
                     yield new ValidationResult(false, "No active safe zones available", ResponseAction.LAND);
                 }
-                var outcome = evaluateDiversionCandidates(incident, activeHubs, battery);
+                var outcome = evaluateDiversionCandidates(incident, activeHubs, battery, cache);
                 if (outcome.selected() == null) {
                     yield new ValidationResult(false, outcome.failureReason(), ResponseAction.LAND);
                 }
+                cache.setSelectedDiversion(outcome.selected());
                 incident.setDiversionHubId(outcome.selected().hub().id());
                 incident.setDiversionAirspaceVerified(outcome.selected().airspaceVerified());
                 incident.setDiversionEnergyMarginPct(outcome.selected().energy().marginPct());
@@ -263,11 +305,11 @@ public class ResponseExecutorServiceImpl implements ResponseExecutorService {
     }
 
     @Override
-    @Transactional
     public void executeResponse(EmergencyIncident incident, ResponseAction action, ResponseAction fallbackAction) {
         log.info("Executing failsafe response for incident {}: action={}", incident.getId(), action);
 
-        ValidationResult validation = validateAction(incident, action);
+        ExecutionCache cache = new ExecutionCache(PRELOADED_FLIGHT.get());
+        ValidationResult validation = validateAction(incident, action, cache);
         ResponseAction actionToExecute = action;
 
         if (!validation.safe()) {
@@ -281,21 +323,21 @@ public class ResponseExecutorServiceImpl implements ResponseExecutorService {
                     && ultimateSafeAction == ResponseAction.LAND) {
                 actionToExecute = ResponseAction.LAND;
             } else if (ultimateSafeAction == ResponseAction.DIVERT && fallbackAction == ResponseAction.LAND) {
-                ValidationResult divertVal = validateAction(incident, ResponseAction.DIVERT);
+                ValidationResult divertVal = validateAction(incident, ResponseAction.DIVERT, cache);
                 actionToExecute = divertVal.safe() ? ResponseAction.DIVERT : ResponseAction.LAND;
             } else if (fallbackAction != null && fallbackAction != ResponseAction.NONE && fallbackAction != action) {
-                ValidationResult fallbackVal = validateAction(incident, fallbackAction);
+                ValidationResult fallbackVal = validateAction(incident, fallbackAction, cache);
                 if (fallbackVal.safe()) {
                     actionToExecute = fallbackAction;
                 } else if (ultimateSafeAction != action && ultimateSafeAction != fallbackAction
                         && ultimateSafeAction != ResponseAction.LAND) {
-                    ValidationResult recVal = validateAction(incident, ultimateSafeAction);
+                    ValidationResult recVal = validateAction(incident, ultimateSafeAction, cache);
                     actionToExecute = recVal.safe() ? ultimateSafeAction : ResponseAction.LAND;
                 } else {
                     actionToExecute = ResponseAction.LAND;
                 }
             } else if (ultimateSafeAction != action && ultimateSafeAction != ResponseAction.LAND) {
-                ValidationResult recVal = validateAction(incident, ultimateSafeAction);
+                ValidationResult recVal = validateAction(incident, ultimateSafeAction, cache);
                 actionToExecute = recVal.safe() ? ultimateSafeAction : ResponseAction.LAND;
             } else {
                 actionToExecute = ultimateSafeAction;
@@ -306,10 +348,10 @@ public class ResponseExecutorServiceImpl implements ResponseExecutorService {
         incident.setResponseAction(actionToExecute);
         incident.setActionStartedAt(ZonedDateTime.now());
         appendTimeline(incident, "action_executing", Map.of("action", actionToExecute.name()));
-        incidentRepo.save(incident);
+        runInTransaction(() -> incidentRepo.save(incident));
         broadcastIncident(incident);
 
-        Map<String, Object> extraParams = buildCommandParameters(incident, actionToExecute);
+        Map<String, Object> extraParams = buildCommandParameters(incident, actionToExecute, cache);
         boolean dispatched;
         if (actionToExecute == ResponseAction.NONE) {
             dispatched = true;
@@ -325,7 +367,7 @@ public class ResponseExecutorServiceImpl implements ResponseExecutorService {
             emergencyEventPublisher.publishP0DroneCommand(incident, actionToExecute, extraParams);
         }
 
-        recordEmergencyBlackbox(incident, actionToExecute);
+        recordEmergencyBlackbox(incident, actionToExecute, cache);
 
         incident.setActionCompletedAt(ZonedDateTime.now());
         incident.setActionSuccess(dispatched);
@@ -334,7 +376,7 @@ public class ResponseExecutorServiceImpl implements ResponseExecutorService {
         }
         appendTimeline(incident, dispatched ? "command_dispatched" : "action_dispatch_failed",
                 Map.of("action", actionToExecute.name()));
-        incidentRepo.save(incident);
+        runInTransaction(() -> incidentRepo.save(incident));
         broadcastIncident(incident);
 
         log.info("Failsafe action {} dispatched (success: {}) for incident {}", actionToExecute, dispatched,
@@ -342,7 +384,6 @@ public class ResponseExecutorServiceImpl implements ResponseExecutorService {
     }
 
     @Override
-    @Transactional
     public void recordDelegatedConflictAudit(EmergencyIncident incident, ResponseAction executedAction) {
         ResponseAction recordedAction = executedAction != null ? executedAction : ResponseAction.NONE;
         ZonedDateTime now = ZonedDateTime.now();
@@ -354,20 +395,20 @@ public class ResponseExecutorServiceImpl implements ResponseExecutorService {
         appendTimeline(incident, "conflict_acas_maneuver_recorded", Map.of(
                 "action", recordedAction.name(),
                 "delegatedBy", "conflict-acas"));
-        incidentRepo.save(incident);
-        recordEmergencyBlackbox(incident, recordedAction);
+        runInTransaction(() -> incidentRepo.save(incident));
+        recordEmergencyBlackbox(incident, recordedAction, new ExecutionCache(null));
         broadcastIncident(incident);
         log.info("Recorded delegated ACAS maneuver {} and 10Hz blackbox audit for incident {} without duplicate C2 dispatch",
                 recordedAction, incident.getId());
     }
 
-    private void hydrateIncidentCoordinatesIfMissing(EmergencyIncident incident) {
+    private void hydrateIncidentCoordinatesIfMissing(EmergencyIncident incident, ExecutionCache cache) {
         if (incident == null || (incident.getLatitude() != null && incident.getLongitude() != null)) {
             return;
         }
         if (telemetryClient != null && incident.getDroneId() != null && !incident.getDroneId().isBlank()) {
             try {
-                telemetryClient.getLatestByDroneId(incident.getDroneId()).ifPresent(latest -> {
+                cache.getLatestTelemetry(incident.getDroneId()).ifPresent(latest -> {
                     if (latest.latitude() != null && latest.longitude() != null) {
                         incident.setLatitude(latest.latitude());
                         incident.setLongitude(latest.longitude());
@@ -384,7 +425,7 @@ public class ResponseExecutorServiceImpl implements ResponseExecutorService {
         }
     }
 
-    private double extractBatteryLevel(EmergencyIncident incident) {
+    private double extractBatteryLevel(EmergencyIncident incident, ExecutionCache cache) {
         Map<String, Object> detectionData = incident != null ? incident.getDetectionData() : null;
         if (detectionData != null) {
             for (String key : List.of("batteryPercentage", "batteryPercent", "batteryLevel", "batteryPct")) {
@@ -405,7 +446,7 @@ public class ResponseExecutorServiceImpl implements ResponseExecutorService {
                 && incident.getDroneId() != null
                 && !incident.getDroneId().isBlank()) {
             try {
-                Optional<TelemetryStreamVm> latest = telemetryClient.getLatestByDroneId(incident.getDroneId());
+                Optional<TelemetryStreamVm> latest = cache.getLatestTelemetry(incident.getDroneId());
                 if (latest.isPresent() && latest.get().batteryPercentage() != null) {
                     return latest.get().batteryPercentage();
                 }
@@ -417,15 +458,25 @@ public class ResponseExecutorServiceImpl implements ResponseExecutorService {
         return 50.0;
     }
 
-    private Map<String, Object> buildCommandParameters(EmergencyIncident incident, ResponseAction action) {
+    private Map<String, Object> buildCommandParameters(EmergencyIncident incident, ResponseAction action, ExecutionCache cache) {
         Map<String, Object> params = new LinkedHashMap<>();
         if (action == ResponseAction.DIVERT && incident.getLatitude() != null && incident.getLongitude() != null) {
-            HubLocationVm targetHub = findHubByIdFromActiveList(incident.getDiversionHubId());
+            DiversionSelection cachedSelection = cache.getSelectedDiversion();
+            HubLocationVm targetHub = cachedSelection != null
+                    && (incident.getDiversionHubId() == null || incident.getDiversionHubId().equals(cachedSelection.hub().id()))
+                            ? cachedSelection.hub()
+                            : findHubByIdFromActiveList(incident.getDiversionHubId(), cache);
+            List<AirspaceCheckPointClientVm> verifiedDivertPts = (cachedSelection != null
+                    && targetHub != null && targetHub.id().equals(cachedSelection.hub().id()))
+                            ? cachedSelection.verifiedWaypoints()
+                            : null;
             if (targetHub == null) {
-                double battery = extractBatteryLevel(incident);
-                var selected = selectDiversionHub(incident, battery);
+                double battery = extractBatteryLevel(incident, cache);
+                var selected = selectDiversionHub(incident, battery, cache);
                 targetHub = selected != null ? selected.hub() : null;
+                verifiedDivertPts = selected != null ? selected.verifiedWaypoints() : null;
                 if (targetHub != null) {
+                    cache.setSelectedDiversion(selected);
                     incident.setDiversionHubId(targetHub.id());
                     incident.setDiversionAirspaceVerified(selected.airspaceVerified());
                     incident.setDiversionEnergyMarginPct(selected.energy().marginPct());
@@ -437,15 +488,17 @@ public class ResponseExecutorServiceImpl implements ResponseExecutorService {
                 params.put("latitude", targetHub.latitude());
                 params.put("longitude", targetHub.longitude());
                 params.put("altitude", alt);
-                List<AirspaceCheckPointClientVm> divertPts = buildTwoPhaseDirectPoints(
-                        incident.getLatitude(), incident.getLongitude(), Math.max(alt, 40.0),
-                        targetHub.latitude(), targetHub.longitude());
+                List<AirspaceCheckPointClientVm> divertPts = (verifiedDivertPts != null && verifiedDivertPts.size() >= 2)
+                        ? verifiedDivertPts
+                        : buildTwoPhaseDirectPoints(
+                                incident.getLatitude(), incident.getLongitude(), Math.max(alt, 40.0),
+                                targetHub.latitude(), targetHub.longitude());
                 params.put("waypoints", serializeWaypoints(divertPts));
             }
         } else if (action == ResponseAction.RTH && incident.getFlightId() != null && !incident.getFlightId().isBlank()) {
-            flightClient.getFlightById(incident.getFlightId()).ifPresent(flight -> {
+            cache.getFlight(incident.getFlightId()).ifPresent(flight -> {
                 if (flight.departureHubId() != null) {
-                    hubClient.getHubById(flight.departureHubId()).ifPresent(hub -> {
+                    cache.getHub(flight.departureHubId()).ifPresent(hub -> {
                         if (hub.latitude() != null && hub.longitude() != null) {
                             params.put("targetHubId", hub.id());
                             params.put("latitude", hub.latitude());
@@ -510,23 +563,22 @@ public class ResponseExecutorServiceImpl implements ResponseExecutorService {
         });
     }
 
-    private static final long BLACKBOX_DEDUP_TOLERANCE_MS = 500L;
+    // Preserve 10 Hz (100ms) blackbox recording fidelity per ICAO UTM Framework Ed. 4 p. 16.
+    private static final long BLACKBOX_DEDUP_TOLERANCE_MS = 50L;
 
-    private void recordEmergencyBlackbox(EmergencyIncident incident, ResponseAction action) {
+    private void recordEmergencyBlackbox(EmergencyIncident incident, ResponseAction action, ExecutionCache cache) {
         try {
-            List<TelemetryStreamVm> windowSamples = fetchIncidentTelemetryWindow(incident);
+            List<TelemetryStreamVm> windowSamples = fetchIncidentTelemetryWindow(incident, cache);
             if (!windowSamples.isEmpty()) {
                 persistBackfilledBlackboxWindow(incident, action, windowSamples);
                 return;
             }
 
-            Optional<TelemetryStreamVm> latestTelemetry = telemetryClient != null
-                    ? telemetryClient.getLatestByDroneId(incident.getDroneId())
-                    : Optional.empty();
+            Optional<TelemetryStreamVm> latestTelemetry = cache.getLatestTelemetry(incident.getDroneId());
             BlackboxEntry entry = latestTelemetry.isPresent()
                     ? blackboxMapper.toEmergencyEntity(incident, action, latestTelemetry.get())
                     : blackboxMapper.toEmergencyEntity(incident, action);
-            BlackboxEntry saved = blackboxRepo.save(entry);
+            BlackboxEntry saved = runInTransaction(() -> blackboxRepo.save(entry));
             if (incident.getId() != null && saved != null) {
                 var bbVm = blackboxMapper.toVm(saved);
                 String incidentId = incident.getId();
@@ -537,7 +589,7 @@ public class ResponseExecutorServiceImpl implements ResponseExecutorService {
         }
     }
 
-    private List<TelemetryStreamVm> fetchIncidentTelemetryWindow(EmergencyIncident incident) {
+    private List<TelemetryStreamVm> fetchIncidentTelemetryWindow(EmergencyIncident incident, ExecutionCache cache) {
         if (telemetryClient == null || incident == null) {
             return List.of();
         }
@@ -583,7 +635,7 @@ public class ResponseExecutorServiceImpl implements ResponseExecutorService {
         }
 
         if (droneId != null) {
-            telemetryClient.getLatestByDroneId(droneId).ifPresent(latest -> {
+            cache.getLatestTelemetry(droneId).ifPresent(latest -> {
                 if (latest.timestamp() != null
                         && latest.latitude() != null
                         && latest.longitude() != null
@@ -599,96 +651,72 @@ public class ResponseExecutorServiceImpl implements ResponseExecutorService {
         validSorted.sort(Comparator.comparing(s -> s.timestamp().toInstant()));
 
         List<TelemetryStreamVm> deduped = new ArrayList<>();
+        Long lastKeptMs = null;
         for (TelemetryStreamVm s : validSorted) {
             long tsMs = s.timestamp().toInstant().toEpochMilli();
-            boolean duplicate = deduped.stream().anyMatch(
-                    prev -> Math.abs(prev.timestamp().toInstant().toEpochMilli() - tsMs) < BLACKBOX_DEDUP_TOLERANCE_MS);
-            if (!duplicate) {
+            if (lastKeptMs == null || (tsMs - lastKeptMs) >= BLACKBOX_DEDUP_TOLERANCE_MS) {
                 deduped.add(s);
+                lastKeptMs = tsMs;
             }
         }
         return deduped;
     }
 
-    private void persistBackfilledBlackboxWindow(
-            EmergencyIncident incident,
-            ResponseAction action,
-            List<TelemetryStreamVm> samples
-    ) {
-        List<BlackboxEntry> existing = incident.getId() != null
-                ? blackboxRepo.findByIncidentIdOrderByTimestampAsc(incident.getId())
-                : List.of();
-        if (existing == null) {
-            existing = List.of();
-        }
+    private void persistBackfilledBlackboxWindow(EmergencyIncident incident, ResponseAction action, List<TelemetryStreamVm> samples) {
+        BlackboxEntry latestSaved = runInTransaction(() -> {
+            List<BlackboxEntry> existing = incident.getId() != null ? blackboxRepo.findByIncidentIdOrderByTimestampAsc(incident.getId()) : List.of();
+            if (existing == null) { existing = List.of(); }
+            long actionTargetEpochMs = ZonedDateTime.now().toInstant().toEpochMilli();
+            int actionSampleIdx = findClosestSampleIndex(samples, actionTargetEpochMs);
 
-        long actionTargetEpochMs = ZonedDateTime.now().toInstant().toEpochMilli();
-        int actionSampleIdx = samples.size() - 1;
-        long bestDelta = Long.MAX_VALUE;
-        for (int i = 0; i < samples.size(); i++) {
-            long delta = Math.abs(samples.get(i).timestamp().toInstant().toEpochMilli() - actionTargetEpochMs);
-            if (delta <= bestDelta) {
-                bestDelta = delta;
-                actionSampleIdx = i;
-            }
-        }
-
-        List<BlackboxEntry> toSave = new ArrayList<>();
-        List<Long> occupiedEpochs = new ArrayList<>();
-        for (BlackboxEntry ex : existing) {
-            if (ex != null && ex.getTimestamp() != null) {
-                occupiedEpochs.add(ex.getTimestamp().toInstant().toEpochMilli());
-            }
-        }
-
-        for (int i = 0; i < samples.size(); i++) {
-            TelemetryStreamVm sample = samples.get(i);
-            long sampleMs = sample.timestamp().toInstant().toEpochMilli();
-            ResponseAction sampleAction = (i == actionSampleIdx) ? action : null;
-
-            BlackboxEntry collidingExisting = null;
+            List<BlackboxEntry> validExisting = new ArrayList<>(existing.size());
             for (BlackboxEntry ex : existing) {
-                if (ex != null && ex.getTimestamp() != null
-                        && Math.abs(ex.getTimestamp().toInstant().toEpochMilli() - sampleMs) < BLACKBOX_DEDUP_TOLERANCE_MS) {
-                    collidingExisting = ex;
-                    break;
+                if (ex != null && ex.getTimestamp() != null) {
+                    validExisting.add(ex);
                 }
             }
+            int eSize = validExisting.size();
+            long[] existingMs = new long[eSize];
+            for (int k = 0; k < eSize; k++) {
+                existingMs[k] = validExisting.get(k).getTimestamp().toInstant().toEpochMilli();
+            }
 
-            if (collidingExisting != null) {
-                if (sampleAction != null && (collidingExisting.getCommandExecuted() == null
-                        || collidingExisting.getCommandExecuted().isBlank())) {
-                    collidingExisting.setCommandExecuted(sampleAction.name());
-                    toSave.add(collidingExisting);
+            List<BlackboxEntry> toSave = new ArrayList<>(samples.size());
+            int ei = 0;
+            Long lastInsertedMs = null;
+            for (int i = 0; i < samples.size(); i++) {
+                TelemetryStreamVm sample = samples.get(i);
+                long sampleMs = sample.timestamp().toInstant().toEpochMilli();
+                ResponseAction sampleAction = (i == actionSampleIdx) ? action : null;
+
+                while (ei < eSize && existingMs[ei] <= sampleMs - BLACKBOX_DEDUP_TOLERANCE_MS) {
+                    ei++;
                 }
-                continue;
+                BlackboxEntry collidingExisting = (ei < eSize && existingMs[ei] < sampleMs + BLACKBOX_DEDUP_TOLERANCE_MS)
+                        ? validExisting.get(ei)
+                        : null;
+                if (collidingExisting != null) {
+                    if (sampleAction != null && (collidingExisting.getCommandExecuted() == null || collidingExisting.getCommandExecuted().isBlank())) {
+                        collidingExisting.setCommandExecuted(sampleAction.name());
+                        toSave.add(collidingExisting);
+                    }
+                    continue;
+                }
+                if (lastInsertedMs != null && (sampleMs - lastInsertedMs) < BLACKBOX_DEDUP_TOLERANCE_MS) {
+                    continue;
+                }
+                BlackboxEntry mapped = blackboxMapper.toBackfillEntity(incident, sample, sampleAction);
+                if (mapped != null) {
+                    toSave.add(mapped);
+                    lastInsertedMs = sampleMs;
+                }
             }
-
-            boolean collidesWithNew = occupiedEpochs.stream()
-                    .anyMatch(ms -> Math.abs(ms - sampleMs) < BLACKBOX_DEDUP_TOLERANCE_MS);
-            if (collidesWithNew) {
-                continue;
+            if (!toSave.isEmpty()) {
+                List<BlackboxEntry> savedBatch = blackboxRepo.saveAll(toSave);
+                return (savedBatch != null && !savedBatch.isEmpty()) ? savedBatch.getLast() : toSave.getLast();
             }
-
-            BlackboxEntry mapped = blackboxMapper.toBackfillEntity(incident, sample, sampleAction);
-            if (mapped != null) {
-                toSave.add(mapped);
-                occupiedEpochs.add(sampleMs);
-            }
-        }
-
-        BlackboxEntry latestSaved = null;
-        if (!toSave.isEmpty()) {
-            List<BlackboxEntry> savedBatch = blackboxRepo.saveAll(toSave);
-            if (savedBatch != null && !savedBatch.isEmpty()) {
-                latestSaved = savedBatch.getLast();
-            } else {
-                latestSaved = toSave.getLast();
-            }
-        } else if (!existing.isEmpty()) {
-            latestSaved = existing.getLast();
-        }
-
+            return existing.isEmpty() ? null : existing.getLast();
+        });
         if (incident.getId() != null && latestSaved != null) {
             var bbVm = blackboxMapper.toVm(latestSaved);
             String incidentId = incident.getId();
@@ -696,6 +724,33 @@ public class ResponseExecutorServiceImpl implements ResponseExecutorService {
                 runAfterCommit(() -> messagingTemplate.convertAndSend("/topic/emergency/blackbox/" + incidentId, bbVm));
             }
         }
+    }
+
+    private static int findClosestSampleIndex(List<TelemetryStreamVm> sortedSamples, long targetEpochMs) {
+        int lo = 0;
+        int hi = sortedSamples.size() - 1;
+        while (lo < hi) {
+            int mid = (lo + hi) >>> 1;
+            long midMs = sortedSamples.get(mid).timestamp().toInstant().toEpochMilli();
+            if (midMs < targetEpochMs) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        int bestIdx = lo;
+        if (lo > 0) {
+            long prevDelta = Math.abs(sortedSamples.get(lo - 1).timestamp().toInstant().toEpochMilli() - targetEpochMs);
+            long curDelta = Math.abs(sortedSamples.get(lo).timestamp().toInstant().toEpochMilli() - targetEpochMs);
+            if (prevDelta < curDelta) {
+                bestIdx = lo - 1;
+            }
+        }
+        return bestIdx;
+    }
+
+    private <T> T runInTransaction(Supplier<T> work) {
+        return transactionTemplate != null ? transactionTemplate.execute(status -> work.get()) : work.get();
     }
 
     private void runAfterCommit(Runnable task) {
@@ -714,84 +769,117 @@ public class ResponseExecutorServiceImpl implements ResponseExecutorService {
     private record PhysicsEnergyResult(double requiredPct, double marginPct, boolean feasible) {
     }
 
-    private record DiversionSelection(HubLocationVm hub, PhysicsEnergyResult energy, boolean airspaceVerified) {
+    private record DiversionSelection(
+            HubLocationVm hub,
+            PhysicsEnergyResult energy,
+            boolean airspaceVerified,
+            List<AirspaceCheckPointClientVm> verifiedWaypoints) {
+    }
+
+    private record EvaluatedHubCandidate(
+            HubLocationVm hub,
+            double distanceMeters,
+            double bearingDeg,
+            PhysicsEnergyResult energy) {
     }
 
     private record DiversionOutcome(DiversionSelection selected, String failureReason) {
     }
 
-    private DiversionSelection selectDiversionHub(EmergencyIncident incident, double batteryPct) {
+    private DiversionSelection selectDiversionHub(EmergencyIncident incident, double batteryPct, ExecutionCache cache) {
         if (hubClient == null || incident.getLatitude() == null || incident.getLongitude() == null) {
             return null;
         }
-        return evaluateDiversionCandidates(incident, hubClient.getActiveHubs(), batteryPct).selected();
+        return evaluateDiversionCandidates(incident, cache.getActiveHubs(), batteryPct, cache).selected();
     }
 
     private DiversionOutcome evaluateDiversionCandidates(
             EmergencyIncident incident,
             List<HubLocationVm> rawHubs,
-            double batteryPct) {
+            double batteryPct,
+            ExecutionCache cache) {
         if (rawHubs == null || rawHubs.isEmpty()) {
             return new DiversionOutcome(null, "No active safe zones available");
         }
-        List<HubLocationVm> eligible = rawHubs.stream()
-                .filter(h -> h != null && h.latitude() != null && h.longitude() != null)
-                .filter(h -> h.status() == null || "active".equalsIgnoreCase(h.status()))
-                .filter(h -> h.maxSimultaneousDrones() == null
-                        || h.occupiedDrones() == null
-                        || h.occupiedDrones() < h.maxSimultaneousDrones())
-                .sorted(Comparator
-                        .comparingInt((HubLocationVm h) -> Boolean.TRUE.equals(h.emiHazardPresent()) ? 1 : 0)
-                        .thenComparingInt(h -> Boolean.FALSE.equals(h.geometryCompliant()) ? 1 : 0)
-                        .thenComparingDouble(h -> calculateHaversineDistance(
-                                incident.getLatitude(), incident.getLongitude(), h.latitude(), h.longitude())))
-                .toList();
+        double curLat = incident.getLatitude();
+        double curLon = incident.getLongitude();
+        double altM = incident.getAltitude() != null ? Math.max(30.0, incident.getAltitude()) : 50.0;
+        double safeTransitAltM = Math.max(altM, 40.0);
+        double currentAltM = incident.getAltitude() != null && incident.getAltitude() > 0.0 ? incident.getAltitude() : altM;
+        double climbDeltaM = Math.max(0.0, safeTransitAltM - currentAltM);
+        DroneBriefVm cachedDrone = cache.getDrone(incident.getDroneId()).orElse(null);
 
-        if (eligible.isEmpty()) {
-            return new DiversionOutcome(null, "No active safe zone with available capacity");
+        List<EvaluatedHubCandidate> feasibleCandidates = new ArrayList<>();
+        boolean hasCapacityEligible = false;
+        boolean failedBattery = false;
+        for (HubLocationVm h : rawHubs) {
+            if (h == null || h.latitude() == null || h.longitude() == null) {
+                continue;
+            }
+            if (h.status() != null && !"active".equalsIgnoreCase(h.status())) {
+                continue;
+            }
+            if (h.maxSimultaneousDrones() != null && h.occupiedDrones() != null
+                    && h.occupiedDrones() >= h.maxSimultaneousDrones()) {
+                continue;
+            }
+            hasCapacityEligible = true;
+            double distM = calculateHaversineDistance(curLat, curLon, h.latitude(), h.longitude());
+            double bearingDeg = calculateBearing(curLat, curLon, h.latitude(), h.longitude());
+            PhysicsEnergyResult energy = evaluatePhysicsEnergy(incident, distM, bearingDeg, climbDeltaM, batteryPct, cachedDrone);
+            if (!energy.feasible()) {
+                failedBattery = true;
+                continue;
+            }
+            feasibleCandidates.add(new EvaluatedHubCandidate(h, distM, bearingDeg, energy));
         }
 
-        double altM = incident.getAltitude() != null ? Math.max(30.0, incident.getAltitude()) : 50.0;
-        boolean sawAirspaceClearHub = false;
-        boolean failedBattery = false;
-        for (HubLocationVm candidate : eligible) {
-            double distanceMeters = calculateHaversineDistance(
-                    incident.getLatitude(), incident.getLongitude(), candidate.latitude(), candidate.longitude());
-            PhysicsEnergyResult energy = evaluatePhysicsEnergy(incident, distanceMeters, batteryPct);
+        if (!hasCapacityEligible) {
+            return new DiversionOutcome(null, "No active safe zone with available capacity");
+        }
+        if (feasibleCandidates.isEmpty()) {
+            return new DiversionOutcome(null, failedBattery ? "Insufficient battery to divert to reachable hub" : "No safe zone available");
+        }
+
+        feasibleCandidates.sort(Comparator
+                .comparingInt((EvaluatedHubCandidate c) -> Boolean.TRUE.equals(c.hub().emiHazardPresent()) ? 1 : 0)
+                .thenComparingInt(c -> Boolean.FALSE.equals(c.hub().geometryCompliant()) ? 1 : 0)
+                .thenComparingDouble(c -> c.energy().requiredPct())
+                .thenComparingDouble(EvaluatedHubCandidate::distanceMeters));
+
+        boolean sawAirspaceBlockedFeasible = false;
+        for (EvaluatedHubCandidate candidate : feasibleCandidates) {
+            List<AirspaceCheckPointClientVm> descentPath = buildTwoPhaseDirectPoints(
+                    curLat, curLon, safeTransitAltM,
+                    candidate.hub().latitude(), candidate.hub().longitude());
             boolean verified = false;
             if (airspaceClient != null) {
-                var checkReq = new AirspaceCheckPathRequestVm(
-                        List.of(
-                                new AirspaceCheckPointClientVm(incident.getLatitude(), incident.getLongitude(), altM),
-                                new AirspaceCheckPointClientVm(candidate.latitude(), candidate.longitude(), altM)),
-                        200.0);
-                Optional<AirspaceCheckPathResponseVm> checkRes = airspaceClient.checkPath(checkReq);
+                Optional<AirspaceCheckPathResponseVm> checkRes = airspaceClient.checkPath(
+                        new AirspaceCheckPathRequestVm(descentPath, 200.0));
                 if (checkRes != null && checkRes.isPresent()) {
                     if (!checkRes.get().safe()) {
-                        log.info("Skipping diversion hub {} due to airspace path violation", candidate.id());
+                        log.info("Skipping diversion hub {} due to airspace path violation", candidate.hub().id());
+                        sawAirspaceBlockedFeasible = true;
                         continue;
                     }
                     verified = true;
                 }
             }
-            sawAirspaceClearHub = true;
-            if (!energy.feasible()) {
-                failedBattery = true;
-                continue;
-            }
-            return new DiversionOutcome(new DiversionSelection(candidate, energy, verified), null);
+            return new DiversionOutcome(
+                    new DiversionSelection(candidate.hub(), candidate.energy(), verified, descentPath),
+                    null);
         }
-        String reason = (!sawAirspaceClearHub)
+        String reason = sawAirspaceBlockedFeasible
                 ? "No airspace-clear active safe zone available"
-                : (failedBattery ? "Insufficient battery to divert to reachable hub" : "No safe zone available");
+                : "No safe zone available";
         return new DiversionOutcome(null, reason);
     }
 
-    private HubLocationVm findHubByIdFromActiveList(String hubId) {
+    private HubLocationVm findHubByIdFromActiveList(String hubId, ExecutionCache cache) {
         if (hubClient == null || hubId == null || hubId.isBlank()) {
             return null;
         }
-        List<HubLocationVm> hubs = hubClient.getActiveHubs();
+        List<HubLocationVm> hubs = cache.getActiveHubs();
         if (hubs == null || hubs.isEmpty()) {
             return null;
         }
@@ -819,8 +907,9 @@ public class ResponseExecutorServiceImpl implements ResponseExecutorService {
         }
 
         int bestSegIdx = -1;
-        double bestSegDist = Double.MAX_VALUE;
+        double bestCrossSq = Double.MAX_VALUE;
         double cosLat = Math.max(1e-6, Math.cos(Math.toRadians(curLat)));
+        double lonScale = 111320.0 * cosLat;
         for (int i = 0; i < coords.size() - 1; i++) {
             List<Double> a = coords.get(i);
             List<Double> b = coords.get(i + 1);
@@ -828,24 +917,22 @@ public class ResponseExecutorServiceImpl implements ResponseExecutorService {
                     || a.get(0) == null || a.get(1) == null || b.get(0) == null || b.get(1) == null) {
                 continue;
             }
-            if (calculateHaversineDistance(a.get(1), a.get(0), b.get(1), b.get(0)) <= 2.0) {
-                continue;
-            }
-            double ax = (a.get(0) - curLon) * 111320.0 * cosLat;
+            double ax = (a.get(0) - curLon) * lonScale;
             double ay = (a.get(1) - curLat) * 111320.0;
-            double bx = (b.get(0) - curLon) * 111320.0 * cosLat;
+            double bx = (b.get(0) - curLon) * lonScale;
             double by = (b.get(1) - curLat) * 111320.0;
             double dx = bx - ax;
             double dy = by - ay;
             double lenSq = dx * dx + dy * dy;
-            double t = lenSq > 0.01
-                    ? Math.max(0.0, Math.min(1.0, ((-ax) * dx + (-ay) * dy) / lenSq))
-                    : 0.0;
-            double projLat = a.get(1) + t * (b.get(1) - a.get(1));
-            double projLon = a.get(0) + t * (b.get(0) - a.get(0));
-            double d = calculateHaversineDistance(curLat, curLon, projLat, projLon);
-            if (d < bestSegDist) {
-                bestSegDist = d;
+            if (lenSq <= 4.0) {
+                continue;
+            }
+            double t = Math.max(0.0, Math.min(1.0, ((-ax) * dx + (-ay) * dy) / lenSq));
+            double px = ax + t * dx;
+            double py = ay + t * dy;
+            double crossSq = px * px + py * py;
+            if (crossSq < bestCrossSq) {
+                bestCrossSq = crossSq;
                 bestSegIdx = i;
             }
         }
@@ -916,16 +1003,6 @@ public class ResponseExecutorServiceImpl implements ResponseExecutorService {
         points.add(new AirspaceCheckPointClientVm(padLat, padLon, 0.0));
     }
 
-    private double calculatePathDistanceMeters(List<AirspaceCheckPointClientVm> points) {
-        double total = 0.0;
-        for (int i = 0; i < points.size() - 1; i++) {
-            total += calculateHaversineDistance(
-                    points.get(i).lat(), points.get(i).lon(),
-                    points.get(i + 1).lat(), points.get(i + 1).lon());
-        }
-        return total;
-    }
-
     private static List<Map<String, Object>> serializeWaypoints(List<AirspaceCheckPointClientVm> pts) {
         List<Map<String, Object>> serialized = new ArrayList<>(pts.size());
         for (AirspaceCheckPointClientVm pt : pts) {
@@ -946,13 +1023,12 @@ public class ResponseExecutorServiceImpl implements ResponseExecutorService {
         incident.setDetectionData(data);
     }
 
-    private PhysicsEnergyResult evaluatePhysicsEnergy(
+    private PhysicsEnergyResult evaluatePathPhysicsEnergy(
             EmergencyIncident incident,
-            double distanceMeters,
-            double batteryPct) {
-        DroneBriefVm drone = (droneClient != null && incident.getDroneId() != null)
-                ? droneClient.getDroneById(incident.getDroneId()).orElse(null)
-                : null;
+            List<AirspaceCheckPointClientVm> points,
+            double startAltM,
+            double batteryPct,
+            DroneBriefVm drone) {
         double capacityWh = positiveOrDefault(drone != null ? drone.batteryCapacityWh() : null, DEFAULT_BATTERY_CAPACITY_WH);
         double healthPct = positiveOrDefault(drone != null ? drone.batteryHealthPct() : null, DEFAULT_BATTERY_HEALTH_PCT);
         double hoverPowerW = positiveOrDefault(drone != null ? drone.hoverPowerW() : null, DEFAULT_HOVER_POWER_W);
@@ -961,12 +1037,102 @@ public class ResponseExecutorServiceImpl implements ResponseExecutorService {
         double windToleranceMs = positiveOrDefault(drone != null ? drone.windToleranceMs() : null, DEFAULT_WIND_TOLERANCE_MS);
 
         double windSpeedMs = extractNumericFromData(incident.getDetectionData(), "windSpeedMs", "windSpeed");
-        double windFactor = 1.0 + WIND_DRAG_COEFFICIENT * (Math.max(0.0, windSpeedMs) / windToleranceMs);
+        Double windDirDeg = extractOptionalNumericFromData(incident.getDetectionData(), "windDirectionDeg", "windDirDeg", "windDirection");
 
-        double cruiseTimeHours = (Math.max(0.0, distanceMeters) / cruiseSpeedMs) / 3600.0;
-        double cruiseWh = cruisePowerW * cruiseTimeHours * windFactor;
+        double totalCruiseWh = 0.0;
+        double totalClimbM = 0.0;
+        double prevAlt = startAltM;
+        if (!points.isEmpty() && points.getFirst().alt() != null) {
+            totalClimbM += Math.max(0.0, points.getFirst().alt() - prevAlt);
+            prevAlt = points.getFirst().alt();
+        }
+        for (int i = 0; i < points.size() - 1; i++) {
+            AirspaceCheckPointClientVm a = points.get(i);
+            AirspaceCheckPointClientVm b = points.get(i + 1);
+            double legDistM = calculateHaversineDistance(a.lat(), a.lon(), b.lat(), b.lon());
+            if (legDistM > 0.5) {
+                double bearing = calculateBearing(a.lat(), a.lon(), b.lat(), b.lon());
+                double legWh = computeLegCruiseEnergyWh(
+                        legDistM, bearing, cruisePowerW, cruiseSpeedMs, windSpeedMs, windDirDeg, windToleranceMs);
+                if (Double.isInfinite(legWh)) {
+                    return new PhysicsEnergyResult(100.0, Math.round((batteryPct - 100.0) * 10.0) / 10.0, false);
+                }
+                totalCruiseWh += legWh;
+            }
+            double nextAlt = b.alt() != null ? b.alt() : prevAlt;
+            totalClimbM += Math.max(0.0, nextAlt - prevAlt);
+            prevAlt = nextAlt;
+        }
+        return finalizeEnergyResult(totalCruiseWh, totalClimbM, hoverPowerW, capacityWh, healthPct, batteryPct);
+    }
+
+    private PhysicsEnergyResult evaluatePhysicsEnergy(
+            EmergencyIncident incident,
+            double distanceMeters,
+            Double pathBearingDeg,
+            double climbDeltaM,
+            double batteryPct,
+            DroneBriefVm drone) {
+        double capacityWh = positiveOrDefault(drone != null ? drone.batteryCapacityWh() : null, DEFAULT_BATTERY_CAPACITY_WH);
+        double healthPct = positiveOrDefault(drone != null ? drone.batteryHealthPct() : null, DEFAULT_BATTERY_HEALTH_PCT);
+        double hoverPowerW = positiveOrDefault(drone != null ? drone.hoverPowerW() : null, DEFAULT_HOVER_POWER_W);
+        double cruisePowerW = positiveOrDefault(drone != null ? drone.cruisePowerW() : null, DEFAULT_CRUISE_POWER_W);
+        double cruiseSpeedMs = positiveOrDefault(drone != null ? drone.cruiseSpeedMs() : null, DEFAULT_CRUISE_SPEED_MS);
+        double windToleranceMs = positiveOrDefault(drone != null ? drone.windToleranceMs() : null, DEFAULT_WIND_TOLERANCE_MS);
+
+        double windSpeedMs = extractNumericFromData(incident.getDetectionData(), "windSpeedMs", "windSpeed");
+        Double windDirDeg = extractOptionalNumericFromData(incident.getDetectionData(), "windDirectionDeg", "windDirDeg", "windDirection");
+
+        double cruiseWh = computeLegCruiseEnergyWh(
+                Math.max(0.0, distanceMeters), pathBearingDeg, cruisePowerW, cruiseSpeedMs,
+                windSpeedMs, windDirDeg, windToleranceMs);
+        if (Double.isInfinite(cruiseWh)) {
+            return new PhysicsEnergyResult(100.0, Math.round((batteryPct - 100.0) * 10.0) / 10.0, false);
+        }
+        return finalizeEnergyResult(cruiseWh, Math.max(0.0, climbDeltaM), hoverPowerW, capacityWh, healthPct, batteryPct);
+    }
+
+    private static double computeLegCruiseEnergyWh(
+            double distanceMeters,
+            Double pathBearingDeg,
+            double cruisePowerW,
+            double cruiseSpeedMs,
+            double windSpeedMs,
+            Double windDirDeg,
+            double windToleranceMs) {
+        if (distanceMeters <= 0.0) {
+            return 0.0;
+        }
+        if (windSpeedMs > 0.0 && windDirDeg != null && pathBearingDeg != null) {
+            // Wind-triangle ground speed: windDirDeg is meteorological FROM direction.
+            double relRad = Math.toRadians(windDirDeg - pathBearingDeg);
+            double vHead = windSpeedMs * Math.cos(relRad);
+            double vCross = windSpeedMs * Math.sin(relRad);
+            double crabSq = (cruiseSpeedMs * cruiseSpeedMs) - (vCross * vCross);
+            if (crabSq <= 0.0) {
+                return Double.POSITIVE_INFINITY;
+            }
+            double groundSpeedMs = Math.sqrt(crabSq) - vHead;
+            if (groundSpeedMs <= 1.0) {
+                return Double.POSITIVE_INFINITY;
+            }
+            double aeroFactor = 1.0 + 0.10 * (Math.abs(vCross) / Math.max(1.0, windToleranceMs));
+            return cruisePowerW * ((distanceMeters / groundSpeedMs) / 3600.0) * aeroFactor;
+        }
+        double windFactor = 1.0 + WIND_DRAG_COEFFICIENT * (Math.max(0.0, windSpeedMs) / windToleranceMs);
+        return cruisePowerW * ((distanceMeters / cruiseSpeedMs) / 3600.0) * windFactor;
+    }
+
+    private static PhysicsEnergyResult finalizeEnergyResult(
+            double cruiseWh,
+            double positiveClimbM,
+            double hoverPowerW,
+            double capacityWh,
+            double healthPct,
+            double batteryPct) {
         double hoverWh = hoverPowerW * (LANDING_HOVER_SECONDS / 3600.0);
-        double climbWh = (cruiseWh + hoverWh) * CLIMB_SURCHARGE_FRACTION;
+        double climbPowerW = hoverPowerW * CLIMB_POWER_MULTIPLIER;
+        double climbWh = positiveClimbM > 0.0 ? (climbPowerW * (positiveClimbM / CLIMB_SPEED_MPS) / 3600.0) : 0.0;
         double totalRequiredWh = cruiseWh + hoverWh + climbWh;
 
         double effectiveCapacityWh = Math.max(1.0, capacityWh * (healthPct / 100.0));
@@ -981,16 +1147,36 @@ public class ResponseExecutorServiceImpl implements ResponseExecutorService {
     }
 
     private static double extractNumericFromData(Map<String, Object> data, String... keys) {
+        Double parsed = extractOptionalNumericFromData(data, keys);
+        return parsed != null ? parsed : 0.0;
+    }
+
+    private static Double extractOptionalNumericFromData(Map<String, Object> data, String... keys) {
         if (data == null || data.isEmpty()) {
-            return 0.0;
+            return null;
         }
         for (String key : keys) {
             Object val = data.get(key);
             if (val instanceof Number num) {
                 return num.doubleValue();
             }
+            if (val instanceof String str && !str.isBlank()) {
+                try {
+                    return Double.parseDouble(str.trim());
+                } catch (NumberFormatException ignored) {
+                }
+            }
         }
-        return 0.0;
+        return null;
+    }
+
+    private static double calculateBearing(double lat1, double lon1, double lat2, double lon2) {
+        double phi1 = Math.toRadians(lat1);
+        double phi2 = Math.toRadians(lat2);
+        double dLon = Math.toRadians(lon2 - lon1);
+        double y = Math.sin(dLon) * Math.cos(phi2);
+        double x = Math.cos(phi1) * Math.sin(phi2) - Math.sin(phi1) * Math.cos(phi2) * Math.cos(dLon);
+        return (Math.toDegrees(Math.atan2(y, x)) + 360.0) % 360.0;
     }
 
     private static double resolveGroundRiskBuffer(FlightSummaryVm flight, EmergencyIncident incident) {
@@ -1018,5 +1204,74 @@ public class ResponseExecutorServiceImpl implements ResponseExecutorService {
                 : new ArrayList<>();
         timeline.add(new IncidentTimelineEntry(ZonedDateTime.now().toString(), event, data));
         incident.setTimeline(timeline);
+    }
+
+    private final class ExecutionCache {
+        private final Map<String, Optional<FlightSummaryVm>> flights = new HashMap<>();
+        private final Map<String, Optional<HubLocationVm>> hubs = new HashMap<>();
+        private final Map<String, Optional<DroneBriefVm>> drones = new HashMap<>();
+        private final Map<String, Optional<TelemetryStreamVm>> latestTelemetry = new HashMap<>();
+        private List<HubLocationVm> activeHubs;
+        private boolean activeHubsLoaded;
+        private DiversionSelection selectedDiversion;
+
+        ExecutionCache(FlightSummaryVm preloadedFlight) {
+            if (preloadedFlight != null && preloadedFlight.id() != null && !preloadedFlight.id().isBlank()) {
+                flights.put(preloadedFlight.id(), Optional.of(preloadedFlight));
+            }
+        }
+
+        DiversionSelection getSelectedDiversion() {
+            return selectedDiversion;
+        }
+
+        void setSelectedDiversion(DiversionSelection selectedDiversion) {
+            this.selectedDiversion = selectedDiversion;
+        }
+
+        Optional<FlightSummaryVm> getFlight(String flightId) {
+            if (flightClient == null || flightId == null || flightId.isBlank()) { return Optional.empty(); }
+            return flights.computeIfAbsent(flightId, id -> {
+                Optional<FlightSummaryVm> res = flightClient.getFlightById(id);
+                return res != null ? res : Optional.empty();
+            });
+        }
+
+        Optional<HubLocationVm> getHub(String hubId) {
+            if (hubClient == null || hubId == null || hubId.isBlank()) { return Optional.empty(); }
+            return hubs.computeIfAbsent(hubId, id -> {
+                if (activeHubsLoaded && activeHubs != null) {
+                    for (HubLocationVm h : activeHubs) {
+                        if (h != null && id.equals(h.id())) { return Optional.of(h); }
+                    }
+                }
+                Optional<HubLocationVm> res = hubClient.getHubById(id);
+                return res != null ? res : Optional.empty();
+            });
+        }
+
+        List<HubLocationVm> getActiveHubs() {
+            if (!activeHubsLoaded) {
+                activeHubsLoaded = true;
+                activeHubs = hubClient != null ? hubClient.getActiveHubs() : List.of();
+            }
+            return activeHubs;
+        }
+
+        Optional<DroneBriefVm> getDrone(String droneId) {
+            if (droneClient == null || droneId == null || droneId.isBlank()) { return Optional.empty(); }
+            return drones.computeIfAbsent(droneId, id -> {
+                Optional<DroneBriefVm> res = droneClient.getDroneById(id);
+                return res != null ? res : Optional.empty();
+            });
+        }
+
+        Optional<TelemetryStreamVm> getLatestTelemetry(String droneId) {
+            if (telemetryClient == null || droneId == null || droneId.isBlank()) { return Optional.empty(); }
+            return latestTelemetry.computeIfAbsent(droneId, id -> {
+                Optional<TelemetryStreamVm> res = telemetryClient.getLatestByDroneId(id);
+                return res != null ? res : Optional.empty();
+            });
+        }
     }
 }

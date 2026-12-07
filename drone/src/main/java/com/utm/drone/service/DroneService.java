@@ -26,5 +26,15 @@ public interface DroneService {
 
     DroneVm updateDrone(String id, DronePutVm dronePutVm);
 
+    default DroneVm updateDroneStatus(String id, DroneStatus status) {
+        return updateDrone(id, new DronePutVm(null, null, null, status));
+    }
+
+    default DroneVm updateDroneHub(String id, String homeHubId, String currentHubId) {
+        return updateDrone(id, new DronePutVm(
+                homeHubId, null, null, null, currentHubId,
+                null, null, null, null, null, null, null, null));
+    }
+
     void deleteDrone(String id);
 }

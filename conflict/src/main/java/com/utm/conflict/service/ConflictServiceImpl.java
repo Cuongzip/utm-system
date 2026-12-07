@@ -31,6 +31,10 @@ import jakarta.annotation.PreDestroy;
 import jakarta.persistence.criteria.Predicate;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.i18n.LocaleContext;
+import org.springframework.context.i18n.LocaleContextHolder;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.MediaType;
@@ -48,7 +52,12 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
@@ -57,6 +66,11 @@ import java.util.concurrent.TimeUnit;
 public class ConflictServiceImpl implements ConflictService {
 
     private static final double EARTH_RADIUS_M = 6_371_000.0;
+    private static final double RESUME_SAFE_HORIZ_BUFFER_M = 200.0;
+    private static final double RESUME_CONVERGENCE_HORIZ_M = 150.0;
+    private static final double RESUME_CONVERGENCE_LOOKAHEAD_SEC = 60.0;
+    private static final int AUTO_RESUME_MAX_DEFERRALS = 3;
+    private static final int AUTO_RESUME_DEFER_SECONDS = 15;
     private static final List<ConflictStatus> ACTIVE_STATUSES = List.of(
             ConflictStatus.DETECTED,
             ConflictStatus.NOTIFIED,
@@ -70,8 +84,12 @@ public class ConflictServiceImpl implements ConflictService {
     private final ServiceUrlConfig serviceUrlConfig;
     private final LlmReasoningClient llmReasoningClient;
     private final ConflictDetectionService conflictDetectionService;
-    private final ScheduledExecutorService resumeScheduler = Executors.newScheduledThreadPool(2,
-            Thread.ofVirtual().factory());
+    private final ScheduledExecutorService resumeScheduler = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "conflict-resume-timer");
+        t.setDaemon(true);
+        return t;
+    });
+    private final ExecutorService resumeExecutor = Executors.newVirtualThreadPerTaskExecutor();
 
     public ConflictServiceImpl(
             ConflictRepository conflictRepository,
@@ -104,6 +122,7 @@ public class ConflictServiceImpl implements ConflictService {
     @PreDestroy
     public void shutdownScheduler() {
         resumeScheduler.shutdownNow();
+        resumeExecutor.shutdownNow();
     }
 
     @Override
@@ -213,6 +232,7 @@ public class ConflictServiceImpl implements ConflictService {
                 existing.setAirspaceZoneId(airspaceZoneId);
             }
             Conflict saved = conflictRepository.save(existing);
+            notifyDetectorOfActiveConflict(saved);
             log.info("Updated existing active conflict {} ({}) for flight {}", saved.getId(), saved.getConflictType(),
                     saved.getPrimaryFlightId());
             if (previousSeverity != saved.getSeverity() || extractExplicitAlertType(postVm) != null) {
@@ -224,6 +244,7 @@ public class ConflictServiceImpl implements ConflictService {
         Conflict entity = conflictMapper.toEntity(postVm,
                 createdBy != null && !createdBy.isBlank() ? createdBy : "system");
         Conflict saved = conflictRepository.save(entity);
+        notifyDetectorOfActiveConflict(saved);
         log.warn("Created new conflict {} [{}-{}] for flight {}", saved.getId(), saved.getConflictType(),
                 saved.getSeverity(), saved.getPrimaryFlightId());
         runAfterCommit(() -> publishConflictAlert(saved, postVm));
@@ -312,21 +333,23 @@ public class ConflictServiceImpl implements ConflictService {
                         : (saved.getGiveWayFlightId() != null && !saved.getGiveWayFlightId().isBlank()
                                 ? saved.getGiveWayFlightId().trim()
                                 : primaryFlightId);
+                String partnerFlightId = (secondaryFlightId != null && secondaryFlightId.equals(dispatchFlightId))
+                        ? primaryFlightId
+                        : secondaryFlightId;
                 DispatchedCommandContext dispatched = dispatchResolutionCommand(
                         saved.getId(), dispatchFlightId, strategy, actionsCopy);
                 if (dispatched != null && shouldScheduleAutoResume(strategy)) {
                     scheduleAutoResume(
                             saved.getId(),
                             dispatchFlightId,
+                            partnerFlightId,
                             dispatched.droneId(),
                             strategy,
                             dispatched.arrivalHubId(),
-                            clearanceSec);
+                            clearanceSec,
+                            AUTO_RESUME_MAX_DEFERRALS);
                 }
                 if (wasAcasResolving) {
-                    String partnerFlightId = (secondaryFlightId != null && secondaryFlightId.equals(dispatchFlightId))
-                            ? primaryFlightId
-                            : secondaryFlightId;
                     scheduleSecondaryAcasPartnerResume(
                             saved.getId(), dispatchFlightId, partnerFlightId, prevActions, clearanceSec);
                 }
@@ -394,12 +417,26 @@ public class ConflictServiceImpl implements ConflictService {
                 .orElseThrow(() -> new NotFoundException(MessageCode.CONFLICT_NOT_FOUND, "id", conflictId));
 
         boolean vi = LocaleUtils.isVietnamese();
-        FlightBriefVm primaryFlight = fetchFlightBrief(conflict.getPrimaryFlightId());
-        FlightBriefVm secondaryFlight = conflict.getSecondaryFlightId() != null
-                ? fetchFlightBrief(conflict.getSecondaryFlightId())
-                : null;
-        TelemetryBriefVm primaryTel = fetchLatestTelemetry(conflict.getPrimaryFlightId());
-        TelemetryBriefVm secondaryTel = fetchLatestTelemetry(conflict.getSecondaryFlightId());
+        FlightBriefVm primaryFlight = null;
+        FlightBriefVm secondaryFlight = null;
+        TelemetryBriefVm primaryTel = null;
+        TelemetryBriefVm secondaryTel = null;
+        if (restClient != null && serviceUrlConfig != null) {
+            SecurityContext sc = SecurityContextHolder.getContext();
+            LocaleContext lc = LocaleContextHolder.getLocaleContext();
+            String pId = conflict.getPrimaryFlightId();
+            String sId = conflict.getSecondaryFlightId();
+            try (ExecutorService ex = Executors.newVirtualThreadPerTaskExecutor()) {
+                Future<FlightBriefVm> pf = submitWithContext(ex, sc, lc, () -> fetchFlightBrief(pId));
+                Future<FlightBriefVm> sf = sId != null ? submitWithContext(ex, sc, lc, () -> fetchFlightBrief(sId)) : null;
+                Future<TelemetryBriefVm> pt = submitWithContext(ex, sc, lc, () -> fetchLatestTelemetry(pId));
+                Future<TelemetryBriefVm> st = sId != null ? submitWithContext(ex, sc, lc, () -> fetchLatestTelemetry(sId)) : null;
+                primaryFlight = awaitOrNull(pf, "primary flight brief");
+                secondaryFlight = sf != null ? awaitOrNull(sf, "secondary flight brief") : null;
+                primaryTel = awaitOrNull(pt, "primary telemetry");
+                secondaryTel = st != null ? awaitOrNull(st, "secondary telemetry") : null;
+            }
+        }
 
         boolean isAirspaceOrGeofence = conflict.getConflictType() == ConflictType.AIRSPACE_BREACH
                 || conflict.getConflictType() == ConflictType.GEOFENCE_VIOLATION
@@ -650,6 +687,33 @@ public class ConflictServiceImpl implements ConflictService {
         }
     }
 
+    private Boolean checkPathOrPointAirspaceSafe(
+            double startLat, double startLon, double endLat, double endLon, double alt) {
+        if (restClient == null || serviceUrlConfig == null) {
+            return null;
+        }
+        try {
+            String pathUrl = serviceUrlConfig.getAirspaceUrl() + "/api/v1/airspace/check-path";
+            Map<String, Object> pathPayload = Map.of(
+                    "points", List.of(
+                            new AirspaceCheckPostVm(startLat, startLon, alt),
+                            new AirspaceCheckPostVm(endLat, endLon, alt)),
+                    "spacingM", 100.0);
+            AirspaceCheckResponseVm pathRes = restClient.post()
+                    .uri(pathUrl)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(pathPayload)
+                    .retrieve()
+                    .body(AirspaceCheckResponseVm.class);
+            if (pathRes != null) {
+                return pathRes.safe();
+            }
+        } catch (Exception ex) {
+            log.debug("Could not verify bypass path via check-path, falling back to endpoint check: {}", ex.getMessage());
+        }
+        return checkPointAirspaceSafe(endLat, endLon, alt);
+    }
+
     private Boolean checkPointAirspaceSafe(double lat, double lon, double alt) {
         if (restClient == null || serviceUrlConfig == null) {
             return null;
@@ -674,8 +738,9 @@ public class ConflictServiceImpl implements ConflictService {
         double downAlt = Math.max(30.0, Math.round(currentAlt - 45.0));
         boolean preferUp = currentAlt <= 75.0;
 
-        if (secondaryTel != null && secondaryTel.altitude() != null) {
-            double secAlt = secondaryTel.altitude();
+        Double secondaryEffAlt = secondaryTel != null ? secondaryTel.effectiveAltitudeM() : null;
+        if (secondaryEffAlt != null) {
+            double secAlt = secondaryEffAlt;
             double upSep = Math.abs(upAlt - secAlt);
             double downSep = Math.abs(downAlt - secAlt);
             boolean upMovesEnough = (upAlt - currentAlt) >= 35.0;
@@ -702,15 +767,38 @@ public class ConflictServiceImpl implements ConflictService {
             EncounterGeometry encounterGeometry) {
         double forwardM = Math.max(250.0, Math.min(600.0, speedMps * 25.0));
         double offsetM = isAirspaceOrGeofence ? 350.0 : 300.0;
+        double interceptTimeSec = Math.hypot(forwardM, offsetM) / Math.max(1.0, speedMps);
         GeoPoint ahead = moveAlongBearing(baseLat, baseLon, headingDeg, forwardM);
         GeoPoint rightPt = moveAlongBearing(ahead.lat(), ahead.lon(), (headingDeg + 90.0) % 360.0, offsetM);
         GeoPoint leftPt = moveAlongBearing(ahead.lat(), ahead.lon(), (headingDeg + 270.0) % 360.0, offsetM);
 
-        Boolean rightSafe = checkPointAirspaceSafe(rightPt.lat(), rightPt.lon(), currentAlt);
-        Boolean leftSafe = checkPointAirspaceSafe(leftPt.lat(), leftPt.lon(), currentAlt);
+        Boolean rightSafe = null;
+        Boolean leftSafe = null;
+        if (restClient != null && serviceUrlConfig != null) {
+            SecurityContext sc = SecurityContextHolder.getContext();
+            LocaleContext lc = LocaleContextHolder.getLocaleContext();
+            try (ExecutorService ex = Executors.newVirtualThreadPerTaskExecutor()) {
+                Future<Boolean> rf = submitWithContext(ex, sc, lc,
+                        () -> checkPathOrPointAirspaceSafe(baseLat, baseLon, rightPt.lat(), rightPt.lon(), currentAlt));
+                Future<Boolean> lf = submitWithContext(ex, sc, lc,
+                        () -> checkPathOrPointAirspaceSafe(baseLat, baseLon, leftPt.lat(), leftPt.lon(), currentAlt));
+                rightSafe = awaitOrNull(rf, "right bypass airspace check");
+                leftSafe = awaitOrNull(lf, "left bypass airspace check");
+                // When escaping an active airspace breach, start lies inside the restricted zone;
+                // fall back to destination endpoint safety so the exit direction outside the zone is preferred.
+                if (isAirspaceOrGeofence && Boolean.FALSE.equals(rightSafe) && Boolean.FALSE.equals(leftSafe)) {
+                    Future<Boolean> rEnd = submitWithContext(ex, sc, lc,
+                            () -> checkPointAirspaceSafe(rightPt.lat(), rightPt.lon(), currentAlt));
+                    Future<Boolean> lEnd = submitWithContext(ex, sc, lc,
+                            () -> checkPointAirspaceSafe(leftPt.lat(), leftPt.lon(), currentAlt));
+                    rightSafe = awaitOrNull(rEnd, "right bypass endpoint check");
+                    leftSafe = awaitOrNull(lEnd, "left bypass endpoint check");
+                }
+            }
+        }
 
-        double rightClearance = scoreCandidateClearance(rightPt, conflict, secondaryTel);
-        double leftClearance = scoreCandidateClearance(leftPt, conflict, secondaryTel);
+        double rightClearance = scoreCandidateClearance(rightPt, conflict, secondaryTel, interceptTimeSec);
+        double leftClearance = scoreCandidateClearance(leftPt, conflict, secondaryTel, interceptTimeSec);
 
         double rightScore = rightClearance + (Boolean.TRUE.equals(rightSafe) ? 10_000.0 : (Boolean.FALSE.equals(rightSafe) ? -10_000.0 : 0.0));
         double leftScore = leftClearance + (Boolean.TRUE.equals(leftSafe) ? 10_000.0 : (Boolean.FALSE.equals(leftSafe) ? -10_000.0 : 0.0));
@@ -733,12 +821,15 @@ public class ConflictServiceImpl implements ConflictService {
         return new LateralBypassPlan(roundedLat, roundedLon, offsetM, gainM, delaySec, chooseRight, chosenAirspaceSafe);
     }
 
-    private double scoreCandidateClearance(GeoPoint candidate, Conflict conflict, TelemetryBriefVm secondaryTel) {
+    private double scoreCandidateClearance(
+            GeoPoint candidate, Conflict conflict, TelemetryBriefVm secondaryTel, double interceptTimeSec) {
         if (secondaryTel != null && secondaryTel.latitude() != null && secondaryTel.longitude() != null) {
             double dNow = haversineMeters(candidate.lat(), candidate.lon(), secondaryTel.latitude(), secondaryTel.longitude());
             double secSpeed = secondaryTel.speed() != null && secondaryTel.speed() > 1.0 ? secondaryTel.speed() : 15.0;
             double secHeading = secondaryTel.heading() != null ? secondaryTel.heading() : 0.0;
-            GeoPoint secFuture = moveAlongBearing(secondaryTel.latitude(), secondaryTel.longitude(), secHeading, secSpeed * 20.0);
+            double lookaheadSec = Math.max(1.0, interceptTimeSec);
+            GeoPoint secFuture = moveAlongBearing(
+                    secondaryTel.latitude(), secondaryTel.longitude(), secHeading, secSpeed * lookaheadSec);
             double dFuture = haversineMeters(candidate.lat(), candidate.lon(), secFuture.lat(), secFuture.lon());
             return Math.min(dNow, dFuture);
         }
@@ -1003,10 +1094,12 @@ public class ConflictServiceImpl implements ConflictService {
         scheduleAutoResume(
                 conflictId,
                 partnerFlightId,
+                primaryFlightId,
                 resolvedDroneId.trim(),
                 ResolutionStrategy.ALTITUDE_CHANGE,
                 partnerFlight != null ? partnerFlight.arrivalHubId() : null,
-                clearanceSec);
+                clearanceSec,
+                AUTO_RESUME_MAX_DEFERRALS);
     }
 
     private int computeClearanceDelaySeconds(ResolutionStrategy strategy, Map<String, Object> actions, int tcpaSec) {
@@ -1054,44 +1147,115 @@ public class ConflictServiceImpl implements ConflictService {
     private void scheduleAutoResume(
             String conflictId,
             String flightId,
+            String partnerFlightId,
             String droneId,
             ResolutionStrategy strategy,
             String expectedArrivalHubId,
-            int delaySeconds) {
+            int delaySeconds,
+            int remainingDeferrals) {
         resumeScheduler.schedule(() -> {
             try {
-                FlightBriefVm flight = fetchFlightBrief(flightId);
-                if (flight == null || flight.status() == null) {
-                    return;
-                }
-                String st = flight.status().trim().toLowerCase(Locale.ROOT);
-                boolean canResumeFromActive = "active".equals(st)
-                        && Objects.equals(flight.arrivalHubId(), expectedArrivalHubId);
-                boolean canResumeFromTacticalReroute = "diverted".equals(st)
-                        && strategy == ResolutionStrategy.REROUTE
-                        && Objects.equals(flight.arrivalHubId(), expectedArrivalHubId);
-                if (!canResumeFromActive && !canResumeFromTacticalReroute) {
-                    return;
-                }
-                String cmdUrl = serviceUrlConfig.getDroneUrl() + "/api/v1/drones/" + droneId + "/commands";
-                String paramsJson = String.format(Locale.US,
-                        "{\"conflictId\":\"%s\",\"reason\":\"CLEAR_OF_CONFLICT\"}", conflictId);
-                restClient.post()
-                        .uri(cmdUrl)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .body(Map.of(
-                                "commandType", "RESUME",
-                                "flightId", flightId,
-                                "priority", 1,
-                                "parameters", paramsJson))
-                        .retrieve()
-                        .toBodilessEntity();
-                log.info("Auto-dispatched Clear-of-Conflict RESUME to drone {} (flight {}) after {}s clearance for conflict {}",
-                        droneId, flightId, delaySeconds, conflictId);
-            } catch (Exception ex) {
-                log.debug("Could not auto-dispatch RESUME for conflict {}: {}", conflictId, ex.getMessage());
+                resumeExecutor.execute(() -> executeAutoResume(
+                        conflictId, flightId, partnerFlightId, droneId, strategy,
+                        expectedArrivalHubId, delaySeconds, remainingDeferrals));
+            } catch (RejectedExecutionException ex) {
+                log.debug("Could not enqueue auto-resume for conflict {} during shutdown: {}", conflictId, ex.getMessage());
             }
         }, Math.max(5, delaySeconds), TimeUnit.SECONDS);
+    }
+
+    void executeAutoResume(
+            String conflictId,
+            String flightId,
+            String partnerFlightId,
+            String droneId,
+            ResolutionStrategy strategy,
+            String expectedArrivalHubId,
+            int delaySeconds,
+            int remainingDeferrals) {
+        try {
+            FlightBriefVm flight = fetchFlightBrief(flightId);
+            if (flight == null || flight.status() == null) {
+                return;
+            }
+            String st = flight.status().trim().toLowerCase(Locale.ROOT);
+            boolean canResumeFromActive = "active".equals(st)
+                    && Objects.equals(flight.arrivalHubId(), expectedArrivalHubId);
+            boolean canResumeFromTacticalReroute = "diverted".equals(st)
+                    && strategy == ResolutionStrategy.REROUTE
+                    && Objects.equals(flight.arrivalHubId(), expectedArrivalHubId);
+            if (!canResumeFromActive && !canResumeFromTacticalReroute) {
+                return;
+            }
+            if (partnerFlightId != null && !partnerFlightId.isBlank() && remainingDeferrals > 0
+                    && !isLiveSeparationSafeForResume(flightId, partnerFlightId)) {
+                log.info("Deferring Clear-of-Conflict RESUME for flight {} (conflict {}) by {}s: traffic still converging or inside buffer (retries remaining={})",
+                        flightId, conflictId, AUTO_RESUME_DEFER_SECONDS, remainingDeferrals - 1);
+                scheduleAutoResume(
+                        conflictId, flightId, partnerFlightId, droneId, strategy,
+                        expectedArrivalHubId, AUTO_RESUME_DEFER_SECONDS, remainingDeferrals - 1);
+                return;
+            }
+            String cmdUrl = serviceUrlConfig.getDroneUrl() + "/api/v1/drones/" + droneId + "/commands";
+            String paramsJson = String.format(Locale.US,
+                    "{\"conflictId\":\"%s\",\"reason\":\"CLEAR_OF_CONFLICT\"}", conflictId);
+            restClient.post()
+                    .uri(cmdUrl)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(Map.of(
+                            "commandType", "RESUME",
+                            "flightId", flightId,
+                            "priority", 1,
+                            "parameters", paramsJson))
+                    .retrieve()
+                    .toBodilessEntity();
+            log.info("Auto-dispatched Clear-of-Conflict RESUME to drone {} (flight {}) after {}s clearance for conflict {}",
+                    droneId, flightId, delaySeconds, conflictId);
+        } catch (Exception ex) {
+            log.debug("Could not auto-dispatch RESUME for conflict {}: {}", conflictId, ex.getMessage());
+        }
+    }
+
+    private boolean isLiveSeparationSafeForResume(String flightId, String partnerFlightId) {
+        TelemetryBriefVm selfTel = fetchLatestTelemetry(flightId);
+        TelemetryBriefVm partnerTel = fetchLatestTelemetry(partnerFlightId);
+        if (selfTel == null || partnerTel == null
+                || selfTel.latitude() == null || selfTel.longitude() == null
+                || partnerTel.latitude() == null || partnerTel.longitude() == null) {
+            return true;
+        }
+        Double partnerAlt = partnerTel.effectiveAltitudeM();
+        String partnerMode = partnerTel.flightMode() != null ? partnerTel.flightMode().trim().toUpperCase(Locale.ROOT) : "";
+        if ((partnerAlt != null && partnerAlt <= 5.0)
+                || "LANDED".equals(partnerMode)
+                || "IDLE".equals(partnerMode)
+                || "EMERGENCY_STOP".equals(partnerMode)) {
+            return true;
+        }
+        double midLatRad = Math.toRadians(0.5 * (selfTel.latitude() + partnerTel.latitude()));
+        double dx = Math.toRadians(partnerTel.longitude() - selfTel.longitude()) * EARTH_RADIUS_M * Math.cos(midLatRad);
+        double dy = Math.toRadians(partnerTel.latitude() - selfTel.latitude()) * EARTH_RADIUS_M;
+        double distHoriz = Math.hypot(dx, dy);
+        if (distHoriz < RESUME_SAFE_HORIZ_BUFFER_M) {
+            return false;
+        }
+        double speed1 = selfTel.speed() != null ? selfTel.speed() : 0.0;
+        double speed2 = partnerTel.speed() != null ? partnerTel.speed() : 0.0;
+        double heading1 = selfTel.heading() != null ? selfTel.heading() : 0.0;
+        double heading2 = partnerTel.heading() != null ? partnerTel.heading() : 0.0;
+        double dvx = speed2 * Math.sin(Math.toRadians(heading2)) - speed1 * Math.sin(Math.toRadians(heading1));
+        double dvy = speed2 * Math.cos(Math.toRadians(heading2)) - speed1 * Math.cos(Math.toRadians(heading1));
+        double vrelSq = dvx * dvx + dvy * dvy;
+        if (vrelSq >= 1e-6) {
+            double tcpa = -(dx * dvx + dy * dvy) / vrelSq;
+            if (tcpa > 0.0 && tcpa <= RESUME_CONVERGENCE_LOOKAHEAD_SEC) {
+                double dcpa = Math.hypot(dx + dvx * tcpa, dy + dvy * tcpa);
+                if (dcpa < RESUME_CONVERGENCE_HORIZ_M) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     private void autoResolveLinkedEmergencyIncidents(String conflictId, String resolutionNotes) {
@@ -1112,6 +1276,43 @@ public class ConflictServiceImpl implements ConflictService {
                     .toBodilessEntity();
         } catch (Exception ex) {
             log.debug("Could not auto-resolve emergency incidents for conflict {}: {}", conflictId, ex.getMessage());
+        }
+    }
+
+    private void notifyDetectorOfActiveConflict(Conflict saved) {
+        if (conflictDetectionService == null || saved == null) {
+            return;
+        }
+        String primaryId = saved.getPrimaryFlightId();
+        String secondaryId = saved.getSecondaryFlightId();
+        boolean airspaceBreach = secondaryId == null && saved.getConflictType() == ConflictType.AIRSPACE_BREACH;
+        runAfterCommit(() -> conflictDetectionService.trackActiveConflict(primaryId, secondaryId, airspaceBreach));
+    }
+
+    private static <T> Future<T> submitWithContext(
+            ExecutorService executor, SecurityContext sc, LocaleContext lc, Callable<T> task) {
+        return executor.submit(() -> {
+            SecurityContextHolder.setContext(sc);
+            LocaleContextHolder.setLocaleContext(lc);
+            try {
+                return task.call();
+            } finally {
+                SecurityContextHolder.clearContext();
+                LocaleContextHolder.resetLocaleContext();
+            }
+        });
+    }
+
+    private <T> T awaitOrNull(Future<T> future, String label) {
+        try {
+            return future.get();
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+            log.debug("Interrupted waiting for {}", label);
+            return null;
+        } catch (ExecutionException ee) {
+            log.debug("Parallel {} failed: {}", label, ee.getCause() != null ? ee.getCause().getMessage() : ee.getMessage());
+            return null;
         }
     }
 

@@ -656,4 +656,37 @@ class DroneServiceImplTest {
                                 com.utm.drone.model.enumeration.RegistrationAuthority.MND_EXEMPT))
                                 .isTrue();
         }
+        @Test
+        @DisplayName("updateDroneStatus updates status directly without downstream enrichment calls")
+        void updateDroneStatus_skipsDownstreamEnrichmentCalls() {
+                when(droneRepository.findById(sampleDrone.getId())).thenReturn(Optional.of(sampleDrone));
+                when(droneRepository.saveAndFlush(sampleDrone)).thenReturn(sampleDrone);
+                when(droneMapper.toVm(sampleDrone)).thenReturn(sampleDroneVm);
+
+                DroneVm result = droneService.updateDroneStatus(sampleDrone.getId(), DroneStatus.CHARGING);
+
+                assertThat(result).isNotNull();
+                assertThat(sampleDrone.getStatus()).isEqualTo(DroneStatus.CHARGING);
+                verify(organizationClientService, never()).getOrganizationById(any());
+                verify(hubClientService, never()).getHubById(any());
+        }
+
+        @Test
+        @DisplayName("updateDroneHub validates changed target hub only and skips organization enrichment")
+        void updateDroneHub_validatesChangedHubOnly() {
+                HubBriefVm targetHub = new HubBriefVm("h2-id", "HUB-02", "Hub 2", "active");
+                when(droneRepository.findById(sampleDrone.getId())).thenReturn(Optional.of(sampleDrone));
+                when(hubClientService.getHubById("h2-id")).thenReturn(Optional.of(targetHub));
+                when(droneRepository.saveAndFlush(sampleDrone)).thenReturn(sampleDrone);
+                when(droneMapper.toVm(sampleDrone)).thenReturn(sampleDroneVm);
+
+                DroneVm result = droneService.updateDroneHub(sampleDrone.getId(), "h2-id", "h2-id");
+
+                assertThat(result).isNotNull();
+                assertThat(sampleDrone.getHomeHubId()).isEqualTo("h2-id");
+                assertThat(sampleDrone.getCurrentHubId()).isEqualTo("h2-id");
+                verify(hubClientService).getHubById("h2-id");
+                verify(organizationClientService, never()).getOrganizationById(any());
+        }
+
 }

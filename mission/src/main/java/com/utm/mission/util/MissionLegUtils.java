@@ -198,19 +198,17 @@ public final class MissionLegUtils {
             points.add(new double[] { depHub.latitude(), depHub.longitude(), departureCruiseAlt });
         }
 
+        int lastIdx = rawWaypoints.size() - 1;
         for (int i = 0; i < rawWaypoints.size(); i++) {
             double[] pt = rawWaypoints.get(i);
-            boolean isNearDep = depHub != null && depHub.latitude() != null && depHub.longitude() != null
+            if (i == 0 && pt[2] <= 0.0 && depHub != null && depHub.latitude() != null && depHub.longitude() != null
                     && GeoUtils.haversine(depHub.latitude(), depHub.longitude(), pt[0],
-                            pt[1]) <= HUB_ANCHOR_THRESHOLD_M;
-            boolean isNearArr = arrHub != null && arrHub.latitude() != null && arrHub.longitude() != null
-                    && GeoUtils.haversine(arrHub.latitude(), arrHub.longitude(), pt[0],
-                            pt[1]) <= HUB_ANCHOR_THRESHOLD_M;
-
-            if (i == 0 && isNearDep && pt[2] <= 0.0) {
+                            pt[1]) <= HUB_ANCHOR_THRESHOLD_M) {
                 continue;
             }
-            if (i == rawWaypoints.size() - 1 && isNearArr && pt[2] <= 0.0) {
+            if (i == lastIdx && pt[2] <= 0.0 && arrHub != null && arrHub.latitude() != null && arrHub.longitude() != null
+                    && GeoUtils.haversine(arrHub.latitude(), arrHub.longitude(), pt[0],
+                            pt[1]) <= HUB_ANCHOR_THRESHOLD_M) {
                 continue;
             }
             if (pt[2] <= 0.0) {
@@ -406,8 +404,9 @@ public final class MissionLegUtils {
             double segSpeed = wp.getSpeedToWaypoint() != null && wp.getSpeedToWaypoint() > 0
                     ? wp.getSpeedToWaypoint()
                     : defaultSpeed;
-            totalSeconds += (segDist / segSpeed);
-            totalSeconds += Math.abs(targetAlt - prevAlt) / DEFAULT_CLIMB_SPEED_MS;
+            double horizSec = segDist / segSpeed;
+            double vertSec = Math.abs(targetAlt - prevAlt) / DEFAULT_CLIMB_SPEED_MS;
+            totalSeconds += segDist > 2.0 ? Math.max(horizSec, vertSec) : (horizSec + vertSec);
 
             prevLat = wp.getLatitude();
             prevLon = wp.getLongitude();
@@ -416,8 +415,9 @@ public final class MissionLegUtils {
 
         if (arrHub != null && arrHub.latitude() != null && arrHub.longitude() != null) {
             double finalDist = GeoUtils.haversine(prevLat, prevLon, arrHub.latitude(), arrHub.longitude());
-            totalSeconds += (finalDist / defaultSpeed);
-            totalSeconds += Math.abs(prevAlt) / DEFAULT_CLIMB_SPEED_MS;
+            double horizSec = finalDist / defaultSpeed;
+            double vertSec = Math.abs(prevAlt) / DEFAULT_CLIMB_SPEED_MS;
+            totalSeconds += finalDist > 2.0 ? Math.max(horizSec, vertSec) : (horizSec + vertSec);
         } else if (prevAlt > 0.0) {
             totalSeconds += prevAlt / DEFAULT_CLIMB_SPEED_MS;
         }

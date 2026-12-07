@@ -24,12 +24,7 @@ public class FlightClientServiceImpl implements FlightClientService {
         if (droneId == null || droneId.isBlank()) {
             return Optional.empty();
         }
-        String trimmedDroneId = droneId.trim();
-        Optional<FlightBriefVm> active = queryFlightByDroneAndStatus(trimmedDroneId, "active");
-        if (active.isPresent()) {
-            return active;
-        }
-        return queryFlightByDroneAndStatus(trimmedDroneId, "diverted");
+        return queryFlightByDroneAndStatus(droneId.trim(), "active,diverted");
     }
 
     @Override

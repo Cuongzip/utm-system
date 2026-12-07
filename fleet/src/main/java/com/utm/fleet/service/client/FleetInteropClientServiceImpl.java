@@ -83,7 +83,7 @@ public class FleetInteropClientServiceImpl implements FleetInteropClientService 
         }
         try {
             return Optional.ofNullable(restClient.get()
-                    .uri(serviceUrlConfig.getDroneUrl() + "/api/v1/drones/{id}", droneId.trim())
+                    .uri(serviceUrlConfig.getDroneUrl() + "/api/v1/drones/{id}?enrich=false", droneId.trim())
                     .retrieve()
                     .body(DroneClientVm.class));
         } catch (Exception ex) {

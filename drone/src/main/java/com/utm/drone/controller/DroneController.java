@@ -147,7 +147,7 @@ public class DroneController {
                         @PathVariable String id,
                         @RequestBody Map<String, String> payload) {
                 DroneStatus newStatus = DroneStatus.fromValue(payload.get("status"));
-                return ResponseEntity.ok(droneService.updateDrone(id, new DronePutVm(null, null, null, newStatus)));
+                return ResponseEntity.ok(droneService.updateDroneStatus(id, newStatus));
         }
 
         @PutMapping("/{id}/hub")
@@ -157,8 +157,6 @@ public class DroneController {
                         @PathVariable String id,
                         @RequestBody Map<String, String> payload) {
                 String targetHub = payload.getOrDefault("hubId", payload.get("currentHubId"));
-                return ResponseEntity.ok(droneService.updateDrone(id, new DronePutVm(
-                                payload.get("homeHubId"), null, null, null, targetHub,
-                                null, null, null, null, null, null, null, null)));
+                return ResponseEntity.ok(droneService.updateDroneHub(id, payload.get("homeHubId"), targetHub));
         }
 }

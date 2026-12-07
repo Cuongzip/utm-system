@@ -10,6 +10,7 @@ import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 
+import java.util.List;
 import java.util.Optional;
 
 @Service
@@ -49,6 +50,33 @@ public class TelemetryClientServiceImpl implements TelemetryClientService {
             log.trace("Pushed simulation telemetry tick for drone '{}'", telemetry.droneId());
         } catch (Exception ex) {
             log.warn("Failed to push telemetry tick for drone '{}': {}", telemetry.droneId(), ex.getMessage());
+        }
+    }
+
+    @Override
+    public void pushTelemetryBatch(List<TelemetryPushVm> batch, String bearerToken) {
+        if (batch == null || batch.isEmpty()) {
+            return;
+        }
+        if (batch.size() == 1) {
+            pushTelemetry(batch.getFirst(), bearerToken);
+            return;
+        }
+        String configured = serviceUrlConfig.telemetry() != null ? serviceUrlConfig.telemetry().url() : null;
+        String baseUrl = ClientUrlUtils.normalizeBaseUrl(configured, "http://telemetry:8089", "telemetry");
+        String endpoint = baseUrl + "/api/v1/telemetry/batch";
+        try {
+            var request = restClient.post()
+                    .uri(endpoint)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(batch);
+            if (bearerToken != null && !bearerToken.isBlank()) {
+                request.header("Authorization", "Bearer " + bearerToken.replace("Bearer ", "").trim());
+            }
+            request.retrieve().toBodilessEntity();
+            log.trace("Pushed simulation telemetry batch of {} ticks", batch.size());
+        } catch (Exception ex) {
+            log.warn("Failed to push telemetry batch ({} ticks): {}", batch.size(), ex.getMessage());
         }
     }
 

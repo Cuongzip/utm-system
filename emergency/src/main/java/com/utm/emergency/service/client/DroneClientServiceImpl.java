@@ -71,7 +71,7 @@ public class DroneClientServiceImpl implements DroneClientService {
             return Optional.empty();
         }
         try {
-            var url = serviceUrlConfig.getDroneUrl() + "/api/v1/drones/" + droneId;
+            var url = serviceUrlConfig.getDroneUrl() + "/api/v1/drones/" + droneId + "?enrich=false";
             DroneBriefVm vm = restClient.get()
                     .uri(url)
                     .retrieve()

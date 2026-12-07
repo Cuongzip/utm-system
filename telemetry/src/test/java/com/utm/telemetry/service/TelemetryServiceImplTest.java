@@ -16,6 +16,7 @@ import com.utm.telemetry.repository.TelemetryRecordRepository;
 import com.utm.telemetry.viewmodel.telemetry.OperatorLocationVm;
 import com.utm.telemetry.viewmodel.telemetry.TelemetryIngestVm;
 import com.utm.telemetry.viewmodel.telemetry.TelemetryRecordVm;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -32,6 +33,10 @@ import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -41,6 +46,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -134,6 +140,11 @@ class TelemetryServiceImplTest {
         );
     }
 
+    @AfterEach
+    void tearDown() {
+        telemetryService.shutdownBroadcastExecutor();
+    }
+
     @Nested
     @DisplayName("ingestTelemetry")
     class IngestTelemetry {
@@ -171,7 +182,7 @@ class TelemetryServiceImplTest {
             );
 
             when(telemetryMapper.toEntity(ingestVm)).thenReturn(testRecord);
-            when(telemetryRecordRepository.saveAndFlush(testRecord)).thenReturn(testRecord);
+            when(telemetryRecordRepository.save(testRecord)).thenReturn(testRecord);
             when(telemetryMapper.toVm(testRecord)).thenReturn(testRecordVm);
 
             TelemetryRecordVm result = telemetryService.ingestTelemetry(ingestVm);
@@ -192,10 +203,10 @@ class TelemetryServiceImplTest {
             assertThat(result.motorRpm()).containsExactly(5200.0, 5210.0, 5195.0, 5205.0);
             assertThat(result.warnings()).containsExactly("HIGH_WIND_GUST");
 
-            verify(telemetryRecordRepository).saveAndFlush(testRecord);
-            verify(messagingTemplate).convertAndSend("/topic/telemetry/live", testRecordVm);
-            verify(messagingTemplate).convertAndSend("/topic/telemetry/drone/" + DRONE_ID, testRecordVm);
-            verify(messagingTemplate).convertAndSend("/topic/telemetry/flight/" + FLIGHT_ID, testRecordVm);
+            verify(telemetryRecordRepository).save(testRecord);
+            verify(messagingTemplate, timeout(1000)).convertAndSend("/topic/telemetry/live", testRecordVm);
+            verify(messagingTemplate, timeout(1000)).convertAndSend("/topic/telemetry/drone/" + DRONE_ID, testRecordVm);
+            verify(messagingTemplate, timeout(1000)).convertAndSend("/topic/telemetry/flight/" + FLIGHT_ID, testRecordVm);
             verify(kafkaTemplate).send(any(), eq(DRONE_ID), any());
         }
 
@@ -242,7 +253,7 @@ class TelemetryServiceImplTest {
             );
 
             when(telemetryMapper.toEntity(ingestVm)).thenReturn(recordWithoutFlight);
-            when(telemetryRecordRepository.saveAndFlush(recordWithoutFlight)).thenReturn(recordWithoutFlight);
+            when(telemetryRecordRepository.save(recordWithoutFlight)).thenReturn(recordWithoutFlight);
             when(telemetryMapper.toVm(recordWithoutFlight)).thenReturn(vmWithoutFlight);
 
             TelemetryRecordVm result = telemetryService.ingestTelemetry(ingestVm);
@@ -250,8 +261,8 @@ class TelemetryServiceImplTest {
             assertThat(result).isNotNull();
             assertThat(result.flightId()).isNull();
 
-            verify(messagingTemplate).convertAndSend("/topic/telemetry/live", vmWithoutFlight);
-            verify(messagingTemplate).convertAndSend("/topic/telemetry/drone/" + DRONE_ID, vmWithoutFlight);
+            verify(messagingTemplate, timeout(1000)).convertAndSend("/topic/telemetry/live", vmWithoutFlight);
+            verify(messagingTemplate, timeout(1000)).convertAndSend("/topic/telemetry/drone/" + DRONE_ID, vmWithoutFlight);
             verify(messagingTemplate, never()).convertAndSend(eq("/topic/telemetry/flight/null"), any(Object.class));
         }
 
@@ -273,7 +284,7 @@ class TelemetryServiceImplTest {
             );
 
             when(telemetryMapper.toEntity(ingestVm)).thenReturn(testRecord);
-            when(telemetryRecordRepository.saveAndFlush(testRecord)).thenReturn(testRecord);
+            when(telemetryRecordRepository.save(testRecord)).thenReturn(testRecord);
             when(telemetryMapper.toVm(testRecord)).thenReturn(testRecordVm);
             doThrow(new RuntimeException("WebSocket broker down"))
                     .when(messagingTemplate).convertAndSend(anyString(), any(Object.class));
@@ -282,7 +293,8 @@ class TelemetryServiceImplTest {
 
             assertThat(result).isNotNull();
             assertThat(result.id()).isEqualTo(RECORD_ID);
-            verify(telemetryRecordRepository).saveAndFlush(testRecord);
+            verify(telemetryRecordRepository).save(testRecord);
+            verify(messagingTemplate, timeout(1000)).convertAndSend("/topic/telemetry/live", testRecordVm);
         }
     }
 
@@ -313,7 +325,7 @@ class TelemetryServiceImplTest {
 
             when(telemetryMapper.toEntity(item1)).thenReturn(testRecord);
             when(telemetryMapper.toEntity(item2)).thenReturn(record2);
-            when(telemetryRecordRepository.saveAllAndFlush(List.of(testRecord, record2)))
+            when(telemetryRecordRepository.saveAll(List.of(testRecord, record2)))
                     .thenReturn(List.of(testRecord, record2));
             when(telemetryMapper.toVmList(List.of(testRecord, record2)))
                     .thenReturn(List.of(testRecordVm, vm2));
@@ -323,9 +335,9 @@ class TelemetryServiceImplTest {
             assertThat(results).hasSize(2);
             assertThat(results.get(0).droneId()).isEqualTo(DRONE_ID);
             assertThat(results.get(1).droneId()).isEqualTo(DRONE_ID_2);
-            verify(telemetryRecordRepository).saveAllAndFlush(List.of(testRecord, record2));
-            verify(messagingTemplate).convertAndSend("/topic/telemetry/drone/" + DRONE_ID, testRecordVm);
-            verify(messagingTemplate).convertAndSend("/topic/telemetry/drone/" + DRONE_ID_2, vm2);
+            verify(telemetryRecordRepository).saveAll(List.of(testRecord, record2));
+            verify(messagingTemplate, timeout(1000)).convertAndSend("/topic/telemetry/drone/" + DRONE_ID, testRecordVm);
+            verify(messagingTemplate, timeout(1000)).convertAndSend("/topic/telemetry/drone/" + DRONE_ID_2, vm2);
             verify(kafkaTemplate).send(any(), eq(DRONE_ID), eq(testRecordVm));
             verify(kafkaTemplate).send(any(), eq(DRONE_ID_2), eq(vm2));
         }
@@ -336,7 +348,7 @@ class TelemetryServiceImplTest {
             List<TelemetryRecordVm> results = telemetryService.ingestTelemetryBatch(List.of());
 
             assertThat(results).isEmpty();
-            verify(telemetryRecordRepository, never()).saveAllAndFlush(anyList());
+            verify(telemetryRecordRepository, never()).saveAll(anyList());
         }
     }
 
@@ -347,8 +359,7 @@ class TelemetryServiceImplTest {
         @Test
         @DisplayName("Should return active snapshots directly from cache once active cache is hydrated")
         void getActiveTelemetry_warmCache_returnsCachedSnapshotsWithoutDbQuery() {
-            when(telemetryRecordRepository.findByRecordedAtGreaterThanEqualOrderByRecordedAtDesc(
-                    any(ZonedDateTime.class), eq(PageRequest.of(0, 5000))))
+            when(telemetryRecordRepository.findLatestPerDroneSince(any(ZonedDateTime.class)))
                     .thenReturn(List.of());
 
             telemetryService.getActiveTelemetry();
@@ -356,7 +367,7 @@ class TelemetryServiceImplTest {
             TelemetryIngestVm ingestVm = new TelemetryIngestVm(
                     DRONE_ID, FLIGHT_ID, 10.7769, 106.7009, 85.5, 12.0, 145.0, 1.5, -0.8, 145.0, 82.5);
             when(telemetryMapper.toEntity(ingestVm)).thenReturn(testRecord);
-            when(telemetryRecordRepository.saveAndFlush(testRecord)).thenReturn(testRecord);
+            when(telemetryRecordRepository.save(testRecord)).thenReturn(testRecord);
             when(telemetryMapper.toVm(testRecord)).thenReturn(testRecordVm);
 
             telemetryService.ingestTelemetry(ingestVm);
@@ -366,7 +377,7 @@ class TelemetryServiceImplTest {
             assertThat(active).hasSize(1);
             assertThat(active.getFirst().droneId()).isEqualTo(DRONE_ID);
             verify(telemetryRecordRepository, org.mockito.Mockito.times(1))
-                    .findByRecordedAtGreaterThanEqualOrderByRecordedAtDesc(any(), any());
+                    .findLatestPerDroneSince(any(ZonedDateTime.class));
         }
 
         @Test
@@ -390,8 +401,7 @@ class TelemetryServiceImplTest {
                     "record-999-uuid", DRONE_ID_2, null, 10.7800, 106.7050, 90.0,
                     14.0, 90.0, 0.0, 0.0, 90.0, 76.0, ZonedDateTime.now().minusSeconds(10));
 
-            when(telemetryRecordRepository.findByRecordedAtGreaterThanEqualOrderByRecordedAtDesc(
-                    any(ZonedDateTime.class), eq(PageRequest.of(0, 5000))))
+            when(telemetryRecordRepository.findLatestPerDroneSince(any(ZonedDateTime.class)))
                     .thenReturn(List.of(testRecord, secondRecord));
             when(telemetryMapper.toVmList(List.of(testRecord, secondRecord)))
                     .thenReturn(List.of(testRecordVm, secondVm));
@@ -415,8 +425,7 @@ class TelemetryServiceImplTest {
                     .recordedAt(ZonedDateTime.now().minusMinutes(2))
                     .build();
 
-            when(telemetryRecordRepository.findByRecordedAtGreaterThanEqualOrderByRecordedAtDesc(
-                    any(ZonedDateTime.class), eq(PageRequest.of(0, 5000))))
+            when(telemetryRecordRepository.findLatestPerDroneSince(any(ZonedDateTime.class)))
                     .thenReturn(List.of(testRecord, olderRecordSameDrone));
             when(telemetryMapper.toVmList(List.of(testRecord))).thenReturn(List.of(testRecordVm));
 
@@ -426,6 +435,32 @@ class TelemetryServiceImplTest {
             assertThat(active.getFirst().id()).isEqualTo(RECORD_ID);
             assertThat(active.getFirst().droneId()).isEqualTo(DRONE_ID);
             verify(telemetryMapper).toVmList(List.of(testRecord));
+        }
+
+        @Test
+        @DisplayName("Should guard cold-cache hydration with a lock so concurrent callers query DB once")
+        void getActiveTelemetry_concurrentColdCache_hydratesOnlyOnce() throws Exception {
+            CountDownLatch enteredDb = new CountDownLatch(1);
+            CountDownLatch releaseDb = new CountDownLatch(1);
+            when(telemetryRecordRepository.findLatestPerDroneSince(any(ZonedDateTime.class)))
+                    .thenAnswer(inv -> {
+                        enteredDb.countDown();
+                        releaseDb.await(2, TimeUnit.SECONDS);
+                        return List.of(testRecord);
+                    });
+            when(telemetryMapper.toVmList(List.of(testRecord))).thenReturn(List.of(testRecordVm));
+
+            try (var exec = Executors.newVirtualThreadPerTaskExecutor()) {
+                Future<List<TelemetryRecordVm>> f1 = exec.submit(() -> telemetryService.getActiveTelemetry());
+                assertThat(enteredDb.await(2, TimeUnit.SECONDS)).isTrue();
+                Future<List<TelemetryRecordVm>> f2 = exec.submit(() -> telemetryService.getActiveTelemetry());
+                Thread.sleep(50);
+                releaseDb.countDown();
+                assertThat(f1.get(2, TimeUnit.SECONDS)).hasSize(1);
+                assertThat(f2.get(2, TimeUnit.SECONDS)).hasSize(1);
+            }
+            verify(telemetryRecordRepository, org.mockito.Mockito.times(1))
+                    .findLatestPerDroneSince(any(ZonedDateTime.class));
         }
     }
 
@@ -682,7 +717,7 @@ class TelemetryServiceImplTest {
                     .build();
 
             when(telemetryMapper.toEntity(ingestVm)).thenReturn(mapped);
-            when(telemetryRecordRepository.saveAndFlush(mapped)).thenReturn(mapped);
+            when(telemetryRecordRepository.save(mapped)).thenReturn(mapped);
             when(telemetryMapper.toVm(mapped)).thenReturn(testRecordVm);
 
             telemetryService.ingestTelemetry(ingestVm);
@@ -709,7 +744,7 @@ class TelemetryServiceImplTest {
                     .recordedAt(ZonedDateTime.now())
                     .build();
             when(telemetryMapper.toEntity(ingestVm)).thenReturn(mappedHeading360);
-            when(telemetryRecordRepository.saveAndFlush(mappedHeading360)).thenReturn(mappedHeading360);
+            when(telemetryRecordRepository.save(mappedHeading360)).thenReturn(mappedHeading360);
             when(telemetryMapper.toVm(mappedHeading360)).thenReturn(testRecordVm);
 
             telemetryService.ingestTelemetry(ingestVm);
@@ -759,7 +794,7 @@ class TelemetryServiceImplTest {
             assertThatThrownBy(() -> telemetryService.ingestTelemetry(ingestVm))
                     .isInstanceOf(BadRequestException.class);
 
-            verify(telemetryRecordRepository, never()).saveAndFlush(any());
+            verify(telemetryRecordRepository, never()).save(any());
         }
 
         @Test
@@ -786,13 +821,13 @@ class TelemetryServiceImplTest {
                     .build();
 
             when(telemetryMapper.toEntity(ingestVm)).thenReturn(mapped);
-            when(telemetryRecordRepository.saveAndFlush(mapped)).thenReturn(mapped);
+            when(telemetryRecordRepository.save(mapped)).thenReturn(mapped);
             when(telemetryMapper.toVm(mapped)).thenReturn(testRecordVm);
 
             telemetryService.ingestTelemetry(ingestVm);
 
             assertThat(mapped.getOperationalStatus()).isEqualTo(RidOperationalStatus.EMERGENCY);
-            verify(telemetryRecordRepository).saveAndFlush(mapped);
+            verify(telemetryRecordRepository).save(mapped);
         }
 
         @Test

@@ -38,9 +38,10 @@ public interface ConflictRepository extends JpaRepository<Conflict, String>, Jpa
 
     @Query("""
                 SELECT c FROM Conflict c
-                WHERE ((c.primaryFlightId = :flightA AND c.secondaryFlightId = :flightB)
-                   OR (c.primaryFlightId = :flightB AND c.secondaryFlightId = :flightA))
+                WHERE c.primaryFlightId IN (:flightA, :flightB)
                   AND c.status IN :statuses
+                  AND ((c.primaryFlightId = :flightA AND c.secondaryFlightId = :flightB)
+                   OR (c.primaryFlightId = :flightB AND c.secondaryFlightId = :flightA))
                 ORDER BY c.detectedAt DESC
             """)
     List<Conflict> findActiveBetweenFlights(

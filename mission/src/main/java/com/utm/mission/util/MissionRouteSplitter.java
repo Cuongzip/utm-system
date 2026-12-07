@@ -10,6 +10,8 @@ import com.utm.mission.viewmodel.client.DroneBriefVm;
 import com.utm.mission.viewmodel.client.HubBriefVm;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -19,15 +21,14 @@ import java.util.PriorityQueue;
 
 /**
  * Unified energy-budget multi-leg route planner and flight splitter.
- * Supports:
- * 1) Multi-hop Dijkstra shortest-path bridging over active Hubs when a transit segment exceeds single-charge range.
- * 2) Cumulative energy tracking for dense multi-point survey/patrol missions that diverts to the nearest reachable
- *    active Hub before reserve depletion and resumes from that Hub to the next airborne coordinate.
+ * Solves global shortest-path A* over the (waypointIdx, currentHub, batteryState) graph
+ * to minimize total energy and charging stopovers across both hub-bridging and dense survey missions.
  */
 public final class MissionRouteSplitter {
 
     private static final double HOP_OVERHEAD_WH = 5.0;
     private static final double TAKEOFF_LANDING_OVERHEAD_SEC = 30.0;
+    private static final double MIN_BBOX_PAD_METERS = 50_000.0;
 
     private MissionRouteSplitter() {
     }
@@ -67,7 +68,6 @@ public final class MissionRouteSplitter {
                 ? requestedStopoverType
                 : StopoverType.RECHARGE;
         double safeWind = Math.max(1.0, windFactor);
-        double usableFullWh = MissionLegUtils.usableBatteryWh(referenceDrone, 100.0);
 
         HubBriefVm depHub = hubMap.get(mission.getDepartureHubId());
         HubBriefVm arrHub = hubMap.get(mission.getArrivalHubId());
@@ -76,260 +76,511 @@ public final class MissionRouteSplitter {
             return new RoutePlanResult(List.copyOf(originalWaypoints), 0, hubMap, List.of());
         }
 
-        double currentPayloadKg = mission.getPayloadWeightKg() != null ? Math.max(0.0, mission.getPayloadWeightKg()) : 0.0;
-        List<Waypoint> workingWaypoints = originalWaypoints.stream().map(MissionRouteSplitter::copyWaypoint).toList();
-        List<Waypoint> output = new ArrayList<>();
+        double initialBatteryPct = referenceDrone != null && referenceDrone.currentBatteryPct() != null
+                ? Math.max(0.0, Math.min(100.0, referenceDrone.currentBatteryPct()))
+                : 100.0;
+        double initialUsableWh = MissionLegUtils.usableBatteryWh(referenceDrone, initialBatteryPct);
+        double rechargedUsableWh = MissionLegUtils.usableBatteryWh(referenceDrone, 100.0);
+
+        double initialPayloadKg = mission.getPayloadWeightKg() != null
+                ? Math.max(0.0, mission.getPayloadWeightKg())
+                : 0.0;
+        List<Waypoint> workingWaypoints = originalWaypoints.stream()
+                .map(MissionRouteSplitter::copyWaypoint)
+                .toList();
+
+        Waypoint leadingDepWp = null;
+        int startTaskIdx = 0;
+        if (!workingWaypoints.isEmpty()) {
+            Waypoint first = workingWaypoints.getFirst();
+            boolean firstAtDepHub = first.getHubId() != null
+                    && first.getHubId().trim().equals(depHub.id())
+                    && (first.getStopoverType() == null
+                            || first.getStopoverType() == StopoverType.NONE
+                            || MissionLegUtils.isHubStopoverWaypoint(first));
+            if (firstAtDepHub) {
+                leadingDepWp = first;
+                startTaskIdx = 1;
+            }
+        }
+
+        Waypoint trailingArrWp = null;
+        int endTaskIdx = workingWaypoints.size();
+        if (endTaskIdx > startTaskIdx) {
+            Waypoint last = workingWaypoints.get(endTaskIdx - 1);
+            boolean lastAtArrHub = last.getHubId() != null
+                    && last.getHubId().trim().equals(arrHub.id())
+                    && (last.getStopoverType() == null || last.getStopoverType() == StopoverType.NONE);
+            if (lastAtArrHub) {
+                trailingArrWp = last;
+                endTaskIdx--;
+            }
+        }
+
+        List<Waypoint> tasks = workingWaypoints.subList(startTaskIdx, endTaskIdx);
+        int taskCount = tasks.size();
+
+        if (taskCount == 0 && depHub.id().equals(arrHub.id())) {
+            List<Waypoint> trivial = new ArrayList<>(2);
+            if (leadingDepWp != null) {
+                trivial.add(leadingDepWp);
+            }
+            if (trailingArrWp != null) {
+                trivial.add(trailingArrWp);
+            }
+            assignSequentialNumbers(trivial);
+            return new RoutePlanResult(trivial, 0, hubMap, List.of());
+        }
+
+        double[] taskLat = new double[taskCount];
+        double[] taskLon = new double[taskCount];
+        double[] taskHover = new double[taskCount];
+        boolean[] isManualStop = new boolean[taskCount];
+        boolean[] manualStopResetsBattery = new boolean[taskCount];
+        String[] manualStopHubIds = new String[taskCount];
+        double[] payloadBefore = new double[taskCount + 1];
+        payloadBefore[0] = initialPayloadKg;
+
+        double minLat = Math.min(depHub.latitude(), arrHub.latitude());
+        double maxLat = Math.max(depHub.latitude(), arrHub.latitude());
+        double minLon = Math.min(depHub.longitude(), arrHub.longitude());
+        double maxLon = Math.max(depHub.longitude(), arrHub.longitude());
+
+        double prevLat = depHub.latitude();
+        double prevLon = depHub.longitude();
+        for (int j = 0; j < taskCount; j++) {
+            Waypoint wp = tasks.get(j);
+            boolean manualStop = MissionLegUtils.isHubStopoverWaypoint(wp);
+            isManualStop[j] = manualStop;
+            if (manualStop) {
+                manualStopHubIds[j] = wp.getHubId().trim();
+                manualStopResetsBattery[j] = wp.getStopoverType() != null && wp.getStopoverType().resetsBattery();
+                double delta = wp.getPayloadDeltaKg() != null ? wp.getPayloadDeltaKg() : 0.0;
+                payloadBefore[j + 1] = Math.max(0.0, payloadBefore[j] + delta);
+            } else {
+                payloadBefore[j + 1] = payloadBefore[j];
+            }
+
+            HubBriefVm stopHubMeta = manualStop ? hubMap.get(manualStopHubIds[j]) : null;
+            double lat;
+            double lon;
+            if (wp.getLatitude() != null && wp.getLongitude() != null) {
+                lat = wp.getLatitude();
+                lon = wp.getLongitude();
+            } else if (stopHubMeta != null && stopHubMeta.latitude() != null && stopHubMeta.longitude() != null) {
+                lat = stopHubMeta.latitude();
+                lon = stopHubMeta.longitude();
+            } else {
+                lat = prevLat;
+                lon = prevLon;
+            }
+            taskLat[j] = lat;
+            taskLon[j] = lon;
+            taskHover[j] = MissionLegUtils.extractWaypointHoverSeconds(wp);
+            prevLat = lat;
+            prevLon = lon;
+
+            minLat = Math.min(minLat, lat);
+            maxLat = Math.max(maxLat, lat);
+            minLon = Math.min(minLon, lon);
+            maxLon = Math.max(maxLon, lon);
+        }
+
+        double[] minPayloadFrom = new double[taskCount + 1];
+        minPayloadFrom[taskCount] = payloadBefore[taskCount];
+        for (int j = taskCount - 1; j >= 0; j--) {
+            minPayloadFrom[j] = Math.min(payloadBefore[j], minPayloadFrom[j + 1]);
+        }
+        double minPayloadKg = minPayloadFrom[0];
+
+        double[] prefDist = new double[Math.max(1, taskCount)];
+        for (int j = 1; j < taskCount; j++) {
+            prefDist[j] = prefDist[j - 1]
+                    + GeoUtils.haversine(taskLat[j - 1], taskLon[j - 1], taskLat[j], taskLon[j]);
+        }
+
+        double[] prefHover = new double[taskCount + 1];
+        for (int j = 0; j < taskCount; j++) {
+            prefHover[j + 1] = prefHover[j] + taskHover[j];
+        }
+
+        double maxSingleChargeRangeM = computeMaxSingleChargeRangeMeters(
+                rechargedUsableWh, minPayloadKg, referenceDrone, safeWind);
+        double padMeters = Math.max(maxSingleChargeRangeM * 2.0, MIN_BBOX_PAD_METERS);
+        double midLatRad = Math.toRadians(0.5 * (minLat + maxLat));
+        double latPadDeg = padMeters / 111_000.0;
+        double lonPadDeg = padMeters / (111_000.0 * Math.max(0.1, Math.cos(midLatRad)));
+
+        Map<String, HubBriefVm> activeNetworkById = new HashMap<>(networkHubs.size() * 2);
+        for (HubBriefVm hub : networkHubs) {
+            activeNetworkById.put(hub.id(), hub);
+        }
+
+        List<HubBriefVm> planningHubs = new ArrayList<>();
+        Map<String, Integer> hubIndexById = new LinkedHashMap<>();
+
+        int depIdx = registerPlanningHub(depHub, planningHubs, hubIndexById);
+        int arrIdx = registerPlanningHub(arrHub, planningHubs, hubIndexById);
+
+        int[] manualStopHubIdx = new int[taskCount];
+        Arrays.fill(manualStopHubIdx, -1);
+        for (int j = 0; j < taskCount; j++) {
+            if (!isManualStop[j]) {
+                continue;
+            }
+            String stopId = manualStopHubIds[j];
+            HubBriefVm existing = hubMap.get(stopId);
+            if (existing == null || existing.latitude() == null || existing.longitude() == null) {
+                existing = new HubBriefVm(
+                        stopId, stopId,
+                        tasks.get(j).getName() != null ? tasks.get(j).getName() : stopId,
+                        taskLat[j], taskLon[j], null, "active", null);
+            }
+            manualStopHubIdx[j] = registerPlanningHub(existing, planningHubs, hubIndexById);
+        }
+
+        for (HubBriefVm hub : networkHubs) {
+            if (hubIndexById.containsKey(hub.id())) {
+                continue;
+            }
+            double lat = hub.latitude();
+            double lon = hub.longitude();
+            if (lat >= minLat - latPadDeg && lat <= maxLat + latPadDeg
+                    && lon >= minLon - lonPadDeg && lon <= maxLon + lonPadDeg) {
+                registerPlanningHub(hub, planningHubs, hubIndexById);
+            }
+        }
+
+        int hubCount = planningHubs.size();
+        boolean[] allowAutoStop = new boolean[hubCount];
+        double[] hubLat = new double[hubCount];
+        double[] hubLon = new double[hubCount];
+        for (int h = 0; h < hubCount; h++) {
+            HubBriefVm hub = planningHubs.get(h);
+            hubLat[h] = hub.latitude();
+            hubLon[h] = hub.longitude();
+            allowAutoStop[h] = activeNetworkById.containsKey(hub.id()) && hub.isActive();
+        }
+
+        double[][] hubDist = new double[hubCount][hubCount];
+        for (int a = 0; a < hubCount; a++) {
+            for (int b = a + 1; b < hubCount; b++) {
+                double d = GeoUtils.haversine(hubLat[a], hubLon[a], hubLat[b], hubLon[b]);
+                hubDist[a][b] = d;
+                hubDist[b][a] = d;
+            }
+        }
+
+        int[][] hubAdj = new int[hubCount][];
+        int[] scratch = new int[hubCount];
+        for (int a = 0; a < hubCount; a++) {
+            int deg = 0;
+            for (int b = 0; b < hubCount; b++) {
+                if (b != a && (allowAutoStop[b] || b == arrIdx) && hubDist[a][b] <= maxSingleChargeRangeM) {
+                    scratch[deg++] = b;
+                }
+            }
+            hubAdj[a] = Arrays.copyOf(scratch, deg);
+        }
+
+        double[][] hubToWpDist = new double[hubCount][taskCount];
+        for (int h = 0; h < hubCount; h++) {
+            for (int j = 0; j < taskCount; j++) {
+                hubToWpDist[h][j] = GeoUtils.haversine(hubLat[h], hubLon[h], taskLat[j], taskLon[j]);
+            }
+        }
+
+        int[][] wpReachableHubs = new int[taskCount][];
+        for (int j = 0; j < taskCount; j++) {
+            int deg = 0;
+            for (int h = 0; h < hubCount; h++) {
+                if (allowAutoStop[h] && hubToWpDist[h][j] <= maxSingleChargeRangeM) {
+                    scratch[deg++] = h;
+                }
+            }
+            wpReachableHubs[j] = Arrays.copyOf(scratch, deg);
+        }
+
+        int numBatteryStates = (initialUsableWh + 1e-6 < rechargedUsableWh) ? 2 : 1;
+        int startBatteryState = numBatteryStates - 1;
+        int totalStates = (taskCount + 1) * hubCount * numBatteryStates;
+
+        double[] gScore = new double[totalStates];
+        Arrays.fill(gScore, Double.POSITIVE_INFINITY);
+        int[] prevState = new int[totalStates];
+        Arrays.fill(prevState, -1);
+        boolean[] prevInsertedAutoHub = new boolean[totalStates];
+        int[] prevUpgradeTaskIdx = new int[totalStates];
+        Arrays.fill(prevUpgradeTaskIdx, -1);
+        boolean[] prevWasBridge = new boolean[totalStates];
+
+        double stopPenalty = Math.max(15.0, rechargedUsableWh * 0.25);
+        double upgradePenalty = stopPenalty * 0.5;
+
+        int startStateId = encodeState(0, depIdx, startBatteryState, hubCount, numBatteryStates);
+        gScore[startStateId] = 0.0;
+
+        record SearchNode(int stateId, double fScore, double gValue) {
+        }
+
+        PriorityQueue<SearchNode> open = new PriorityQueue<>(Comparator.comparingDouble(SearchNode::fScore));
+        open.add(new SearchNode(
+                startStateId,
+                computeHeuristic(0, depIdx, taskCount, arrIdx, hubDist, hubToWpDist,
+                        prefDist, prefHover, minPayloadFrom, referenceDrone, safeWind),
+                0.0));
+
+        int goalStateId = -1;
+        while (!open.isEmpty()) {
+            SearchNode cur = open.poll();
+            int curId = cur.stateId();
+            if (cur.gValue() > gScore[curId] + 1e-9) {
+                continue;
+            }
+
+            int b = curId % numBatteryStates;
+            int kh = curId / numBatteryStates;
+            int h = kh % hubCount;
+            int k = kh / hubCount;
+
+            if (k == taskCount && h == arrIdx) {
+                goalStateId = curId;
+                break;
+            }
+
+            double curG = gScore[curId];
+            double budgetWh = (b == 1) ? initialUsableWh : rechargedUsableWh;
+
+            for (int nextH : hubAdj[h]) {
+                boolean isFinalArrival = (k == taskCount && nextH == arrIdx);
+                if (!isFinalArrival && !allowAutoStop[nextH]) {
+                    continue;
+                }
+                double edgeWh = MissionLegUtils.estimateEnergyWh(
+                        hubDist[h][nextH],
+                        TAKEOFF_LANDING_OVERHEAD_SEC,
+                        payloadBefore[k],
+                        referenceDrone,
+                        safeWind);
+                if (edgeWh <= budgetWh) {
+                    double nextG = curG + edgeWh + (isFinalArrival ? 0.0 : stopPenalty);
+                    int nextId = encodeState(k, nextH, 0, hubCount, numBatteryStates);
+                    if (nextG + 1e-9 < gScore[nextId]) {
+                        gScore[nextId] = nextG;
+                        prevState[nextId] = curId;
+                        prevInsertedAutoHub[nextId] = !isFinalArrival;
+                        prevUpgradeTaskIdx[nextId] = -1;
+                        prevWasBridge[nextId] = true;
+                        double hVal = computeHeuristic(k, nextH, taskCount, arrIdx, hubDist, hubToWpDist,
+                                prefDist, prefHover, minPayloadFrom, referenceDrone, safeWind);
+                        open.add(new SearchNode(nextId, nextG + hVal, nextG));
+                    }
+                }
+            }
+
+            double accumulatedWh = 0.0;
+            int subStartIdx = k;
+            int subStartHub = h;
+            double subHover = 0.0;
+            double subPayload = payloadBefore[k];
+
+            for (int m = k + 1; m <= taskCount; m++) {
+                int j = m - 1;
+                subHover += taskHover[j];
+
+                if (isManualStop[j]) {
+                    int stopHub = manualStopHubIdx[j];
+                    double subLegDist;
+                    if (subStartIdx == j) {
+                        subLegDist = (subStartHub == stopHub) ? 0.0 : hubDist[subStartHub][stopHub];
+                    } else {
+                        double toPrevCoord = hubToWpDist[subStartHub][subStartIdx]
+                                + (prefDist[j - 1] - prefDist[subStartIdx]);
+                        double prevToStop = Math.max(
+                                hubToWpDist[stopHub][j - 1],
+                                GeoUtils.haversine(taskLat[j - 1], taskLon[j - 1], taskLat[j], taskLon[j])
+                                        + GeoUtils.haversine(taskLat[j], taskLon[j], hubLat[stopHub], hubLon[stopHub]));
+                        subLegDist = toPrevCoord + prevToStop;
+                    }
+                    double overhead = (subStartIdx == j && subStartHub == stopHub) ? 0.0 : TAKEOFF_LANDING_OVERHEAD_SEC;
+                    double subLegWh = MissionLegUtils.estimateEnergyWh(
+                            subLegDist, subHover + overhead, subPayload, referenceDrone, safeWind);
+                    double totalCycleWh = accumulatedWh + subLegWh;
+                    if (totalCycleWh > budgetWh) {
+                        break;
+                    }
+
+                    if (manualStopResetsBattery[j]) {
+                        int nextId = encodeState(m, stopHub, 0, hubCount, numBatteryStates);
+                        double nextG = curG + totalCycleWh;
+                        if (nextG + 1e-9 < gScore[nextId]) {
+                            gScore[nextId] = nextG;
+                            prevState[nextId] = curId;
+                            prevInsertedAutoHub[nextId] = false;
+                            prevUpgradeTaskIdx[nextId] = -1;
+                            prevWasBridge[nextId] = false;
+                            double hVal = computeHeuristic(m, stopHub, taskCount, arrIdx, hubDist, hubToWpDist,
+                                    prefDist, prefHover, minPayloadFrom, referenceDrone, safeWind);
+                            open.add(new SearchNode(nextId, nextG + hVal, nextG));
+                        }
+                        break;
+                    }
+
+                    boolean isFinishAtArr = (m == taskCount && stopHub == arrIdx);
+                    int upgradeStateId = encodeState(m, stopHub, 0, hubCount, numBatteryStates);
+                    double upgradeG = curG + totalCycleWh + (isFinishAtArr ? 0.0 : upgradePenalty);
+                    if (upgradeG + 1e-9 < gScore[upgradeStateId]) {
+                        gScore[upgradeStateId] = upgradeG;
+                        prevState[upgradeStateId] = curId;
+                        prevInsertedAutoHub[upgradeStateId] = false;
+                        prevUpgradeTaskIdx[upgradeStateId] = isFinishAtArr ? -1 : j;
+                        prevWasBridge[upgradeStateId] = false;
+                        double hVal = computeHeuristic(m, stopHub, taskCount, arrIdx, hubDist, hubToWpDist,
+                                prefDist, prefHover, minPayloadFrom, referenceDrone, safeWind);
+                        open.add(new SearchNode(upgradeStateId, upgradeG + hVal, upgradeG));
+                    }
+
+                    accumulatedWh = totalCycleWh;
+                    subStartIdx = m;
+                    subStartHub = stopHub;
+                    subHover = 0.0;
+                    subPayload = payloadBefore[m];
+
+                    if (m == taskCount && stopHub != arrIdx) {
+                        double tailWh = MissionLegUtils.estimateEnergyWh(
+                                hubDist[stopHub][arrIdx], TAKEOFF_LANDING_OVERHEAD_SEC, subPayload, referenceDrone, safeWind);
+                        if (accumulatedWh + tailWh <= budgetWh) {
+                            int arrStateId = encodeState(taskCount, arrIdx, 0, hubCount, numBatteryStates);
+                            double arrG = curG + accumulatedWh + tailWh;
+                            if (arrG + 1e-9 < gScore[arrStateId]) {
+                                gScore[arrStateId] = arrG;
+                                prevState[arrStateId] = curId;
+                                prevInsertedAutoHub[arrStateId] = false;
+                                prevUpgradeTaskIdx[arrStateId] = -1;
+                                prevWasBridge[arrStateId] = false;
+                                open.add(new SearchNode(arrStateId, arrG, arrG));
+                            }
+                        }
+                    }
+                    continue;
+                }
+
+                double distToJ = hubToWpDist[subStartHub][subStartIdx] + (prefDist[j] - prefDist[subStartIdx]);
+                double minWhToJ = accumulatedWh + MissionLegUtils.estimateEnergyWh(
+                        distToJ, subHover + TAKEOFF_LANDING_OVERHEAD_SEC, subPayload, referenceDrone, safeWind);
+                if (minWhToJ > budgetWh) {
+                    break;
+                }
+
+                if (m == taskCount) {
+                    double arrLegDist = distToJ + hubToWpDist[arrIdx][j];
+                    double arrLegWh = accumulatedWh + MissionLegUtils.estimateEnergyWh(
+                            arrLegDist, subHover + TAKEOFF_LANDING_OVERHEAD_SEC, subPayload, referenceDrone, safeWind);
+                    if (arrLegWh <= budgetWh) {
+                        int arrStateId = encodeState(taskCount, arrIdx, 0, hubCount, numBatteryStates);
+                        double arrG = curG + arrLegWh;
+                        if (arrG + 1e-9 < gScore[arrStateId]) {
+                            gScore[arrStateId] = arrG;
+                            prevState[arrStateId] = curId;
+                            prevInsertedAutoHub[arrStateId] = false;
+                            prevUpgradeTaskIdx[arrStateId] = -1;
+                            prevWasBridge[arrStateId] = false;
+                            open.add(new SearchNode(arrStateId, arrG, arrG));
+                        }
+                    }
+                }
+
+                for (int nextH : wpReachableHubs[j]) {
+                    if (m == taskCount && nextH == arrIdx) {
+                        continue;
+                    }
+                    double legDist = distToJ + hubToWpDist[nextH][j];
+                    double legWh = accumulatedWh + MissionLegUtils.estimateEnergyWh(
+                            legDist, subHover + TAKEOFF_LANDING_OVERHEAD_SEC, subPayload, referenceDrone, safeWind);
+                    if (legWh <= budgetWh) {
+                        int nextId = encodeState(m, nextH, 0, hubCount, numBatteryStates);
+                        double nextG = curG + legWh + stopPenalty;
+                        if (nextG + 1e-9 < gScore[nextId]) {
+                            gScore[nextId] = nextG;
+                            prevState[nextId] = curId;
+                            prevInsertedAutoHub[nextId] = true;
+                            prevUpgradeTaskIdx[nextId] = -1;
+                            prevWasBridge[nextId] = false;
+                            double hVal = computeHeuristic(m, nextH, taskCount, arrIdx, hubDist, hubToWpDist,
+                                    prefDist, prefHover, minPayloadFrom, referenceDrone, safeWind);
+                            open.add(new SearchNode(nextId, nextG + hVal, nextG));
+                        }
+                    }
+                }
+            }
+        }
+
+        if (goalStateId == -1) {
+            throw new BadRequestException(
+                    MessageCode.MISSION_SEGMENT_EXCEEDS_HUB_NETWORK_RANGE,
+                    "segment", "No feasible multi-leg route within active hub network range");
+        }
+
+        List<Integer> statePath = new ArrayList<>();
+        for (int trace = goalStateId; trace != -1; trace = prevState[trace]) {
+            statePath.add(trace);
+        }
+        Collections.reverse(statePath);
+
+        List<Waypoint> output = new ArrayList<>(workingWaypoints.size() + statePath.size());
         List<String> notes = new ArrayList<>();
         int insertedHubCount = 0;
 
-        // Track current state across runs separated by existing manual HUB waypoints
-        double currentLat = depHub.latitude();
-        double currentLon = depHub.longitude();
-        String currentHubId = depHub.id();
-        double energyUsedWh = 0.0;
-        boolean hasAirborneInCurrentFlight = false;
+        if (leadingDepWp != null) {
+            output.add(leadingDepWp);
+        }
 
-        int i = 0;
-        int guard = 0;
-        int maxIterations = Math.max(32, (workingWaypoints.size() + networkHubs.size() + 4) * 6);
-        while (i < workingWaypoints.size()) {
-            if (++guard > maxIterations) {
-                throw new BadRequestException(
-                        MessageCode.MISSION_SEGMENT_EXCEEDS_HUB_NETWORK_RANGE,
-                        "segment", "Route planning exceeded maximum hub-bridging hops");
-            }
-            Waypoint targetWp = workingWaypoints.get(i);
-            boolean isManualHubStop = MissionLegUtils.isHubStopoverWaypoint(targetWp);
-            boolean isTerminalDeparture = i == 0
-                    && targetWp.getHubId() != null
-                    && targetWp.getHubId().trim().equals(depHub.id())
-                    && (targetWp.getStopoverType() == null || targetWp.getStopoverType() == StopoverType.NONE);
-            boolean isTerminalArrival = i == workingWaypoints.size() - 1
-                    && targetWp.getHubId() != null
-                    && targetWp.getHubId().trim().equals(arrHub.id())
-                    && (targetWp.getStopoverType() == null || targetWp.getStopoverType() == StopoverType.NONE);
+        for (int step = 1; step < statePath.size(); step++) {
+            int fromId = statePath.get(step - 1);
+            int toId = statePath.get(step);
+            int fromK = (fromId / numBatteryStates) / hubCount;
+            int toKH = toId / numBatteryStates;
+            int toH = toKH % hubCount;
+            int toK = toKH / hubCount;
+            int upgradeIdx = prevUpgradeTaskIdx[toId];
+            HubBriefVm targetHub = planningHubs.get(toH);
 
-            // Preserve terminal departure hub waypoint (or redundant manual stop at departure hub) at sequence 1
-            if (isTerminalDeparture || (i == 0 && isManualHubStop && targetWp.getHubId().trim().equals(depHub.id()))) {
-                output.add(targetWp);
-                i++;
-                continue;
-            }
-
-            if (targetWp.getLatitude() == null || targetWp.getLongitude() == null) {
-                output.add(targetWp);
-                i++;
-                continue;
-            }
-
-            double targetLat = targetWp.getLatitude();
-            double targetLon = targetWp.getLongitude();
-            double hoverSec = MissionLegUtils.extractWaypointHoverSeconds(targetWp);
-            double stepDist = GeoUtils.haversine(currentLat, currentLon, targetLat, targetLon);
-            double stepWh = MissionLegUtils.estimateEnergyWh(
-                    stepDist,
-                    hoverSec + (hasAirborneInCurrentFlight ? 0.0 : TAKEOFF_LANDING_OVERHEAD_SEC),
-                    currentPayloadKg,
-                    referenceDrone,
-                    safeWind);
-
-            double requiredReserveAfterTargetWh;
-            if (isManualHubStop || isTerminalArrival) {
-                // Landing at a HUB waypoint (intermediate stopover or terminal arrival hub)
-                requiredReserveAfterTargetWh = 0.0;
-            } else {
-                boolean isLastBeforeArrival = isLastCoordinateBeforeArrival(workingWaypoints, i, mission.getArrivalHubId());
-                if (isLastBeforeArrival) {
-                    double distToArr = GeoUtils.haversine(targetLat, targetLon, arrHub.latitude(), arrHub.longitude());
-                    double whToArr = MissionLegUtils.estimateEnergyWh(distToArr, 0.0, currentPayloadKg, referenceDrone, safeWind);
-                    HubBriefVm nearestToTarget = findNearestActiveHub(targetLat, targetLon, networkHubs);
-                    double whToNearest = nearestToTarget != null
-                            ? MissionLegUtils.estimateEnergyWh(
-                                    GeoUtils.haversine(targetLat, targetLon, nearestToTarget.latitude(), nearestToTarget.longitude()),
-                                    0.0, currentPayloadKg, referenceDrone, safeWind)
-                            : whToArr;
-                    requiredReserveAfterTargetWh = Math.min(whToArr, whToNearest);
-                } else {
-                    HubBriefVm nearestToTarget = findNearestActiveHub(targetLat, targetLon, networkHubs);
-                    requiredReserveAfterTargetWh = nearestToTarget != null
-                            ? MissionLegUtils.estimateEnergyWh(
-                                    GeoUtils.haversine(targetLat, targetLon, nearestToTarget.latitude(), nearestToTarget.longitude()),
-                                    0.0, currentPayloadKg, referenceDrone, safeWind)
-                            : 0.0;
-                }
-            }
-
-            if (energyUsedWh + stepWh + requiredReserveAfterTargetWh <= usableFullWh) {
-                output.add(targetWp);
-                energyUsedWh += stepWh;
-                currentLat = targetLat;
-                currentLon = targetLon;
-
-                if (isTerminalArrival) {
-                    currentHubId = targetWp.getHubId().trim();
-                    energyUsedWh = 0.0;
-                    hasAirborneInCurrentFlight = false;
-                } else if (isManualHubStop) {
-                    currentHubId = targetWp.getHubId().trim();
-                    double delta = targetWp.getPayloadDeltaKg() != null ? targetWp.getPayloadDeltaKg() : 0.0;
-                    currentPayloadKg = Math.max(0.0, currentPayloadKg + delta);
-                    if (targetWp.getStopoverType() != null && targetWp.getStopoverType().resetsBattery()) {
-                        energyUsedWh = 0.0;
-                        hasAirborneInCurrentFlight = false;
-                    }
-                } else {
-                    hasAirborneInCurrentFlight = true;
-                }
-                i++;
-                continue;
-            }
-
-            // Budget exceeded!
-            if (hasAirborneInCurrentFlight || energyUsedWh > 0.0) {
-                // Case 2: We are mid-flight (or on uncharged payload stop) and cannot safely advance to targetWp.
-                // Divert from current position to the best reachable active Hub, land/recharge, then retry targetWp.
-                HubBriefVm divertHub = findBestReachableDiversionHub(
-                        currentLat, currentLon, targetLat, targetLon,
-                        energyUsedWh, usableFullWh, currentPayloadKg, referenceDrone, safeWind, networkHubs, currentHubId);
-
-                if (divertHub == null) {
-                    throw new BadRequestException(
-                            MessageCode.MISSION_SEGMENT_EXCEEDS_HUB_NETWORK_RANGE,
-                            "segment", String.format("WP#%d (%s)", i + 1, targetWp.getName() != null ? targetWp.getName() : "coordinate"));
-                }
-
-                // Avoid duplicating if we're already standing at this exact hub with a non-charging manual stop
-                if (divertHub.id().equals(currentHubId) && !output.isEmpty() && MissionLegUtils.isHubStopoverWaypoint(output.getLast())) {
-                    Waypoint lastHubWp = output.getLast();
-                    lastHubWp.setStopoverType(stopoverType);
-                    lastHubWp.setGroundTimeMinutes(stopoverType.getDefaultGroundTimeMinutes());
-                    notes.add("Upgraded stopover at hub " + divertHub.name() + " to " + stopoverType.getValue()
+            for (int idx = fromK; idx < toK; idx++) {
+                Waypoint wp = tasks.get(idx);
+                if (idx == upgradeIdx) {
+                    wp.setStopoverType(stopoverType);
+                    wp.setGroundTimeMinutes(stopoverType.getDefaultGroundTimeMinutes());
+                    notes.add("Upgraded stopover at hub " + targetHub.name() + " to " + stopoverType.getValue()
                             + " to satisfy cumulative multi-leg battery budget");
+                }
+                output.add(wp);
+            }
+
+            if (prevInsertedAutoHub[toId]) {
+                output.add(createAutoHubWaypoint(mission, targetHub, stopoverType));
+                hubMap.put(targetHub.id(), targetHub);
+                insertedHubCount++;
+                if (prevWasBridge[toId]) {
+                    notes.add("Bridged long-haul segment via hub " + targetHub.name() + " (" + stopoverType.getValue() + ")");
+                } else if (toK < taskCount) {
+                    Waypoint nextWp = tasks.get(toK);
+                    notes.add("Inserted " + stopoverType.getValue() + " stopover at hub " + targetHub.name()
+                            + " before waypoint '" + (nextWp.getName() != null ? nextWp.getName() : "#" + (toK + 1)) + "'");
                 } else {
-                    Waypoint hubWp = createAutoHubWaypoint(mission, divertHub, stopoverType);
-                    output.add(hubWp);
-                    hubMap.put(divertHub.id(), divertHub);
-                    insertedHubCount++;
-                    notes.add("Inserted " + stopoverType.getValue() + " stopover at hub " + divertHub.name()
-                            + " before waypoint '" + (targetWp.getName() != null ? targetWp.getName() : "#" + (i + 1)) + "'");
-                }
-
-                currentHubId = divertHub.id();
-                currentLat = divertHub.latitude();
-                currentLon = divertHub.longitude();
-                energyUsedWh = 0.0;
-                hasAirborneInCurrentFlight = false;
-                // Do NOT increment i; re-evaluate targetWp with fresh 100% battery from divertHub!
-            } else {
-                // Case 3: We are already at a Hub with 100% fresh battery, yet targetWp is beyond single-charge range.
-                // Run multi-hop Dijkstra across active Hubs to bridge from (currentLat, currentLon) to targetWp.
-                String targetHubId = (isManualHubStop || isTerminalArrival) ? targetWp.getHubId().trim() : null;
-                List<HubBriefVm> bridgeHubs = findHubChainDijkstra(
-                        currentHubId, currentLat, currentLon,
-                        targetHubId, targetLat, targetLon,
-                        requiredReserveAfterTargetWh,
-                        currentPayloadKg, usableFullWh, referenceDrone, safeWind, networkHubs);
-
-                if (bridgeHubs.isEmpty()) {
-                    throw new BadRequestException(
-                            MessageCode.MISSION_SEGMENT_EXCEEDS_HUB_NETWORK_RANGE,
-                            "segment", String.format("Hub %s -> %s", currentHubId,
-                                    targetWp.getName() != null ? targetWp.getName() : "WP#" + (i + 1)));
-                }
-
-                for (HubBriefVm bridge : bridgeHubs) {
-                    output.add(createAutoHubWaypoint(mission, bridge, stopoverType));
-                    hubMap.put(bridge.id(), bridge);
-                    insertedHubCount++;
-                    notes.add("Bridged long-haul segment via hub " + bridge.name() + " (" + stopoverType.getValue() + ")");
-                    currentHubId = bridge.id();
-                    currentLat = bridge.latitude();
-                    currentLon = bridge.longitude();
-                }
-                energyUsedWh = 0.0;
-                hasAirborneInCurrentFlight = false;
-                // Re-evaluate targetWp now that we are within single-charge range from the final bridge hub
-            }
-        }
-
-        // Finally, verify we can safely fly from the last waypoint to arrivalHub!
-        boolean alreadyAtArrival = currentHubId != null && currentHubId.equals(arrHub.id())
-                && GeoUtils.haversine(currentLat, currentLon, arrHub.latitude(), arrHub.longitude()) <= MissionLegUtils.HUB_ANCHOR_THRESHOLD_M;
-
-        if (!alreadyAtArrival) {
-            double distToArr = GeoUtils.haversine(currentLat, currentLon, arrHub.latitude(), arrHub.longitude());
-            double whToArr = MissionLegUtils.estimateEnergyWh(
-                    distToArr,
-                    hasAirborneInCurrentFlight ? 0.0 : TAKEOFF_LANDING_OVERHEAD_SEC,
-                    currentPayloadKg,
-                    referenceDrone,
-                    safeWind);
-
-            if (energyUsedWh + whToArr > usableFullWh) {
-                if (hasAirborneInCurrentFlight || energyUsedWh > 0.0) {
-                    HubBriefVm divertHub = findBestReachableDiversionHub(
-                            currentLat, currentLon, arrHub.latitude(), arrHub.longitude(),
-                            energyUsedWh, usableFullWh, currentPayloadKg, referenceDrone, safeWind, networkHubs, currentHubId);
-                    if (divertHub == null) {
-                        throw new BadRequestException(
-                                MessageCode.MISSION_SEGMENT_EXCEEDS_HUB_NETWORK_RANGE,
-                                "segment", "final waypoint -> arrival hub " + arrHub.name());
-                    }
-                    if (!divertHub.id().equals(arrHub.id())) {
-                        output.add(createAutoHubWaypoint(mission, divertHub, stopoverType));
-                        hubMap.put(divertHub.id(), divertHub);
-                        insertedHubCount++;
-                        notes.add("Inserted " + stopoverType.getValue() + " stopover at hub " + divertHub.name()
-                                + " before arrival hub " + arrHub.name());
-                        currentHubId = divertHub.id();
-                        currentLat = divertHub.latitude();
-                        currentLon = divertHub.longitude();
-                        energyUsedWh = 0.0;
-                        hasAirborneInCurrentFlight = false;
-                    }
-                }
-
-                // Check if remaining gap from currentHub to arrivalHub still needs multi-hop Dijkstra bridging
-                double remainingToArrWh = MissionLegUtils.estimateEnergyWh(
-                        GeoUtils.haversine(currentLat, currentLon, arrHub.latitude(), arrHub.longitude()),
-                        TAKEOFF_LANDING_OVERHEAD_SEC,
-                        currentPayloadKg,
-                        referenceDrone,
-                        safeWind);
-                if (remainingToArrWh > usableFullWh) {
-                    List<HubBriefVm> bridgeHubs = findHubChainDijkstra(
-                            currentHubId, currentLat, currentLon,
-                            arrHub.id(), arrHub.latitude(), arrHub.longitude(),
-                            0.0,
-                            currentPayloadKg, usableFullWh, referenceDrone, safeWind, networkHubs);
-                    if (bridgeHubs.isEmpty()) {
-                        throw new BadRequestException(
-                                MessageCode.MISSION_SEGMENT_EXCEEDS_HUB_NETWORK_RANGE,
-                                "segment", "Hub " + currentHubId + " -> arrival hub " + arrHub.name());
-                    }
-                    for (HubBriefVm bridge : bridgeHubs) {
-                        output.add(createAutoHubWaypoint(mission, bridge, stopoverType));
-                        hubMap.put(bridge.id(), bridge);
-                        insertedHubCount++;
-                        notes.add("Bridged final transit via hub " + bridge.name() + " (" + stopoverType.getValue() + ")");
-                    }
+                    notes.add("Inserted " + stopoverType.getValue() + " stopover at hub " + targetHub.name()
+                            + " before arrival hub " + arrHub.name());
                 }
             }
         }
 
-        // Assign clean sequential 1..M indices on returned copies (non-destructive if preview)
-        int seq = 1;
-        for (Waypoint wp : output) {
-            wp.setSequence(seq++);
+        if (trailingArrWp != null) {
+            output.add(trailingArrWp);
         }
 
+        assignSequentialNumbers(output);
         return new RoutePlanResult(output, insertedHubCount, hubMap, notes);
     }
 
-    /**
-     * Multi-hop Dijkstra over active hubs returning the minimum-energy sequence of intermediate hubs
-     * needed to reach target (lat, lon) with at least {@code requiredReserveAfterTargetWh} remaining.
-     */
     public static List<HubBriefVm> findHubChainDijkstra(
             String startHubId,
             double startLat,
@@ -344,17 +595,31 @@ public final class MissionRouteSplitter {
             double windFactor,
             List<HubBriefVm> networkHubs
     ) {
-        if (networkHubs == null || networkHubs.isEmpty()) {
+        if (networkHubs == null || networkHubs.isEmpty() || usableWh <= 0.0) {
             return List.of();
         }
 
-        // Index 0 = START, 1..H = candidate intermediate hubs, H+1 = TARGET
+        double safeWind = Math.max(1.0, windFactor);
+        double maxRangeM = computeMaxSingleChargeRangeMeters(usableWh, payloadKg, drone, safeWind);
+        double padMeters = Math.max(maxRangeM * 2.0, MIN_BBOX_PAD_METERS);
+        double minLat = Math.min(startLat, targetLat);
+        double maxLat = Math.max(startLat, targetLat);
+        double minLon = Math.min(startLon, targetLon);
+        double maxLon = Math.max(startLon, targetLon);
+        double latPad = padMeters / 111_000.0;
+        double lonPad = padMeters / (111_000.0 * Math.max(0.1, Math.cos(Math.toRadians(0.5 * (minLat + maxLat)))));
+
         List<HubBriefVm> candidates = new ArrayList<>();
         for (HubBriefVm hub : networkHubs) {
             if (hub == null || hub.id() == null || hub.latitude() == null || hub.longitude() == null || !hub.isActive()) {
                 continue;
             }
             if (hub.id().equals(startHubId) || hub.id().equals(targetHubId)) {
+                continue;
+            }
+            double lat = hub.latitude();
+            double lon = hub.longitude();
+            if (lat < minLat - latPad || lat > maxLat + latPad || lon < minLon - lonPad || lon > maxLon + lonPad) {
                 continue;
             }
             candidates.add(hub);
@@ -364,21 +629,19 @@ public final class MissionRouteSplitter {
         int targetIdx = n + 1;
         double[] dist = new double[n + 2];
         int[] prev = new int[n + 2];
-        for (int idx = 0; idx < dist.length; idx++) {
-            dist[idx] = Double.POSITIVE_INFINITY;
-            prev[idx] = -1;
-        }
+        Arrays.fill(dist, Double.POSITIVE_INFINITY);
+        Arrays.fill(prev, -1);
         dist[0] = 0.0;
 
-        record QueueNode(int idx, double cost) {
+        record QueueNode(int idx, double fCost, double gCost) {
         }
 
-        PriorityQueue<QueueNode> pq = new PriorityQueue<>(Comparator.comparingDouble(QueueNode::cost));
-        pq.add(new QueueNode(0, 0.0));
+        PriorityQueue<QueueNode> pq = new PriorityQueue<>(Comparator.comparingDouble(QueueNode::fCost));
+        pq.add(new QueueNode(0, 0.0, 0.0));
 
         while (!pq.isEmpty()) {
             QueueNode cur = pq.poll();
-            if (cur.cost() > dist[cur.idx()]) {
+            if (cur.gCost() > dist[cur.idx()] + 1e-9) {
                 continue;
             }
             if (cur.idx() == targetIdx) {
@@ -388,21 +651,22 @@ public final class MissionRouteSplitter {
             double curLat = cur.idx() == 0 ? startLat : candidates.get(cur.idx() - 1).latitude();
             double curLon = cur.idx() == 0 ? startLon : candidates.get(cur.idx() - 1).longitude();
 
-            // Edge to TARGET (only from intermediate hubs when cur.idx() > 0, since direct START -> TARGET already failed)
             if (cur.idx() > 0) {
                 double targetDistM = GeoUtils.haversine(curLat, curLon, targetLat, targetLon);
-                double edgeWh = MissionLegUtils.estimateEnergyWh(targetDistM, TAKEOFF_LANDING_OVERHEAD_SEC, payloadKg, drone, windFactor);
-                if (edgeWh + requiredReserveAfterTargetWh <= usableWh) {
-                    double nextCost = cur.cost() + edgeWh;
-                    if (nextCost < dist[targetIdx]) {
-                        dist[targetIdx] = nextCost;
-                        prev[targetIdx] = cur.idx();
-                        pq.add(new QueueNode(targetIdx, nextCost));
+                if (targetDistM <= maxRangeM) {
+                    double edgeWh = MissionLegUtils.estimateEnergyWh(
+                            targetDistM, TAKEOFF_LANDING_OVERHEAD_SEC, payloadKg, drone, safeWind);
+                    if (edgeWh + requiredReserveAfterTargetWh <= usableWh) {
+                        double nextCost = cur.gCost() + edgeWh;
+                        if (nextCost + 1e-9 < dist[targetIdx]) {
+                            dist[targetIdx] = nextCost;
+                            prev[targetIdx] = cur.idx();
+                            pq.add(new QueueNode(targetIdx, nextCost, nextCost));
+                        }
                     }
                 }
             }
 
-            // Edges to other intermediate hubs
             for (int j = 0; j < n; j++) {
                 int nextIdx = j + 1;
                 if (nextIdx == cur.idx()) {
@@ -410,13 +674,19 @@ public final class MissionRouteSplitter {
                 }
                 HubBriefVm nextHub = candidates.get(j);
                 double hopDistM = GeoUtils.haversine(curLat, curLon, nextHub.latitude(), nextHub.longitude());
-                double edgeWh = MissionLegUtils.estimateEnergyWh(hopDistM, TAKEOFF_LANDING_OVERHEAD_SEC, payloadKg, drone, windFactor);
+                if (hopDistM > maxRangeM) {
+                    continue;
+                }
+                double edgeWh = MissionLegUtils.estimateEnergyWh(
+                        hopDistM, TAKEOFF_LANDING_OVERHEAD_SEC, payloadKg, drone, safeWind);
                 if (edgeWh <= usableWh) {
-                    double nextCost = cur.cost() + edgeWh + HOP_OVERHEAD_WH;
-                    if (nextCost < dist[nextIdx]) {
+                    double nextCost = cur.gCost() + edgeWh + HOP_OVERHEAD_WH;
+                    if (nextCost + 1e-9 < dist[nextIdx]) {
                         dist[nextIdx] = nextCost;
                         prev[nextIdx] = cur.idx();
-                        pq.add(new QueueNode(nextIdx, nextCost));
+                        double remDistM = GeoUtils.haversine(nextHub.latitude(), nextHub.longitude(), targetLat, targetLon);
+                        double hVal = estimateAdmissibleMinEnergyWh(remDistM, 0.0, payloadKg, drone, safeWind);
+                        pq.add(new QueueNode(nextIdx, nextCost + hVal, nextCost));
                     }
                 }
             }
@@ -426,88 +696,126 @@ public final class MissionRouteSplitter {
             return List.of();
         }
 
-        List<HubBriefVm> reversed = new ArrayList<>();
-        int trace = prev[targetIdx];
-        while (trace > 0) {
-            reversed.add(candidates.get(trace - 1));
-            trace = prev[trace];
+        List<HubBriefVm> ordered = new ArrayList<>();
+        for (int trace = prev[targetIdx]; trace > 0; trace = prev[trace]) {
+            ordered.add(candidates.get(trace - 1));
         }
-        List<HubBriefVm> ordered = new ArrayList<>(reversed.size());
-        for (int k = reversed.size() - 1; k >= 0; k--) {
-            ordered.add(reversed.get(k));
-        }
+        Collections.reverse(ordered);
         return ordered;
     }
 
-    private static HubBriefVm findBestReachableDiversionHub(
-            double currentLat,
-            double currentLon,
-            double nextTargetLat,
-            double nextTargetLon,
-            double energyUsedWh,
+    private static int encodeState(int k, int h, int b, int hubCount, int numBatteryStates) {
+        return ((k * hubCount + h) * numBatteryStates) + b;
+    }
+
+    private static int registerPlanningHub(
+            HubBriefVm hub,
+            List<HubBriefVm> planningHubs,
+            Map<String, Integer> hubIndexById
+    ) {
+        Integer existing = hubIndexById.get(hub.id());
+        if (existing != null) {
+            return existing;
+        }
+        int idx = planningHubs.size();
+        planningHubs.add(hub);
+        hubIndexById.put(hub.id(), idx);
+        return idx;
+    }
+
+    private static double computeHeuristic(
+            int k,
+            int h,
+            int taskCount,
+            int arrIdx,
+            double[][] hubDist,
+            double[][] hubToWpDist,
+            double[] prefDist,
+            double[] prefHover,
+            double[] minPayloadFrom,
+            DroneBriefVm drone,
+            double safeWind
+    ) {
+        if (k == taskCount) {
+            if (h == arrIdx) {
+                return 0.0;
+            }
+            return estimateAdmissibleMinEnergyWh(hubDist[h][arrIdx], 0.0, minPayloadFrom[taskCount], drone, safeWind);
+        }
+        double minRemDist = hubToWpDist[h][k]
+                + (prefDist[taskCount - 1] - prefDist[k])
+                + hubToWpDist[arrIdx][taskCount - 1];
+        double minRemHover = prefHover[taskCount] - prefHover[k];
+        return estimateAdmissibleMinEnergyWh(minRemDist, minRemHover, minPayloadFrom[k], drone, safeWind);
+    }
+
+    private static double computeMaxSingleChargeRangeMeters(
             double usableWh,
             double payloadKg,
             DroneBriefVm drone,
-            double windFactor,
-            List<HubBriefVm> networkHubs,
-            String currentHubId
+            double windFactor
     ) {
-        HubBriefVm best = null;
-        double bestScore = Double.POSITIVE_INFINITY;
-
-        for (HubBriefVm hub : networkHubs) {
-            if (hub == null || hub.id() == null || hub.latitude() == null || hub.longitude() == null || !hub.isActive()) {
-                continue;
-            }
-            double distToHub = GeoUtils.haversine(currentLat, currentLon, hub.latitude(), hub.longitude());
-            double whToHub = MissionLegUtils.estimateEnergyWh(distToHub, 0.0, payloadKg, drone, windFactor);
-            if (energyUsedWh + whToHub <= usableWh) {
-                double distFromHubToTarget = GeoUtils.haversine(hub.latitude(), hub.longitude(), nextTargetLat, nextTargetLon);
-                double score = distToHub + distFromHubToTarget;
-                // Slightly prefer advancing to a different hub if already at currentHubId unless zero-distance
-                if (hub.id().equals(currentHubId) && distToHub > MissionLegUtils.HUB_ANCHOR_THRESHOLD_M) {
-                    score += 500.0;
-                }
-                if (score < bestScore) {
-                    bestScore = score;
-                    best = hub;
-                }
-            }
+        if (usableWh <= 0.0) {
+            return 0.0;
         }
-        return best;
+        double cruisePowerW = drone != null && drone.cruisePowerW() != null && drone.cruisePowerW() > 0
+                ? drone.cruisePowerW() : MissionLegUtils.DEFAULT_CRUISE_POWER_W;
+        double hoverPowerW = drone != null && drone.hoverPowerW() != null && drone.hoverPowerW() > 0
+                ? drone.hoverPowerW() : MissionLegUtils.DEFAULT_HOVER_POWER_W;
+        double cruiseSpeedMs = drone != null && drone.cruiseSpeedMs() != null && drone.cruiseSpeedMs() > 0
+                ? drone.cruiseSpeedMs() : MissionLegUtils.DEFAULT_CRUISE_SPEED_MS;
+        double maxPayloadKg = drone != null && drone.maxPayload() != null && drone.maxPayload() > 0
+                ? drone.maxPayload() : MissionLegUtils.DEFAULT_MAX_PAYLOAD_KG;
+
+        double safePayload = Math.max(0.0, payloadKg);
+        double safeWind = Math.max(1.0, windFactor);
+        double payloadFactor = 1.0 + MissionLegUtils.K_PAYLOAD * (safePayload / maxPayloadKg);
+        double climbMul = 1.0 + MissionLegUtils.CLIMB_SURCHARGE;
+        double overheadWh = hoverPowerW * (TAKEOFF_LANDING_OVERHEAD_SEC / 3600.0)
+                * payloadFactor * Math.sqrt(safeWind) * climbMul;
+        double availCruiseWh = Math.max(0.0, usableWh - overheadWh + 0.1);
+        double whPerMeter = (cruisePowerW / (cruiseSpeedMs * 3600.0)) * payloadFactor * safeWind * climbMul;
+        return whPerMeter > 0.0 ? (availCruiseWh / whPerMeter) * 1.02 + 100.0 : 0.0;
     }
 
-    private static HubBriefVm findNearestActiveHub(double lat, double lon, List<HubBriefVm> networkHubs) {
-        HubBriefVm nearest = null;
-        double bestDist = Double.POSITIVE_INFINITY;
-        for (HubBriefVm hub : networkHubs) {
-            if (hub == null || hub.latitude() == null || hub.longitude() == null || !hub.isActive()) {
-                continue;
-            }
-            double dist = GeoUtils.haversine(lat, lon, hub.latitude(), hub.longitude());
-            if (dist < bestDist) {
-                bestDist = dist;
-                nearest = hub;
-            }
-        }
-        return nearest;
+    private static double estimateAdmissibleMinEnergyWh(
+            double distanceMeters,
+            double hoverSeconds,
+            double minPayloadKg,
+            DroneBriefVm drone,
+            double windFactor
+    ) {
+        double cruisePowerW = drone != null && drone.cruisePowerW() != null && drone.cruisePowerW() > 0
+                ? drone.cruisePowerW() : MissionLegUtils.DEFAULT_CRUISE_POWER_W;
+        double hoverPowerW = drone != null && drone.hoverPowerW() != null && drone.hoverPowerW() > 0
+                ? drone.hoverPowerW() : MissionLegUtils.DEFAULT_HOVER_POWER_W;
+        double cruiseSpeedMs = drone != null && drone.cruiseSpeedMs() != null && drone.cruiseSpeedMs() > 0
+                ? drone.cruiseSpeedMs() : MissionLegUtils.DEFAULT_CRUISE_SPEED_MS;
+        double maxPayloadKg = drone != null && drone.maxPayload() != null && drone.maxPayload() > 0
+                ? drone.maxPayload() : MissionLegUtils.DEFAULT_MAX_PAYLOAD_KG;
+
+        double payloadFactor = 1.0 + MissionLegUtils.K_PAYLOAD * (Math.max(0.0, minPayloadKg) / maxPayloadKg);
+        double safeWind = Math.max(1.0, windFactor);
+        double cruiseWh = cruisePowerW * ((Math.max(0.0, distanceMeters) / cruiseSpeedMs) / 3600.0)
+                * payloadFactor * safeWind;
+        double hoverWh = hoverPowerW * (Math.max(0.0, hoverSeconds) / 3600.0)
+                * payloadFactor * Math.sqrt(safeWind);
+        double raw = (cruiseWh + hoverWh) * (1.0 + MissionLegUtils.CLIMB_SURCHARGE);
+        return Math.max(0.0, raw - 0.1);
     }
 
-    private static boolean isLastCoordinateBeforeArrival(List<Waypoint> waypoints, int idx, String arrivalHubId) {
-        if (idx + 1 >= waypoints.size()) {
-            return true;
+    private static void assignSequentialNumbers(List<Waypoint> waypoints) {
+        int seq = 1;
+        for (Waypoint wp : waypoints) {
+            wp.setSequence(seq++);
         }
-        Waypoint next = waypoints.get(idx + 1);
-        return MissionLegUtils.isHubStopoverWaypoint(next)
-                && next.getHubId() != null
-                && next.getHubId().equals(arrivalHubId);
     }
 
     private static List<HubBriefVm> collectActiveNetworkHubs(
             List<HubBriefVm> activeHubs,
             Map<String, HubBriefVm> existingHubMap
     ) {
-        Map<String, HubBriefVm> merged = new HashMap<>();
+        Map<String, HubBriefVm> merged = new LinkedHashMap<>();
         if (activeHubs != null) {
             for (HubBriefVm hub : activeHubs) {
                 if (hub != null && hub.id() != null && hub.latitude() != null && hub.longitude() != null && hub.isActive()) {

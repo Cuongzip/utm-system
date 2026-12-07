@@ -10,5 +10,9 @@ public interface SoraAssessmentService {
 
     SoraAssessmentVm applyAssessment(Flight flight, DroneBriefVm drone);
 
+    default SoraAssessmentVm applyAssessment(Flight flight, SoraAssessmentVm assessment) {
+        return assessment;
+    }
+
     SoraAssessmentVm assessAndPersistFlight(String flightId);
 }

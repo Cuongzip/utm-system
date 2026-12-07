@@ -8,6 +8,8 @@ import com.utm.weatherais.viewmodel.dagr.DagrConfigVm.DagrAdvisoryVm;
 import com.utm.weatherais.viewmodel.dagr.DagrConfigVm.DagrCheckPointsResponseVm;
 import com.utm.weatherais.viewmodel.dagr.DagrConfigVm.DagrPointVm;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 
 import java.net.URLEncoder;
@@ -19,12 +21,18 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Semaphore;
 import java.util.stream.Collectors;
 
 @Service
 public class DagrServiceImpl implements DagrService {
 
     private static final double ORIGIN_SHIFT = 20037508.342789244;
+    private static final int MAX_CONCURRENT_WMS_CALLS = 6;
+    private static final Executor VIRTUAL_EXECUTOR = Executors.newVirtualThreadPerTaskExecutor();
 
     private final UpstreamHttpExecutor httpExecutor;
     private final String wmsUrl;
@@ -98,32 +106,28 @@ public class DagrServiceImpl implements DagrService {
         }
 
         List<DagrAdvisoryVm> advisories = new ArrayList<>();
-        for (int i = 0; i < capped.size(); i++) {
-            DagrPointVm pt = capped.get(i);
-            double[] xy = lonLatToWebMercator(pt.lon(), pt.lat());
-            double delta = 50.0;
-            String bbox = String.format(Locale.US, "%.2f,%.2f,%.2f,%.2f",
-                    xy[0] - delta, xy[1] - delta, xy[0] + delta, xy[1] + delta);
-            Map<String, Object> resp = getFeatureInfo(Map.of(
-                    "CRS", "EPSG:3857",
-                    "BBOX", bbox,
-                    "WIDTH", "101",
-                    "HEIGHT", "101",
-                    "I", "50",
-                    "J", "50"
-            ));
-            JsonNode root = CommonJacksonConfig.SHARED_MAPPER.valueToTree(resp);
-            JsonNode features = root.get("features");
-            if (features != null && features.isArray()) {
-                for (JsonNode f : features) {
-                    JsonNode propsNode = f.path("properties");
-                    Map<String, Object> props = propsNode.isObject()
-                            ? CommonJacksonConfig.SHARED_MAPPER.convertValue(propsNode, new TypeReference<>() {})
-                            : Map.of();
-                    String name = propsNode.path("name").asText(propsNode.path("NAME").asText("WMS Drone Zone"));
-                    String restriction = propsNode.path("restriction").asText(propsNode.path("TYPE").asText("ADVISORY"));
-                    advisories.add(new DagrAdvisoryVm(i, pt.lat(), pt.lon(), name, restriction, props));
-                }
+        if (capped.size() == 1) {
+            advisories.addAll(checkSinglePoint(0, capped.getFirst()));
+        } else {
+            Semaphore limiter = new Semaphore(MAX_CONCURRENT_WMS_CALLS);
+            SecurityContext ctx = SecurityContextHolder.getContext();
+            List<CompletableFuture<List<DagrAdvisoryVm>>> futures = new ArrayList<>(capped.size());
+            for (int i = 0; i < capped.size(); i++) {
+                final int idx = i;
+                final DagrPointVm pt = capped.get(i);
+                futures.add(CompletableFuture.supplyAsync(() -> {
+                    limiter.acquireUninterruptibly();
+                    try {
+                        SecurityContextHolder.setContext(ctx);
+                        return checkSinglePoint(idx, pt);
+                    } finally {
+                        SecurityContextHolder.clearContext();
+                        limiter.release();
+                    }
+                }, VIRTUAL_EXECUTOR));
+            }
+            for (CompletableFuture<List<DagrAdvisoryVm>> future : futures) {
+                advisories.addAll(future.join());
             }
         }
 
@@ -134,6 +138,37 @@ public class DagrServiceImpl implements DagrService {
                 advisories,
                 ZonedDateTime.now(ZoneOffset.UTC)
         );
+    }
+
+    private List<DagrAdvisoryVm> checkSinglePoint(int index, DagrPointVm pt) {
+        List<DagrAdvisoryVm> result = new ArrayList<>();
+        double[] xy = lonLatToWebMercator(pt.lon(), pt.lat());
+        double delta = 50.0;
+        String bbox = String.format(Locale.US, "%.2f,%.2f,%.2f,%.2f",
+                xy[0] - delta, xy[1] - delta, xy[0] + delta, xy[1] + delta);
+        Map<String, Object> resp = getFeatureInfo(Map.of(
+                "CRS", "EPSG:3857",
+                "BBOX", bbox,
+                "WIDTH", "101",
+                "HEIGHT", "101",
+                "I", "50",
+                "J", "50"
+        ));
+        JsonNode root = CommonJacksonConfig.SHARED_MAPPER.valueToTree(resp);
+        JsonNode features = root.get("features");
+        if (features != null && features.isArray()) {
+            for (JsonNode f : features) {
+                JsonNode propsNode = f.path("properties");
+                Map<String, Object> props = propsNode.isObject()
+                        ? CommonJacksonConfig.SHARED_MAPPER.convertValue(propsNode, new TypeReference<>() {})
+                        : Map.of();
+                String name = propsNode.path("name").asText(propsNode.path("NAME").asText("WMS Drone Zone"));
+                String restriction = propsNode.path("restriction").asText(propsNode.path("TYPE").asText("ADVISORY"));
+                result.add(new DagrAdvisoryVm(index, pt.lat(), pt.lon(), name, restriction, props));
+            }
+        }
+
+        return result;
     }
 
     public static double[] lonLatToWebMercator(double lon, double lat) {

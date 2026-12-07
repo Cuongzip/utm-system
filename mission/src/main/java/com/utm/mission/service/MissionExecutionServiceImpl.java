@@ -52,13 +52,19 @@ import com.utm.mission.viewmodel.fleet.ScoredDroneCandidateVm;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.support.CronExpression;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.ZonedDateTime;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.PriorityQueue;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -67,6 +73,11 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Semaphore;
 import java.util.function.Supplier;
 
 @Service
@@ -75,6 +86,8 @@ public class MissionExecutionServiceImpl implements MissionExecutionService {
 
     private static final double DEFAULT_USABLE_WH = MissionLegUtils.DEFAULT_BATTERY_CAPACITY_WH
             * (1.0 - MissionLegUtils.RESERVE_FRACTION);
+    private static final int MAX_CONCURRENT_PLAN_TASKS = 8;
+    private static final Executor VIRTUAL_EXECUTOR = Executors.newVirtualThreadPerTaskExecutor();
 
     private final MissionRepository missionRepository;
     private final WaypointRepository waypointRepository;
@@ -130,8 +143,9 @@ public class MissionExecutionServiceImpl implements MissionExecutionService {
                     "Mission must have at least 2 distinct route waypoints to plan execution");
         }
 
-        Map<String, HubBriefVm> hubMap = fetchRelevantHubs(mission, waypoints);
-        List<HubBriefVm> activeHubs = hubClientService != null ? hubClientService.getActiveHubs() : List.of();
+        LoadedHubs loadedHubs = loadMissionHubsAndActive(mission, waypoints);
+        Map<String, HubBriefVm> hubMap = loadedHubs.hubMap();
+        List<HubBriefVm> activeHubs = loadedHubs.activeHubs();
         if (autoSplitByRange && !activeHubs.isEmpty()) {
             DroneBriefVm refDrone = resolveReferenceDroneForPlanSplit(mission);
             MissionRouteSplitter.RoutePlanResult splitResult = MissionRouteSplitter.planWaypointsWithHubs(
@@ -171,81 +185,58 @@ public class MissionExecutionServiceImpl implements MissionExecutionService {
             }
         }
 
+        final Map<String, HubBriefVm> finalHubMap = hubMap;
+        final List<String> reqCaps = mission.getRequiredCapabilities();
+        final boolean hasReqCaps = reqCaps != null && !reqCaps.isEmpty();
+        Semaphore limiter = new Semaphore(MAX_CONCURRENT_PLAN_TASKS);
+        record LegEvalFutures(CompletableFuture<List<String>> airspaceFuture, CompletableFuture<List<ScoredDroneCandidateVm>> candidatesFuture) {}
+        List<LegEvalFutures> evalFutures = new ArrayList<>(legSpecs.size());
         for (MissionLegUtils.PlannedLegSpec leg : legSpecs) {
-            if (leg.stopoverType() == StopoverType.RELAY_HANDOFF) {
-                hasRelayHandoff = true;
-            }
-            HubBriefVm depHub = hubMap.get(leg.departureHubId());
-            HubBriefVm arrHub = hubMap.get(leg.arrivalHubId());
-
+            HubBriefVm depHub = finalHubMap.get(leg.departureHubId());
+            HubBriefVm arrHub = finalHubMap.get(leg.arrivalHubId());
             List<double[]> anchoredPath = MissionLegUtils.buildAnchoredCoordinates(leg.waypoints(), depHub, arrHub);
-            List<String> airspaceWarnings = airspaceClientService != null
-                    ? airspaceClientService.checkPathSafety(anchoredPath)
-                    : List.of();
+            CompletableFuture<List<String>> airspaceFuture = airspaceClientService != null
+                    ? supplyAsyncLimited(limiter, () -> airspaceClientService.checkPathSafety(anchoredPath))
+                    : CompletableFuture.completedFuture(List.of());
+            CompletableFuture<List<ScoredDroneCandidateVm>> candidatesFuture = supplyAsyncLimited(limiter, () -> hasReqCaps
+                    ? fleetScoringService.scoreCandidateDronesForLeg(leg, reqCaps)
+                    : fleetScoringService.scoreCandidateDronesForLeg(leg));
+            evalFutures.add(new LegEvalFutures(airspaceFuture, candidatesFuture));
+        }
+        for (int i = 0; i < legSpecs.size(); i++) {
+            MissionLegUtils.PlannedLegSpec leg = legSpecs.get(i);
+            if (leg.stopoverType() == StopoverType.RELAY_HANDOFF) { hasRelayHandoff = true; }
+            HubBriefVm depHub = finalHubMap.get(leg.departureHubId());
+            HubBriefVm arrHub = finalHubMap.get(leg.arrivalHubId());
+            List<String> airspaceWarnings = joinUnchecked(evalFutures.get(i).airspaceFuture());
+            if (airspaceWarnings == null) { airspaceWarnings = List.of(); }
             boolean airspaceSafe = airspaceWarnings.isEmpty();
             if (!airspaceSafe) {
                 allFeasible = false;
                 int legNum = leg.legIndex() + 1;
                 String msg = "Leg " + legNum + " has restricted airspace violations";
                 globalWarnings.add(msg);
-                warningMessages.add(new LocalizedMessageVm(
-                        "MISSION_WARN_LEG_AIRSPACE",
-                        Map.of("leg", legNum),
-                        msg));
+                warningMessages.add(new LocalizedMessageVm("MISSION_WARN_LEG_AIRSPACE", Map.of("leg", legNum), msg));
             }
-
-            List<ScoredDroneCandidateVm> candidates = (mission.getRequiredCapabilities() != null
-                    && !mission.getRequiredCapabilities().isEmpty())
-                            ? fleetScoringService.scoreCandidateDronesForLeg(leg, mission.getRequiredCapabilities())
-                            : fleetScoringService.scoreCandidateDronesForLeg(leg);
+            List<ScoredDroneCandidateVm> candidates = joinUnchecked(evalFutures.get(i).candidatesFuture());
+            if (candidates == null) { candidates = List.of(); }
             boolean hasEligibleDrone = candidates.stream().anyMatch(ScoredDroneCandidateVm::eligible);
-
             List<HubBriefVm> recommendedChargingHubs = List.of();
             if (!hasEligibleDrone && leg.estimatedEnergyWh() > DEFAULT_USABLE_WH) {
                 if (depHub != null && arrHub != null && depHub.latitude() != null && arrHub.latitude() != null) {
-                    recommendedChargingHubs = MissionRouteSplitter.findHubChainDijkstra(
-                            depHub.id(), depHub.latitude(), depHub.longitude(),
-                            arrHub.id(), arrHub.latitude(), arrHub.longitude(),
-                            0.0, leg.payloadWeightKg(), DEFAULT_USABLE_WH, null, 1.0, activeHubs);
-                }
-                if (recommendedChargingHubs.isEmpty()) {
-                    recommendedChargingHubs = MissionLegUtils.findRecommendedChargingHubs(
-                            depHub, arrHub, leg.payloadWeightKg(), DEFAULT_USABLE_WH, activeHubs);
+                    recommendedChargingHubs = MissionRouteSplitter.findHubChainDijkstra(depHub.id(), depHub.latitude(), depHub.longitude(), arrHub.id(), arrHub.latitude(), arrHub.longitude(), 0.0, leg.payloadWeightKg(), DEFAULT_USABLE_WH, null, 1.0, activeHubs);
                 }
                 int legNum = leg.legIndex() + 1;
-                String msg = "Leg " + legNum
-                        + " exceeds single-charge battery range; call POST /waypoints/auto-plan-hubs or enable autoSplitByRange";
+                String msg = "Leg " + legNum + " exceeds single-charge battery range; call POST /waypoints/auto-plan-hubs or enable autoSplitByRange";
                 globalWarnings.add(msg);
-                warningMessages.add(new LocalizedMessageVm(
-                        "MISSION_WARN_LEG_RANGE",
-                        Map.of("leg", legNum),
-                        msg));
+                warningMessages.add(new LocalizedMessageVm("MISSION_WARN_LEG_RANGE", Map.of("leg", legNum), msg));
             }
-            if (!hasEligibleDrone) {
-                allFeasible = false;
-            }
-
-            long legDurationSec = MissionLegUtils.computeLegDurationSeconds(leg, null, hubMap);
+            if (!hasEligibleDrone) { allFeasible = false; }
+            long legDurationSec = MissionLegUtils.computeLegDurationSeconds(leg, null, finalHubMap);
             totalDistance += leg.distanceMeters();
             totalDurationSec += legDurationSec + (leg.groundTimeMinutes() * 60L);
             totalEnergyWh += leg.estimatedEnergyWh();
-
-            plannedLegs.add(new PlannedLegVm(
-                    leg.legIndex(),
-                    leg.departureHubId(),
-                    depHub != null ? depHub.name() : null,
-                    leg.arrivalHubId(),
-                    arrHub != null ? arrHub.name() : null,
-                    leg.stopoverType(),
-                    leg.groundTimeMinutes(),
-                    leg.distanceMeters(),
-                    legDurationSec,
-                    leg.payloadWeightKg(),
-                    leg.estimatedEnergyWh(),
-                    airspaceSafe,
-                    airspaceWarnings,
-                    candidates,
-                    recommendedChargingHubs));
+            plannedLegs.add(new PlannedLegVm(leg.legIndex(), leg.departureHubId(), depHub != null ? depHub.name() : null, leg.arrivalHubId(), arrHub != null ? arrHub.name() : null, leg.stopoverType(), leg.groundTimeMinutes(), leg.distanceMeters(), legDurationSec, leg.payloadWeightKg(), leg.estimatedEnergyWh(), airspaceSafe, airspaceWarnings, candidates, recommendedChargingHubs));
         }
 
         ExecutionMode recommendedMode = hasRelayHandoff
@@ -316,19 +307,24 @@ public class MissionExecutionServiceImpl implements MissionExecutionService {
         MissionStatus previousStatus = loaded.previousStatus();
         List<Waypoint> waypoints = loaded.waypoints();
 
-        Map<String, HubBriefVm> hubMap = fetchRelevantHubs(mission, waypoints);
+        Map<String, HubBriefVm> hubMap;
+        DroneBriefVm preloadedRefDrone = null;
         if (Boolean.TRUE.equals(postVm.autoSplitByRange()) && hubClientService != null) {
-            DroneBriefVm refDrone = resolveReferenceDroneForSplit(mission, postVm);
-            List<HubBriefVm> activeHubs = hubClientService.getActiveHubs();
+            LoadedHubs loadedHubs = loadMissionHubsAndActive(mission, waypoints);
+            hubMap = loadedHubs.hubMap();
+            List<HubBriefVm> activeHubs = loadedHubs.activeHubs();
+            preloadedRefDrone = resolveReferenceDroneForSplit(mission, postVm);
             if (!activeHubs.isEmpty()) {
                 StopoverType splitStopover = postVm.executionMode() == ExecutionMode.MULTI_DRONE_RELAY
                         ? StopoverType.RELAY_HANDOFF
                         : StopoverType.RECHARGE;
                 MissionRouteSplitter.RoutePlanResult splitResult = MissionRouteSplitter.planWaypointsWithHubs(
-                        mission, waypoints, hubMap, activeHubs, refDrone, splitStopover, 1.0);
+                        mission, waypoints, hubMap, activeHubs, preloadedRefDrone, splitStopover, 1.0);
                 waypoints = splitResult.plannedWaypoints();
                 hubMap = splitResult.enrichedHubMap();
             }
+        } else {
+            hubMap = fetchRelevantHubs(mission, waypoints);
         }
 
         List<MissionLegUtils.PlannedLegSpec> legs = MissionLegUtils.decomposeIntoLegs(mission, waypoints, hubMap);
@@ -340,7 +336,7 @@ public class MissionExecutionServiceImpl implements MissionExecutionService {
                         : ZonedDateTime.now();
 
         ResolvedAssignments resolvedAssignments = resolveLegDroneAssignments(
-                mission, postVm, mode, legs, hubMap, initialDepartureTime);
+                mission, postVm, mode, legs, hubMap, initialDepartureTime, preloadedRefDrone);
         Map<Integer, String> legDroneIds = resolvedAssignments.legDroneIds();
         Map<Integer, DroneBriefVm> legDrones = resolvedAssignments.legDrones();
         String primaryDroneId = legDroneIds.getOrDefault(0, postVm.droneId());
@@ -378,6 +374,7 @@ public class MissionExecutionServiceImpl implements MissionExecutionService {
         Map<Integer, Double> sequentialExpectedBatteryPcts = mode == ExecutionMode.SAME_DRONE_SEQUENTIAL
                 ? MissionLegUtils.computeExpectedInitialBatteryPcts(finalLegs, primaryDrone, 1.0)
                 : Map.of();
+        Map<String, Double> relayDroneSocPct = new HashMap<>();
 
         ZonedDateTime currentDepartureTime = initialDepartureTime;
 
@@ -397,9 +394,20 @@ public class MissionExecutionServiceImpl implements MissionExecutionService {
                 if (mode == ExecutionMode.SAME_DRONE_SEQUENTIAL) {
                     expectedInitialBatteryPct = sequentialExpectedBatteryPcts.get(leg.legIndex());
                 } else {
-                    expectedInitialBatteryPct = assignedDrone != null && assignedDrone.currentBatteryPct() != null
-                            ? assignedDrone.currentBatteryPct()
-                            : 100.0;
+                    double startSoc = relayDroneSocPct.containsKey(assignedDroneId)
+                            ? relayDroneSocPct.get(assignedDroneId)
+                            : (assignedDrone != null && assignedDrone.currentBatteryPct() != null
+                                    ? Math.max(0.0, Math.min(100.0, assignedDrone.currentBatteryPct()))
+                                    : 100.0);
+                    expectedInitialBatteryPct = Math.round(startSoc * 10.0) / 10.0;
+                    if (leg.stopoverType() != null && leg.stopoverType().resetsBattery()) {
+                        relayDroneSocPct.put(assignedDroneId, 100.0);
+                    } else {
+                        double effectiveCapWh = Math.max(1.0, MissionLegUtils.effectiveBatteryCapacityWh(assignedDrone));
+                        double legWh = MissionLegUtils.estimateEnergyWh(
+                                leg.distanceMeters(), leg.totalHoverSeconds(), leg.payloadWeightKg(), assignedDrone, 1.0);
+                        relayDroneSocPct.put(assignedDroneId, Math.max(0.0, startSoc - (legWh / effectiveCapWh) * 100.0));
+                    }
                 }
 
                 String flightNumber = BusinessCodeGenerator.generate(CodePatternRule.FLIGHT_NUMBER);
@@ -469,26 +477,19 @@ public class MissionExecutionServiceImpl implements MissionExecutionService {
         }
 
         List<MissionExecutionLeg> persistedLegs = runInTransaction(() -> {
-            List<MissionExecutionLeg> saved = new ArrayList<>();
-            if (missionExecutionLegRepository != null) {
-                for (CreatedLegFlight item : createdLegFlights) {
-                    MissionLegUtils.PlannedLegSpec leg = item.leg();
-                    MissionExecutionLeg legEntity = missionExecutionMapper.toLegEntity(
-                            savedExecution.getId(),
-                            leg.legIndex(),
-                            item.flight().id(),
-                            item.droneId(),
-                            leg.departureHubId(),
-                            leg.arrivalHubId(),
-                            leg.stopoverType(),
-                            leg.groundTimeMinutes(),
-                            leg.estimatedEnergyWh());
-                    if (legEntity != null) {
-                        saved.add(missionExecutionLegRepository.saveAndFlush(legEntity));
-                    }
-                }
+            if (missionExecutionLegRepository == null) { return List.of(); }
+            List<MissionExecutionLeg> toPersist = new ArrayList<>(createdLegFlights.size());
+            for (CreatedLegFlight item : createdLegFlights) {
+                MissionLegUtils.PlannedLegSpec leg = item.leg();
+                MissionExecutionLeg legEntity = missionExecutionMapper.toLegEntity(
+                        savedExecution.getId(), leg.legIndex(), item.flight().id(), item.droneId(),
+                        leg.departureHubId(), leg.arrivalHubId(), leg.stopoverType(),
+                        leg.groundTimeMinutes(), leg.estimatedEnergyWh());
+                if (legEntity != null) { toPersist.add(legEntity); }
             }
-            return saved;
+            if (toPersist.isEmpty()) { return List.of(); }
+            List<MissionExecutionLeg> flushed = missionExecutionLegRepository.saveAllAndFlush(toPersist);
+            return (flushed != null && !flushed.isEmpty()) ? flushed : toPersist;
         });
 
         log.info("Mission ID: {} executed successfully with {} flight leg(s) in {} mode. Execution ID: {}",
@@ -594,73 +595,53 @@ public class MissionExecutionServiceImpl implements MissionExecutionService {
     }
 
     @Override
-    @Transactional
     public MissionExecutionVm pauseExecution(String executionId) {
-        MissionExecution execution = lockExecution(executionId)
-                .orElseThrow(() -> new NotFoundException(MessageCode.MISSION_EXECUTION_NOT_FOUND, "id", executionId));
-
-        if (execution.getStatus() != ExecutionStatus.IN_PROGRESS) {
-            throw new BadRequestException(MessageCode.MISSION_EXECUTION_INVALID_STATE,
-                    "Only IN_PROGRESS executions can be paused");
-        }
-
-        List<MissionExecutionLeg> legs = missionExecutionLegRepository != null
-                ? missionExecutionLegRepository.findByExecutionIdOrderByLegIndexAsc(executionId)
-                : List.of();
-
-        for (MissionExecutionLeg leg : legs) {
-            if (leg.getStatus() == LegStatus.ACTIVE && leg.getDroneId() != null) {
-                droneClientService.sendDroneCommand(leg.getDroneId(), "HOVER", leg.getFlightId(),
-                        "{\"reason\":\"Mission execution paused by operator\"}");
+        record DroneCmd(String droneId, String flightId) {}
+        record PausePlan(MissionExecutionVm vm, List<DroneCmd> commands) {}
+        PausePlan plan = runInTransaction(() -> {
+            MissionExecution execution = lockExecution(executionId).orElseThrow(() -> new NotFoundException(MessageCode.MISSION_EXECUTION_NOT_FOUND, "id", executionId));
+            if (execution.getStatus() != ExecutionStatus.IN_PROGRESS) { throw new BadRequestException(MessageCode.MISSION_EXECUTION_INVALID_STATE, "Only IN_PROGRESS executions can be paused"); }
+            List<MissionExecutionLeg> legs = missionExecutionLegRepository != null ? missionExecutionLegRepository.findByExecutionIdOrderByLegIndexAsc(executionId) : List.of();
+            List<DroneCmd> cmds = new ArrayList<>();
+            for (MissionExecutionLeg leg : legs) {
+                if (leg.getStatus() == LegStatus.ACTIVE && leg.getDroneId() != null) { cmds.add(new DroneCmd(leg.getDroneId(), leg.getFlightId())); }
             }
-        }
-
-        execution.setStatus(ExecutionStatus.PAUSED);
-        execution.setPausedAt(ZonedDateTime.now());
-        missionExecutionRepository.saveAndFlush(execution);
-
-        missionRepository.findById(execution.getMissionId()).ifPresent(mission -> {
-            mission.setStatus(MissionStatus.PAUSED);
-            missionRepository.saveAndFlush(mission);
+            execution.setStatus(ExecutionStatus.PAUSED);
+            execution.setPausedAt(ZonedDateTime.now());
+            missionExecutionRepository.saveAndFlush(execution);
+            missionRepository.findById(execution.getMissionId()).ifPresent(mission -> { mission.setStatus(MissionStatus.PAUSED); missionRepository.saveAndFlush(mission); });
+            log.info("Paused mission execution {} (mission {})", executionId, execution.getMissionId());
+            return new PausePlan(toExecutionVm(execution, legs), cmds);
         });
-
-        log.info("Paused mission execution {} (mission {})", executionId, execution.getMissionId());
-        return toExecutionVm(execution, legs);
+        for (DroneCmd cmd : plan.commands()) {
+            droneClientService.sendDroneCommand(cmd.droneId(), "HOVER", cmd.flightId(), "{\"reason\":\"Mission execution paused by operator\"}");
+        }
+        return plan.vm();
     }
 
     @Override
-    @Transactional
     public MissionExecutionVm resumeExecution(String executionId) {
-        MissionExecution execution = lockExecution(executionId)
-                .orElseThrow(() -> new NotFoundException(MessageCode.MISSION_EXECUTION_NOT_FOUND, "id", executionId));
-
-        if (execution.getStatus() != ExecutionStatus.PAUSED) {
-            throw new BadRequestException(MessageCode.MISSION_EXECUTION_INVALID_STATE,
-                    "Only PAUSED executions can be resumed");
-        }
-
-        List<MissionExecutionLeg> legs = missionExecutionLegRepository != null
-                ? missionExecutionLegRepository.findByExecutionIdOrderByLegIndexAsc(executionId)
-                : List.of();
-
-        for (MissionExecutionLeg leg : legs) {
-            if (leg.getStatus() == LegStatus.ACTIVE && leg.getDroneId() != null) {
-                droneClientService.sendDroneCommand(leg.getDroneId(), "RESUME", leg.getFlightId(),
-                        "{\"reason\":\"Mission execution resumed by operator\"}");
+        record DroneCmd(String droneId, String flightId) {}
+        record ResumePlan(MissionExecutionVm vm, List<DroneCmd> commands) {}
+        ResumePlan plan = runInTransaction(() -> {
+            MissionExecution execution = lockExecution(executionId).orElseThrow(() -> new NotFoundException(MessageCode.MISSION_EXECUTION_NOT_FOUND, "id", executionId));
+            if (execution.getStatus() != ExecutionStatus.PAUSED) { throw new BadRequestException(MessageCode.MISSION_EXECUTION_INVALID_STATE, "Only PAUSED executions can be resumed"); }
+            List<MissionExecutionLeg> legs = missionExecutionLegRepository != null ? missionExecutionLegRepository.findByExecutionIdOrderByLegIndexAsc(executionId) : List.of();
+            List<DroneCmd> cmds = new ArrayList<>();
+            for (MissionExecutionLeg leg : legs) {
+                if (leg.getStatus() == LegStatus.ACTIVE && leg.getDroneId() != null) { cmds.add(new DroneCmd(leg.getDroneId(), leg.getFlightId())); }
             }
-        }
-
-        execution.setStatus(ExecutionStatus.IN_PROGRESS);
-        execution.setPausedAt(null);
-        missionExecutionRepository.saveAndFlush(execution);
-
-        missionRepository.findById(execution.getMissionId()).ifPresent(mission -> {
-            mission.setStatus(MissionStatus.EXECUTING);
-            missionRepository.saveAndFlush(mission);
+            execution.setStatus(ExecutionStatus.IN_PROGRESS);
+            execution.setPausedAt(null);
+            missionExecutionRepository.saveAndFlush(execution);
+            missionRepository.findById(execution.getMissionId()).ifPresent(mission -> { mission.setStatus(MissionStatus.EXECUTING); missionRepository.saveAndFlush(mission); });
+            log.info("Resumed mission execution {} (mission {})", executionId, execution.getMissionId());
+            return new ResumePlan(toExecutionVm(execution, legs), cmds);
         });
-
-        log.info("Resumed mission execution {} (mission {})", executionId, execution.getMissionId());
-        return toExecutionVm(execution, legs);
+        for (DroneCmd cmd : plan.commands()) {
+            droneClientService.sendDroneCommand(cmd.droneId(), "RESUME", cmd.flightId(), "{\"reason\":\"Mission execution resumed by operator\"}");
+        }
+        return plan.vm();
     }
 
     @Override
@@ -733,12 +714,13 @@ public class MissionExecutionServiceImpl implements MissionExecutionService {
     }
 
     @Override
-    @Transactional
     public MissionExecutionVm reassignLegDrone(
             String executionId,
             int legIndex,
             MissionExecutionReassignLegPostVm reassignVm) {
-        MissionExecution execution = lockExecution(executionId)
+        record ReassignRead(MissionExecution execution, MissionExecutionLeg leg, boolean incidentRecovery, Mission mission, List<Waypoint> missionWps, List<MissionExecutionLeg> allLegs) {}
+        ReassignRead snap = runInTransaction(() -> {
+        MissionExecution execution = missionExecutionRepository.findById(executionId)
                 .orElseThrow(() -> new NotFoundException(MessageCode.MISSION_EXECUTION_NOT_FOUND, "id", executionId));
 
         if (execution.getStatus() == ExecutionStatus.COMPLETED
@@ -765,13 +747,21 @@ public class MissionExecutionServiceImpl implements MissionExecutionService {
                     "Only PLANNED, AUTHORIZED, or failed/incident legs can be reassigned to a replacement drone");
         }
 
+        Mission m = missionRepository.findById(execution.getMissionId()).orElse(null);
+        List<Waypoint> wps = m != null ? waypointRepository.findByMissionIdOrderBySequenceAsc(execution.getMissionId()) : List.of();
+        List<MissionExecutionLeg> loadedLegs = missionExecutionLegRepository.findByExecutionIdOrderByLegIndexAsc(executionId);
+        return new ReassignRead(execution, leg, isIncidentRecovery, m, wps, loadedLegs);
+        });
+        MissionExecution execution = snap.execution();
+        MissionExecutionLeg leg = snap.leg();
+        boolean isIncidentRecovery = snap.incidentRecovery();
+        Mission mission = snap.mission();
+        List<Waypoint> missionWps = snap.missionWps();
+        List<MissionExecutionLeg> allLegs = snap.allLegs();
+
         String newDroneId = reassignVm.droneId().trim();
         DroneBriefVm drone = droneClientService.getDroneById(newDroneId)
                 .orElseThrow(() -> new NotFoundException(MessageCode.DRONE_NOT_FOUND, "id", newDroneId));
-        Mission mission = missionRepository.findById(execution.getMissionId()).orElse(null);
-        List<Waypoint> missionWps = mission != null
-                ? waypointRepository.findByMissionIdOrderBySequenceAsc(execution.getMissionId())
-                : List.of();
         Map<String, HubBriefVm> hubMap = mission != null ? fetchRelevantHubs(mission, missionWps) : Map.of();
         List<MissionLegUtils.PlannedLegSpec> specs = mission != null
                 ? MissionLegUtils.decomposeIntoLegs(mission, missionWps, hubMap)
@@ -787,9 +777,6 @@ public class MissionExecutionServiceImpl implements MissionExecutionService {
                     "droneHubId", drone.currentHubId(),
                     "departureHubId", leg.getDepartureHubId());
         }
-
-        List<MissionExecutionLeg> allLegs = missionExecutionLegRepository
-                .findByExecutionIdOrderByLegIndexAsc(executionId);
 
         if (isIncidentRecovery) {
             String prevFlightId = null;
@@ -840,51 +827,53 @@ public class MissionExecutionServiceImpl implements MissionExecutionService {
                     .orElseThrow(() -> new BadRequestException(MessageCode.FLIGHT_CREATION_FAILED,
                             "flightNumber", flightNumber));
 
-            leg.setFlightId(recoveryFlight.id());
-            leg.setDroneId(newDroneId);
-            leg.setStatus(LegStatus.PLANNED);
-            missionExecutionLegRepository.saveAndFlush(leg);
-
-            for (MissionExecutionLeg nextLeg : allLegs) {
-                if (nextLeg.getLegIndex() == legIndex + 1
-                        && (nextLeg.getStatus() == LegStatus.PLANNED || nextLeg.getStatus() == LegStatus.AUTHORIZED)
-                        && nextLeg.getFlightId() != null && !nextLeg.getFlightId().isBlank()) {
-                    flightClientService.updateFlightLegPlan(
-                            nextLeg.getFlightId(),
-                            Map.of("dependsOnFlightId", recoveryFlight.id()));
-                    break;
+            final FlightBriefVm createdRecovery = recoveryFlight;
+            record RecoveryCommit(MissionExecutionVm vm, String nextFlightId) {}
+            RecoveryCommit committed = runInTransaction(() -> {
+                MissionExecution managedExec = transactionTemplate != null ? lockExecution(executionId).orElseThrow(() -> new NotFoundException(MessageCode.MISSION_EXECUTION_NOT_FOUND, "id", executionId)) : execution;
+                MissionExecutionLeg managedLeg = transactionTemplate != null ? missionExecutionLegRepository.findByExecutionIdAndLegIndex(executionId, legIndex).orElseThrow(() -> new NotFoundException(MessageCode.EXECUTION_LEG_NOT_FOUND, "legIndex", String.valueOf(legIndex))) : leg;
+                managedLeg.setFlightId(createdRecovery.id());
+                managedLeg.setDroneId(newDroneId);
+                managedLeg.setStatus(LegStatus.PLANNED);
+                missionExecutionLegRepository.saveAndFlush(managedLeg);
+                String nextFlightId = null;
+                List<MissionExecutionLeg> curLegs = transactionTemplate != null ? missionExecutionLegRepository.findByExecutionIdOrderByLegIndexAsc(executionId) : allLegs;
+                for (MissionExecutionLeg nextLeg : curLegs) {
+                    if (nextLeg.getLegIndex() == legIndex + 1 && (nextLeg.getStatus() == LegStatus.PLANNED || nextLeg.getStatus() == LegStatus.AUTHORIZED) && nextLeg.getFlightId() != null && !nextLeg.getFlightId().isBlank()) {
+                        nextFlightId = nextLeg.getFlightId();
+                        break;
+                    }
                 }
+                managedExec.setErrorMessage(null);
+                if (legIndex == 0) { managedExec.setPrimaryDroneId(newDroneId); }
+                missionExecutionRepository.saveAndFlush(managedExec);
+                List<MissionExecutionLeg> refreshedLegs = missionExecutionLegRepository.findByExecutionIdOrderByLegIndexAsc(executionId);
+                return new RecoveryCommit(toExecutionVm(managedExec, refreshedLegs), nextFlightId);
+            });
+            if (committed.nextFlightId() != null) {
+                flightClientService.updateFlightLegPlan(committed.nextFlightId(), Map.of("dependsOnFlightId", createdRecovery.id()));
             }
-
-            execution.setErrorMessage(null);
-            missionExecutionRepository.saveAndFlush(execution);
-            log.info("Created recovery flight {} for failed leg {} of execution {} with replacement drone {}",
-                    recoveryFlight.id(), legIndex, executionId, newDroneId);
-        } else {
-            if (leg.getFlightId() != null && !leg.getFlightId().isBlank()) {
-                boolean updated = flightClientService.reassignFlightDrone(leg.getFlightId(), newDroneId);
-                if (!updated) {
-                    throw new BadRequestException(MessageCode.FLIGHT_CREATION_FAILED,
-                            "Failed to update drone assignment in flight service for flight " + leg.getFlightId());
-                }
-            }
-
-            leg.setDroneId(newDroneId);
-            if (leg.getStatus() == LegStatus.AUTHORIZED) {
-                leg.setStatus(LegStatus.PLANNED);
-            }
-            missionExecutionLegRepository.saveAndFlush(leg);
+            log.info("Created recovery flight {} for failed leg {} of execution {} with replacement drone {}", createdRecovery.id(), legIndex, executionId, newDroneId);
+            return committed.vm();
         }
-
-        if (legIndex == 0) {
-            execution.setPrimaryDroneId(newDroneId);
-            missionExecutionRepository.saveAndFlush(execution);
+        if (leg.getFlightId() != null && !leg.getFlightId().isBlank()) {
+            boolean updated = flightClientService.reassignFlightDrone(leg.getFlightId(), newDroneId);
+            if (!updated) {
+                throw new BadRequestException(MessageCode.FLIGHT_CREATION_FAILED, "Failed to update drone assignment in flight service for flight " + leg.getFlightId());
+            }
         }
-
-        List<MissionExecutionLeg> refreshedLegs = missionExecutionLegRepository
-                .findByExecutionIdOrderByLegIndexAsc(executionId);
+        MissionExecutionVm vm = runInTransaction(() -> {
+            MissionExecution managedExec = transactionTemplate != null ? lockExecution(executionId).orElseThrow(() -> new NotFoundException(MessageCode.MISSION_EXECUTION_NOT_FOUND, "id", executionId)) : execution;
+            MissionExecutionLeg managedLeg = transactionTemplate != null ? missionExecutionLegRepository.findByExecutionIdAndLegIndex(executionId, legIndex).orElseThrow(() -> new NotFoundException(MessageCode.EXECUTION_LEG_NOT_FOUND, "legIndex", String.valueOf(legIndex))) : leg;
+            managedLeg.setDroneId(newDroneId);
+            if (managedLeg.getStatus() == LegStatus.AUTHORIZED) { managedLeg.setStatus(LegStatus.PLANNED); }
+            missionExecutionLegRepository.saveAndFlush(managedLeg);
+            if (legIndex == 0) { managedExec.setPrimaryDroneId(newDroneId); missionExecutionRepository.saveAndFlush(managedExec); }
+            List<MissionExecutionLeg> refreshedLegs = missionExecutionLegRepository.findByExecutionIdOrderByLegIndexAsc(executionId);
+            return toExecutionVm(managedExec, refreshedLegs);
+        });
         log.info("Reassigned leg {} of execution {} to replacement drone {}", legIndex, executionId, newDroneId);
-        return toExecutionVm(execution, refreshedLegs);
+        return vm;
     }
 
     private Optional<MissionExecution> lockExecution(String executionId) {
@@ -905,11 +894,13 @@ public class MissionExecutionServiceImpl implements MissionExecutionService {
     }
 
     @Override
-    @Transactional
     public void handleFlightLifecycleEvent(FlightLifecycleEvent event) {
         if (event == null || event.eventType() == null) {
             return;
         }
+        record DownstreamDepartureSync(String flightId, String divertedHubId) {}
+        DownstreamDepartureSync sync = runInTransaction(() -> {
+        DownstreamDepartureSync deferredSync = null;
         String executionId = event.executionId();
         MissionExecutionLeg leg = null;
         if (missionExecutionLegRepository != null && event.flightId() != null) {
@@ -919,14 +910,14 @@ public class MissionExecutionServiceImpl implements MissionExecutionService {
             }
         }
         if (executionId == null || executionId.isBlank()) {
-            return;
+            return null;
         }
 
         // Always lock parent mission_execution row first to prevent cross-table row lock deadlocks
         // with concurrent HTTP abort/pause/resume/reassign transactions.
         Optional<MissionExecution> execOpt = lockExecution(executionId);
         if (execOpt.isEmpty()) {
-            return;
+            return null;
         }
         if (missionExecutionLegRepository != null && event.flightId() != null) {
             leg = missionExecutionLegRepository.findByFlightId(event.flightId()).orElse(leg);
@@ -937,7 +928,7 @@ public class MissionExecutionServiceImpl implements MissionExecutionService {
                 || execution.getStatus() == ExecutionStatus.FAILED) {
             log.debug("Ignoring flight lifecycle event [{}] for already terminal execution {} (status={})",
                     event.eventType(), executionId, execution.getStatus());
-            return;
+            return null;
         }
 
         switch (event.eventType()) {
@@ -1067,9 +1058,7 @@ public class MissionExecutionServiceImpl implements MissionExecutionService {
                             }
                             missionExecutionLegRepository.save(nextLeg);
                             if (nextLeg.getFlightId() != null && !nextLeg.getFlightId().isBlank()) {
-                                flightClientService.updateFlightLegPlan(
-                                        nextLeg.getFlightId(),
-                                        Map.of("departureHubId", divertedHubId));
+                                deferredSync = new DownstreamDepartureSync(nextLeg.getFlightId(), divertedHubId);
                             }
                             log.info("Updated downstream leg {} departureHubId to diverted hub {} for execution {}",
                                     nextIdx, divertedHubId, executionId);
@@ -1116,6 +1105,11 @@ public class MissionExecutionServiceImpl implements MissionExecutionService {
                 missionExecutionRepository.save(execution);
             }
             default -> log.debug("Ignoring flight event type {}", event.eventType());
+        }
+        return deferredSync;
+        });
+        if (sync != null) {
+            flightClientService.updateFlightLegPlan(sync.flightId(), Map.of("departureHubId", sync.divertedHubId()));
         }
     }
 
@@ -1171,99 +1165,13 @@ public class MissionExecutionServiceImpl implements MissionExecutionService {
             ExecutionMode mode,
             List<MissionLegUtils.PlannedLegSpec> legs,
             Map<String, HubBriefVm> hubMap,
-            ZonedDateTime initialDepartureTime) {
+            ZonedDateTime initialDepartureTime,
+            DroneBriefVm preloadedRefDrone) {
         Map<Integer, String> assignments = new HashMap<>();
         Map<Integer, DroneBriefVm> drones = new HashMap<>();
 
         if (mode == ExecutionMode.MULTI_DRONE_RELAY) {
-            Map<Integer, String> explicit = new HashMap<>();
-            if (postVm.legAssignments() != null) {
-                for (LegDroneAssignmentVm item : postVm.legAssignments()) {
-                    explicit.put(item.legIndex(), item.droneId().trim());
-                }
-            }
-
-            Map<String, String> projectedHubByDrone = new HashMap<>();
-            Map<String, ZonedDateTime> busyUntilByDrone = new HashMap<>();
-            ZonedDateTime cursorTime = initialDepartureTime;
-
-            for (MissionLegUtils.PlannedLegSpec leg : legs) {
-                String explicitDroneId = explicit.get(leg.legIndex());
-                DroneBriefVm selectedDrone = null;
-                String selectedDroneId;
-
-                if (explicitDroneId != null && !explicitDroneId.isBlank()) {
-                    selectedDrone = droneClientService.getDroneById(explicitDroneId)
-                            .orElseThrow(
-                                    () -> new NotFoundException(MessageCode.DRONE_NOT_FOUND, "id", explicitDroneId));
-                    validateDroneAvailability(selectedDrone, explicitDroneId, leg.payloadWeightKg());
-
-                    String effectiveHub = projectedHubByDrone.getOrDefault(explicitDroneId, selectedDrone.currentHubId());
-                    if (effectiveHub != null && !effectiveHub.isBlank()
-                            && leg.departureHubId() != null && !leg.departureHubId().equals(effectiveHub)) {
-                        throw new BadRequestException(MessageCode.DRONE_NOT_AT_DEPARTURE_HUB,
-                                "droneHubId", effectiveHub,
-                                "departureHubId", leg.departureHubId());
-                    }
-                    ZonedDateTime busyUntil = busyUntilByDrone.get(explicitDroneId);
-                    if (busyUntil != null && busyUntil.isAfter(cursorTime)) {
-                        throw new BadRequestException(MessageCode.DRONE_SCHEDULE_CONFLICT,
-                                "droneId", explicitDroneId);
-                    }
-                    selectedDroneId = explicitDroneId;
-                } else {
-                    List<ScoredDroneCandidateVm> scored = (mission.getRequiredCapabilities() != null
-                            && !mission.getRequiredCapabilities().isEmpty())
-                                    ? fleetScoringService.scoreCandidateDronesForLeg(leg, mission.getRequiredCapabilities())
-                                    : fleetScoringService.scoreCandidateDronesForLeg(leg);
-                    ScoredDroneCandidateVm picked = null;
-                    if (scored != null && !scored.isEmpty()) {
-                        for (ScoredDroneCandidateVm cand : scored) {
-                            if (!cand.eligible()) {
-                                continue;
-                            }
-                            ZonedDateTime busyUntil = busyUntilByDrone.get(cand.droneId());
-                            if (busyUntil != null && busyUntil.isAfter(cursorTime)) {
-                                continue;
-                            }
-                            String projHub = projectedHubByDrone.get(cand.droneId());
-                            if (projHub != null && leg.departureHubId() != null && !leg.departureHubId().equals(projHub)) {
-                                continue;
-                            }
-                            picked = cand;
-                            break;
-                        }
-                    }
-                    if (picked == null) {
-                        if (scored != null && !scored.isEmpty()) {
-                            picked = scored.stream()
-                                    .filter(ScoredDroneCandidateVm::eligible)
-                                    .findFirst()
-                                    .orElseThrow(() -> new BadRequestException(
-                                            MessageCode.DRONE_NOT_AVAILABLE,
-                                            "No eligible drone found at hub " + leg.departureHubId()
-                                                    + " for leg " + (leg.legIndex() + 1)));
-                        } else {
-                            picked = fleetScoringService.getBestCandidateForLeg(leg);
-                        }
-                    }
-                    selectedDroneId = picked.droneId();
-                }
-
-                long durSec = MissionLegUtils.computeLegDurationSeconds(leg, selectedDrone, hubMap);
-                ZonedDateTime legArr = cursorTime.plusSeconds(durSec);
-                int turnaroundMin = leg.stopoverType() == StopoverType.NONE ? 0 : Math.max(0, leg.groundTimeMinutes());
-
-                projectedHubByDrone.put(selectedDroneId, leg.arrivalHubId());
-                busyUntilByDrone.put(selectedDroneId, legArr.plusMinutes(turnaroundMin));
-                cursorTime = legArr.plusMinutes(turnaroundMin);
-
-                assignments.put(leg.legIndex(), selectedDroneId);
-                if (selectedDrone != null) {
-                    drones.put(leg.legIndex(), selectedDrone);
-                }
-            }
-            return new ResolvedAssignments(assignments, drones);
+            return resolveMultiDroneRelayAssignments(mission, postVm, legs, hubMap, initialDepartureTime);
         }
 
         String singleDroneId;
@@ -1279,17 +1187,30 @@ public class MissionExecutionServiceImpl implements MissionExecutionService {
                         ? mission.getDroneId().trim()
                         : null);
 
+        String firstDepartureHub = !legs.isEmpty() ? legs.getFirst().departureHubId() : mission.getDepartureHubId();
         if (Boolean.TRUE.equals(postVm.autoAssign()) || requestedDroneId == null) {
-            ScoredDroneCandidateVm bestCandidate = fleetScoringService.getBestCandidate(mission.getId());
+            ScoredDroneCandidateVm bestCandidate = fleetScoringService.getBestCandidate(mission, legs);
             singleDroneId = bestCandidate.droneId();
+            if (firstDepartureHub != null && !firstDepartureHub.isBlank()) {
+                List<DroneBriefVm> hubDrones = droneClientService.getAvailableDronesAtHub(firstDepartureHub);
+                if (hubDrones != null) {
+                    for (DroneBriefVm candidate : hubDrones) {
+                        if (candidate != null && singleDroneId.equals(candidate.id())) {
+                            singleDrone = candidate;
+                            break;
+                        }
+                    }
+                }
+            }
             log.info("Auto-assigned candidate drone {} ({}) with score {} for mission {}",
                     singleDroneId, bestCandidate.registrationNumber(), bestCandidate.finalScore(), mission.getId());
         } else {
             singleDroneId = requestedDroneId;
-            singleDrone = droneClientService.getDroneById(singleDroneId)
-                    .orElseThrow(() -> new NotFoundException(MessageCode.DRONE_NOT_FOUND, "id", singleDroneId));
+            singleDrone = (preloadedRefDrone != null && singleDroneId.equals(preloadedRefDrone.id()))
+                    ? preloadedRefDrone
+                    : droneClientService.getDroneById(singleDroneId)
+                            .orElseThrow(() -> new NotFoundException(MessageCode.DRONE_NOT_FOUND, "id", singleDroneId));
             validateDroneAvailability(singleDrone, singleDroneId, maxRequiredPayload);
-            String firstDepartureHub = !legs.isEmpty() ? legs.getFirst().departureHubId() : mission.getDepartureHubId();
             if (singleDrone.currentHubId() != null && !singleDrone.currentHubId().isBlank()
                     && firstDepartureHub != null && !firstDepartureHub.equals(singleDrone.currentHubId())) {
                 throw new BadRequestException(MessageCode.DRONE_NOT_AT_DEPARTURE_HUB,
@@ -1307,6 +1228,532 @@ public class MissionExecutionServiceImpl implements MissionExecutionService {
         return new ResolvedAssignments(assignments, drones);
     }
 
+    private ResolvedAssignments resolveMultiDroneRelayAssignments(
+            Mission mission,
+            MissionExecutePostVm postVm,
+            List<MissionLegUtils.PlannedLegSpec> legs,
+            Map<String, HubBriefVm> hubMap,
+            ZonedDateTime initialDepartureTime) {
+        Map<Integer, String> explicit = new HashMap<>();
+        if (postVm.legAssignments() != null) {
+            for (LegDroneAssignmentVm item : postVm.legAssignments()) {
+                if (item != null && item.droneId() != null && !item.droneId().isBlank()) {
+                    explicit.put(item.legIndex(), item.droneId().trim());
+                }
+            }
+        }
+
+        Map<String, DroneBriefVm> droneCatalog = new LinkedHashMap<>();
+        boolean allExplicit = !legs.isEmpty() && legs.stream().allMatch(l -> explicit.containsKey(l.legIndex()));
+        if (allExplicit) {
+            return resolveAllExplicitRelayAssignments(legs, explicit, hubMap, initialDepartureTime, droneCatalog);
+        }
+
+        int legCount = legs.size();
+        ZonedDateTime[] legDepTimes = new ZonedDateTime[legCount];
+        ZonedDateTime[] legReadyAfter = new ZonedDateTime[legCount];
+        ZonedDateTime cursorTime = initialDepartureTime;
+        Map<String, String> explicitProjectedHub = new HashMap<>();
+        Map<String, ZonedDateTime> explicitBusyUntil = new HashMap<>();
+
+        for (int i = 0; i < legCount; i++) {
+            MissionLegUtils.PlannedLegSpec leg = legs.get(i);
+            String pinnedId = explicit.get(leg.legIndex());
+            DroneBriefVm pinnedDrone = null;
+            if (pinnedId != null) {
+                pinnedDrone = fetchAndCacheDrone(pinnedId, droneCatalog);
+                validateDroneAvailability(pinnedDrone, pinnedId, leg.payloadWeightKg());
+                String prevHub = explicitProjectedHub.get(pinnedId);
+                if (prevHub != null && leg.departureHubId() != null && !leg.departureHubId().equals(prevHub)) {
+                    throw new BadRequestException(MessageCode.DRONE_NOT_AT_DEPARTURE_HUB,
+                            "droneHubId", prevHub,
+                            "departureHubId", leg.departureHubId());
+                }
+                if (prevHub == null && i == 0 && pinnedDrone.currentHubId() != null && !pinnedDrone.currentHubId().isBlank()
+                        && leg.departureHubId() != null && !leg.departureHubId().equals(pinnedDrone.currentHubId())) {
+                    throw new BadRequestException(MessageCode.DRONE_NOT_AT_DEPARTURE_HUB,
+                            "droneHubId", pinnedDrone.currentHubId(),
+                            "departureHubId", leg.departureHubId());
+                }
+                ZonedDateTime busyUntil = explicitBusyUntil.get(pinnedId);
+                if (busyUntil != null && busyUntil.isAfter(cursorTime)) {
+                    throw new BadRequestException(MessageCode.DRONE_SCHEDULE_CONFLICT, "droneId", pinnedId);
+                }
+            }
+            long durSec = MissionLegUtils.computeLegDurationSeconds(leg, pinnedDrone, hubMap);
+            int turnaroundMin = leg.stopoverType() == StopoverType.NONE ? 0 : Math.max(0, leg.groundTimeMinutes());
+            legDepTimes[i] = cursorTime;
+            legReadyAfter[i] = cursorTime.plusSeconds(durSec).plusMinutes(turnaroundMin);
+            if (pinnedId != null) {
+                explicitProjectedHub.put(pinnedId, leg.arrivalHubId());
+                explicitBusyUntil.put(pinnedId, legReadyAfter[i]);
+            }
+            cursorTime = legReadyAfter[i];
+        }
+
+        Map<String, List<DroneBriefVm>> dronesByHub = new LinkedHashMap<>();
+        for (MissionLegUtils.PlannedLegSpec leg : legs) {
+            String depHubId = leg.departureHubId();
+            if (depHubId != null && !depHubId.isBlank() && !dronesByHub.containsKey(depHubId)) {
+                List<DroneBriefVm> fetched = droneClientService.getAvailableDronesAtHub(depHubId);
+                List<DroneBriefVm> safeList = fetched != null ? fetched : List.of();
+                dronesByHub.put(depHubId, safeList);
+                for (DroneBriefVm d : safeList) {
+                    if (d != null && d.id() != null) {
+                        droneCatalog.putIfAbsent(d.id(), d);
+                    }
+                }
+            }
+        }
+
+        List<String> reqCaps = mission.getRequiredCapabilities();
+        boolean hasReqCaps = reqCaps != null && !reqCaps.isEmpty();
+        Set<String> normalizedReqCaps = normalizeCapabilitySet(reqCaps);
+
+        List<String> droneIds = new ArrayList<>();
+        Map<String, Integer> droneIndexById = new LinkedHashMap<>();
+        for (String id : droneCatalog.keySet()) {
+            droneIndexById.put(id, droneIds.size());
+            droneIds.add(id);
+        }
+
+        List<Map<Integer, Long>> directScoresByLeg = new ArrayList<>(legCount);
+        Map<String, Double> fallbackMaxPayload = new HashMap<>();
+        for (int i = 0; i < legCount; i++) {
+            MissionLegUtils.PlannedLegSpec leg = legs.get(i);
+            Map<Integer, Long> legScoreMap = new LinkedHashMap<>();
+            directScoresByLeg.add(legScoreMap);
+            String pinnedId = explicit.get(leg.legIndex());
+            if (pinnedId != null) {
+                DroneBriefVm pinned = droneCatalog.get(pinnedId);
+                int dIdx = droneIndexById.computeIfAbsent(pinnedId, id -> {
+                    droneIds.add(id);
+                    return droneIds.size() - 1;
+                });
+                boolean atHub = pinned == null || pinned.currentHubId() == null || pinned.currentHubId().isBlank()
+                        || Objects.equals(pinned.currentHubId(), leg.departureHubId());
+                if (atHub) {
+                    legScoreMap.put(dIdx, 10_000L);
+                }
+                continue;
+            }
+            List<DroneBriefVm> hubDrones = leg.departureHubId() != null
+                    ? dronesByHub.getOrDefault(leg.departureHubId(), List.of())
+                    : List.of();
+            List<ScoredDroneCandidateVm> scored;
+            if (!hubDrones.isEmpty()) {
+                scored = fleetScoringService.scoreDronesForLeg(leg, hubDrones, reqCaps);
+            } else {
+                scored = hasReqCaps
+                        ? fleetScoringService.scoreCandidateDronesForLeg(leg, reqCaps)
+                        : fleetScoringService.scoreCandidateDronesForLeg(leg);
+            }
+            if (scored != null) {
+                for (ScoredDroneCandidateVm cand : scored) {
+                    if (cand == null || !cand.eligible() || cand.droneId() == null || cand.droneId().isBlank()) {
+                        continue;
+                    }
+                    String cId = cand.droneId().trim();
+                    int dIdx = droneIndexById.computeIfAbsent(cId, id -> {
+                        droneIds.add(id);
+                        return droneIds.size() - 1;
+                    });
+                    if (cand.maxPayloadKg() != null) {
+                        fallbackMaxPayload.putIfAbsent(cId, cand.maxPayloadKg());
+                    }
+                    long scaled = Math.round(Math.max(0.0, cand.finalScore()) * 100.0);
+                    legScoreMap.put(dIdx, scaled);
+                }
+            }
+        }
+
+        int[] assignedDroneIdxByLeg = solveRelayMcmfWithValidation(
+                legs, explicit, droneIds, droneCatalog, fallbackMaxPayload,
+                normalizedReqCaps, directScoresByLeg, legDepTimes, legReadyAfter);
+        if (assignedDroneIdxByLeg == null) {
+            throw new BadRequestException(
+                    MessageCode.DRONE_NOT_AVAILABLE,
+                    "No conflict-free eligible drone assignment available for mission " + mission.getId());
+        }
+
+        Map<Integer, String> assignments = new HashMap<>();
+        Map<Integer, DroneBriefVm> drones = new HashMap<>();
+        for (int i = 0; i < legCount; i++) {
+            MissionLegUtils.PlannedLegSpec leg = legs.get(i);
+            String assignedId = droneIds.get(assignedDroneIdxByLeg[i]);
+            assignments.put(leg.legIndex(), assignedId);
+            DroneBriefVm brief = droneCatalog.get(assignedId);
+            if (brief != null) {
+                drones.put(leg.legIndex(), brief);
+            }
+        }
+        return new ResolvedAssignments(assignments, drones);
+    }
+
+    private ResolvedAssignments resolveAllExplicitRelayAssignments(
+            List<MissionLegUtils.PlannedLegSpec> legs,
+            Map<Integer, String> explicit,
+            Map<String, HubBriefVm> hubMap,
+            ZonedDateTime initialDepartureTime,
+            Map<String, DroneBriefVm> droneCatalog) {
+        Map<Integer, String> assignments = new HashMap<>();
+        Map<Integer, DroneBriefVm> drones = new HashMap<>();
+        Map<String, String> projectedHubByDrone = new HashMap<>();
+        Map<String, ZonedDateTime> busyUntilByDrone = new HashMap<>();
+        ZonedDateTime cursorTime = initialDepartureTime;
+
+        for (MissionLegUtils.PlannedLegSpec leg : legs) {
+            String explicitDroneId = explicit.get(leg.legIndex());
+            DroneBriefVm selectedDrone = fetchAndCacheDrone(explicitDroneId, droneCatalog);
+            validateDroneAvailability(selectedDrone, explicitDroneId, leg.payloadWeightKg());
+
+            String effectiveHub = projectedHubByDrone.getOrDefault(explicitDroneId, selectedDrone.currentHubId());
+            if (effectiveHub != null && !effectiveHub.isBlank()
+                    && leg.departureHubId() != null && !leg.departureHubId().equals(effectiveHub)) {
+                throw new BadRequestException(MessageCode.DRONE_NOT_AT_DEPARTURE_HUB,
+                        "droneHubId", effectiveHub,
+                        "departureHubId", leg.departureHubId());
+            }
+            ZonedDateTime busyUntil = busyUntilByDrone.get(explicitDroneId);
+            if (busyUntil != null && busyUntil.isAfter(cursorTime)) {
+                throw new BadRequestException(MessageCode.DRONE_SCHEDULE_CONFLICT, "droneId", explicitDroneId);
+            }
+
+            long durSec = MissionLegUtils.computeLegDurationSeconds(leg, selectedDrone, hubMap);
+            ZonedDateTime legArr = cursorTime.plusSeconds(durSec);
+            int turnaroundMin = leg.stopoverType() == StopoverType.NONE ? 0 : Math.max(0, leg.groundTimeMinutes());
+            projectedHubByDrone.put(explicitDroneId, leg.arrivalHubId());
+            busyUntilByDrone.put(explicitDroneId, legArr.plusMinutes(turnaroundMin));
+            cursorTime = legArr.plusMinutes(turnaroundMin);
+
+            assignments.put(leg.legIndex(), explicitDroneId);
+            drones.put(leg.legIndex(), selectedDrone);
+        }
+        return new ResolvedAssignments(assignments, drones);
+    }
+
+    private DroneBriefVm fetchAndCacheDrone(String droneId, Map<String, DroneBriefVm> droneCatalog) {
+        DroneBriefVm cached = droneCatalog.get(droneId);
+        if (cached != null) {
+            return cached;
+        }
+        DroneBriefVm fetched = droneClientService.getDroneById(droneId)
+                .orElseThrow(() -> new NotFoundException(MessageCode.DRONE_NOT_FOUND, "id", droneId));
+        droneCatalog.put(droneId, fetched);
+        return fetched;
+    }
+
+    private static Set<String> normalizeCapabilitySet(List<String> requiredCapabilities) {
+        if (requiredCapabilities == null || requiredCapabilities.isEmpty()) {
+            return Set.of();
+        }
+        Set<String> normalized = new HashSet<>();
+        for (String cap : requiredCapabilities) {
+            if (cap != null && !cap.isBlank()) {
+                normalized.add(cap.trim().toLowerCase(Locale.ROOT));
+            }
+        }
+        return normalized;
+    }
+
+    private static final long MCMF_LEG_COVER_BONUS = 1_000_000L;
+    private static final long MCMF_CHAIN_COST = 500L;
+    private static final int MCMF_MAX_BRANCH_NODES = 64;
+
+    private static final class McmfEdge {
+        final int to;
+        final int rev;
+        int cap;
+        final long cost;
+
+        McmfEdge(int to, int rev, int cap, long cost) {
+            this.to = to;
+            this.rev = rev;
+            this.cap = cap;
+            this.cost = cost;
+        }
+    }
+
+    private record McmfSolution(long totalCost, int coveredLegs, int[] droneByLeg, List<List<Integer>> chainsByDrone) {
+    }
+
+    private record ChainConflict(int droneIdx, int startLeg, int prevLeg, int badLeg) {
+    }
+
+    private int[] solveRelayMcmfWithValidation(
+            List<MissionLegUtils.PlannedLegSpec> legs,
+            Map<Integer, String> explicit,
+            List<String> droneIds,
+            Map<String, DroneBriefVm> droneCatalog,
+            Map<String, Double> fallbackMaxPayload,
+            Set<String> normalizedReqCaps,
+            List<Map<Integer, Long>> directScoresByLeg,
+            ZonedDateTime[] legDepTimes,
+            ZonedDateTime[] legReadyAfter) {
+        int legCount = legs.size();
+        int droneCount = droneIds.size();
+        if (legCount == 0 || droneCount == 0) {
+            return null;
+        }
+
+        boolean[][] baseChainAllowed = new boolean[legCount][legCount];
+        for (int i = 0; i < legCount; i++) {
+            String arrHub = legs.get(i).arrivalHubId();
+            if (arrHub == null || arrHub.isBlank()) {
+                continue;
+            }
+            for (int j = i + 1; j < legCount; j++) {
+                if (arrHub.equals(legs.get(j).departureHubId()) && !legReadyAfter[i].isAfter(legDepTimes[j])) {
+                    baseChainAllowed[i][j] = true;
+                }
+            }
+        }
+
+        record BranchState(Set<Long> forbiddenDirect, Set<Long> forbiddenChain, McmfSolution solution) {
+        }
+
+        McmfSolution root = runRelayMcmf(legCount, droneCount, directScoresByLeg, baseChainAllowed, Set.of(), Set.of());
+        if (root.coveredLegs() < legCount) {
+            return null;
+        }
+
+        PriorityQueue<BranchState> queue = new PriorityQueue<>(Comparator.comparingLong(b -> b.solution().totalCost()));
+        queue.add(new BranchState(Set.of(), Set.of(), root));
+        int explored = 0;
+
+        while (!queue.isEmpty() && explored < MCMF_MAX_BRANCH_NODES) {
+            BranchState cur = queue.poll();
+            explored++;
+            ChainConflict conflict = findFirstChainConflict(
+                    cur.solution(), legs, explicit, droneIds, droneCatalog, fallbackMaxPayload, normalizedReqCaps);
+            if (conflict == null) {
+                return cur.solution().droneByLeg();
+            }
+
+            long directKey = (((long) conflict.droneIdx()) << 32) | (conflict.startLeg() & 0xffffffffL);
+            if (!cur.forbiddenDirect().contains(directKey)) {
+                Set<Long> nextDirect = new HashSet<>(cur.forbiddenDirect());
+                nextDirect.add(directKey);
+                McmfSolution sol = runRelayMcmf(
+                        legCount, droneCount, directScoresByLeg, baseChainAllowed, nextDirect, cur.forbiddenChain());
+                if (sol.coveredLegs() == legCount) {
+                    queue.add(new BranchState(nextDirect, cur.forbiddenChain(), sol));
+                }
+            }
+
+            if (conflict.prevLeg() >= 0) {
+                long chainKey = (((long) conflict.prevLeg()) << 32) | (conflict.badLeg() & 0xffffffffL);
+                if (!cur.forbiddenChain().contains(chainKey)) {
+                    Set<Long> nextChain = new HashSet<>(cur.forbiddenChain());
+                    nextChain.add(chainKey);
+                    McmfSolution sol = runRelayMcmf(
+                            legCount, droneCount, directScoresByLeg, baseChainAllowed, cur.forbiddenDirect(), nextChain);
+                    if (sol.coveredLegs() == legCount) {
+                        queue.add(new BranchState(cur.forbiddenDirect(), nextChain, sol));
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    private McmfSolution runRelayMcmf(
+            int legCount,
+            int droneCount,
+            List<Map<Integer, Long>> directScoresByLeg,
+            boolean[][] baseChainAllowed,
+            Set<Long> forbiddenDirect,
+            Set<Long> forbiddenChain) {
+        int source = 0;
+        int droneOffset = 1;
+        int legInOffset = droneOffset + droneCount;
+        int legOutOffset = legInOffset + legCount;
+        int sink = legOutOffset + legCount;
+        int nodeCount = sink + 1;
+
+        List<List<McmfEdge>> graph = new ArrayList<>(nodeCount);
+        for (int v = 0; v < nodeCount; v++) {
+            graph.add(new ArrayList<>());
+        }
+
+        for (int d = 0; d < droneCount; d++) {
+            addMcmfEdge(graph, source, droneOffset + d, 1, 0L);
+        }
+        for (int i = 0; i < legCount; i++) {
+            addMcmfEdge(graph, legInOffset + i, legOutOffset + i, 1, -MCMF_LEG_COVER_BONUS);
+            addMcmfEdge(graph, legOutOffset + i, sink, 1, 0L);
+            for (Map.Entry<Integer, Long> entry : directScoresByLeg.get(i).entrySet()) {
+                int d = entry.getKey();
+                long directKey = (((long) d) << 32) | (i & 0xffffffffL);
+                if (!forbiddenDirect.contains(directKey)) {
+                    addMcmfEdge(graph, droneOffset + d, legInOffset + i, 1, -entry.getValue());
+                }
+            }
+        }
+        for (int i = 0; i < legCount; i++) {
+            for (int j = i + 1; j < legCount; j++) {
+                if (baseChainAllowed[i][j]) {
+                    long chainKey = (((long) i) << 32) | (j & 0xffffffffL);
+                    if (!forbiddenChain.contains(chainKey)) {
+                        addMcmfEdge(graph, legOutOffset + i, legInOffset + j, 1, MCMF_CHAIN_COST);
+                    }
+                }
+            }
+        }
+
+        long totalCost = 0L;
+        long[] dist = new long[nodeCount];
+        int[] prevNode = new int[nodeCount];
+        int[] prevEdge = new int[nodeCount];
+        boolean[] inQueue = new boolean[nodeCount];
+        ArrayDeque<Integer> q = new ArrayDeque<>();
+
+        while (true) {
+            Arrays.fill(dist, Long.MAX_VALUE / 4);
+            Arrays.fill(prevNode, -1);
+            Arrays.fill(inQueue, false);
+            dist[source] = 0L;
+            q.clear();
+            q.add(source);
+            inQueue[source] = true;
+
+            while (!q.isEmpty()) {
+                int u = q.poll();
+                inQueue[u] = false;
+                List<McmfEdge> edges = graph.get(u);
+                for (int ei = 0; ei < edges.size(); ei++) {
+                    McmfEdge e = edges.get(ei);
+                    if (e.cap > 0 && dist[u] + e.cost < dist[e.to]) {
+                        dist[e.to] = dist[u] + e.cost;
+                        prevNode[e.to] = u;
+                        prevEdge[e.to] = ei;
+                        if (!inQueue[e.to]) {
+                            q.add(e.to);
+                            inQueue[e.to] = true;
+                        }
+                    }
+                }
+            }
+
+            if (prevNode[sink] == -1 || dist[sink] >= 0L) {
+                break;
+            }
+            totalCost += dist[sink];
+            for (int v = sink; v != source; v = prevNode[v]) {
+                int u = prevNode[v];
+                McmfEdge fwd = graph.get(u).get(prevEdge[v]);
+                fwd.cap -= 1;
+                graph.get(v).get(fwd.rev).cap += 1;
+            }
+        }
+
+        int[] droneByLeg = new int[legCount];
+        Arrays.fill(droneByLeg, -1);
+        List<List<Integer>> chainsByDrone = new ArrayList<>(droneCount);
+        int covered = 0;
+
+        for (int d = 0; d < droneCount; d++) {
+            List<Integer> chain = new ArrayList<>();
+            chainsByDrone.add(chain);
+            int curLeg = -1;
+            for (McmfEdge e : graph.get(droneOffset + d)) {
+                if (e.to >= legInOffset && e.to < legOutOffset && e.cap == 0) {
+                    curLeg = e.to - legInOffset;
+                    break;
+                }
+            }
+            while (curLeg >= 0) {
+                chain.add(curLeg);
+                droneByLeg[curLeg] = d;
+                covered++;
+                int nextLeg = -1;
+                for (McmfEdge e : graph.get(legOutOffset + curLeg)) {
+                    if (e.to >= legInOffset && e.to < legOutOffset && e.cap == 0) {
+                        nextLeg = e.to - legInOffset;
+                        break;
+                    }
+                }
+                curLeg = nextLeg;
+            }
+        }
+
+        return new McmfSolution(totalCost, covered, droneByLeg, chainsByDrone);
+    }
+
+    private static void addMcmfEdge(List<List<McmfEdge>> graph, int u, int v, int cap, long cost) {
+        McmfEdge fwd = new McmfEdge(v, graph.get(v).size(), cap, cost);
+        McmfEdge bwd = new McmfEdge(u, graph.get(u).size(), 0, -cost);
+        graph.get(u).add(fwd);
+        graph.get(v).add(bwd);
+    }
+
+    private ChainConflict findFirstChainConflict(
+            McmfSolution solution,
+            List<MissionLegUtils.PlannedLegSpec> legs,
+            Map<Integer, String> explicit,
+            List<String> droneIds,
+            Map<String, DroneBriefVm> droneCatalog,
+            Map<String, Double> fallbackMaxPayload,
+            Set<String> normalizedReqCaps) {
+        for (int d = 0; d < solution.chainsByDrone().size(); d++) {
+            List<Integer> chain = solution.chainsByDrone().get(d);
+            if (chain.isEmpty()) {
+                continue;
+            }
+            String droneId = droneIds.get(d);
+            DroneBriefVm drone = droneCatalog.get(droneId);
+            Double maxPayload = drone != null && drone.maxPayload() != null
+                    ? drone.maxPayload()
+                    : fallbackMaxPayload.get(droneId);
+            double effectiveCapWh = drone != null ? Math.max(1.0, MissionLegUtils.effectiveBatteryCapacityWh(drone)) : 0.0;
+            double socPct = drone != null && drone.currentBatteryPct() != null
+                    ? Math.max(0.0, Math.min(100.0, drone.currentBatteryPct()))
+                    : 100.0;
+            boolean capsChecked = false;
+            boolean capsOk = true;
+
+            int startLeg = chain.getFirst();
+            int prevLeg = -1;
+            for (int legPos : chain) {
+                MissionLegUtils.PlannedLegSpec leg = legs.get(legPos);
+                String pinned = explicit.get(leg.legIndex());
+                if (pinned != null && !pinned.equals(droneId)) {
+                    return new ChainConflict(d, startLeg, prevLeg, legPos);
+                }
+                if (prevLeg >= 0) {
+                    if (maxPayload != null && maxPayload < leg.payloadWeightKg()) {
+                        return new ChainConflict(d, startLeg, prevLeg, legPos);
+                    }
+                    if (drone != null && !normalizedReqCaps.isEmpty()) {
+                        if (!capsChecked) {
+                            Set<String> droneCaps = normalizeCapabilitySet(drone.capabilities());
+                            capsOk = droneCaps.containsAll(normalizedReqCaps);
+                            capsChecked = true;
+                        }
+                        if (!capsOk) {
+                            return new ChainConflict(d, startLeg, prevLeg, legPos);
+                        }
+                    }
+                }
+                if (drone != null) {
+                    double legWh = MissionLegUtils.estimateEnergyWh(
+                            leg.distanceMeters(), leg.totalHoverSeconds(), leg.payloadWeightKg(), drone, 1.0);
+                    double usableWh = MissionLegUtils.usableBatteryWh(drone, socPct);
+                    if (prevLeg >= 0 && usableWh < legWh) {
+                        return new ChainConflict(d, startLeg, prevLeg, legPos);
+                    }
+                    if (leg.stopoverType() != null && leg.stopoverType().resetsBattery()) {
+                        socPct = 100.0;
+                    } else {
+                        socPct = Math.max(0.0, socPct - (legWh / effectiveCapWh) * 100.0);
+                    }
+                }
+                prevLeg = legPos;
+            }
+        }
+        return null;
+    }
+
     private void validateDroneAvailability(DroneBriefVm drone, String droneId, double requiredPayloadKg) {
         if (drone.status() != null && !"available".equalsIgnoreCase(drone.status())
                 && !"idle".equalsIgnoreCase(drone.status())) {
@@ -1320,6 +1767,50 @@ public class MissionExecutionServiceImpl implements MissionExecutionService {
                     "reason",
                     String.format("Drone max payload (%.1f kg) is less than required payload (%.1f kg)",
                             drone.maxPayload(), requiredPayloadKg));
+        }
+    }
+
+    private record LoadedHubs(Map<String, HubBriefVm> hubMap, List<HubBriefVm> activeHubs) {}
+
+    private LoadedHubs loadMissionHubsAndActive(Mission mission, List<Waypoint> waypoints) {
+        if (hubClientService == null) { return new LoadedHubs(new HashMap<>(), List.of()); }
+        Set<String> hubIds = new HashSet<>();
+        if (mission.getDepartureHubId() != null) { hubIds.add(mission.getDepartureHubId()); }
+        if (mission.getArrivalHubId() != null) { hubIds.add(mission.getArrivalHubId()); }
+        for (Waypoint wp : waypoints) {
+            if (wp.getHubId() != null && !wp.getHubId().isBlank()) { hubIds.add(wp.getHubId().trim()); }
+        }
+        List<HubBriefVm> allHubs = hubClientService.getAllHubs();
+        if (allHubs == null || allHubs.isEmpty()) { return new LoadedHubs(new HashMap<>(), List.of()); }
+        Map<String, HubBriefVm> hubMap = new HashMap<>();
+        List<HubBriefVm> activeHubs = new ArrayList<>();
+        for (HubBriefVm hub : allHubs) {
+            if (hub == null) { continue; }
+            if (hub.id() != null && hubIds.contains(hub.id())) { hubMap.put(hub.id(), hub); }
+            if (hub.isActive()) { activeHubs.add(hub); }
+        }
+        return new LoadedHubs(hubMap, activeHubs);
+    }
+
+    private static <T> CompletableFuture<T> supplyAsyncLimited(Semaphore limiter, Supplier<T> supplier) {
+        SecurityContext ctx = SecurityContextHolder.getContext();
+        return CompletableFuture.supplyAsync(() -> {
+            limiter.acquireUninterruptibly();
+            try {
+                SecurityContextHolder.setContext(ctx);
+                return supplier.get();
+            } finally {
+                SecurityContextHolder.clearContext();
+                limiter.release();
+            }
+        }, VIRTUAL_EXECUTOR);
+    }
+
+    private static <T> T joinUnchecked(CompletableFuture<T> future) {
+        try { return future.join(); } catch (CompletionException ex) {
+            if (ex.getCause() instanceof RuntimeException re) { throw re; }
+            if (ex.getCause() instanceof Error err) { throw err; }
+            throw ex;
         }
     }
 

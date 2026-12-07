@@ -9,7 +9,6 @@ import com.utm.commonlibrary.kafka.cdc.RetrySupportDql;
 import com.utm.commonlibrary.kafka.event.DroneCommandEvent;
 import com.utm.commonlibrary.kafka.event.EmergencyStateEvent;
 import com.utm.commonlibrary.kafka.event.FlightLifecycleEvent;
-import com.utm.connectivity.model.enumeration.TelemetryMode;
 import com.utm.connectivity.protocol.ProtocolGatewayService;
 import com.utm.connectivity.service.AdaptiveRateService;
 import com.utm.connectivity.service.CommandRouterService;
@@ -65,13 +64,15 @@ public class ConnectivityKafkaConsumer {
                     protocolGatewayService.onFlightLifecycleEvent(e);
                 }
                 if (FlightLifecycleEvent.FLIGHT_STARTED.equals(e.eventType())) {
-                    adaptiveRateService.onDroneModeTransition(e.droneId(), TelemetryMode.NORMAL, "Flight started: " + e.flightNumber());
+                    adaptiveRateService.onFlightStarted(e.droneId(), e.flightId(), "Flight started: " + e.flightNumber());
                 } else if (FlightLifecycleEvent.FLIGHT_EMERGENCY_LANDING.equals(e.eventType())
                         || FlightLifecycleEvent.FLIGHT_DIVERTED.equals(e.eventType())) {
-                    adaptiveRateService.onDroneModeTransition(e.droneId(), TelemetryMode.EMERGENCY, "Flight contingency: " + e.eventType());
+                    adaptiveRateService.onFlightContingency(e.droneId(), e.flightId(), e.eventType(),
+                            "Flight contingency: " + e.eventType());
                 } else if (FlightLifecycleEvent.FLIGHT_COMPLETED.equals(e.eventType())
                         || FlightLifecycleEvent.FLIGHT_CANCELLED.equals(e.eventType())) {
-                    adaptiveRateService.onDroneModeTransition(e.droneId(), TelemetryMode.IDLE, "Flight ended: " + e.eventType());
+                    adaptiveRateService.onFlightEnded(e.droneId(), e.flightId(), e.eventType(),
+                            "Flight ended: " + e.eventType());
                 }
             });
         }
@@ -105,14 +106,27 @@ public class ConnectivityKafkaConsumer {
                 if (e == null || e.droneId() == null) {
                     return;
                 }
+                String incidentLeaseKey = resolveIncidentLeaseKey(e);
                 if (EmergencyStateEvent.INCIDENT_CREATED.equals(e.eventType())) {
-                    adaptiveRateService.onDroneModeTransition(e.droneId(), TelemetryMode.EMERGENCY,
+                    adaptiveRateService.onEmergencyCreated(e.droneId(), incidentLeaseKey,
                             "Emergency incident " + e.incidentNumber() + ": " + e.emergencyType());
                 } else if (EmergencyStateEvent.INCIDENT_RESOLVED.equals(e.eventType())) {
-                    adaptiveRateService.onDroneModeTransition(e.droneId(), TelemetryMode.NORMAL,
+                    adaptiveRateService.onEmergencyResolved(e.droneId(), incidentLeaseKey,
                             "Emergency incident resolved: " + e.incidentNumber());
                 }
             });
+        }
+
+        private static String resolveIncidentLeaseKey(EmergencyStateEvent event) {
+            if (event.incidentId() != null && !event.incidentId().isBlank()) {
+                return event.incidentId().trim();
+            }
+            if (event.incidentNumber() != null && !event.incidentNumber().isBlank()) {
+                return event.incidentNumber().trim();
+            }
+            return event.emergencyType() != null && !event.emergencyType().isBlank()
+                    ? event.emergencyType().trim()
+                    : "default";
         }
 
         @DltHandler

@@ -5,3 +5,5 @@ databaseChangeLog:
       file: db/changelog/changes/02-standardize-organization-schema.yaml
   - include:
       file: db/changelog/changes/03-align-drops-organization-fields.yaml
+  - include:
+      file: db/changelog/changes/04-add-organization-performance-indexes.yaml

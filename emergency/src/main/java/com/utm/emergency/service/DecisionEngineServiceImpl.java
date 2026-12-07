@@ -46,15 +46,19 @@ import java.time.Duration;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Supplier;
 
 @Service
 @Slf4j
@@ -135,8 +139,11 @@ public class DecisionEngineServiceImpl implements DecisionEngineService {
     }
 
     private volatile OperationMode mode = OperationMode.SUPERVISED;
-    private volatile List<EmergencyProtocol> cachedProtocols = new ArrayList<>();
+    private volatile EnumMap<EmergencyType, EnumMap<EmergencySeverity, EmergencyProtocol>> protocolIndex =
+            new EnumMap<>(EmergencyType.class);
+    private final ReentrantLock protocolReloadLock = new ReentrantLock();
     private final Map<String, PendingItem> pendingConfirmations = new ConcurrentHashMap<>();
+    private final Map<String, Set<String>> pendingIncidentIdsByDrone = new ConcurrentHashMap<>();
     private final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(4,
             Thread.ofVirtual().factory());
 
@@ -210,7 +217,7 @@ public class DecisionEngineServiceImpl implements DecisionEngineService {
                                 incident.getId(), ex.getMessage());
                     }
                 }, delaySec, TimeUnit.SECONDS);
-                pendingConfirmations.put(incident.getId(), new PendingItem(incident, protocol, timeoutAt, timer));
+                registerPendingItem(incident.getId(), new PendingItem(incident, protocol, timeoutAt, timer));
             }
             log.info("Recovered {} pending emergency confirmation(s) on startup", pending.size());
         } catch (Exception ex) {
@@ -219,9 +226,25 @@ public class DecisionEngineServiceImpl implements DecisionEngineService {
     }
 
     @Override
-    public synchronized void reloadProtocols() {
-        this.cachedProtocols = protocolRepo.findByIsActiveOrderByPriorityAscEmergencyTypeAsc(true);
-        log.info("Decision Engine loaded {} active emergency protocols", cachedProtocols.size());
+    public void reloadProtocols() {
+        protocolReloadLock.lock();
+        try {
+            List<EmergencyProtocol> loaded = protocolRepo.findByIsActiveOrderByPriorityAscEmergencyTypeAsc(true);
+            List<EmergencyProtocol> safeLoaded = loaded != null ? loaded : List.of();
+            EnumMap<EmergencyType, EnumMap<EmergencySeverity, EmergencyProtocol>> rebuilt =
+                    new EnumMap<>(EmergencyType.class);
+            for (EmergencyProtocol protocol : safeLoaded) {
+                if (protocol == null || protocol.getEmergencyType() == null || protocol.getSeverity() == null) {
+                    continue;
+                }
+                rebuilt.computeIfAbsent(protocol.getEmergencyType(), k -> new EnumMap<>(EmergencySeverity.class))
+                        .putIfAbsent(protocol.getSeverity(), protocol);
+            }
+            this.protocolIndex = rebuilt;
+            log.info("Decision Engine loaded {} active emergency protocols", safeLoaded.size());
+        } finally {
+            protocolReloadLock.unlock();
+        }
     }
 
     @Override
@@ -262,16 +285,54 @@ public class DecisionEngineServiceImpl implements DecisionEngineService {
         if (incidentId == null || incidentId.isBlank()) {
             return;
         }
-        PendingItem item = pendingConfirmations.remove(incidentId);
+        PendingItem item = removePendingItem(incidentId);
         if (item != null && item.timerFuture() != null) {
             item.timerFuture().cancel(false);
         }
+        if (item != null) {
+            runInTransaction(() -> {
+                EmergencyIncident persisted = incidentRepo.findById(incidentId).orElse(item.incident());
+                if (persisted != null && persisted.getStatus() == IncidentStatus.PENDING_CONFIRMATION) {
+                    persisted.setStatus(IncidentStatus.ACTIVE);
+                    persisted.setConfirmationRequired(false);
+                    persisted.setConfirmationTimeoutAt(null);
+                    appendTimeline(persisted, "pending_confirmation_cancelled", Map.of());
+                    incidentRepo.save(persisted);
+                }
+                return null;
+            });
+        }
+    }
+
+    private void registerPendingItem(String incidentId, PendingItem item) {
+        pendingConfirmations.put(incidentId, item);
+        if (item != null && item.incident() != null
+                && item.incident().getDroneId() != null && !item.incident().getDroneId().isBlank()) {
+            pendingIncidentIdsByDrone
+                    .computeIfAbsent(item.incident().getDroneId(), k -> ConcurrentHashMap.newKeySet())
+                    .add(incidentId);
+        }
+    }
+
+    private PendingItem removePendingItem(String incidentId) {
+        PendingItem removed = pendingConfirmations.remove(incidentId);
+        if (removed != null && removed.incident() != null
+                && removed.incident().getDroneId() != null && !removed.incident().getDroneId().isBlank()) {
+            String droneId = removed.incident().getDroneId();
+            Set<String> ids = pendingIncidentIdsByDrone.get(droneId);
+            if (ids != null) {
+                ids.remove(incidentId);
+                if (ids.isEmpty()) {
+                    pendingIncidentIdsByDrone.remove(droneId, ids);
+                }
+            }
+        }
+        return removed;
     }
 
     @Override
-    @Transactional
     public EmergencyIncidentVm confirmAction(String incidentId, boolean approved, String userId) {
-        PendingItem item = pendingConfirmations.remove(incidentId);
+        PendingItem item = removePendingItem(incidentId);
         EmergencyIncident incident;
         EmergencyProtocol protocol;
 
@@ -299,6 +360,10 @@ public class DecisionEngineServiceImpl implements DecisionEngineService {
                     : (protocol != null ? protocol.getResponseAction()
                             : (incident.getResponseAction() != null ? incident.getResponseAction() : ResponseAction.LAND));
             ResponseAction fallbackAction = protocol != null ? protocol.getFallbackAction() : null;
+            if (isSupersededByActiveManeuver(incident, responseAction, protocol)) {
+                log.info("Confirmed action {} for incident {} suppressed by active higher-rank maneuver", responseAction, incidentId);
+                return incidentMapper.toVm(incident);
+            }
             log.info("Action {} confirmed by user {} for incident {}", responseAction, actor, incidentId);
             responseExecutorService.executeResponse(incident, responseAction, fallbackAction);
         } else {
@@ -308,7 +373,7 @@ public class DecisionEngineServiceImpl implements DecisionEngineService {
             incident.setResolvedBy(actor);
             incident.setResolutionNotes("Action rejected by operator");
             appendTimeline(incident, "action_rejected", Map.of("operator", actor));
-            incidentRepo.save(incident);
+            runInTransaction(() -> incidentRepo.save(incident));
             runAfterCommit(() -> {
                 if (emergencyEventPublisher != null) {
                     emergencyEventPublisher.publishStateEvent(EmergencyStateEvent.INCIDENT_RESOLVED, incident);
@@ -330,15 +395,36 @@ public class DecisionEngineServiceImpl implements DecisionEngineService {
 
     @Override
     public EmergencyProtocol findMatchingProtocol(EmergencyType type, EmergencySeverity severity) {
-        return cachedProtocols.stream()
-                .filter(p -> p.getEmergencyType() == type && p.getSeverity() == severity)
-                .findFirst()
-                .or(() -> cachedProtocols.stream().filter(p -> p.getEmergencyType() == type).findFirst())
-                .orElse(null);
+        if (type == null) {
+            return null;
+        }
+        EnumMap<EmergencySeverity, EmergencyProtocol> bySeverity = protocolIndex.get(type);
+        if (bySeverity == null || bySeverity.isEmpty()) {
+            return null;
+        }
+        if (severity != null) {
+            EmergencyProtocol exact = bySeverity.get(severity);
+            if (exact != null) {
+                return exact;
+            }
+            int targetOrd = severity.ordinal();
+            EmergencyProtocol best = null;
+            int bestDist = Integer.MAX_VALUE;
+            for (Map.Entry<EmergencySeverity, EmergencyProtocol> entry : bySeverity.entrySet()) {
+                int dist = Math.abs(entry.getKey().ordinal() - targetOrd);
+                if (best == null
+                        || dist < bestDist
+                        || (dist == bestDist && entry.getKey().ordinal() > best.getSeverity().ordinal())) {
+                    best = entry.getValue();
+                    bestDist = dist;
+                }
+            }
+            return best;
+        }
+        return bySeverity.values().iterator().next();
     }
 
     @Override
-    @Transactional
     public void processEmergency(EmergencyIncident incident) {
         FlightSummaryVm flight = (flightClient != null && incident.getFlightId() != null && !incident.getFlightId().isBlank())
                 ? flightClient.getFlightById(incident.getFlightId()).orElse(null)
@@ -401,7 +487,8 @@ public class DecisionEngineServiceImpl implements DecisionEngineService {
                     "ALERT_AUTO_FAILSAFE",
                     buildAutoFailsafeAlertParams(incident, primaryAction.name())));
             markContingentNotified(incident);
-            responseExecutorService.executeResponse(incident, primaryAction, null);
+            final ResponseAction fallbackPrimaryAction = primaryAction;
+            ResponseExecutorServiceImpl.runWithPreloadedFlight(flight, () -> responseExecutorService.executeResponse(incident, fallbackPrimaryAction, null));
             return;
         }
 
@@ -426,7 +513,8 @@ public class DecisionEngineServiceImpl implements DecisionEngineService {
                     "ALERT_AUTO_FAILSAFE",
                     buildAutoFailsafeAlertParams(incident, primaryAction.name())));
             markContingentNotified(incident);
-            responseExecutorService.executeResponse(incident, primaryAction, fallbackAction);
+            final ResponseAction effectivePrimaryAction = primaryAction;
+            ResponseExecutorServiceImpl.runWithPreloadedFlight(flight, () -> responseExecutorService.executeResponse(incident, effectivePrimaryAction, fallbackAction));
         } else {
             EmergencyProtocol confirmationProtocol = protocol != null
                     ? protocol
@@ -458,7 +546,7 @@ public class DecisionEngineServiceImpl implements DecisionEngineService {
                 "action", incident.getResponseAction().name(),
                 "timeoutSeconds", timeoutSec));
         markContingentNotified(incident);
-        incidentRepo.save(incident);
+        runInTransaction(() -> incidentRepo.save(incident));
 
         PendingConfirmationVm pendingVm = new PendingConfirmationVm(
                 incident.getId(),
@@ -490,58 +578,53 @@ public class DecisionEngineServiceImpl implements DecisionEngineService {
             }
         }, timeoutSec, TimeUnit.SECONDS);
 
-        pendingConfirmations.put(incident.getId(), new PendingItem(incident, protocol, timeoutAt, timer));
+        registerPendingItem(incident.getId(), new PendingItem(incident, protocol, timeoutAt, timer));
         log.info("Incident {} queued for confirmation (timeout: {}s)", incident.getId(), timeoutSec);
     }
 
     public void handleTimeout(String incidentId) {
-        if (transactionTemplate != null) {
-            transactionTemplate.executeWithoutResult(status -> handleTimeoutInternal(incidentId));
-        } else {
-            handleTimeoutInternal(incidentId);
-        }
-    }
+        PendingItem item = removePendingItem(incidentId);
+        if (item == null) { return; }
 
-    private void handleTimeoutInternal(String incidentId) {
-        PendingItem item = pendingConfirmations.remove(incidentId);
-        if (item == null) {
-            return;
-        }
-
-        EmergencyIncident incident = incidentRepo.findByIdForUpdate(incidentId)
-                .or(() -> incidentRepo.findById(incidentId))
-                .orElse(item.incident());
-        if (incident.getStatus() != IncidentStatus.PENDING_CONFIRMATION) {
-            return;
-        }
-
-        ResponseAction timeoutAction = incident.getResponseAction() != null
-                ? incident.getResponseAction()
-                : item.protocol().getResponseAction();
-        ResponseAction timeoutFallback = item.protocol().getFallbackAction();
-
-        if (item.protocol().isAutoExecuteOnTimeout()) {
-            if (Boolean.TRUE.equals(incident.getEstopSafetyGateTriggered())
-                    && timeoutAction == ResponseAction.ESTOP) {
-                log.warn("SORA GRB ESTOP safety gate: downgrading unattended timeout for incident {} from ESTOP to LAND",
-                        incidentId);
-                timeoutAction = ResponseAction.LAND;
-                timeoutFallback = null;
-                appendTimeline(incident, "estop_safety_gate_timeout_downgraded_to_land",
-                        Map.of("originalAction", ResponseAction.ESTOP.name()));
+        record TimeoutDecision(EmergencyIncident incident, ResponseAction action, ResponseAction fallback, boolean autoExecute) {}
+        TimeoutDecision decision = runInTransaction(() -> {
+            EmergencyIncident incident = incidentRepo.findByIdForUpdate(incidentId)
+                    .or(() -> incidentRepo.findById(incidentId))
+                    .orElse(item.incident());
+            if (incident.getStatus() != IncidentStatus.PENDING_CONFIRMATION) { return null; }
+            ResponseAction timeoutAction = incident.getResponseAction() != null
+                    ? incident.getResponseAction()
+                    : item.protocol().getResponseAction();
+            ResponseAction timeoutFallback = item.protocol().getFallbackAction();
+            if (item.protocol().isAutoExecuteOnTimeout()) {
+                if (Boolean.TRUE.equals(incident.getEstopSafetyGateTriggered()) && timeoutAction == ResponseAction.ESTOP) {
+                    log.warn("SORA GRB ESTOP safety gate: downgrading unattended timeout for incident {} from ESTOP to LAND", incidentId);
+                    timeoutAction = ResponseAction.LAND;
+                    timeoutFallback = null;
+                    appendTimeline(incident, "estop_safety_gate_timeout_downgraded_to_land", Map.of("originalAction", ResponseAction.ESTOP.name()));
+                }
+                log.warn("Timeout reached for incident {}. Auto-executing action: {}", incidentId, timeoutAction);
+                incident.setWasAutoExecuted(true);
+                appendTimeline(incident, "confirmation_timeout_auto_executed", Map.of("action", timeoutAction != null ? timeoutAction.name() : ResponseAction.LAND.name()));
+                return new TimeoutDecision(incident, timeoutAction, timeoutFallback, true);
             }
-            log.warn("Timeout reached for incident {}. Auto-executing action: {}", incidentId, timeoutAction);
-            incident.setWasAutoExecuted(true);
-            appendTimeline(incident, "confirmation_timeout_auto_executed",
-                    Map.of("action", timeoutAction != null ? timeoutAction.name() : ResponseAction.LAND.name()));
-            responseExecutorService.executeResponse(incident, timeoutAction, timeoutFallback);
-        } else {
             log.warn("Timeout reached for incident {}. Protocol requires escalation.", incidentId);
             incident.setStatus(IncidentStatus.ESCALATED);
             appendTimeline(incident, "confirmation_timeout_escalated", Map.of());
             incidentRepo.save(incident);
-            broadcastIncident(incident);
+            return new TimeoutDecision(incident, null, null, false);
+        });
+
+        if (decision == null) { return; }
+        if (decision.autoExecute()) {
+            responseExecutorService.executeResponse(decision.incident(), decision.action(), decision.fallback());
+        } else {
+            broadcastIncident(decision.incident());
         }
+    }
+
+    private <T> T runInTransaction(Supplier<T> work) {
+        return transactionTemplate != null ? transactionTemplate.execute(status -> work.get()) : work.get();
     }
 
     private void applyOperationalIntentAndVnCompliance(EmergencyIncident incident, FlightSummaryVm flight) {
@@ -603,6 +686,12 @@ public class DecisionEngineServiceImpl implements DecisionEngineService {
         if (imminentCollision) {
             return false;
         }
+        boolean geofenceDivertOverRth = incident.getEmergencyType() == EmergencyType.GEOFENCE_BREACH
+                && primaryAction == ResponseAction.DIVERT
+                && dominantExecuting.getResponseAction() == ResponseAction.RTH;
+        if (geofenceDivertOverRth) {
+            return false;
+        }
 
         int existingRank = actionSafetyRank(dominantExecuting.getResponseAction());
         int incomingRank = actionSafetyRank(primaryAction);
@@ -629,7 +718,7 @@ public class DecisionEngineServiceImpl implements DecisionEngineService {
                 "activeAction", dominantExecuting.getResponseAction().name(),
                 "suppressedAction", primaryAction.name()));
         markContingentNotified(incident);
-        incidentRepo.save(incident);
+        runInTransaction(() -> incidentRepo.save(incident));
 
         AlertPostVm alert = protocol != null
                 ? buildAlertPayload(
@@ -659,18 +748,48 @@ public class DecisionEngineServiceImpl implements DecisionEngineService {
         if (incoming == null || incoming.getDroneId() == null || incoming.getDroneId().isBlank()) {
             return;
         }
+        Set<String> dronePendingIds = pendingIncidentIdsByDrone.get(incoming.getDroneId());
+        if (dronePendingIds == null || dronePendingIds.isEmpty()) {
+            return;
+        }
         int incomingRank = actionSafetyRank(primaryAction);
-        for (Map.Entry<String, PendingItem> entry : pendingConfirmations.entrySet()) {
-            PendingItem item = entry.getValue();
+        for (String pendingId : List.copyOf(dronePendingIds)) {
+            if (java.util.Objects.equals(pendingId, incoming.getId())) {
+                continue;
+            }
+            PendingItem item = pendingConfirmations.get(pendingId);
             if (item == null || item.incident() == null) {
                 continue;
             }
-            if (!incoming.getDroneId().equals(item.incident().getDroneId())
-                    || java.util.Objects.equals(entry.getKey(), incoming.getId())) {
-                continue;
-            }
             if (actionSafetyRank(item.incident().getResponseAction()) < incomingRank) {
-                cancelPendingConfirmation(entry.getKey());
+                PendingItem removed = removePendingItem(pendingId);
+                if (removed != null && removed.timerFuture() != null) {
+                    removed.timerFuture().cancel(false);
+                }
+                if (removed != null) {
+                    EmergencyIncident superseded = runInTransaction(() -> {
+                        EmergencyIncident target = incidentRepo.findById(pendingId).orElse(removed.incident());
+                        if (target != null && target.getStatus() == IncidentStatus.PENDING_CONFIRMATION) {
+                            target.setStatus(IncidentStatus.RESOLVED);
+                            target.setConfirmationRequired(false);
+                            target.setConfirmationTimeoutAt(null);
+                            target.setResolvedAt(ZonedDateTime.now());
+                            target.setResolvedBy("system");
+                            target.setResolutionNotes("Superseded by higher-priority emergency "
+                                    + (incoming.getEmergencyType() != null ? incoming.getEmergencyType().name() : "")
+                                    + " (" + primaryAction + ")");
+                            appendTimeline(target, "pending_confirmation_superseded", Map.of(
+                                    "supersedingIncidentId", incoming.getId() != null ? incoming.getId() : "",
+                                    "supersedingAction", primaryAction != null ? primaryAction.name() : ""));
+                            incidentRepo.save(target);
+                            return target;
+                        }
+                        return null;
+                    });
+                    if (superseded != null) {
+                        broadcastIncident(superseded);
+                    }
+                }
             }
         }
     }
@@ -708,7 +827,10 @@ public class DecisionEngineServiceImpl implements DecisionEngineService {
             ResponseAction fallback,
             FlightSummaryVm flight,
             EmergencyIncident incident) {
-        if (primary != ResponseAction.ESTOP && fallback != ResponseAction.ESTOP) {
+        boolean estopReachable = primary == ResponseAction.ESTOP
+                || (fallback == ResponseAction.ESTOP
+                        && (primary == ResponseAction.RTH || primary == ResponseAction.DIVERT));
+        if (!estopReachable) {
             return false;
         }
         boolean controlledGround = flight != null
@@ -964,11 +1086,11 @@ public class DecisionEngineServiceImpl implements DecisionEngineService {
         for (String key : List.of("batteryPercentage", "batteryPercent", "batteryLevel", "batteryPct")) {
             Object value = detectionData.get(key);
             if (value instanceof Number num) {
-                return num.doubleValue() < 5.0;
+                return num.doubleValue() <= 5.0;
             }
             if (value instanceof String str) {
                 try {
-                    return Double.parseDouble(str.trim()) < 5.0;
+                    return Double.parseDouble(str.trim()) <= 5.0;
                 } catch (NumberFormatException ignored) {
                 }
             }

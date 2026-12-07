@@ -24,7 +24,8 @@ import java.util.Optional;
 @Service
 public class BlackboxServiceImpl implements BlackboxService {
 
-    private static final long DEDUP_TOLERANCE_MS = 500L;
+    // Preserve 10 Hz (100ms) blackbox recording fidelity per ICAO UTM Framework Ed. 4 p. 16.
+    private static final long DEDUP_TOLERANCE_MS = 50L;
 
     private final BlackboxEntryRepository blackboxRepo;
     private final BlackboxEntryMapper blackboxMapper;
@@ -127,12 +128,14 @@ public class BlackboxServiceImpl implements BlackboxService {
             return merged;
         }
 
-        List<Long> occupiedEpochs = new ArrayList<>();
+        List<BlackboxEntryVm> sortedStored = new ArrayList<>(merged.size());
         for (BlackboxEntryVm vm : merged) {
-            if (vm != null && vm.timestamp() != null) {
-                occupiedEpochs.add(vm.timestamp().toInstant().toEpochMilli());
+            if (vm != null) {
+                sortedStored.add(vm);
             }
         }
+        sortedStored.sort(Comparator.comparing(
+                vm -> vm.timestamp() != null ? vm.timestamp().toInstant() : java.time.Instant.EPOCH));
 
         List<TelemetryStreamVm> validSorted = history.stream()
                 .filter(s -> s != null && s.timestamp() != null && s.latitude() != null && s.longitude() != null)
@@ -140,23 +143,58 @@ public class BlackboxServiceImpl implements BlackboxService {
                 .sorted(Comparator.comparing(s -> s.timestamp().toInstant()))
                 .toList();
 
-        for (TelemetryStreamVm sample : validSorted) {
+        // O(E + N) two-pointer merge preserving stored entries and deduping backfill samples within 50ms.
+        List<BlackboxEntryVm> result = new ArrayList<>(sortedStored.size() + validSorted.size());
+        int si = 0;
+        int ti = 0;
+        int sSize = sortedStored.size();
+        int tSize = validSorted.size();
+        Long lastBackfillMs = null;
+
+        while (si < sSize && ti < tSize) {
+            BlackboxEntryVm stored = sortedStored.get(si);
+            long storedMs = stored.timestamp() != null ? stored.timestamp().toInstant().toEpochMilli() : Long.MIN_VALUE;
+            TelemetryStreamVm sample = validSorted.get(ti);
             long sampleMs = sample.timestamp().toInstant().toEpochMilli();
-            boolean duplicate = occupiedEpochs.stream()
-                    .anyMatch(existingMs -> Math.abs(existingMs - sampleMs) < DEDUP_TOLERANCE_MS);
-            if (duplicate) {
-                continue;
-            }
-            BlackboxEntryVm backfilledVm = blackboxMapper.toBackfillVm(incident, sample);
-            if (backfilledVm != null) {
-                merged.add(backfilledVm);
-                occupiedEpochs.add(sampleMs);
+
+            if (storedMs <= sampleMs) {
+                result.add(stored);
+                si++;
+            } else {
+                boolean collidesWithPrevStored = !result.isEmpty()
+                        && result.getLast().timestamp() != null
+                        && (sampleMs - result.getLast().timestamp().toInstant().toEpochMilli()) < DEDUP_TOLERANCE_MS;
+                boolean collidesWithNextStored = (storedMs - sampleMs) < DEDUP_TOLERANCE_MS;
+                boolean collidesWithPrevBackfill = lastBackfillMs != null && (sampleMs - lastBackfillMs) < DEDUP_TOLERANCE_MS;
+                if (!collidesWithPrevStored && !collidesWithNextStored && !collidesWithPrevBackfill) {
+                    BlackboxEntryVm backfilledVm = blackboxMapper.toBackfillVm(incident, sample);
+                    if (backfilledVm != null) {
+                        result.add(backfilledVm);
+                        lastBackfillMs = sampleMs;
+                    }
+                }
+                ti++;
             }
         }
-
-        merged.sort(Comparator.comparing(
-                vm -> vm.timestamp() != null ? vm.timestamp().toInstant() : java.time.Instant.EPOCH));
-        return merged;
+        while (si < sSize) {
+            result.add(sortedStored.get(si++));
+        }
+        while (ti < tSize) {
+            TelemetryStreamVm sample = validSorted.get(ti++);
+            long sampleMs = sample.timestamp().toInstant().toEpochMilli();
+            boolean collidesWithPrev = !result.isEmpty()
+                    && result.getLast().timestamp() != null
+                    && (sampleMs - result.getLast().timestamp().toInstant().toEpochMilli()) < DEDUP_TOLERANCE_MS;
+            boolean collidesWithPrevBackfill = lastBackfillMs != null && (sampleMs - lastBackfillMs) < DEDUP_TOLERANCE_MS;
+            if (!collidesWithPrev && !collidesWithPrevBackfill) {
+                BlackboxEntryVm backfilledVm = blackboxMapper.toBackfillVm(incident, sample);
+                if (backfilledVm != null) {
+                    result.add(backfilledVm);
+                    lastBackfillMs = sampleMs;
+                }
+            }
+        }
+        return result;
     }
 
     @Override

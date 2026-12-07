@@ -10,7 +10,6 @@ import com.utm.emergency.model.EmergencyProtocol;
 import com.utm.emergency.model.enumeration.EmergencySeverity;
 import com.utm.emergency.model.enumeration.EmergencyType;
 import com.utm.emergency.model.enumeration.IncidentStatus;
-import com.utm.emergency.model.enumeration.InterdictionOrderLevel;
 import com.utm.emergency.model.enumeration.OperationMode;
 import com.utm.emergency.model.enumeration.OperationalIntentState;
 import com.utm.emergency.model.enumeration.ResponseAction;
@@ -821,6 +820,90 @@ class DecisionEngineServiceTest {
                     .build();
             engine.processEmergency(ridIncident);
             verify(responseExecutorService).executeResponse(ridIncident, ResponseAction.LAND, null);
+        }
+
+        @Test
+        @DisplayName("LAND with ESTOP fallback does not trigger 30s SORA ESTOP gate and GEOFENCE_BREACH DIVERT supersedes active RTH")
+        void estopGateRestrictionAndGeofenceDivertSupersession_behaveSafely() {
+            FlightClientService mockFlightClient = org.mockito.Mockito.mock(FlightClientService.class);
+            DecisionEngineServiceImpl engine = new DecisionEngineServiceImpl(
+                    incidentRepo, protocolRepo, configRepo, configMapper, incidentMapper,
+                    protocolMapper, alertClient, messagingTemplate, responseExecutorService,
+                    null, null, mockFlightClient);
+            try {
+                engine.setMode(OperationMode.AUTO);
+                EmergencyProtocol landWithEstopFallback = EmergencyProtocol.builder()
+                        .id("proto-land-estop")
+                        .name("Land with ESTOP Fallback")
+                        .emergencyType(EmergencyType.MOTOR_FAILURE)
+                        .severity(EmergencySeverity.CRITICAL)
+                        .responseAction(ResponseAction.LAND)
+                        .fallbackAction(ResponseAction.ESTOP)
+                        .requiresConfirmation(false)
+                        .priority(1)
+                        .build();
+                EmergencyProtocol geofenceDivert = EmergencyProtocol.builder()
+                        .id("proto-geo-div")
+                        .name("Geofence Breach Divert")
+                        .emergencyType(EmergencyType.GEOFENCE_BREACH)
+                        .severity(EmergencySeverity.CRITICAL)
+                        .responseAction(ResponseAction.DIVERT)
+                        .fallbackAction(ResponseAction.LAND)
+                        .requiresConfirmation(false)
+                        .priority(2)
+                        .build();
+                when(protocolRepo.findByIsActiveOrderByPriorityAscEmergencyTypeAsc(true))
+                        .thenReturn(List.of(landWithEstopFallback, geofenceDivert));
+                engine.reloadProtocols();
+
+                when(mockFlightClient.getFlightById("fl-land-safe")).thenReturn(Optional.of(
+                        new FlightSummaryVm("fl-land-safe", "FL-LAND", "dr-land-safe", "hub-1", "hub-2", "active",
+                                "LAND_NOW", "DENSE_URBAN_UNDER_50000", 80.0, "SAIL_IV", "SPECIFIC", 80.0, "COMMERCIAL")));
+                EmergencyIncident motorInc = EmergencyIncident.builder()
+                        .id("inc-land-now")
+                        .droneId("dr-land-safe")
+                        .flightId("fl-land-safe")
+                        .emergencyType(EmergencyType.MOTOR_FAILURE)
+                        .severity(EmergencySeverity.CRITICAL)
+                        .message("Motor anomaly")
+                        .altitude(80.0)
+                        .detectedAt(ZonedDateTime.now(ZoneOffset.UTC))
+                        .build();
+
+                engine.processEmergency(motorInc);
+
+                assertThat(motorInc.getEstopSafetyGateTriggered()).isNotEqualTo(Boolean.TRUE);
+                verify(responseExecutorService).executeResponse(motorInc, ResponseAction.LAND, ResponseAction.ESTOP);
+
+                EmergencyIncident activeRth = EmergencyIncident.builder()
+                        .id("inc-active-rth")
+                        .droneId("dr-geo")
+                        .flightId("fl-geo")
+                        .emergencyType(EmergencyType.BATTERY_LOW)
+                        .severity(EmergencySeverity.WARNING)
+                        .status(IncidentStatus.EXECUTING)
+                        .responseAction(ResponseAction.RTH)
+                        .detectedAt(ZonedDateTime.now(ZoneOffset.UTC))
+                        .build();
+                when(incidentRepo.findByDroneIdAndStatusInOrderByDetectedAtDesc(eq("dr-geo"), any()))
+                        .thenReturn(List.of(activeRth));
+
+                EmergencyIncident geoInc = EmergencyIncident.builder()
+                        .id("inc-geo-div")
+                        .droneId("dr-geo")
+                        .flightId("fl-geo")
+                        .emergencyType(EmergencyType.GEOFENCE_BREACH)
+                        .severity(EmergencySeverity.CRITICAL)
+                        .message("Breached restricted zone during RTH")
+                        .detectedAt(ZonedDateTime.now(ZoneOffset.UTC))
+                        .build();
+
+                engine.processEmergency(geoInc);
+
+                verify(responseExecutorService).executeResponse(geoInc, ResponseAction.DIVERT, ResponseAction.LAND);
+            } finally {
+                engine.destroy();
+            }
         }
     }
 }

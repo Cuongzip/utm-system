@@ -1,3 +1,5 @@
 databaseChangeLog:
   - include:
       file: db/changelog/changes/01-init-fleet-schema.yaml
+  - include:
+      file: db/changelog/changes/02-add-fleet-performance-indexes.yaml

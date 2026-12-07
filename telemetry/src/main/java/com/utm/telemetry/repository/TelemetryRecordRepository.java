@@ -3,6 +3,8 @@ package com.utm.telemetry.repository;
 import com.utm.telemetry.model.TelemetryRecord;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.time.ZonedDateTime;
@@ -28,4 +30,12 @@ public interface TelemetryRecordRepository extends JpaRepository<TelemetryRecord
 
     List<TelemetryRecord> findByRecordedAtGreaterThanEqualOrderByRecordedAtDesc(
             ZonedDateTime since, Pageable pageable);
+
+    @Query(value = """
+            SELECT DISTINCT ON (drone_id) *
+            FROM telemetry_record
+            WHERE recorded_at >= :since
+            ORDER BY drone_id, recorded_at DESC
+            """, nativeQuery = true)
+    List<TelemetryRecord> findLatestPerDroneSince(@Param("since") ZonedDateTime since);
 }

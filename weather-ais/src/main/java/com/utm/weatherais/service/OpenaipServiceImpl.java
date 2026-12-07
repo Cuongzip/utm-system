@@ -31,7 +31,7 @@ public class OpenaipServiceImpl implements OpenaipService {
     private final String defaultCountry;
 
     private final SingleFlightTtlCache<List<OpenaipAirspaceVm>> airspaceCache = new SingleFlightTtlCache<>(3_600_000L);
-    private final SingleFlightTtlCache<Optional<byte[]>> tileCache = new SingleFlightTtlCache<>(86_400_000L);
+    private final SingleFlightTtlCache<Optional<byte[]>> tileCache = new SingleFlightTtlCache<>(86_400_000L, 15_000L, 128);
 
     public OpenaipServiceImpl(
             UpstreamHttpExecutor httpExecutor,

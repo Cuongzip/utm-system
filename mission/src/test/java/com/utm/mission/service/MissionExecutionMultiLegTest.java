@@ -411,8 +411,7 @@ class MissionExecutionMultiLegTest {
 
         when(missionRepository.findById("m-long-preview")).thenReturn(Optional.of(longHaulMission));
         when(waypointRepository.findByMissionIdOrderBySequenceAsc("m-long-preview")).thenReturn(rawWaypoints);
-        when(hubClientService.getHubsByIds(any())).thenReturn(Map.of(dep.id(), dep, arr.id(), arr));
-        when(hubClientService.getActiveHubs()).thenReturn(List.of(dep, relay1, relay2, relay3, arr));
+        when(hubClientService.getAllHubs()).thenReturn(List.of(dep, relay1, relay2, relay3, arr));
         when(airspaceClientService.checkPathSafety(anyList())).thenReturn(List.of());
         when(droneClientService.getDroneById("d-med")).thenReturn(Optional.of(refDrone));
         when(fleetScoringService.scoreCandidateDronesForLeg(any())).thenAnswer(inv -> {
@@ -482,5 +481,198 @@ class MissionExecutionMultiLegTest {
         assertThat(vms).hasSize(2);
         verify(missionExecutionLegRepository).findByExecutionIdInOrderByExecutionIdAscLegIndexAsc(List.of("exec-1", "exec-2"));
         verify(missionExecutionLegRepository, org.mockito.Mockito.never()).findByExecutionIdOrderByLegIndexAsc(anyString());
+    }
+
+    @Test
+    @DisplayName("executeMission in MULTI_DRONE_RELAY uses MCMF to avoid greedy starvation, deduplicates hub fetches, and populates real legDrones")
+    void executeMission_multiDroneRelay_mcmfAvoidsGreedyStarvationAndPopulatesRealLegDrones() {
+        Mission competingMission = Mission.builder()
+                .id("m-compete-01")
+                .name("Hub-A Dual Departure Relay")
+                .departureHubId("hub-a")
+                .arrivalHubId("hub-b")
+                .payloadWeightKg(1.0)
+                .status(MissionStatus.SCHEDULED)
+                .build();
+        List<Waypoint> competingWps = List.of(
+                Waypoint.builder().id("w-c1").sequence(1).latitude(10.7700).longitude(106.7000).altitude(60.0)
+                        .waypointType(WaypointType.COORDINATE).stopoverType(StopoverType.NONE).build(),
+                Waypoint.builder().id("w-c2").sequence(2).latitude(10.7000).longitude(106.7000).altitude(0.0)
+                        .waypointType(WaypointType.HUB).hubId("hub-a")
+                        .stopoverType(StopoverType.PAYLOAD_PICKUP).groundTimeMinutes(5).payloadDeltaKg(3.0).build(),
+                Waypoint.builder().id("w-c3").sequence(3).latitude(10.8500).longitude(106.7000).altitude(60.0)
+                        .waypointType(WaypointType.COORDINATE).stopoverType(StopoverType.NONE).build());
+
+        HubBriefVm hubA = new HubBriefVm("hub-a", "HA", "Hub A", 10.7000, 106.7000, null);
+        HubBriefVm hubB = new HubBriefVm("hub-b", "HB", "Hub B", 10.9000, 106.7000, null);
+
+        DroneBriefVm droneHeavy = new DroneBriefVm(
+                "drone-heavy", "VN-HV-01", "DJI", "FlyCart", "available",
+                "hub-a", "hub-a", 300.0, 80.0, 5.0,
+                250.0, 200.0, 15.0, 100.0, 12.0, 35, 25000.0, 10.0, 10, List.of());
+        DroneBriefVm droneLight = new DroneBriefVm(
+                "drone-light", "VN-LT-01", "DJI", "M30", "available",
+                "hub-a", "hub-a", 300.0, 100.0, 2.0,
+                250.0, 200.0, 20.0, 100.0, 12.0, 35, 25000.0, 10.0, 10, List.of());
+        List<DroneBriefVm> hubADrones = List.of(droneHeavy, droneLight);
+
+        MissionExecution execution = MissionExecution.builder()
+                .id("exec-mcmf-1").missionId("m-compete-01").pilotId("pilot-1")
+                .startedAt(ZonedDateTime.now()).status(ExecutionStatus.IN_PROGRESS).build();
+        MissionExecutePostVm postVm = new MissionExecutePostVm(
+                null, "pilot-1", true, ExecutionMode.MULTI_DRONE_RELAY, null, false);
+
+        when(missionRepository.findById("m-compete-01")).thenReturn(Optional.of(competingMission));
+        when(waypointRepository.findByMissionIdOrderBySequenceAsc("m-compete-01")).thenReturn(competingWps);
+        when(hubClientService.getHubsByIds(any())).thenReturn(Map.of("hub-a", hubA, "hub-b", hubB));
+        when(droneClientService.getAvailableDronesAtHub("hub-a")).thenReturn(hubADrones);
+        when(fleetScoringService.scoreDronesForLeg(any(), eq(hubADrones), any())).thenAnswer(inv -> {
+            com.utm.mission.util.MissionLegUtils.PlannedLegSpec spec = inv.getArgument(0);
+            if (spec.legIndex() == 0) {
+                return List.of(
+                        new ScoredDroneCandidateVm("drone-heavy", "VN-HV-01", "DJI", "FlyCart", 5.0, 300.0, 110.0, 40.0, true, null, 95.0),
+                        new ScoredDroneCandidateVm("drone-light", "VN-LT-01", "DJI", "M30", 2.0, 300.0, 110.0, 50.0, true, null, 85.0));
+            }
+            return List.of(
+                    new ScoredDroneCandidateVm("drone-heavy", "VN-HV-01", "DJI", "FlyCart", 5.0, 300.0, 140.0, 25.0, true, null, 90.0),
+                    new ScoredDroneCandidateVm("drone-light", "VN-LT-01", "DJI", "M30", 2.0, 300.0, 0.0, 0.0, false, "Payload exceeded", 0.0));
+        });
+        when(missionExecutionMapper.toEntity(postVm, "m-compete-01")).thenReturn(execution);
+        when(missionExecutionRepository.saveAndFlush(any(MissionExecution.class))).thenReturn(execution);
+        when(flightClientService.createFlight(any(FlightCreateRequestVm.class)))
+                .thenReturn(Optional.of(new FlightBriefVm("flt-c0", "FLT-C0", "drone-light", "pilot-1", "scheduled", "pending")))
+                .thenReturn(Optional.of(new FlightBriefVm("flt-c1", "FLT-C1", "drone-heavy", "pilot-1", "scheduled", "pending")));
+        when(missionExecutionMapper.toLegEntity(any(), any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenAnswer(inv -> MissionExecutionLeg.builder()
+                        .executionId(inv.getArgument(0)).legIndex(inv.getArgument(1))
+                        .flightId(inv.getArgument(2)).droneId(inv.getArgument(3)).build());
+        when(missionExecutionMapper.toVm(any(MissionExecution.class), anyList())).thenReturn(mock(MissionExecutionVm.class));
+
+        service.executeMission("m-compete-01", postVm);
+
+        verify(droneClientService, times(1)).getAvailableDronesAtHub("hub-a");
+        ArgumentCaptor<FlightCreateRequestVm> captor = ArgumentCaptor.forClass(FlightCreateRequestVm.class);
+        verify(flightClientService, times(2)).createFlight(captor.capture());
+        assertThat(captor.getAllValues().get(0).droneId()).isEqualTo("drone-light");
+        assertThat(captor.getAllValues().get(0).expectedInitialBatteryPct()).isEqualTo(100.0);
+        assertThat(captor.getAllValues().get(1).droneId()).isEqualTo("drone-heavy");
+        assertThat(captor.getAllValues().get(1).expectedInitialBatteryPct()).isEqualTo(80.0);
+    }
+
+    @Test
+    @DisplayName("executeMission in MULTI_DRONE_RELAY chains relay-inbound drone when destination hub has zero idle drones")
+    void executeMission_multiDroneRelay_chainsInboundDroneWhenDestinationHubEmpty() {
+        DroneBriefVm droneA = new DroneBriefVm(
+                "drone-a", "VN-A01", "DJI", "M350", "available",
+                "hub-a", "hub-a", 500.0, 80.0, 5.0,
+                250.0, 200.0, 20.0, 100.0, 12.0, 40, 25000.0, 5.0, 5, List.of());
+        MissionExecution execution = MissionExecution.builder()
+                .id("exec-chain-1").missionId("m-multi-01").pilotId("pilot-1")
+                .startedAt(ZonedDateTime.now()).status(ExecutionStatus.IN_PROGRESS).build();
+        MissionExecutePostVm postVm = new MissionExecutePostVm(
+                null, "pilot-1", true, ExecutionMode.MULTI_DRONE_RELAY, null, false);
+
+        when(missionRepository.findById("m-multi-01")).thenReturn(Optional.of(multiLegMission));
+        when(waypointRepository.findByMissionIdOrderBySequenceAsc("m-multi-01")).thenReturn(waypoints);
+        when(droneClientService.getAvailableDronesAtHub("hub-a")).thenReturn(List.of(droneA));
+        when(droneClientService.getAvailableDronesAtHub("hub-b")).thenReturn(List.of());
+        when(fleetScoringService.scoreDronesForLeg(any(), eq(List.of(droneA)), any())).thenReturn(List.of(
+                new ScoredDroneCandidateVm("drone-a", "VN-A01", "DJI", "M350", 5.0, 500.0, 60.0, 80.0, true, null, 92.0)));
+        when(fleetScoringService.scoreCandidateDronesForLeg(any())).thenReturn(List.of());
+        when(missionExecutionMapper.toEntity(postVm, "m-multi-01")).thenReturn(execution);
+        when(missionExecutionRepository.saveAndFlush(any(MissionExecution.class))).thenReturn(execution);
+        when(flightClientService.createFlight(any(FlightCreateRequestVm.class)))
+                .thenReturn(Optional.of(new FlightBriefVm("flt-ch-0", "FLT-CH0", "drone-a", "pilot-1", "scheduled", "pending")))
+                .thenReturn(Optional.of(new FlightBriefVm("flt-ch-1", "FLT-CH1", "drone-a", "pilot-1", "scheduled", "pending")));
+        when(missionExecutionMapper.toLegEntity(any(), any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenAnswer(inv -> MissionExecutionLeg.builder()
+                        .executionId(inv.getArgument(0)).legIndex(inv.getArgument(1))
+                        .flightId(inv.getArgument(2)).droneId(inv.getArgument(3)).build());
+        when(missionExecutionMapper.toVm(any(MissionExecution.class), anyList())).thenReturn(mock(MissionExecutionVm.class));
+
+        service.executeMission("m-multi-01", postVm);
+
+        ArgumentCaptor<FlightCreateRequestVm> captor = ArgumentCaptor.forClass(FlightCreateRequestVm.class);
+        verify(flightClientService, times(2)).createFlight(captor.capture());
+        assertThat(captor.getAllValues().get(0).droneId()).isEqualTo("drone-a");
+        assertThat(captor.getAllValues().get(0).expectedInitialBatteryPct()).isEqualTo(80.0);
+        assertThat(captor.getAllValues().get(1).droneId()).isEqualTo("drone-a");
+        assertThat(captor.getAllValues().get(1).expectedInitialBatteryPct()).isEqualTo(100.0);
+        assertThat(captor.getAllValues().get(1).dependsOnFlightId()).isEqualTo("flt-ch-0");
+    }
+
+    @Test
+    @DisplayName("executeMission in MULTI_DRONE_RELAY rejects mission instead of silently reusing depleted inbound drone across uncharged stopover")
+    void executeMission_multiDroneRelay_rejectsConflictInsteadOfReusingDepletedDrone() {
+        List<Waypoint> unchargedWaypoints = List.of(
+                Waypoint.builder().id("u-1").sequence(1).latitude(10.7000).longitude(106.7000).altitude(60.0)
+                        .waypointType(WaypointType.COORDINATE).stopoverType(StopoverType.NONE).build(),
+                Waypoint.builder().id("u-2").sequence(2).latitude(10.8000).longitude(106.7000).altitude(0.0)
+                        .waypointType(WaypointType.HUB).hubId("hub-b")
+                        .stopoverType(StopoverType.PAYLOAD_DROPOFF).groundTimeMinutes(5).payloadDeltaKg(0.0).build(),
+                Waypoint.builder().id("u-3").sequence(3).latitude(10.9000).longitude(106.7000).altitude(60.0)
+                        .waypointType(WaypointType.COORDINATE).stopoverType(StopoverType.NONE).build());
+        HubBriefVm hubA = new HubBriefVm("hub-a", "HA", "Hub A", 10.7000, 106.7000, null);
+        HubBriefVm hubB = new HubBriefVm("hub-b", "HB", "Hub B", 10.8000, 106.7000, null);
+        HubBriefVm hubC = new HubBriefVm("hub-c", "HC", "Hub C", 10.9000, 106.7000, null);
+        DroneBriefVm smallDrone = new DroneBriefVm(
+                "drone-small", "VN-SM-01", "DJI", "Mini", "available",
+                "hub-a", "hub-a", 130.0, 100.0, 5.0,
+                250.0, 200.0, 12.0, 100.0, 12.0, 25, 15000.0, 5.0, 5, List.of());
+        MissionExecutePostVm postVm = new MissionExecutePostVm(
+                null, "pilot-1", true, ExecutionMode.MULTI_DRONE_RELAY, null, false);
+
+        when(missionRepository.findById("m-multi-01")).thenReturn(Optional.of(multiLegMission));
+        when(waypointRepository.findByMissionIdOrderBySequenceAsc("m-multi-01")).thenReturn(unchargedWaypoints);
+        when(hubClientService.getHubsByIds(any())).thenReturn(Map.of("hub-a", hubA, "hub-b", hubB, "hub-c", hubC));
+        when(droneClientService.getAvailableDronesAtHub("hub-a")).thenReturn(List.of(smallDrone));
+        when(droneClientService.getAvailableDronesAtHub("hub-b")).thenReturn(List.of());
+        when(fleetScoringService.scoreDronesForLeg(any(), eq(List.of(smallDrone)), any())).thenReturn(List.of(
+                new ScoredDroneCandidateVm("drone-small", "VN-SM-01", "DJI", "Mini", 5.0, 130.0, 75.0, 25.0, true, null, 80.0)));
+        when(fleetScoringService.scoreCandidateDronesForLeg(any())).thenReturn(List.of());
+
+        assertThatThrownBy(() -> service.executeMission("m-multi-01", postVm))
+                .isInstanceOf(BadRequestException.class)
+                .satisfies(ex -> assertThat(((BadRequestException) ex).getErrorCode())
+                        .isEqualTo(com.utm.commonlibrary.constants.MessageCode.DRONE_NOT_AVAILABLE));
+        verify(flightClientService, org.mockito.Mockito.never()).createFlight(any());
+    }
+
+    @Test
+    @DisplayName("executeMission in SAME_DRONE_SEQUENTIAL autoAssign hydrates real DroneBriefVm for battery and speed without getDroneById")
+    void executeMission_sameDroneSequentialAutoAssign_hydratesLegDronesFromHubAvailability() {
+        DroneBriefVm fastDrone = new DroneBriefVm(
+                "drone-fast", "VN-FAST-01", "DJI", "M350", "available",
+                "hub-a", "hub-a", 500.0, 75.0, 5.0,
+                250.0, 200.0, 20.0, 100.0, 12.0, 40, 25000.0, 5.0, 5, List.of());
+        MissionExecution execution = MissionExecution.builder()
+                .id("exec-auto-seq").missionId("m-multi-01").pilotId("pilot-1")
+                .startedAt(ZonedDateTime.now()).status(ExecutionStatus.IN_PROGRESS).build();
+        MissionExecutePostVm postVm = new MissionExecutePostVm(
+                null, "pilot-1", true, ExecutionMode.SAME_DRONE_SEQUENTIAL, null, false);
+
+        when(missionRepository.findById("m-multi-01")).thenReturn(Optional.of(multiLegMission));
+        when(waypointRepository.findByMissionIdOrderBySequenceAsc("m-multi-01")).thenReturn(waypoints);
+        when(fleetScoringService.getBestCandidate(eq(multiLegMission), anyList())).thenReturn(
+                new ScoredDroneCandidateVm("drone-fast", "VN-FAST-01", "DJI", "M350", 5.0, 500.0, 60.0, 70.0, true, null, 94.0));
+        when(droneClientService.getAvailableDronesAtHub("hub-a")).thenReturn(List.of(fastDrone));
+        when(missionExecutionMapper.toEntity(postVm, "m-multi-01")).thenReturn(execution);
+        when(missionExecutionRepository.saveAndFlush(any(MissionExecution.class))).thenReturn(execution);
+        when(flightClientService.createFlight(any(FlightCreateRequestVm.class)))
+                .thenReturn(Optional.of(new FlightBriefVm("flt-as-0", "FLT-AS0", "drone-fast", "pilot-1", "scheduled", "pending")))
+                .thenReturn(Optional.of(new FlightBriefVm("flt-as-1", "FLT-AS1", "drone-fast", "pilot-1", "scheduled", "pending")));
+        when(missionExecutionMapper.toLegEntity(any(), any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenAnswer(inv -> MissionExecutionLeg.builder()
+                        .executionId(inv.getArgument(0)).legIndex(inv.getArgument(1))
+                        .flightId(inv.getArgument(2)).droneId(inv.getArgument(3)).build());
+        when(missionExecutionMapper.toVm(any(MissionExecution.class), anyList())).thenReturn(mock(MissionExecutionVm.class));
+
+        service.executeMission("m-multi-01", postVm);
+
+        ArgumentCaptor<FlightCreateRequestVm> captor = ArgumentCaptor.forClass(FlightCreateRequestVm.class);
+        verify(flightClientService, times(2)).createFlight(captor.capture());
+        assertThat(captor.getAllValues().get(0).expectedInitialBatteryPct()).isEqualTo(75.0);
+        assertThat(captor.getAllValues().get(1).expectedInitialBatteryPct()).isEqualTo(100.0);
+        verify(droneClientService, org.mockito.Mockito.never()).getDroneById(any());
     }
 }

@@ -7,3 +7,5 @@ databaseChangeLog:
       file: db/changelog/changes/03-align-drops-conflict-fields.yaml
   - include:
       file: db/changelog/changes/04-add-sera-row-and-daa-fields.yaml
+  - include:
+      file: db/changelog/changes/05-add-conflict-composite-indexes.yaml

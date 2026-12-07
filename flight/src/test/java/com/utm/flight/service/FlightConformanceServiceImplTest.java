@@ -1067,4 +1067,120 @@ class FlightConformanceServiceImplTest {
                 .isEqualTo(com.utm.flight.model.enumeration.OperationalIntentState.CONTINGENT);
         verify(flightRepository, never()).save(testFlight);
     }
+
+    @Test
+    @DisplayName("evaluateFlightConformance - diverted flight with low battery over repeated ticks never oscillates into battery_low")
+    void evaluateFlightConformance_divertedLowBatteryRepeatedTicks_zeroOscillation() {
+        testFlight.setStatus(FlightStatus.DIVERTED);
+        testFlight.setOperationalIntentState(com.utm.flight.model.enumeration.OperationalIntentState.CONTINGENT);
+        testFlight.setContingencyRoute(GeoJsonLineString.of(List.of(
+                List.of(106.8000, 10.8500, 100.0),
+                List.of(106.8200, 10.8500, 100.0))));
+
+        when(flightRepository.findById(FLIGHT_ID)).thenReturn(Optional.of(testFlight));
+        when(conformanceRepository.findByFlightId(FLIGHT_ID)).thenReturn(Optional.of(testConformance));
+        when(conformanceRepository.save(testConformance)).thenReturn(testConformance);
+        when(conformanceMapper.toVm(testConformance)).thenReturn(testConformanceVm);
+
+        for (int tick = 0; tick < 3; tick++) {
+            double lon = 106.8040 + tick * 0.0050;
+            TelemetryBriefVm lowBatTel = new TelemetryBriefVm(
+                    10.8500, lon, 100.0, 14.0, 90.0, 15.0 - tick, ZonedDateTime.now());
+            when(telemetryClientService.getLatestFlightTelemetry(FLIGHT_ID)).thenReturn(Optional.of(lowBatTel));
+
+            conformanceService.evaluateFlightConformance(FLIGHT_ID);
+
+            assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONFORMANT);
+        }
+
+        verify(emergencyClientService, never()).reportIncident(any(), eq("battery_low"), any(), any(), any(), any());
+        verify(conflictClientService, never()).reportConformanceConflict(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("evaluateFlightConformance - ENU route cursor advances along multi-segment route and detects mid-route slanted altitude error")
+    void evaluateFlightConformance_multiSegmentEnuCursorAndSlantedAltitude_advancesAndDetectsVerticalError() {
+        testFlight.setPlannedRoute(GeoJsonLineString.of(List.of(
+                List.of(106.7000, 10.7000, 100.0),
+                List.of(106.7000, 10.7100, 100.0),
+                List.of(106.7000, 10.7200, 200.0),
+                List.of(106.7000, 10.7300, 200.0))));
+
+        when(flightRepository.findById(FLIGHT_ID)).thenReturn(Optional.of(testFlight));
+        when(conformanceRepository.findByFlightId(FLIGHT_ID)).thenReturn(Optional.of(testConformance));
+        when(conformanceRepository.save(testConformance)).thenReturn(testConformance);
+        when(conformanceMapper.toVm(testConformance)).thenReturn(testConformanceVm);
+
+        TelemetryBriefVm seg0Tel = new TelemetryBriefVm(10.7050, 106.7000, 100.0, 15.0, 0.0, 90.0, ZonedDateTime.now());
+        when(telemetryClientService.getLatestFlightTelemetry(FLIGHT_ID)).thenReturn(Optional.of(seg0Tel));
+        conformanceService.evaluateFlightConformance(FLIGHT_ID);
+        assertThat(conformanceService.getLastMatchedSegmentIndex(FLIGHT_ID)).isEqualTo(0);
+        assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONFORMANT);
+
+        TelemetryBriefVm seg1BadAltTel = new TelemetryBriefVm(10.7150, 106.7000, 100.0, 15.0, 0.0, 88.0, ZonedDateTime.now());
+        when(telemetryClientService.getLatestFlightTelemetry(FLIGHT_ID)).thenReturn(Optional.of(seg1BadAltTel));
+        conformanceService.evaluateFlightConformance(FLIGHT_ID);
+        assertThat(conformanceService.getLastMatchedSegmentIndex(FLIGHT_ID)).isEqualTo(1);
+        assertThat(testConformance.getVerticalErrorM()).isGreaterThan(35.0);
+        assertThat(testConformance.getStatus()).isIn(ConformanceStatus.NON_CONFORMING, ConformanceStatus.CONTINGENT);
+
+        TelemetryBriefVm seg2Tel = new TelemetryBriefVm(10.7250, 106.7000, 200.0, 15.0, 0.0, 86.0, ZonedDateTime.now());
+        when(telemetryClientService.getLatestFlightTelemetry(FLIGHT_ID)).thenReturn(Optional.of(seg2Tel));
+        conformanceService.evaluateFlightConformance(FLIGHT_ID);
+        assertThat(conformanceService.getLastMatchedSegmentIndex(FLIGHT_ID)).isEqualTo(2);
+        assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONFORMANT);
+    }
+
+    @Test
+    @DisplayName("evaluateFlightConformance - scales escalation thresholds proportionally to custom per-flight corridorRadiusM")
+    void evaluateFlightConformance_customCorridorRadius50m_scalesEscalationProportionally() {
+        testFlight.setCorridorRadiusM(50.0);
+        testFlight.setPlannedRoute(GeoJsonLineString.of(List.of(
+                List.of(106.7000, 10.7000, 100.0),
+                List.of(106.7000, 10.7200, 100.0))));
+
+        when(flightRepository.findById(FLIGHT_ID)).thenReturn(Optional.of(testFlight));
+        when(conformanceRepository.findByFlightId(FLIGHT_ID)).thenReturn(Optional.of(testConformance));
+        when(conformanceRepository.save(testConformance)).thenReturn(testConformance);
+        when(conformanceMapper.toVm(testConformance)).thenReturn(testConformanceVm);
+
+        TelemetryBriefVm withinCustomCorridor = new TelemetryBriefVm(
+                10.7100, 106.70036, 100.0, 15.0, 0.0, 85.0, ZonedDateTime.now());
+        when(telemetryClientService.getLatestFlightTelemetry(FLIGHT_ID)).thenReturn(Optional.of(withinCustomCorridor));
+        conformanceService.evaluateFlightConformance(FLIGHT_ID);
+        assertThat(testConformance.getCrossTrackErrorM()).isBetween(30.0, 49.0);
+        assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONFORMANT);
+
+        TelemetryBriefVm beyondProportionalContingent = new TelemetryBriefVm(
+                10.7100, 106.70105, 100.0, 15.0, 0.0, 84.0, ZonedDateTime.now());
+        when(telemetryClientService.getLatestFlightTelemetry(FLIGHT_ID)).thenReturn(Optional.of(beyondProportionalContingent));
+        conformanceService.evaluateFlightConformance(FLIGHT_ID);
+        assertThat(testConformance.getCrossTrackErrorM()).isGreaterThan(100.0);
+        assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONTINGENT);
+    }
+
+    @Test
+    @DisplayName("evaluateFlightConformance - does not deadlock an on-corridor drone into CONTINGENT when early-flight conformance ratio is below 95 percent")
+    void evaluateFlightConformance_onCorridorLowCumulativeRatioPast60s_doesNotDeadlockIntoContingent() {
+        testConformance.setStatus(ConformanceStatus.NON_CONFORMING);
+        testConformance.setNonConformingSince(ZonedDateTime.now().minusSeconds(65));
+        testConformance.setTotalEvaluatedSeconds(95L);
+        testConformance.setTotalNonConformingSeconds(10L);
+        testConformance.setLastEvaluatedAt(ZonedDateTime.now().minusSeconds(5));
+
+        TelemetryBriefVm onCorridorTel = new TelemetryBriefVm(
+                10.7769, 106.7009, 100.0, 15.0, 45.0, 85.0, ZonedDateTime.now());
+
+        when(flightRepository.findById(FLIGHT_ID)).thenReturn(Optional.of(testFlight));
+        when(conformanceRepository.findByFlightId(FLIGHT_ID)).thenReturn(Optional.of(testConformance));
+        when(telemetryClientService.getLatestFlightTelemetry(FLIGHT_ID)).thenReturn(Optional.of(onCorridorTel));
+        when(conformanceRepository.save(testConformance)).thenReturn(testConformance);
+        when(conformanceMapper.toVm(testConformance)).thenReturn(testConformanceVm);
+
+        conformanceService.evaluateFlightConformance(FLIGHT_ID);
+
+        assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.NON_CONFORMING);
+        verify(emergencyClientService, never()).reportIncident(
+                any(), eq("conformance_timeout"), any(), any(), any(), any());
+    }
 }

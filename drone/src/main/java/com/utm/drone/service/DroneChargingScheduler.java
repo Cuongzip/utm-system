@@ -35,7 +35,7 @@ public class DroneChargingScheduler {
                 drone.setStatus(DroneStatus.AVAILABLE);
                 log.info("Drone {} finished Vertiport charging (100%) and returned to AVAILABLE", drone.getId());
             }
-            droneRepository.save(drone);
         }
+        droneRepository.saveAll(chargingDrones);
     }
 }

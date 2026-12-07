@@ -35,6 +35,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
@@ -45,6 +46,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Supplier;
 
 @Service
 @Slf4j
@@ -62,6 +64,7 @@ public class EmergencyIncidentServiceImpl implements EmergencyIncidentService {
     private final DecisionEngineService decisionEngine;
     private final AlertClientService alertClient;
     private final EmergencyEventPublisher emergencyEventPublisher;
+    private final TransactionTemplate transactionTemplate;
 
     public EmergencyIncidentServiceImpl(
             EmergencyIncidentRepository incidentRepo,
@@ -69,7 +72,17 @@ public class EmergencyIncidentServiceImpl implements EmergencyIncidentService {
             SimpMessagingTemplate messagingTemplate,
             DecisionEngineService decisionEngine,
             AlertClientService alertClient) {
-        this(incidentRepo, incidentMapper, messagingTemplate, decisionEngine, alertClient, null);
+        this(incidentRepo, incidentMapper, messagingTemplate, decisionEngine, alertClient, null, null);
+    }
+
+    public EmergencyIncidentServiceImpl(
+            EmergencyIncidentRepository incidentRepo,
+            EmergencyIncidentMapper incidentMapper,
+            SimpMessagingTemplate messagingTemplate,
+            DecisionEngineService decisionEngine,
+            AlertClientService alertClient,
+            EmergencyEventPublisher emergencyEventPublisher) {
+        this(incidentRepo, incidentMapper, messagingTemplate, decisionEngine, alertClient, emergencyEventPublisher, null);
     }
 
     @Autowired
@@ -79,19 +92,26 @@ public class EmergencyIncidentServiceImpl implements EmergencyIncidentService {
             SimpMessagingTemplate messagingTemplate,
             DecisionEngineService decisionEngine,
             AlertClientService alertClient,
-            @Autowired(required = false) EmergencyEventPublisher emergencyEventPublisher) {
+            @Autowired(required = false) EmergencyEventPublisher emergencyEventPublisher,
+            @Autowired(required = false) TransactionTemplate transactionTemplate) {
         this.incidentRepo = incidentRepo;
         this.incidentMapper = incidentMapper;
         this.messagingTemplate = messagingTemplate;
         this.decisionEngine = decisionEngine;
         this.alertClient = alertClient;
         this.emergencyEventPublisher = emergencyEventPublisher;
+        this.transactionTemplate = transactionTemplate;
     }
 
     @Override
-    @Transactional
     public EmergencyIncidentVm createIncident(EmergencyIncidentPostVm postVm, String reportedBy) {
         String droneId = postVm.droneId().trim();
+        EmergencyIncident saved = runInTransaction(() -> persistOrEscalateIncident(postVm, reportedBy, droneId));
+        decisionEngine.processEmergency(saved);
+        return incidentMapper.toVm(saved);
+    }
+
+    private EmergencyIncident persistOrEscalateIncident(EmergencyIncidentPostVm postVm, String reportedBy, String droneId) {
         var existingOpen = incidentRepo.findFirstByDroneIdAndEmergencyTypeAndStatusInOrderByDetectedAtDesc(
                 droneId, postVm.emergencyType(), OPEN_STATUSES);
         if (existingOpen.isPresent()) {
@@ -136,8 +156,7 @@ public class EmergencyIncidentServiceImpl implements EmergencyIncidentService {
                 log.warn("Escalated open emergency incident {}: severity {} -> {} (drone={}, type={})",
                         savedEscalated.getId(), previousSeverity, savedEscalated.getSeverity(),
                         savedEscalated.getDroneId(), savedEscalated.getEmergencyType());
-                decisionEngine.processEmergency(savedEscalated);
-                return incidentMapper.toVm(savedEscalated);
+                return savedEscalated;
             }
             throw new DuplicatedException(
                     MessageCode.EMERGENCY_INCIDENT_ALREADY_ACTIVE,
@@ -176,9 +195,7 @@ public class EmergencyIncidentServiceImpl implements EmergencyIncidentService {
                 saved.getId(), saved.getIncidentNumber(), saved.getEmergencyType(), saved.getSeverity(),
                 saved.getDroneId(), saved.getFlightId());
 
-        decisionEngine.processEmergency(saved);
-
-        return incidentMapper.toVm(saved);
+        return saved;
     }
 
     @Override
@@ -452,6 +469,10 @@ public class EmergencyIncidentServiceImpl implements EmergencyIncidentService {
         if (flightId != null && !flightId.isBlank()) {
             messagingTemplate.convertAndSend("/topic/emergency/flight/" + flightId, vm);
         }
+    }
+
+    private <T> T runInTransaction(Supplier<T> work) {
+        return transactionTemplate != null ? transactionTemplate.execute(status -> work.get()) : work.get();
     }
 
     private void runAfterCommit(Runnable sendTask) {

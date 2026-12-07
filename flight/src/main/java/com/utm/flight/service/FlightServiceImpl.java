@@ -42,6 +42,7 @@ import com.utm.flight.viewmodel.client.TelemetryBriefVm;
 import com.utm.flight.viewmodel.client.TrajectoryConflictCheckResultClientVm;
 import com.utm.flight.viewmodel.feasibility.DroneEnergySpecVm;
 import com.utm.flight.viewmodel.feasibility.EnergyCalculationResultVm;
+import com.utm.flight.viewmodel.client.WeatherGoNoGoClientVm;
 import com.utm.flight.viewmodel.feasibility.EnvConditionsVm;
 import com.utm.flight.viewmodel.feasibility.FeasibilityCheckPostVm;
 import com.utm.flight.viewmodel.feasibility.FeasibilityResultVm;
@@ -66,6 +67,8 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -79,8 +82,13 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 @Service
 @Slf4j
@@ -98,6 +106,11 @@ public class FlightServiceImpl implements FlightService {
     private static final long OI_MAX_PLAN_HORIZON_DAYS = 30L;
     private static final int OI_MAX_VERTICES = 10_000;
     private static final long ACTIVATION_GRACE_MINUTES = 15L;
+    private static final long HUB_DEPARTURE_PREP_MINUTES = 5L;
+    private static final long HUB_DEPARTURE_CLIMB_MINUTES = 3L;
+    private static final long HUB_ARRIVAL_APPROACH_MINUTES = 3L;
+    private static final long HUB_DEFAULT_ARRIVAL_TURNAROUND_MINUTES = 10L;
+    private static final long HUB_CAPACITY_QUERY_PADDING_MINUTES = 60L;
     private static final List<FlightStatus> SCHEDULE_CONFLICT_STATUSES = List.of(
             FlightStatus.PLANNED,
             FlightStatus.SCHEDULED,
@@ -332,21 +345,31 @@ public class FlightServiceImpl implements FlightService {
         }
 
         String droneId = flightPostVm.droneId().trim();
-        if (!droneClientService.checkDroneExists(droneId)) {
-            throw new NotFoundException(MessageCode.DRONE_NOT_FOUND, "id", droneId);
-        }
-        DroneBriefVm droneBrief = droneClientService.getDroneById(droneId).orElse(null);
-
-        validateDroneScheduleAvailability(droneId, flightPostVm.scheduledDeparture(), flightPostVm.scheduledArrival(),
-                null);
-
         String depHubId = flightPostVm.departureHubId().trim();
-        HubBriefVm depHub = hubClientService.getHubById(depHubId)
-                .orElseThrow(() -> new NotFoundException(MessageCode.HUB_NOT_FOUND, "id", depHubId));
-
         String arrHubId = flightPostVm.arrivalHubId().trim();
-        HubBriefVm arrHub = hubClientService.getHubById(arrHubId)
-                .orElseThrow(() -> new NotFoundException(MessageCode.HUB_NOT_FOUND, "id", arrHubId));
+        SecurityContext callerContext = SecurityContextHolder.getContext();
+        DroneBriefVm droneBrief;
+        HubBriefVm depHub;
+        HubBriefVm arrHub;
+        try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            CompletableFuture<Optional<DroneBriefVm>> droneFuture = CompletableFuture.supplyAsync(
+                    withSecurityContext(callerContext, () -> droneClientService.getDroneById(droneId)), executor);
+            CompletableFuture<Optional<HubBriefVm>> depHubFuture = CompletableFuture.supplyAsync(
+                    withSecurityContext(callerContext, () -> hubClientService.getHubById(depHubId)), executor);
+            CompletableFuture<Optional<HubBriefVm>> arrHubFuture = arrHubId.equals(depHubId)
+                    ? depHubFuture
+                    : CompletableFuture.supplyAsync(
+                            withSecurityContext(callerContext, () -> hubClientService.getHubById(arrHubId)), executor);
+
+            droneBrief = joinUnchecked(droneFuture)
+                    .orElseThrow(() -> new NotFoundException(MessageCode.DRONE_NOT_FOUND, "id", droneId));
+            validateDroneScheduleAvailability(droneId, flightPostVm.scheduledDeparture(), flightPostVm.scheduledArrival(),
+                    flightPostVm.minimumTurnaroundMinutes(), null);
+            depHub = joinUnchecked(depHubFuture)
+                    .orElseThrow(() -> new NotFoundException(MessageCode.HUB_NOT_FOUND, "id", depHubId));
+            arrHub = joinUnchecked(arrHubFuture)
+                    .orElseThrow(() -> new NotFoundException(MessageCode.HUB_NOT_FOUND, "id", arrHubId));
+        }
 
         GeoJsonLineString plannedRoute = buildPlannedRoute(flightPostVm, depHub, arrHub);
 
@@ -383,7 +406,7 @@ public class FlightServiceImpl implements FlightService {
         Flight savedFlight = transactionTemplate != null
                 ? transactionTemplate.execute(status -> createAction.get())
                 : createAction.get();
-        runAutomaticPreFlightFeasibility(savedFlight, flightPostVm.waypoints());
+        runAutomaticPreFlightFeasibility(savedFlight, flightPostVm.waypoints(), droneBrief);
         publishEvent(FlightLifecycleEvent.FLIGHT_CREATED, savedFlight, null, null, null);
 
         log.info("Created new Flight plan ID: {} (Flight Number: {}) with vertical-anchored AGL GeoJSON route",
@@ -417,54 +440,79 @@ public class FlightServiceImpl implements FlightService {
                         ? flightPutVm.plannedRoute().coordinates().size()
                         : 0);
 
-        String targetDroneId = flight.getDroneId();
-        if (flightPutVm.droneId() != null && !flightPutVm.droneId().isBlank()) {
-            String droneId = flightPutVm.droneId().trim();
-            if (!droneClientService.checkDroneExists(droneId)) {
-                throw new NotFoundException(MessageCode.DRONE_NOT_FOUND, "id", droneId);
-            }
-            targetDroneId = droneId;
-        }
-        DroneBriefVm resolvedDrone = droneClientService != null && targetDroneId != null
-                ? droneClientService.getDroneById(targetDroneId).orElse(null)
-                : null;
-
-        if (flightPutVm.droneId() != null || flightPutVm.scheduledDeparture() != null
-                || flightPutVm.scheduledArrival() != null) {
-            validateDroneScheduleAvailability(targetDroneId, targetDep, targetArr, flight.getId());
-        }
-
-        String targetDepHubId = (flightPutVm.departureHubId() != null && !flightPutVm.departureHubId().isBlank())
-                ? flightPutVm.departureHubId().trim()
-                : flight.getDepartureHubId();
-        String targetArrHubId = (flightPutVm.arrivalHubId() != null && !flightPutVm.arrivalHubId().isBlank())
-                ? flightPutVm.arrivalHubId().trim()
-                : flight.getArrivalHubId();
-
+        boolean hasNewDrone = flightPutVm.droneId() != null && !flightPutVm.droneId().isBlank();
+        String targetDroneId = hasNewDrone ? flightPutVm.droneId().trim() : flight.getDroneId();
         boolean hasNewDepHub = flightPutVm.departureHubId() != null && !flightPutVm.departureHubId().isBlank();
         boolean hasNewArrHub = flightPutVm.arrivalHubId() != null && !flightPutVm.arrivalHubId().isBlank();
+        String targetDepHubId = hasNewDepHub ? flightPutVm.departureHubId().trim() : flight.getDepartureHubId();
+        String targetArrHubId = hasNewArrHub ? flightPutVm.arrivalHubId().trim() : flight.getArrivalHubId();
         boolean needsHubResolution = hasNewDepHub
                 || hasNewArrHub
                 || (flightPutVm.plannedRoute() != null && flightPutVm.plannedRoute().coordinates() != null
                         && !flightPutVm.plannedRoute().coordinates().isEmpty())
                 || (flightPutVm.waypoints() != null && flightPutVm.waypoints().size() >= 2);
 
+        SecurityContext callerContext = SecurityContextHolder.getContext();
+        DroneBriefVm resolvedDrone;
         HubBriefVm resolvedDepHub = null;
         HubBriefVm resolvedArrHub = null;
-        if (needsHubResolution) {
-            if (hasNewDepHub) {
-                resolvedDepHub = hubClientService.getHubById(targetDepHubId)
-                        .orElseThrow(() -> new NotFoundException(MessageCode.HUB_NOT_FOUND, "id", targetDepHubId));
+        boolean fetchDepUpfront = needsHubResolution && (hasNewDepHub || (!hasNewArrHub && targetDepHubId != null && !targetDepHubId.isBlank()));
+        boolean fetchArrUpfront = needsHubResolution && (hasNewArrHub || (!hasNewDepHub && targetArrHubId != null && !targetArrHubId.isBlank()));
+        try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            CompletableFuture<Optional<DroneBriefVm>> droneFuture = (droneClientService != null && targetDroneId != null)
+                    ? CompletableFuture.supplyAsync(
+                            withSecurityContext(callerContext, () -> droneClientService.getDroneById(targetDroneId)),
+                            executor)
+                    : CompletableFuture.completedFuture(Optional.empty());
+            CompletableFuture<Optional<HubBriefVm>> depHubFuture = fetchDepUpfront
+                    ? CompletableFuture.supplyAsync(
+                            withSecurityContext(callerContext, () -> hubClientService.getHubById(targetDepHubId)),
+                            executor)
+                    : CompletableFuture.completedFuture(Optional.empty());
+            CompletableFuture<Optional<HubBriefVm>> arrHubFuture = fetchArrUpfront
+                    ? (fetchDepUpfront && Objects.equals(targetArrHubId, targetDepHubId)
+                            ? depHubFuture
+                            : CompletableFuture.supplyAsync(
+                                    withSecurityContext(callerContext, () -> hubClientService.getHubById(targetArrHubId)),
+                                    executor))
+                    : CompletableFuture.completedFuture(Optional.empty());
+
+            Optional<DroneBriefVm> droneOpt = joinUnchecked(droneFuture);
+            if (hasNewDrone && droneOpt.isEmpty()) {
+                throw new NotFoundException(MessageCode.DRONE_NOT_FOUND, "id", targetDroneId);
             }
-            if (hasNewArrHub) {
-                resolvedArrHub = hubClientService.getHubById(targetArrHubId)
-                        .orElseThrow(() -> new NotFoundException(MessageCode.HUB_NOT_FOUND, "id", targetArrHubId));
+            resolvedDrone = droneOpt.orElse(null);
+
+            if (flightPutVm.droneId() != null || flightPutVm.scheduledDeparture() != null
+                    || flightPutVm.scheduledArrival() != null) {
+                validateDroneScheduleAvailability(targetDroneId, targetDep, targetArr,
+                        flight.getMinimumTurnaroundMinutes(), flight.getId());
             }
-            if (!hasNewDepHub && targetDepHubId != null && !targetDepHubId.isBlank()) {
-                resolvedDepHub = hubClientService.getHubById(targetDepHubId).orElse(null);
-            }
-            if (!hasNewArrHub && targetArrHubId != null && !targetArrHubId.isBlank()) {
-                resolvedArrHub = hubClientService.getHubById(targetArrHubId).orElse(null);
+            if (needsHubResolution) {
+                if (fetchDepUpfront) {
+                    Optional<HubBriefVm> depOpt = joinUnchecked(depHubFuture);
+                    if (hasNewDepHub && depOpt.isEmpty()) {
+                        throw new NotFoundException(MessageCode.HUB_NOT_FOUND, "id", targetDepHubId);
+                    }
+                    resolvedDepHub = depOpt.orElse(null);
+                }
+                if (fetchArrUpfront) {
+                    Optional<HubBriefVm> arrOpt = joinUnchecked(arrHubFuture);
+                    if (hasNewArrHub && arrOpt.isEmpty()) {
+                        throw new NotFoundException(MessageCode.HUB_NOT_FOUND, "id", targetArrHubId);
+                    }
+                    resolvedArrHub = arrOpt.orElse(null);
+                }
+                if (!fetchDepUpfront && targetDepHubId != null && !targetDepHubId.isBlank()) {
+                    resolvedDepHub = Objects.equals(targetDepHubId, targetArrHubId)
+                            ? resolvedArrHub
+                            : hubClientService.getHubById(targetDepHubId).orElse(null);
+                }
+                if (!fetchArrUpfront && targetArrHubId != null && !targetArrHubId.isBlank()) {
+                    resolvedArrHub = Objects.equals(targetArrHubId, targetDepHubId)
+                            ? resolvedDepHub
+                            : hubClientService.getHubById(targetArrHubId).orElse(null);
+                }
             }
         }
 
@@ -564,7 +612,7 @@ public class FlightServiceImpl implements FlightService {
         });
 
         if (feasibilityChanged.get()) {
-            runAutomaticPreFlightFeasibility(updatedFlight, flightPutVm.waypoints());
+            runAutomaticPreFlightFeasibility(updatedFlight, flightPutVm.waypoints(), resolvedDrone);
         }
         publishEvent(FlightLifecycleEvent.FLIGHT_UPDATED, updatedFlight, null, null, null);
         log.info("Updated Flight plan with ID: {}", id);
@@ -589,55 +637,58 @@ public class FlightServiceImpl implements FlightService {
         }
 
         validateAnnexIvCompleteness(flight);
-        DroneBriefVm droneBrief = droneClientService != null && flight.getDroneId() != null
-                ? droneClientService.getDroneById(flight.getDroneId()).orElse(null)
-                : null;
-        SoraAssessmentVm latestSora = soraAssessmentService != null
-                ? soraAssessmentService.assess(flight, droneBrief)
-                : flight.getSoraAssessmentJson();
-        if ((latestSora != null && (latestSora.sailLevel() == SailLevel.CERTIFIED
-                || Boolean.TRUE.equals(latestSora.certifiedCategoryRequired())))
-                || flight.getSailLevel() == SailLevel.CERTIFIED) {
-            Integer finalGrc = latestSora != null ? latestSora.finalGrc() : flight.getFinalGrc();
-            throw new BadRequestException(MessageCode.FLIGHT_SORA_CERTIFIED_REQUIRED,
-                    "finalGrc", finalGrc != null ? String.valueOf(finalGrc) : "8+");
-        }
-
-        // Feasibility overrides only waive energy/weather verdicts, never airspace or
-        // 4D deconfliction gates.
-        FlightAuthorizationSafetyGuard.validateAirspaceCompliance(airspaceClientService, flight);
-        List<String> preemptedIds = FlightAuthorizationSafetyGuard
-                .validateStrategicTrajectoryDeconfliction(conflictClientService, flight);
-        validateHubCapacity(flight, flight.getDepartureHubId(), true);
-        validateHubCapacity(flight, flight.getArrivalHubId(), false);
-
+        String depHubId = flight.getDepartureHubId();
+        String arrHubId = flight.getArrivalHubId();
+        SecurityContext callerContext = SecurityContextHolder.getContext();
+        DroneBriefVm droneBrief;
+        SoraAssessmentVm latestSora;
+        List<String> preemptedIds;
         java.util.Map<String, Object> weatherSnap = null;
-        if (weatherAisClientService != null && flight.getDepartureHubId() != null) {
-            weatherSnap = weatherAisClientService.getWeatherGoNoGo(flight.getDepartureHubId()).map(w -> {
-                java.util.Map<String, Object> snap = new java.util.LinkedHashMap<>();
-                snap.put("verdict", w.verdict());
-                snap.put("windSpeedMs", w.windSpeedMs());
-                snap.put("windGustMs", w.windGustMs());
-                snap.put("visibilityM", w.visibilityM());
-                snap.put("flightCategory", w.flightCategory());
-                snap.put("nearestStation", w.nearestStation());
-                if (w.qnhHpa() != null) {
-                    snap.put("qnhHpa", w.qnhHpa());
-                }
-                if (w.lowestCloudCeilingFtAgl() != null) {
-                    snap.put("lowestCloudCeilingFtAgl", w.lowestCloudCeilingFtAgl());
-                }
-                if (w.convectiveActivity() != null) {
-                    snap.put("convectiveActivity", w.convectiveActivity());
-                }
-                if (w.precipitationType() != null) {
-                    snap.put("precipitationType", w.precipitationType());
-                }
-                if (w.windVariable() != null) {
-                    snap.put("windVariable", w.windVariable());
-                }
-                return snap;
-            }).orElse(null);
+        try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            CompletableFuture<DroneBriefVm> droneFuture = (droneClientService != null && flight.getDroneId() != null)
+                    ? CompletableFuture.supplyAsync(
+                            withSecurityContext(callerContext,
+                                    () -> droneClientService.getDroneById(flight.getDroneId()).orElse(null)),
+                            executor)
+                    : CompletableFuture.completedFuture(null);
+            CompletableFuture<Void> airspaceFuture = CompletableFuture.runAsync(
+                    withSecurityContextRunnable(callerContext,
+                            () -> FlightAuthorizationSafetyGuard.validateAirspaceCompliance(airspaceClientService, flight)),
+                    executor);
+            CompletableFuture<List<String>> conflictFuture = CompletableFuture.supplyAsync(
+                    withSecurityContext(callerContext,
+                            () -> FlightAuthorizationSafetyGuard.validateStrategicTrajectoryDeconfliction(conflictClientService, flight)),
+                    executor);
+            CompletableFuture<Optional<HubBriefVm>> depHubFuture = (depHubId != null && !depHubId.isBlank() && hubClientService != null)
+                    ? CompletableFuture.supplyAsync(
+                            withSecurityContext(callerContext, () -> hubClientService.getHubById(depHubId)), executor)
+                    : CompletableFuture.completedFuture(Optional.empty());
+            CompletableFuture<Optional<HubBriefVm>> arrHubFuture = (arrHubId != null && !arrHubId.isBlank() && hubClientService != null)
+                    ? (arrHubId.equals(depHubId) ? depHubFuture : CompletableFuture.supplyAsync(
+                            withSecurityContext(callerContext, () -> hubClientService.getHubById(arrHubId)), executor))
+                    : CompletableFuture.completedFuture(Optional.empty());
+            CompletableFuture<Optional<WeatherGoNoGoClientVm>> weatherFuture = (weatherAisClientService != null && depHubId != null)
+                    ? CompletableFuture.supplyAsync(
+                            withSecurityContext(callerContext, () -> weatherAisClientService.getWeatherGoNoGo(depHubId)), executor)
+                    : CompletableFuture.completedFuture(Optional.empty());
+
+            droneBrief = joinUnchecked(droneFuture);
+            latestSora = soraAssessmentService != null
+                    ? soraAssessmentService.assess(flight, droneBrief)
+                    : flight.getSoraAssessmentJson();
+            if ((latestSora != null && (latestSora.sailLevel() == SailLevel.CERTIFIED
+                    || Boolean.TRUE.equals(latestSora.certifiedCategoryRequired())))
+                    || flight.getSailLevel() == SailLevel.CERTIFIED) {
+                Integer finalGrc = latestSora != null ? latestSora.finalGrc() : flight.getFinalGrc();
+                throw new BadRequestException(MessageCode.FLIGHT_SORA_CERTIFIED_REQUIRED,
+                        "finalGrc", finalGrc != null ? String.valueOf(finalGrc) : "8+");
+            }
+
+            joinUnchecked(airspaceFuture);
+            preemptedIds = joinUnchecked(conflictFuture);
+            validateHubCapacity(flight, depHubId, joinUnchecked(depHubFuture).orElse(null), true);
+            validateHubCapacity(flight, arrHubId, joinUnchecked(arrHubFuture).orElse(null), false);
+            weatherSnap = toWeatherSnapshot(joinUnchecked(weatherFuture).orElse(null));
         }
         if (!hasOverride && !Boolean.TRUE.equals(flight.getSpecialOperation())
                 && weatherSnap != null && "NO_GO".equalsIgnoreCase(String.valueOf(weatherSnap.get("verdict")))) {
@@ -647,6 +698,7 @@ public class FlightServiceImpl implements FlightService {
         }
         final java.util.Map<String, Object> finalWeatherSnap = weatherSnap;
         final List<String> finalPreemptedIds = preemptedIds;
+        final SoraAssessmentVm finalSora = latestSora;
 
         Flight savedFlight = runFlightMutation(id, flight, target -> {
             if ((target.getStatus() != FlightStatus.PLANNED && target.getStatus() != FlightStatus.SCHEDULED)
@@ -655,7 +707,11 @@ public class FlightServiceImpl implements FlightService {
                         "Only planned/scheduled flights with pending authorization can be authorized");
             }
             if (soraAssessmentService != null) {
-                soraAssessmentService.applyAssessment(target, droneBrief);
+                if (finalSora != null) {
+                    soraAssessmentService.applyAssessment(target, finalSora);
+                } else {
+                    soraAssessmentService.applyAssessment(target, droneBrief);
+                }
             }
             target.setAuthorizationStatus(FlightAuthorizationStatus.APPROVED);
             target.setStatus(FlightStatus.AUTHORIZED);
@@ -759,46 +815,57 @@ public class FlightServiceImpl implements FlightService {
                         ? Duration.between(flight.getScheduledDeparture(), flight.getScheduledArrival())
                         : Duration.ofMinutes(30);
         ZonedDateTime effectiveEnd = effectiveStart.plus(plannedDuration);
-        FlightAuthorizationSafetyGuard.validateAirspaceCompliance(
-                airspaceClientService, flight, effectiveStart, effectiveEnd);
-        FlightAuthorizationSafetyGuard.validateStrategicTrajectoryDeconfliction(conflictClientService, flight);
-
-        boolean hasFeasibilityOverride = flight.getFeasibilityOverride() != null
-                && !flight.getFeasibilityOverride().isBlank();
-        if (!hasFeasibilityOverride && !Boolean.TRUE.equals(flight.getSpecialOperation())
-                && weatherAisClientService != null && flight.getDepartureHubId() != null) {
-            weatherAisClientService.getWeatherGoNoGo(flight.getDepartureHubId()).ifPresent(weather -> {
-                if ("NO_GO".equalsIgnoreCase(weather.verdict())) {
-                    throw new BadRequestException(MessageCode.FLIGHT_ACTIVATION_WEATHER_BLOCKED,
-                            "hubId", flight.getDepartureHubId(),
-                            "verdict", weather.verdict());
+        boolean hasFeasibilityOverride = flight.getFeasibilityOverride() != null && !flight.getFeasibilityOverride().isBlank();
+        boolean checkWeather = !hasFeasibilityOverride && !Boolean.TRUE.equals(flight.getSpecialOperation()) && weatherAisClientService != null && flight.getDepartureHubId() != null;
+        boolean checkMission = flight.getExecutionId() != null && !flight.getExecutionId().isBlank() && missionClientService != null;
+        SecurityContext callerContext = SecurityContextHolder.getContext();
+        Optional<DroneBriefVm> droneOpt;
+        Optional<TelemetryBriefVm> latestDroneTelemetryOpt;
+        WeatherGoNoGoClientVm liveWeather = null;
+        try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            CompletableFuture<Void> airspaceFuture = CompletableFuture.runAsync(withSecurityContextRunnable(callerContext,
+                    () -> FlightAuthorizationSafetyGuard.validateAirspaceCompliance(airspaceClientService, flight, effectiveStart, effectiveEnd)), executor);
+            CompletableFuture<Void> conflictFuture = CompletableFuture.runAsync(withSecurityContextRunnable(callerContext,
+                    () -> FlightAuthorizationSafetyGuard.validateStrategicTrajectoryDeconfliction(conflictClientService, flight)), executor);
+            CompletableFuture<Optional<WeatherGoNoGoClientVm>> weatherFuture = checkWeather
+                    ? CompletableFuture.supplyAsync(withSecurityContext(callerContext, () -> weatherAisClientService.getWeatherGoNoGo(flight.getDepartureHubId())), executor)
+                    : CompletableFuture.completedFuture(Optional.empty());
+            CompletableFuture<Optional<String>> missionFuture = checkMission
+                    ? CompletableFuture.supplyAsync(withSecurityContext(callerContext, () -> missionClientService.getExecutionStatus(flight.getExecutionId())), executor)
+                    : CompletableFuture.completedFuture(Optional.empty());
+            CompletableFuture<Optional<DroneBriefVm>> droneFuture = (droneClientService != null && flight.getDroneId() != null)
+                    ? CompletableFuture.supplyAsync(withSecurityContext(callerContext, () -> droneClientService.getDroneById(flight.getDroneId())), executor)
+                    : CompletableFuture.completedFuture(Optional.empty());
+            CompletableFuture<Optional<TelemetryBriefVm>> telemetryFuture = (telemetryClientService != null && flight.getDroneId() != null && !flight.getDroneId().isBlank())
+                    ? CompletableFuture.supplyAsync(withSecurityContext(callerContext, () -> telemetryClientService.getLatestDroneTelemetry(flight.getDroneId().trim())), executor)
+                    : CompletableFuture.completedFuture(Optional.empty());
+            joinUnchecked(airspaceFuture);
+            joinUnchecked(conflictFuture);
+            Optional<WeatherGoNoGoClientVm> weatherOpt = joinUnchecked(weatherFuture);
+            if (weatherOpt.isPresent()) {
+                liveWeather = weatherOpt.get();
+                if ("NO_GO".equalsIgnoreCase(liveWeather.verdict())) {
+                    throw new BadRequestException(MessageCode.FLIGHT_ACTIVATION_WEATHER_BLOCKED, "hubId", flight.getDepartureHubId(), "verdict", liveWeather.verdict());
                 }
-            });
-        }
-
-        if (flight.getExecutionId() != null && !flight.getExecutionId().isBlank() && missionClientService != null) {
-            Optional<String> execStatusOpt = missionClientService.getExecutionStatus(flight.getExecutionId());
+            }
+            Optional<String> execStatusOpt = joinUnchecked(missionFuture);
             if (execStatusOpt.isPresent()) {
                 String execStatus = execStatusOpt.get().trim().toLowerCase();
                 if ("paused".equals(execStatus) || "aborted".equals(execStatus) || "failed".equals(execStatus)) {
-                    throw new BadRequestException(MessageCode.MISSION_EXECUTION_PAUSED,
-                            "executionId", flight.getExecutionId(),
-                            "status", execStatus);
+                    throw new BadRequestException(MessageCode.MISSION_EXECUTION_PAUSED, "executionId", flight.getExecutionId(), "status", execStatus);
                 }
             }
+            droneOpt = joinUnchecked(droneFuture);
+            latestDroneTelemetryOpt = joinUnchecked(telemetryFuture);
         }
-
         Flight prevFlight = null;
         if (flight.getDependsOnFlightId() != null && !flight.getDependsOnFlightId().isBlank()) {
             String prevFlightId = flight.getDependsOnFlightId().trim();
             prevFlight = flightRepository.findById(prevFlightId).orElse(null);
             if (prevFlight == null || prevFlight.getStatus() != FlightStatus.COMPLETED) {
-                throw new BadRequestException(MessageCode.PREVIOUS_LEG_NOT_COMPLETED,
-                        "dependsOnFlightId", prevFlightId);
+                throw new BadRequestException(MessageCode.PREVIOUS_LEG_NOT_COMPLETED, "dependsOnFlightId", prevFlightId);
             }
         }
-
-        Optional<DroneBriefVm> droneOpt = droneClientService.getDroneById(flight.getDroneId());
 
         int minTurnaroundMin = flight.getMinimumTurnaroundMinutes() != null ? flight.getMinimumTurnaroundMinutes() : 0;
         if (prevFlight != null && minTurnaroundMin > 0
@@ -843,11 +910,11 @@ public class FlightServiceImpl implements FlightService {
             if (!hasOverride && drone.currentBatteryPct() != null && drone.batteryCapacityWh() != null
                     && flight.getPlannedRoute() != null && flight.getPlannedRoute().coordinates() != null
                     && flight.getPlannedRoute().coordinates().size() >= 2) {
-                validateLiveBatteryForTakeoff(flight, drone);
+                validateLiveBatteryForTakeoff(flight, drone, liveWeather);
             }
         }
 
-        validateExternalDroneAtDepartureHub(flight);
+        validateExternalDroneAtDepartureHub(flight, latestDroneTelemetryOpt);
 
         Flight savedFlight = runFlightMutation(id, flight, target -> {
             if (target.getStatus() != FlightStatus.AUTHORIZED
@@ -1231,6 +1298,7 @@ public class FlightServiceImpl implements FlightService {
                 .orElse(flight.getDepartureHubId() != null ? flight.getDepartureHubId() : "HOME");
 
         List<List<Double>> selectedCorridor = null;
+        double selectedCorridorDistM = 0.0;
         String selectedRouteMode = "backtrack";
         boolean rthAirspaceVerified = false;
         boolean reroutedFromBacktrack = false;
@@ -1240,9 +1308,12 @@ public class FlightServiceImpl implements FlightService {
         if (depLat != null && depLon != null && curLat != null && curLon != null) {
             FlightContingencyPlanner.PlannedCorridor primary = FlightContingencyPlanner.buildBacktrackRthCorridor(
                     plannedCoords, curLat, curLon, curAlt, safeRtlAlt, depLat, depLon);
-            AirspaceEval primaryAirspace = evaluateCorridorAirspace(primary.coordinates(), safeRtlAlt, now, speedMps);
+            double primaryDistM = FlightContingencyPlanner.calculateCorridorDistanceMeters(primary.coordinates());
+            AirspaceEval primaryAirspace = evaluateCorridorAirspace(
+                    primary.coordinates(), primaryDistM, safeRtlAlt, now, speedMps);
             if (primaryAirspace.clear()) {
                 selectedCorridor = primary.coordinates();
+                selectedCorridorDistM = primaryDistM;
                 selectedRouteMode = primary.backtracked() ? "backtrack" : "direct";
                 rthAirspaceVerified = primaryAirspace.verified();
             } else {
@@ -1250,9 +1321,12 @@ public class FlightServiceImpl implements FlightService {
                 if (primary.backtracked()) {
                     List<List<Double>> directCorridor = FlightContingencyPlanner.buildTwoPhaseContingencyCorridor(
                             curLat, curLon, safeRtlAlt, depLat, depLon);
-                    AirspaceEval directAirspace = evaluateCorridorAirspace(directCorridor, safeRtlAlt, now, speedMps);
+                    double directDistM = FlightContingencyPlanner.calculateCorridorDistanceMeters(directCorridor);
+                    AirspaceEval directAirspace = evaluateCorridorAirspace(
+                            directCorridor, directDistM, safeRtlAlt, now, speedMps);
                     if (directAirspace.clear()) {
                         selectedCorridor = directCorridor;
+                        selectedCorridorDistM = directDistM;
                         selectedRouteMode = "direct";
                         rthAirspaceVerified = directAirspace.verified();
                         reroutedFromBacktrack = true;
@@ -1261,15 +1335,15 @@ public class FlightServiceImpl implements FlightService {
             }
 
             if (selectedCorridor != null) {
-                double distM = FlightContingencyPlanner.calculateCorridorDistanceMeters(selectedCorridor);
                 energyCheck = FlightContingencyPlanner.evaluateContingencyEnergy(
-                        energyModelService, flight, droneOpt.orElse(null), latestTelOpt.orElse(null), distM, windSpeedMs);
+                        energyModelService, flight, droneOpt.orElse(null), latestTelOpt.orElse(null),
+                        selectedCorridorDistM, windSpeedMs);
             }
         }
 
         if (selectedCorridor != null && energyCheck.feasible()) {
             DeconflictionResult deconflicted = deconflictCorridorVertically(
-                    flight, selectedCorridor, safeRtlAlt, droneOpt.orElse(null), now, speedMps);
+                    flight, selectedCorridor, selectedCorridorDistM, safeRtlAlt, droneOpt.orElse(null), now, speedMps);
             List<List<Double>> finalCorridor = deconflicted.corridor();
             double effectiveCruiseAlt = Math.max(40.0, safeRtlAlt + deconflicted.altitudeOffsetM());
             String note = "RTH (" + selectedRouteMode
@@ -1361,7 +1435,7 @@ public class FlightServiceImpl implements FlightService {
                 HubBriefVm altHub = alt.hub();
                 String altCode = altHub.code() != null && !altHub.code().isBlank() ? altHub.code() : altHub.name();
                 DeconflictionResult deconflicted = deconflictCorridorVertically(
-                        flight, alt.corridor(), safeRtlAlt, droneOpt.orElse(null), now, speedMps);
+                        flight, alt.corridor(), alt.corridorDistanceM(), safeRtlAlt, droneOpt.orElse(null), now, speedMps);
                 List<List<Double>> finalCorridor = deconflicted.corridor();
                 double effectiveCruiseAlt = Math.max(40.0, safeRtlAlt + deconflicted.altitudeOffsetM());
                 String fallbackCause = blockedByAirspace
@@ -1499,12 +1573,12 @@ public class FlightServiceImpl implements FlightService {
 
         List<List<Double>> corridor = FlightContingencyPlanner.buildTwoPhaseContingencyCorridor(
                 curLat, curLon, safeDivertAlt, targetHub.location().lat(), targetHub.location().lng());
-        AirspaceEval airspaceEval = evaluateCorridorAirspace(corridor, safeDivertAlt, now, speedMps);
+        double distM = FlightContingencyPlanner.calculateCorridorDistanceMeters(corridor);
+        AirspaceEval airspaceEval = evaluateCorridorAirspace(corridor, distM, safeDivertAlt, now, speedMps);
         if (!airspaceEval.clear()) {
             throw new BadRequestException(MessageCode.AIRSPACE_VIOLATION, "zones", airspaceEval.blockingZones());
         }
 
-        double distM = FlightContingencyPlanner.calculateCorridorDistanceMeters(corridor);
         FlightContingencyPlanner.EnergyCheck energyCheck = FlightContingencyPlanner.evaluateContingencyEnergy(
                 energyModelService, flight, droneOpt.orElse(null), latestTelOpt.orElse(null), distM, windSpeedMs);
         if (!energyCheck.feasible()) {
@@ -1514,7 +1588,7 @@ public class FlightServiceImpl implements FlightService {
         }
 
         DeconflictionResult deconflicted = deconflictCorridorVertically(
-                flight, corridor, safeDivertAlt, droneOpt.orElse(null), now, speedMps);
+                flight, corridor, distM, safeDivertAlt, droneOpt.orElse(null), now, speedMps);
         List<List<Double>> finalCorridor = deconflicted.corridor();
         double effectiveCruiseAlt = Math.max(40.0, safeDivertAlt + deconflicted.altitudeOffsetM());
         String hubCode = targetHub.code() != null && !targetHub.code().isBlank() ? targetHub.code() : targetHub.name();
@@ -1761,6 +1835,7 @@ public class FlightServiceImpl implements FlightService {
     private record AlternateHubCandidate(
             HubBriefVm hub,
             List<List<Double>> corridor,
+            double corridorDistanceM,
             FlightContingencyPlanner.EnergyCheck energy,
             boolean airspaceVerified) {
     }
@@ -1819,14 +1894,14 @@ public class FlightServiceImpl implements FlightService {
 
     private AirspaceEval evaluateCorridorAirspace(
             List<List<Double>> corridor,
+            double corridorDistanceM,
             double defaultAlt,
             ZonedDateTime now,
             double speedMps) {
         if (airspaceClientService == null || corridor == null || corridor.size() < 2) {
             return new AirspaceEval(true, false, null);
         }
-        double distM = FlightContingencyPlanner.calculateCorridorDistanceMeters(corridor);
-        ZonedDateTime eta = now.plusSeconds(Math.max(60L, (long) Math.ceil(distM / Math.max(1.0, speedMps))));
+        ZonedDateTime eta = now.plusSeconds(Math.max(60L, (long) Math.ceil(corridorDistanceM / Math.max(1.0, speedMps))));
         AirspacePathCheckResultVm result = airspaceClientService.checkPath(corridor, defaultAlt, now, eta);
         if (result == null) {
             return new AirspaceEval(true, false, null);
@@ -1840,6 +1915,7 @@ public class FlightServiceImpl implements FlightService {
     private DeconflictionResult deconflictCorridorVertically(
             Flight flight,
             List<List<Double>> baseCorridor,
+            double corridorDistanceM,
             double baseCruiseAlt,
             DroneBriefVm drone,
             ZonedDateTime now,
@@ -1847,8 +1923,7 @@ public class FlightServiceImpl implements FlightService {
         if (conflictClientService == null || baseCorridor == null || baseCorridor.size() < 2) {
             return new DeconflictionResult(baseCorridor, true, 0.0);
         }
-        double distM = FlightContingencyPlanner.calculateCorridorDistanceMeters(baseCorridor);
-        ZonedDateTime eta = now.plusSeconds(Math.max(60L, (long) Math.ceil(distM / Math.max(1.0, speedMps))));
+        ZonedDateTime eta = now.plusSeconds(Math.max(60L, (long) Math.ceil(corridorDistanceM / Math.max(1.0, speedMps))));
         Optional<TrajectoryConflictCheckResultClientVm> baseCheck = conflictClientService.checkCorridor4D(
                 flight, baseCorridor, now, eta, speedMps);
         if (baseCheck.isEmpty() || baseCheck.get().clear()) {
@@ -1866,7 +1941,8 @@ public class FlightServiceImpl implements FlightService {
             }
             List<List<Double>> shifted = FlightContingencyPlanner.shiftCorridorCruiseAltitude(
                     baseCorridor, offset, 40.0, maxAllowedAlt);
-            AirspaceEval shiftedAirspace = evaluateCorridorAirspace(shifted, targetAlt, now, speedMps);
+            AirspaceEval shiftedAirspace = evaluateCorridorAirspace(
+                    shifted, corridorDistanceM + Math.abs(offset), targetAlt, now, speedMps);
             if (!shiftedAirspace.clear()) {
                 continue;
             }
@@ -1896,35 +1972,55 @@ public class FlightServiceImpl implements FlightService {
         if (activeHubs == null || activeHubs.isEmpty()) {
             return Optional.empty();
         }
-        List<HubBriefVm> candidates = activeHubs.stream()
-                .filter(Objects::nonNull)
-                .filter(this::hasValidCoordinates)
-                .filter(h -> h.id() != null && !h.id().equals(excludeHubId))
-                .filter(h -> h.status() == null || "active".equalsIgnoreCase(h.status()))
-                .filter(h -> h.maxSimultaneousDrones() == null
-                        || flightRepository.countByArrivalHubIdAndStatusIn(h.id(), CAPACITY_CONFLICT_STATUSES)
-                                < h.maxSimultaneousDrones())
-                .sorted(Comparator
-                        .comparingInt((HubBriefVm h) -> Boolean.TRUE.equals(h.emiHazardPresent()) ? 1 : 0)
-                        .thenComparingInt(h -> Boolean.FALSE.equals(h.geometryCompliant()) ? 1 : 0)
-                        .thenComparingDouble(h -> haversineMeters(curLat, curLon, h.location().lat(), h.location().lng())))
-                .toList();
+        double optimisticMaxReachM = FlightContingencyPlanner.estimateOptimisticMaxReachMeters(flight, drone, telemetry);
+        if (optimisticMaxReachM <= 0.0) {
+            return Optional.empty();
+        }
 
-        for (HubBriefVm hub : candidates) {
+        record ScoredHub(HubBriefVm hub, double straightDistM) {
+        }
+
+        List<ScoredHub> candidates = new ArrayList<>();
+        for (HubBriefVm h : activeHubs) {
+            if (h == null || !hasValidCoordinates(h) || h.id() == null || h.id().equals(excludeHubId)) {
+                continue;
+            }
+            if (h.status() != null && !"active".equalsIgnoreCase(h.status())) {
+                continue;
+            }
+            double straightDistM = haversineMeters(curLat, curLon, h.location().lat(), h.location().lng());
+            if (straightDistM > optimisticMaxReachM) {
+                continue;
+            }
+            candidates.add(new ScoredHub(h, straightDistM));
+        }
+
+        candidates.sort(Comparator
+                .comparingInt((ScoredHub s) -> Boolean.TRUE.equals(s.hub().emiHazardPresent()) ? 1 : 0)
+                .thenComparingInt(s -> Boolean.FALSE.equals(s.hub().geometryCompliant()) ? 1 : 0)
+                .thenComparingDouble(ScoredHub::straightDistM));
+
+        for (ScoredHub scored : candidates) {
+            HubBriefVm hub = scored.hub();
+            if (hub.maxSimultaneousDrones() != null
+                    && flightRepository.countByArrivalHubIdAndStatusIn(hub.id(), CAPACITY_CONFLICT_STATUSES)
+                            >= hub.maxSimultaneousDrones()) {
+                continue;
+            }
             List<List<Double>> corridor = FlightContingencyPlanner.buildTwoPhaseContingencyCorridor(
                     curLat, curLon, safeAlt, hub.location().lat(), hub.location().lng());
-            AirspaceEval airspaceEval = evaluateCorridorAirspace(corridor, safeAlt, now, speedMps);
+            double distM = FlightContingencyPlanner.calculateCorridorDistanceMeters(corridor);
+            AirspaceEval airspaceEval = evaluateCorridorAirspace(corridor, distM, safeAlt, now, speedMps);
             if (!airspaceEval.clear()) {
                 continue;
             }
-            double distM = FlightContingencyPlanner.calculateCorridorDistanceMeters(corridor);
             Double windMs = resolveHubWindSpeedMs(hub.id());
             FlightContingencyPlanner.EnergyCheck energy = FlightContingencyPlanner.evaluateContingencyEnergy(
                     energyModelService, flight, drone, telemetry, distM, windMs);
             if (!energy.feasible()) {
                 continue;
             }
-            return Optional.of(new AlternateHubCandidate(hub, corridor, energy, airspaceEval.verified()));
+            return Optional.of(new AlternateHubCandidate(hub, corridor, distM, energy, airspaceEval.verified()));
         }
         return Optional.empty();
     }
@@ -2002,12 +2098,13 @@ public class FlightServiceImpl implements FlightService {
                 curLat, curLon, safeAlt, destLat, destLon);
     }
 
-    private void validateExternalDroneAtDepartureHub(Flight flight) {
+    private void validateExternalDroneAtDepartureHub(Flight flight, Optional<TelemetryBriefVm> preloadedTelemetry) {
         if (telemetryClientService == null || flight.getDroneId() == null || flight.getDroneId().isBlank()) {
             return;
         }
-        Optional<TelemetryBriefVm> latestOpt = telemetryClientService
-                .getLatestDroneTelemetry(flight.getDroneId().trim());
+        Optional<TelemetryBriefVm> latestOpt = preloadedTelemetry != null
+                ? preloadedTelemetry
+                : telemetryClientService.getLatestDroneTelemetry(flight.getDroneId().trim());
         if (latestOpt.isEmpty()) {
             return;
         }
@@ -2060,7 +2157,10 @@ public class FlightServiceImpl implements FlightService {
         }
     }
 
-    private void validateLiveBatteryForTakeoff(Flight flight, DroneBriefVm drone) {
+    private void validateLiveBatteryForTakeoff(
+            Flight flight,
+            DroneBriefVm drone,
+            WeatherGoNoGoClientVm liveWeather) {
         double distanceM = calculateRouteHorizontalDistance(flight.getPlannedRoute());
         if (distanceM <= 0.0) {
             return;
@@ -2074,6 +2174,15 @@ public class FlightServiceImpl implements FlightService {
             }
         }
         double payloadKg = flight.getPayloadWeightKg() != null ? flight.getPayloadWeightKg() : 0.0;
+        Double windSpeedMs = liveWeather != null && liveWeather.windSpeedMs() != null
+                ? Math.max(0.0, liveWeather.windSpeedMs())
+                : null;
+        Double windDirectionDeg = liveWeather != null && liveWeather.windDirectionDeg() != null
+                ? liveWeather.windDirectionDeg().doubleValue()
+                : null;
+        Double windGustMs = liveWeather != null && liveWeather.windGustMs() != null && liveWeather.windGustMs() > 0.0
+                ? liveWeather.windGustMs()
+                : null;
 
         if (energyModelService != null) {
             DroneEnergySpecVm spec = new DroneEnergySpecVm(
@@ -2086,8 +2195,13 @@ public class FlightServiceImpl implements FlightService {
                     drone.maxPayload(),
                     drone.maxFlightTimeMin(),
                     drone.currentBatteryPct());
+            List<List<Double>> routeCoords = flight.getPlannedRoute() != null
+                    ? flight.getPlannedRoute().coordinates()
+                    : null;
             EnergyCalculationResultVm calc = energyModelService.calculateEnergy(
-                    spec, new MissionProfileVm(distanceM, hoverSec, payloadKg), new EnvConditionsVm(null));
+                    spec,
+                    new MissionProfileVm(distanceM, hoverSec, payloadKg, routeCoords),
+                    new EnvConditionsVm(windSpeedMs, windDirectionDeg, windGustMs));
             if (calc.usableWh() < calc.requiredWh()) {
                 throw new BadRequestException(MessageCode.INSUFFICIENT_BATTERY_FOR_FLIGHT,
                         "currentBatteryPct", String.format("%.1f%%", drone.currentBatteryPct()),
@@ -2101,15 +2215,25 @@ public class FlightServiceImpl implements FlightService {
             double cruisePowerW = drone.cruisePowerW() != null && drone.cruisePowerW() > 0
                     ? drone.cruisePowerW()
                     : FeasibilityConfig.DEFAULT_CRUISE_POWER_W;
+            double hoverPowerW = drone.hoverPowerW() != null && drone.hoverPowerW() > 0
+                    ? drone.hoverPowerW()
+                    : FeasibilityConfig.DEFAULT_HOVER_POWER_W;
             double cruiseSpeedMs = drone.cruiseSpeedMs() != null && drone.cruiseSpeedMs() > 0
                     ? drone.cruiseSpeedMs()
                     : FeasibilityConfig.DEFAULT_CRUISE_SPEED_MS;
+            double windToleranceMs = drone.windToleranceMs() != null && drone.windToleranceMs() > 0
+                    ? drone.windToleranceMs()
+                    : FeasibilityConfig.DEFAULT_WIND_TOLERANCE_MS;
             double maxPayload = drone.maxPayload() != null && drone.maxPayload() > 0
                     ? drone.maxPayload()
                     : FeasibilityConfig.DEFAULT_MAX_PAYLOAD_KG;
             double payloadFactor = 1.0 + FeasibilityConfig.K_PAYLOAD * (payloadKg / maxPayload);
-            double requiredWh = cruisePowerW * ((distanceM / cruiseSpeedMs) / 3600.0) * payloadFactor
-                    * (1.0 + FeasibilityConfig.CLIMB_SURCHARGE);
+            double windFactor = (windSpeedMs != null && windSpeedMs > 0.0)
+                    ? (1.0 + FeasibilityConfig.K_WIND * (windSpeedMs / windToleranceMs))
+                    : 1.0;
+            double cruiseWh = cruisePowerW * ((distanceM / cruiseSpeedMs) / 3600.0) * payloadFactor * windFactor;
+            double hoverWh = hoverPowerW * (hoverSec / 3600.0) * payloadFactor;
+            double requiredWh = (cruiseWh + hoverWh) * (1.0 + FeasibilityConfig.CLIMB_SURCHARGE);
             if (usableWh < requiredWh) {
                 throw new BadRequestException(MessageCode.INSUFFICIENT_BATTERY_FOR_FLIGHT,
                         "currentBatteryPct", String.format("%.1f%%", drone.currentBatteryPct()),
@@ -2248,39 +2372,147 @@ public class FlightServiceImpl implements FlightService {
             String droneId,
             ZonedDateTime scheduledDeparture,
             ZonedDateTime scheduledArrival,
+            Integer minimumTurnaroundMinutes,
             String excludeFlightId) {
         if (droneId == null || scheduledDeparture == null || scheduledArrival == null) {
             return;
         }
+        int turnaroundMin = minimumTurnaroundMinutes != null && minimumTurnaroundMinutes > 0
+                ? minimumTurnaroundMinutes
+                : 0;
+        ZonedDateTime effectiveStart = turnaroundMin > 0
+                ? scheduledDeparture.minusMinutes(turnaroundMin)
+                : scheduledDeparture;
         List<Flight> overlapping = flightRepository.findOverlappingFlights(
-                droneId, SCHEDULE_CONFLICT_STATUSES, scheduledDeparture, scheduledArrival, excludeFlightId);
+                droneId, SCHEDULE_CONFLICT_STATUSES, effectiveStart, scheduledArrival, excludeFlightId);
         if (overlapping != null && !overlapping.isEmpty()) {
             throw new BadRequestException(MessageCode.DRONE_SCHEDULE_CONFLICT, "droneId", droneId);
         }
-    }
-
-    private void validateHubCapacity(Flight flight, String hubId, boolean departure) {
-        if (hubId == null || hubId.isBlank() || hubClientService == null) {
-            return;
-        }
-        hubClientService.getHubById(hubId).ifPresent(hub -> {
-            Integer maxCap = hub.maxSimultaneousDrones();
-            if (maxCap != null && maxCap > 0) {
-                long overlappingCount = flightRepository.countOverlappingHubFlights(
-                        hubId,
-                        departure,
-                        CAPACITY_CONFLICT_STATUSES,
-                        flight.getScheduledDeparture(),
-                        flight.getScheduledArrival(),
-                        flight.getId());
-                if (overlappingCount >= maxCap) {
-                    throw new BadRequestException(MessageCode.HUB_CAPACITY_EXCEEDED, "hubId", hubId);
+        List<Flight> existingDroneFlights = flightRepository.findByDroneId(droneId);
+        if (existingDroneFlights != null && !existingDroneFlights.isEmpty()) {
+            for (Flight existing : existingDroneFlights) {
+                if (existing == null || existing.getStatus() == null
+                        || !SCHEDULE_CONFLICT_STATUSES.contains(existing.getStatus())
+                        || (excludeFlightId != null && excludeFlightId.equals(existing.getId()))
+                        || existing.getScheduledDeparture() == null
+                        || existing.getScheduledArrival() == null) {
+                    continue;
+                }
+                int existingTurnaround = existing.getMinimumTurnaroundMinutes() != null
+                        && existing.getMinimumTurnaroundMinutes() > 0
+                                ? existing.getMinimumTurnaroundMinutes()
+                                : 0;
+                ZonedDateTime existingStart = existingTurnaround > 0
+                        ? existing.getScheduledDeparture().minusMinutes(existingTurnaround)
+                        : existing.getScheduledDeparture();
+                if (existingStart.isBefore(scheduledArrival)
+                        && existing.getScheduledArrival().isAfter(effectiveStart)) {
+                    throw new BadRequestException(MessageCode.DRONE_SCHEDULE_CONFLICT, "droneId", droneId);
                 }
             }
-        });
+        }
     }
 
-    private void runAutomaticPreFlightFeasibility(Flight savedFlight, List<FlightWaypointVm> waypoints) {
+    private void validateHubCapacity(Flight flight, String hubId, HubBriefVm hub, boolean departure) {
+        if (hub == null || hubId == null || hubId.isBlank()) {
+            return;
+        }
+        Integer maxCap = hub.maxSimultaneousDrones();
+        if (maxCap == null || maxCap <= 0) {
+            return;
+        }
+
+        ZonedDateTime candidateStart;
+        ZonedDateTime candidateEnd;
+        if (departure) {
+            if (flight.getScheduledDeparture() == null) {
+                long count = flightRepository.countByDepartureHubIdAndStatusIn(hubId, CAPACITY_CONFLICT_STATUSES);
+                if (count >= maxCap) {
+                    throw new BadRequestException(MessageCode.HUB_CAPACITY_EXCEEDED, "hubId", hubId);
+                }
+                return;
+            }
+            candidateStart = flight.getScheduledDeparture().minusMinutes(HUB_DEPARTURE_PREP_MINUTES);
+            candidateEnd = flight.getScheduledDeparture().plusMinutes(HUB_DEPARTURE_CLIMB_MINUTES);
+        } else {
+            if (flight.getScheduledArrival() == null) {
+                long count = flightRepository.countByArrivalHubIdAndStatusIn(hubId, CAPACITY_CONFLICT_STATUSES);
+                if (count >= maxCap) {
+                    throw new BadRequestException(MessageCode.HUB_CAPACITY_EXCEEDED, "hubId", hubId);
+                }
+                return;
+            }
+            long arrTurnaroundMin = flight.getMinimumTurnaroundMinutes() != null
+                    && flight.getMinimumTurnaroundMinutes() > 0
+                            ? flight.getMinimumTurnaroundMinutes()
+                            : HUB_DEFAULT_ARRIVAL_TURNAROUND_MINUTES;
+            candidateStart = flight.getScheduledArrival().minusMinutes(HUB_ARRIVAL_APPROACH_MINUTES);
+            candidateEnd = flight.getScheduledArrival().plusMinutes(arrTurnaroundMin);
+        }
+
+        List<Flight> nearbyFlights = flightRepository.findHubFlightsInWindow(
+                hubId,
+                CAPACITY_CONFLICT_STATUSES,
+                candidateStart.minusMinutes(HUB_CAPACITY_QUERY_PADDING_MINUTES),
+                candidateEnd.plusMinutes(HUB_CAPACITY_QUERY_PADDING_MINUTES),
+                flight.getId());
+        if (nearbyFlights == null || nearbyFlights.isEmpty()) {
+            return;
+        }
+
+        record PadEvent(java.time.Instant time, int delta) {
+        }
+
+        List<PadEvent> events = new ArrayList<>(nearbyFlights.size() * 2);
+        java.time.Instant candStartInst = candidateStart.toInstant();
+        java.time.Instant candEndInst = candidateEnd.toInstant();
+        for (Flight other : nearbyFlights) {
+            if (other == null) {
+                continue;
+            }
+            if (hubId.equals(other.getDepartureHubId()) && other.getScheduledDeparture() != null) {
+                java.time.Instant s = other.getScheduledDeparture().minusMinutes(HUB_DEPARTURE_PREP_MINUTES).toInstant();
+                java.time.Instant e = other.getScheduledDeparture().plusMinutes(HUB_DEPARTURE_CLIMB_MINUTES).toInstant();
+                java.time.Instant os = s.isAfter(candStartInst) ? s : candStartInst;
+                java.time.Instant oe = e.isBefore(candEndInst) ? e : candEndInst;
+                if (os.isBefore(oe)) {
+                    events.add(new PadEvent(os, 1));
+                    events.add(new PadEvent(oe, -1));
+                }
+            }
+            if (hubId.equals(other.getArrivalHubId()) && other.getScheduledArrival() != null) {
+                long otherTurn = other.getMinimumTurnaroundMinutes() != null && other.getMinimumTurnaroundMinutes() > 0
+                        ? other.getMinimumTurnaroundMinutes()
+                        : HUB_DEFAULT_ARRIVAL_TURNAROUND_MINUTES;
+                java.time.Instant s = other.getScheduledArrival().minusMinutes(HUB_ARRIVAL_APPROACH_MINUTES).toInstant();
+                java.time.Instant e = other.getScheduledArrival().plusMinutes(otherTurn).toInstant();
+                java.time.Instant os = s.isAfter(candStartInst) ? s : candStartInst;
+                java.time.Instant oe = e.isBefore(candEndInst) ? e : candEndInst;
+                if (os.isBefore(oe)) {
+                    events.add(new PadEvent(os, 1));
+                    events.add(new PadEvent(oe, -1));
+                }
+            }
+        }
+
+        if (events.isEmpty()) {
+            return;
+        }
+        events.sort(Comparator.comparing(PadEvent::time).thenComparingInt(PadEvent::delta));
+        int active = 0;
+        int peak = 0;
+        for (PadEvent ev : events) {
+            active += ev.delta();
+            if (active > peak) {
+                peak = active;
+            }
+        }
+        if (peak >= maxCap) {
+            throw new BadRequestException(MessageCode.HUB_CAPACITY_EXCEEDED, "hubId", hubId);
+        }
+    }
+
+    private void runAutomaticPreFlightFeasibility(Flight savedFlight, List<FlightWaypointVm> waypoints, DroneBriefVm preloadedDrone) {
         if (feasibilityService == null || savedFlight.getId() == null) {
             return;
         }
@@ -2289,7 +2521,9 @@ public class FlightServiceImpl implements FlightService {
             double payloadKg = savedFlight.getPayloadWeightKg() != null ? savedFlight.getPayloadWeightKg() : 0.0;
             FeasibilityResultVm result = feasibilityService.checkFeasibility(
                     savedFlight.getId(),
-                    new FeasibilityCheckPostVm(payloadKg, null, null, totalHoverS > 0 ? totalHoverS : null));
+                    new FeasibilityCheckPostVm(payloadKg, null, null, totalHoverS > 0 ? totalHoverS : null),
+                    preloadedDrone,
+                    true);
             if (result != null && result.verdict() != null) {
                 savedFlight.setFeasibilityVerdict(result.verdict());
             }
@@ -2509,14 +2743,15 @@ public class FlightServiceImpl implements FlightService {
         }
 
         List<FlightWaypointVm> intermediateWaypoints = new ArrayList<>();
+        int lastIdx = pts.size() - 1;
         for (int i = 0; i < pts.size(); i++) {
             List<Double> p = pts.get(i);
-            boolean atDep = hasDepHub && haversineMeters(
-                    depHub.location().lat(), depHub.location().lng(), p.get(1), p.get(0)) <= HUB_ANCHOR_THRESHOLD_M;
-            boolean atArr = hasArrHub && haversineMeters(
-                    arrHub.location().lat(), arrHub.location().lng(), p.get(1), p.get(0)) <= HUB_ANCHOR_THRESHOLD_M;
-            if ((i <= 1 && atDep)
-                    || (i >= pts.size() - 2 && atArr)) {
+            if (i <= 1 && hasDepHub && haversineMeters(
+                    depHub.location().lat(), depHub.location().lng(), p.get(1), p.get(0)) <= HUB_ANCHOR_THRESHOLD_M) {
+                continue;
+            }
+            if (i >= lastIdx - 1 && hasArrHub && haversineMeters(
+                    arrHub.location().lat(), arrHub.location().lng(), p.get(1), p.get(0)) <= HUB_ANCHOR_THRESHOLD_M) {
                 continue;
             }
             intermediateWaypoints.add(new FlightWaypointVm(
@@ -2560,6 +2795,7 @@ public class FlightServiceImpl implements FlightService {
         Double lastAirAlt = null;
 
         if (waypoints != null) {
+            int lastWpIdx = waypoints.size() - 1;
             for (int i = 0; i < waypoints.size(); i++) {
                 FlightWaypointVm wp = waypoints.get(i);
                 if (wp == null || wp.longitude() == null || wp.latitude() == null) {
@@ -2569,17 +2805,14 @@ public class FlightServiceImpl implements FlightService {
                 double lat = wp.latitude();
                 double alt = wp.altitude() != null ? Math.max(0.0, wp.altitude()) : fallbackAlt;
 
-                boolean nearDep = hasDep
+                if (i == 0 && hasDep && alt <= TAKEOFF_SAFE_CLEARANCE_M
                         && haversineMeters(depHub.location().lat(), depHub.location().lng(), lat,
-                                lon) <= HUB_ANCHOR_THRESHOLD_M;
-                boolean nearArr = hasArr
-                        && haversineMeters(arrHub.location().lat(), arrHub.location().lng(), lat,
-                                lon) <= HUB_ANCHOR_THRESHOLD_M;
-
-                if (i == 0 && nearDep && alt <= TAKEOFF_SAFE_CLEARANCE_M) {
+                                lon) <= HUB_ANCHOR_THRESHOLD_M) {
                     continue;
                 }
-                if (i == waypoints.size() - 1 && nearArr && alt <= TAKEOFF_SAFE_CLEARANCE_M) {
+                if (i == lastWpIdx && hasArr && alt <= TAKEOFF_SAFE_CLEARANCE_M
+                        && haversineMeters(arrHub.location().lat(), arrHub.location().lng(), lat,
+                                lon) <= HUB_ANCHOR_THRESHOLD_M) {
                     continue;
                 }
 
@@ -2616,7 +2849,9 @@ public class FlightServiceImpl implements FlightService {
             if (targetLon != null && targetLat != null) {
                 double distToTarget = haversineMeters(depLat, depLon, targetLat, targetLon);
                 if (distToTarget <= 2.0) {
-                    if (depCruiseAlt > hSafeDep + 0.5) {
+                    boolean firstProvidesCruise = hasIntermediates
+                            && Math.abs(filteredPoints.getFirst().get(2) - depCruiseAlt) <= 0.5;
+                    if (depCruiseAlt > hSafeDep + 0.5 && !firstProvidesCruise) {
                         coords.add(List.of(depLon, depLat, depCruiseAlt));
                     }
                 } else if (depCruiseAlt > hSafeDep + 0.5 && distToTarget >= MIN_SLANT_LEG_DISTANCE_M) {
@@ -2626,11 +2861,20 @@ public class FlightServiceImpl implements FlightService {
                     double frac = tocDistM / distToTarget;
                     double tocLon = roundCoord(depLon + frac * (targetLon - depLon));
                     double tocLat = roundCoord(depLat + frac * (targetLat - depLat));
-                    coords.add(List.of(tocLon, tocLat, depCruiseAlt));
-                } else if (!hasIntermediates && depCruiseAlt > hSafeDep + 0.5) {
-                    double midLon = roundCoord((depLon + targetLon) / 2.0);
-                    double midLat = roundCoord((depLat + targetLat) / 2.0);
-                    coords.add(List.of(midLon, midLat, depCruiseAlt));
+                    boolean distinctFromDep = haversineMeters(depLat, depLon, tocLat, tocLon) > 2.0;
+                    boolean distinctFromTarget = !hasIntermediates
+                            || haversineMeters(targetLat, targetLon, tocLat, tocLon) > 2.0;
+                    if (distinctFromDep && distinctFromTarget) {
+                        coords.add(List.of(tocLon, tocLat, depCruiseAlt));
+                    }
+                } else if (depCruiseAlt > hSafeDep + 0.5) {
+                    if (!hasIntermediates) {
+                        double midLon = roundCoord((depLon + targetLon) / 2.0);
+                        double midLat = roundCoord((depLat + targetLat) / 2.0);
+                        coords.add(List.of(midLon, midLat, depCruiseAlt));
+                    } else if ((depCruiseAlt - hSafeDep) / distToTarget > SLANT_CLIMB_GRADIENT) {
+                        coords.add(List.of(depLon, depLat, depCruiseAlt));
+                    }
                 }
             } else if (depCruiseAlt > hSafeDep + 0.5) {
                 coords.add(List.of(depLon, depLat, depCruiseAlt));
@@ -2690,7 +2934,15 @@ public class FlightServiceImpl implements FlightService {
                         double fracFromArr = todDistFromArrM / distFromOrigin;
                         double todLon = roundCoord(arrLon + fracFromArr * (originLon - arrLon));
                         double todLat = roundCoord(arrLat + fracFromArr * (originLat - arrLat));
-                        coords.add(List.of(todLon, todLat, arrCruiseAlt));
+                        boolean distinctFromArr = haversineMeters(arrLat, arrLon, todLat, todLon) > 2.0;
+                        boolean distinctFromOrigin = !hasIntermediates
+                                || haversineMeters(originLat, originLon, todLat, todLon) > 2.0;
+                        if (distinctFromArr && distinctFromOrigin) {
+                            coords.add(List.of(todLon, todLat, arrCruiseAlt));
+                        }
+                    } else if (hasIntermediates && arrCruiseAlt > hSafeArr + 0.5
+                            && (arrCruiseAlt - hSafeArr) / distFromOrigin > SLANT_CLIMB_GRADIENT) {
+                        coords.add(List.of(arrLon, arrLat, arrCruiseAlt));
                     }
                 } else if (arrCruiseAlt > hSafeArr + 0.5) {
                     coords.add(List.of(arrLon, arrLat, arrCruiseAlt));
@@ -2731,6 +2983,50 @@ public class FlightServiceImpl implements FlightService {
             String reason) {
         if (flightEventPublisher != null) {
             flightEventPublisher.publish(eventType, flight, actualLandingHubId, waypointIndex, reason);
+        }
+    }
+
+    private static Map<String, Object> toWeatherSnapshot(WeatherGoNoGoClientVm w) {
+        if (w == null) return null;
+        Map<String, Object> snap = new java.util.LinkedHashMap<>();
+        snap.put("verdict", w.verdict());
+        snap.put("windSpeedMs", w.windSpeedMs());
+        snap.put("windGustMs", w.windGustMs());
+        snap.put("visibilityM", w.visibilityM());
+        snap.put("flightCategory", w.flightCategory());
+        snap.put("nearestStation", w.nearestStation());
+        if (w.qnhHpa() != null) snap.put("qnhHpa", w.qnhHpa());
+        if (w.lowestCloudCeilingFtAgl() != null) snap.put("lowestCloudCeilingFtAgl", w.lowestCloudCeilingFtAgl());
+        if (w.convectiveActivity() != null) snap.put("convectiveActivity", w.convectiveActivity());
+        if (w.precipitationType() != null) snap.put("precipitationType", w.precipitationType());
+        if (w.windVariable() != null) snap.put("windVariable", w.windVariable());
+        return snap;
+    }
+
+    private static <T> Supplier<T> withSecurityContext(SecurityContext context, Supplier<T> delegate) {
+        return () -> {
+            SecurityContext previous = SecurityContextHolder.getContext();
+            try {
+                if (context != null) SecurityContextHolder.setContext(context);
+                else SecurityContextHolder.clearContext();
+                return delegate.get();
+            } finally {
+                if (previous == null || previous.getAuthentication() == null) SecurityContextHolder.clearContext();
+                else SecurityContextHolder.setContext(previous);
+            }
+        };
+    }
+
+    private static Runnable withSecurityContextRunnable(SecurityContext context, Runnable delegate) {
+        return () -> withSecurityContext(context, () -> { delegate.run(); return null; }).get();
+    }
+
+    private static <T> T joinUnchecked(CompletableFuture<T> future) {
+        try {
+            return future.join();
+        } catch (CompletionException ex) {
+            if (ex.getCause() instanceof RuntimeException re) throw re;
+            throw ex;
         }
     }
 }

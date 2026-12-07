@@ -1,0 +1,70 @@
+databaseChangeLog:
+  - changeSet:
+      id: 05-add-idx-conflict-primary-status
+      author: utm-architecture
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            indexExists:
+              tableName: conflict
+              indexName: idx_conflict_primary_status
+      changes:
+        - createIndex:
+            tableName: conflict
+            indexName: idx_conflict_primary_status
+            columns:
+              - column:
+                  name: primary_flight_id
+              - column:
+                  name: status
+      rollback:
+        - dropIndex:
+            tableName: conflict
+            indexName: idx_conflict_primary_status
+
+  - changeSet:
+      id: 05-add-idx-conflict-secondary-status
+      author: utm-architecture
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            indexExists:
+              tableName: conflict
+              indexName: idx_conflict_secondary_status
+      changes:
+        - createIndex:
+            tableName: conflict
+            indexName: idx_conflict_secondary_status
+            columns:
+              - column:
+                  name: secondary_flight_id
+              - column:
+                  name: status
+      rollback:
+        - dropIndex:
+            tableName: conflict
+            indexName: idx_conflict_secondary_status
+
+  - changeSet:
+      id: 05-add-idx-conflict-status-detected-at
+      author: utm-architecture
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            indexExists:
+              tableName: conflict
+              indexName: idx_conflict_status_detected_at
+      changes:
+        - createIndex:
+            tableName: conflict
+            indexName: idx_conflict_status_detected_at
+            columns:
+              - column:
+                  name: status
+              - column:
+                  name: detected_at
+                  descending: true
+      rollback:
+        - dropIndex:
+            tableName: conflict
+            indexName: idx_conflict_status_detected_at

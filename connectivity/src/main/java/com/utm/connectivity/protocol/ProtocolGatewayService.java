@@ -20,6 +20,7 @@ import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
@@ -27,15 +28,17 @@ import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -45,6 +48,13 @@ public class ProtocolGatewayService {
 
     private static final long DB_TOUCH_INTERVAL_MS = 5_000L;
     private static final long FLIGHT_LOOKUP_NEGATIVE_TTL_MS = 10_000L;
+    private static final int MAX_CONCURRENT_FORWARDS = 32;
+    private static final long DROP_WARN_INTERVAL_MS = 10_000L;
+    private static final long STALE_TRACKER_TTL_MS = TimeUnit.MINUTES.toMillis(15);
+    private static final long ACTIVE_FLIGHT_CACHE_TTL_MS = TimeUnit.MINUTES.toMillis(60);
+    // ASTM F3411-22a NetMinUasLocRefreshFrequencyHz = 1 Hz for active airborne UAS.
+    private static final long ASTM_AIRBORNE_MAX_INTERVAL_MS = 1_000L;
+    private static final EnumMap<TelemetryMode, Long> UNIFIED_MODE_INTERVAL_MS = buildUnifiedModeIntervals();
 
     private final List<ProtocolAdapter> adapters;
     private final DeviceRegistrationRepository deviceRegistrationRepository;
@@ -56,19 +66,16 @@ public class ProtocolGatewayService {
 
     private final Map<String, ProtocolAdapter> adaptersByName = new ConcurrentHashMap<>();
     private final Map<String, String> activeFlightByDrone = new ConcurrentHashMap<>();
+    private final Map<String, Instant> activeFlightCachedAt = new ConcurrentHashMap<>();
     private final Map<String, Instant> flightLookupEmptyAt = new ConcurrentHashMap<>();
     private final Map<String, TelemetryMode> cachedModesByDevice = new ConcurrentHashMap<>();
     private final Map<String, Instant> lastForwardByDevice = new ConcurrentHashMap<>();
     private final Map<String, Instant> lastDbTouchByDevice = new ConcurrentHashMap<>();
     private final Map<String, AtomicLong> telemetryCountByProtocol = new ConcurrentHashMap<>();
-    private final ExecutorService telemetryForwardExecutor = new ThreadPoolExecutor(
-            4,
-            8,
-            60L,
-            TimeUnit.SECONDS,
-            new ArrayBlockingQueue<>(256),
-            Thread.ofVirtual().name("protocol-telemetry-fwd-", 0).factory(),
-            new ThreadPoolExecutor.DiscardOldestPolicy());
+    private final Semaphore forwardPermits = new Semaphore(MAX_CONCURRENT_FORWARDS);
+    private final ExecutorService telemetryForwardExecutor = Executors.newVirtualThreadPerTaskExecutor();
+    private final AtomicLong droppedTelemetryCount = new AtomicLong();
+    private final AtomicLong lastDropWarnMs = new AtomicLong();
 
     public ProtocolGatewayService(
             List<ProtocolAdapter> adapters,
@@ -121,7 +128,28 @@ public class ProtocolGatewayService {
             return;
         }
 
-        telemetryForwardExecutor.execute(() -> processTelemetryAsync(msg, now, touchDue, forwardDue));
+        if (!forwardPermits.tryAcquire()) {
+            long dropped = droppedTelemetryCount.incrementAndGet();
+            long nowMs = now.toEpochMilli();
+            long prevWarn = lastDropWarnMs.get();
+            if (nowMs - prevWarn >= DROP_WARN_INTERVAL_MS
+                    && lastDropWarnMs.compareAndSet(prevWarn, nowMs)) {
+                log.warn("Telemetry forwarding saturated (concurrency cap={}); dropped {} packet(s) so far (latest device={})",
+                        MAX_CONCURRENT_FORWARDS, dropped, deviceId);
+            }
+            return;
+        }
+        try {
+            telemetryForwardExecutor.execute(() -> {
+                try {
+                    processTelemetryAsync(msg, now, touchDue, forwardDue);
+                } finally {
+                    forwardPermits.release();
+                }
+            });
+        } catch (RejectedExecutionException ex) {
+            forwardPermits.release();
+        }
     }
 
     private void processTelemetryAsync(
@@ -224,6 +252,7 @@ public class ProtocolGatewayService {
                 || FlightLifecycleEvent.FLIGHT_DIVERTED.equals(eventType)) {
             if (flightId != null && !flightId.isBlank()) {
                 activeFlightByDrone.put(droneId, flightId);
+                activeFlightCachedAt.put(droneId, Instant.now());
                 flightLookupEmptyAt.remove(droneId);
             }
             if (FlightLifecycleEvent.FLIGHT_STARTED.equals(eventType)
@@ -235,6 +264,7 @@ public class ProtocolGatewayService {
                 || FlightLifecycleEvent.FLIGHT_CANCELLED.equals(eventType)
                 || FlightLifecycleEvent.FLIGHT_EMERGENCY_LANDING.equals(eventType)) {
             activeFlightByDrone.remove(droneId);
+            activeFlightCachedAt.remove(droneId);
             flightLookupEmptyAt.remove(droneId);
             clearFlightMissionForDrone(droneId);
         }
@@ -396,6 +426,7 @@ public class ProtocolGatewayService {
     private String resolveActiveFlightId(String droneId, Instant now) {
         String cached = activeFlightByDrone.get(droneId);
         if (cached != null) {
+            activeFlightCachedAt.put(droneId, now);
             return cached;
         }
         Instant emptyAt = flightLookupEmptyAt.get(droneId);
@@ -406,6 +437,7 @@ public class ProtocolGatewayService {
         if (flightOpt.isPresent() && flightOpt.get().id() != null) {
             String flightId = flightOpt.get().id();
             activeFlightByDrone.put(droneId, flightId);
+            activeFlightCachedAt.put(droneId, now);
             flightLookupEmptyAt.remove(droneId);
             return flightId;
         }
@@ -413,12 +445,47 @@ public class ProtocolGatewayService {
         return null;
     }
 
-    private long resolveForwardIntervalMs(TelemetryMode mode) {
+    @Scheduled(fixedDelay = 300_000)
+    public void cleanupStaleTrackingState() {
+        Instant now = Instant.now();
+        Instant emptyCutoff = now.minusMillis(FLIGHT_LOOKUP_NEGATIVE_TTL_MS * 2);
+        Instant trackerCutoff = now.minusMillis(STALE_TRACKER_TTL_MS);
+        Instant flightCutoff = now.minusMillis(ACTIVE_FLIGHT_CACHE_TTL_MS);
+
+        flightLookupEmptyAt.entrySet().removeIf(e -> e.getValue().isBefore(emptyCutoff));
+        lastForwardByDevice.entrySet().removeIf(e -> e.getValue().isBefore(trackerCutoff));
+        lastDbTouchByDevice.entrySet().removeIf(e -> e.getValue().isBefore(trackerCutoff));
+        cachedModesByDevice.keySet().removeIf(devId -> !isDeviceConnected(devId)
+                && !lastForwardByDevice.containsKey(devId)
+                && !lastDbTouchByDevice.containsKey(devId));
+        activeFlightCachedAt.entrySet().removeIf(e -> {
+            if (e.getValue().isBefore(flightCutoff)) {
+                activeFlightByDrone.remove(e.getKey());
+                return true;
+            }
+            return false;
+        });
+    }
+
+    long resolveForwardIntervalMs(TelemetryMode mode) {
+        TelemetryMode effective = mode != null ? mode : TelemetryMode.NORMAL;
+        long baseIntervalMs = UNIFIED_MODE_INTERVAL_MS.getOrDefault(effective, (long) TelemetryMode.NORMAL.getIntervalMs());
+        if (effective == TelemetryMode.EMERGENCY) {
+            return baseIntervalMs;
+        }
         long floor = Math.max(0L, mavlinkProperties.getTelemetryMinIntervalMs());
-        return switch (mode) {
-            case IDLE -> Math.max(floor, 5000L);
-            case NORMAL, ENHANCED -> Math.max(floor, 500L);
-            case EMERGENCY -> 100L;
-        };
+        long intervalMs = Math.max(floor, baseIntervalMs);
+        if (effective == TelemetryMode.NORMAL || effective == TelemetryMode.ENHANCED) {
+            return Math.min(ASTM_AIRBORNE_MAX_INTERVAL_MS, intervalMs);
+        }
+        return intervalMs;
+    }
+
+    private static EnumMap<TelemetryMode, Long> buildUnifiedModeIntervals() {
+        EnumMap<TelemetryMode, Long> map = new EnumMap<>(TelemetryMode.class);
+        for (TelemetryMode m : TelemetryMode.values()) {
+            map.put(m, (long) m.getIntervalMs());
+        }
+        return map;
     }
 }

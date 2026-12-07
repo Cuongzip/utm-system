@@ -33,7 +33,7 @@ public class DroneClientServiceImpl implements DroneClientService {
             return Optional.empty();
         }
 
-        String endpoint = serviceUrlConfig.getDroneUrl() + "/api/v1/drones/{id}";
+        String endpoint = serviceUrlConfig.getDroneUrl() + "/api/v1/drones/{id}?enrich=false";
         try {
             DroneBriefVm drone = restClient.get()
                     .uri(endpoint, droneId.trim())

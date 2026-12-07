@@ -18,4 +18,8 @@ public interface HubClientService {
     default List<HubBriefVm> getActiveHubs() {
         return List.of();
     }
+
+    default List<HubBriefVm> getAllHubs() {
+        return List.of();
+    }
 }

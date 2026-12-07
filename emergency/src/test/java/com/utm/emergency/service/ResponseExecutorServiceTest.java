@@ -386,7 +386,7 @@ class ResponseExecutorServiceTest {
             TelemetryStreamVm s2 = new TelemetryStreamVm(
                     "drone-bf", "flight-bf", 10.765, 106.685, 100.0, 13.5, 90.0, 19.0, detectedAt.minusMinutes(1));
             TelemetryStreamVm s2Dup = new TelemetryStreamVm(
-                    "drone-bf", "flight-bf", 10.765, 106.685, 100.0, 13.5, 90.0, 19.0, detectedAt.minusMinutes(1).plusNanos(100_000_000));
+                    "drone-bf", "flight-bf", 10.765, 106.685, 100.0, 13.5, 90.0, 19.0, detectedAt.minusMinutes(1).plusNanos(20_000_000));
             TelemetryStreamVm s3 = new TelemetryStreamVm(
                     "drone-bf", "flight-bf", 10.770, 106.690, 96.0, 8.0, 90.0, 14.0, detectedAt);
 
@@ -805,6 +805,83 @@ class ResponseExecutorServiceTest {
             assertThat(((Number) wps.get(1).get("lat")).doubleValue()).isEqualTo(10.7700);
             assertThat(((Number) wps.get(1).get("lon")).doubleValue()).isEqualTo(106.7120);
             assertThat(((Number) wps.getLast().get("alt")).doubleValue()).isEqualTo(0.0);
+        }
+
+        @Test
+        @DisplayName("executeResponse preserves 10 Hz (100ms) blackbox telemetry fidelity while deduping sub-50ms duplicates")
+        void executeResponse_preserves10HzBlackboxSamples() {
+            ZonedDateTime detectedAt = ZonedDateTime.now(ZoneOffset.UTC);
+            EmergencyIncident incident = EmergencyIncident.builder()
+                    .id("inc-10hz")
+                    .droneId("drone-10hz")
+                    .flightId("flight-10hz")
+                    .status(IncidentStatus.ACTIVE)
+                    .detectedAt(detectedAt)
+                    .build();
+
+            TelemetryStreamVm f0 = new TelemetryStreamVm("drone-10hz", "flight-10hz", 10.770, 106.690, 80.0, 12.0, 90.0, 30.0, detectedAt.minusNanos(400_000_000));
+            TelemetryStreamVm f1 = new TelemetryStreamVm("drone-10hz", "flight-10hz", 10.770, 106.691, 80.0, 12.0, 90.0, 29.9, detectedAt.minusNanos(300_000_000));
+            TelemetryStreamVm f1Dup = new TelemetryStreamVm("drone-10hz", "flight-10hz", 10.770, 106.691, 80.0, 12.0, 90.0, 29.9, detectedAt.minusNanos(280_000_000));
+            TelemetryStreamVm f2 = new TelemetryStreamVm("drone-10hz", "flight-10hz", 10.770, 106.692, 80.0, 12.0, 90.0, 29.8, detectedAt.minusNanos(200_000_000));
+            TelemetryStreamVm f3 = new TelemetryStreamVm("drone-10hz", "flight-10hz", 10.770, 106.693, 80.0, 12.0, 90.0, 29.7, detectedAt.minusNanos(100_000_000));
+            TelemetryStreamVm f4 = new TelemetryStreamVm("drone-10hz", "flight-10hz", 10.770, 106.694, 80.0, 12.0, 90.0, 29.6, detectedAt);
+
+            when(telemetryClient.getFlightHistory(eq("flight-10hz"), any(), any()))
+                    .thenReturn(List.of(f0, f1, f1Dup, f2, f3, f4));
+            when(telemetryClient.getLatestByDroneId("drone-10hz")).thenReturn(Optional.of(f4));
+            when(blackboxRepo.findByIncidentIdOrderByTimestampAsc("inc-10hz")).thenReturn(List.of());
+            when(droneClient.sendEmergencyCommand("drone-10hz", "LAND", "flight-10hz", "inc-10hz")).thenReturn(true);
+            when(blackboxMapper.toBackfillEntity(eq(incident), any(TelemetryStreamVm.class), any())).thenCallRealMethod();
+            when(blackboxMapper.blankToNull(any())).thenCallRealMethod();
+            when(blackboxRepo.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
+
+            responseExecutorService.executeResponse(incident, ResponseAction.LAND, null);
+
+            @SuppressWarnings("unchecked")
+            org.mockito.ArgumentCaptor<List<BlackboxEntry>> captor = org.mockito.ArgumentCaptor.forClass(List.class);
+            verify(blackboxRepo).saveAll(captor.capture());
+            assertThat(captor.getValue()).hasSize(5);
+            assertThat(captor.getValue().getLast().getCommandExecuted()).isEqualTo("LAND");
+        }
+
+        @Test
+        @DisplayName("validateAction RTH wind-triangle distinguishes headwind vs tailwind and fails fast before airspace check")
+        void validateAction_rthWindTriangle_headwindFailsFastWhileTailwindSucceeds() {
+            AirspaceClientService airspaceClient = org.mockito.Mockito.mock(AirspaceClientService.class);
+            ResponseExecutorServiceImpl executorWithAirspace = new ResponseExecutorServiceImpl(
+                    incidentRepo, blackboxRepo, droneClient, flightClient, hubClient,
+                    telemetryClient, incidentMapper, blackboxMapper, messagingTemplate, null, airspaceClient);
+
+            // Origin hub is due North (bearing ~0 deg) ~5.5 km from drone.
+            when(flightClient.getFlightById("fl-wind")).thenReturn(Optional.of(
+                    new FlightSummaryVm("fl-wind", "FL-WIND", "dr-wind", "hub-north", "hub-south", "active")));
+            when(hubClient.getHubById("hub-north")).thenReturn(Optional.of(
+                    new HubLocationVm("hub-north", "NTH", "North Hub", 10.8200, 106.7000, "active")));
+            when(droneClient.getDroneById("dr-wind")).thenReturn(Optional.of(
+                    new DroneBriefVm("dr-wind", 400.0, 95.0, 400.0, 320.0, 12.0, 12.0, 2.0, 20.0)));
+
+            EmergencyIncident headwindInc = EmergencyIncident.builder()
+                    .id("inc-headwind").droneId("dr-wind").flightId("fl-wind")
+                    .latitude(10.7700).longitude(106.7000).altitude(60.0)
+                    .detectionData(Map.of("batteryPercentage", 24.0, "windSpeedMs", 8.0, "windDirectionDeg", 0.0))
+                    .build();
+            var headwindRes = executorWithAirspace.validateAction(headwindInc, ResponseAction.RTH);
+
+            assertThat(headwindRes.safe()).isFalse();
+            assertThat(headwindRes.recommendedAction()).isEqualTo(ResponseAction.LAND);
+            verify(airspaceClient, never()).checkPath(any());
+
+            when(airspaceClient.checkPath(any()))
+                    .thenReturn(Optional.of(new AirspaceCheckPathResponseVm(true, List.of())));
+            EmergencyIncident tailwindInc = EmergencyIncident.builder()
+                    .id("inc-tailwind").droneId("dr-wind").flightId("fl-wind")
+                    .latitude(10.7700).longitude(106.7000).altitude(60.0)
+                    .detectionData(Map.of("batteryPercentage", 24.0, "windSpeedMs", 8.0, "windDirectionDeg", 180.0))
+                    .build();
+            var tailwindRes = executorWithAirspace.validateAction(tailwindInc, ResponseAction.RTH);
+
+            assertThat(tailwindRes.safe()).isTrue();
+            assertThat(tailwindInc.getDiversionEnergyMarginPct()).isGreaterThan(headwindInc.getDiversionEnergyMarginPct());
         }
     }
 }

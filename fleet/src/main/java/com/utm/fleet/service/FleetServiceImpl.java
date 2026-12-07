@@ -47,6 +47,8 @@ import com.utm.fleet.viewmodel.rebalancing.RebalancingTaskVm;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -54,6 +56,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.LocalTime;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -62,13 +65,22 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.PriorityQueue;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Semaphore;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 @Service
 @Slf4j
 public class FleetServiceImpl implements FleetService {
+
+    private static final int MAX_CONCURRENT_TELEMETRY_LOOKUPS = 8;
+    private static final Executor VIRTUAL_EXECUTOR = Executors.newVirtualThreadPerTaskExecutor();
 
     private final FleetConfigurationRepository configRepository;
     private final FleetAssignmentRepository assignmentRepository;
@@ -108,10 +120,14 @@ public class FleetServiceImpl implements FleetService {
 
     @Override
     public FleetOverviewVm getFleetOverview() {
-        List<DroneClientVm> drones = interopClient.getAllDrones(null);
-        List<HubClientVm> hubs = interopClient.getAllHubs();
-        List<MissionClientVm> activeMissions = interopClient.getMissionsByStatus("executing");
-        List<MissionClientVm> scheduledMissions = interopClient.getMissionsByStatus("scheduled");
+        CompletableFuture<List<DroneClientVm>> dronesFuture = supplyAsyncWithSecurityContext(() -> interopClient.getAllDrones(null));
+        CompletableFuture<List<HubClientVm>> hubsFuture = supplyAsyncWithSecurityContext(interopClient::getAllHubs);
+        CompletableFuture<List<MissionClientVm>> activeMissionsFuture = supplyAsyncWithSecurityContext(() -> interopClient.getMissionsByStatus("executing"));
+        CompletableFuture<List<MissionClientVm>> scheduledMissionsFuture = supplyAsyncWithSecurityContext(() -> interopClient.getMissionsByStatus("scheduled"));
+        List<DroneClientVm> drones = joinUnchecked(dronesFuture);
+        List<HubClientVm> hubs = joinUnchecked(hubsFuture);
+        List<MissionClientVm> activeMissions = joinUnchecked(activeMissionsFuture);
+        List<MissionClientVm> scheduledMissions = joinUnchecked(scheduledMissionsFuture);
 
         int[] counts = countDroneStatuses(drones);
         Map<String, List<DroneClientVm>> byHub = groupDronesByHub(drones);
@@ -154,9 +170,13 @@ public class FleetServiceImpl implements FleetService {
 
     @Override
     public List<DroneAvailabilityVm> getAvailableDrones(String hubId) {
-        List<DroneClientVm> drones = interopClient.getAllDrones(hubId);
-        List<MissionClientVm> executing = interopClient.getMissionsByStatus("executing");
-        List<MissionClientVm> scheduled = interopClient.getMissionsByStatus("scheduled");
+        CompletableFuture<List<DroneClientVm>> dronesFuture = supplyAsyncWithSecurityContext(() -> interopClient.getAllDrones(hubId));
+        CompletableFuture<List<MissionClientVm>> executingFuture = supplyAsyncWithSecurityContext(() -> interopClient.getMissionsByStatus("executing"));
+        CompletableFuture<List<MissionClientVm>> scheduledFuture = supplyAsyncWithSecurityContext(() -> interopClient.getMissionsByStatus("scheduled"));
+        return buildDroneAvailabilities(joinUnchecked(dronesFuture), joinUnchecked(executingFuture), joinUnchecked(scheduledFuture));
+    }
+
+    private List<DroneAvailabilityVm> buildDroneAvailabilities(List<DroneClientVm> drones, List<MissionClientVm> executing, List<MissionClientVm> scheduled) {
 
         Map<String, MissionClientVm> droneMissionMap = new HashMap<>();
         for (MissionClientVm m : executing) {
@@ -191,25 +211,28 @@ public class FleetServiceImpl implements FleetService {
         MissionClientVm mission = interopClient.getMissionById(postVm.missionId())
                 .orElseThrow(() -> new NotFoundException(MessageCode.MISSION_NOT_FOUND, "id", postVm.missionId()));
 
-        HubClientVm depHub = interopClient.getHubById(mission.departureHubId())
-                .orElse(null);
-        if (depHub == null) {
-            String reason = "Departure hub not found";
-            return new AssignmentResultVm(
-                    false,
-                    null,
-                    null,
-                    List.of(),
-                    reason,
-                    new LocalizedMessageVm("FLEET_ASSIGN_DEP_HUB_NOT_FOUND", reason));
-        }
+        CompletableFuture<HubClientVm> depHubFuture = supplyAsyncWithSecurityContext(() -> interopClient.getHubById(mission.departureHubId()).orElse(null));
+        CompletableFuture<List<DroneClientVm>> dronesFuture = supplyAsyncWithSecurityContext(() -> interopClient.getAllDrones(null));
+        CompletableFuture<List<MissionClientVm>> executingFuture = supplyAsyncWithSecurityContext(() -> interopClient.getMissionsByStatus("executing"));
+        CompletableFuture<List<MissionClientVm>> scheduledFuture = supplyAsyncWithSecurityContext(() -> interopClient.getMissionsByStatus("scheduled"));
+        CompletableFuture<List<HubClientVm>> allHubsFuture = supplyAsyncWithSecurityContext(interopClient::getAllHubs);
+        CompletableFuture<Map<String, Double>> activeBatteriesFuture = supplyAsyncWithSecurityContext(interopClient::getActiveBatteryLevelsByDrone);
 
         ScoringWeightsVm weights = executeInTransaction(() -> {
             FleetConfiguration config = ensureActiveConfig();
             return config.getWeights() != null ? config.getWeights() : ScoringWeightsVm.balancedDefault();
         });
 
-        List<DroneAvailabilityVm> availabilities = getAvailableDrones(null);
+        HubClientVm depHub = joinUnchecked(depHubFuture);
+        if (depHub == null) {
+            String reason = "Departure hub not found";
+            return new AssignmentResultVm(false, null, null, List.of(), reason,
+                    new LocalizedMessageVm("FLEET_ASSIGN_DEP_HUB_NOT_FOUND", reason));
+        }
+
+        List<DroneClientVm> allDrones = joinUnchecked(dronesFuture);
+        List<DroneAvailabilityVm> availabilities = buildDroneAvailabilities(
+                allDrones, joinUnchecked(executingFuture), joinUnchecked(scheduledFuture));
         List<DroneClientVm> candidatePool = availabilities.stream()
                 .filter(da -> da.currentMissionId() == null)
                 .map(DroneAvailabilityVm::drone)
@@ -217,28 +240,19 @@ public class FleetServiceImpl implements FleetService {
 
         if (candidatePool.isEmpty()) {
             String reason = "No unassigned drones available in fleet";
-            return new AssignmentResultVm(
-                    false,
-                    null,
-                    null,
-                    List.of(),
-                    reason,
+            return new AssignmentResultVm(false, null, null, List.of(), reason,
                     new LocalizedMessageVm("FLEET_ASSIGN_NO_UNASSIGNED_DRONES", reason));
         }
 
-        Map<String, HubClientVm> hubMap = interopClient.getAllHubs().stream()
-                .collect(Collectors.toMap(HubClientVm::id, h -> h, (a, b) -> a));
-        Map<String, Double> activeBatteries = interopClient.getActiveBatteryLevelsByDrone();
-        Map<String, Double> liveBatteries = new HashMap<>();
-        for (DroneClientVm d : candidatePool) {
-            Double batchBattery = activeBatteries != null ? activeBatteries.get(d.id()) : null;
-            if (batchBattery != null) {
-                liveBatteries.put(d.id(), batchBattery);
-            } else {
-                interopClient.getLatestBatteryLevel(d.id()).ifPresent(b -> liveBatteries.put(d.id(), b));
+        Set<String> reservedDroneIds = new HashSet<>();
+        for (RebalancingTask task : loadOpenRebalancingTasks()) {
+            if (task.getDroneId() != null && !task.getDroneId().isBlank()) {
+                reservedDroneIds.add(task.getDroneId());
             }
         }
 
+        Map<String, HubClientVm> hubMap = joinUnchecked(allHubsFuture).stream()
+                .collect(Collectors.toMap(HubClientVm::id, h -> h, (a, b) -> a));
         MissionRequirements req = new MissionRequirements(
                 mission.departureHubId(),
                 depHub.latitude(),
@@ -248,8 +262,30 @@ public class FleetServiceImpl implements FleetService {
                 mission.payloadWeightKg(),
                 mission.requiredCapabilities());
 
-        double avgHours = calculateAverageFlightHours(candidatePool);
-        List<ScoredDrone> scored = scoringEngine.scoreDrones(candidatePool, req, weights, hubMap, liveBatteries, avgHours);
+        Map<String, Double> hubDistances = scoringEngine.computeHubDistances(req, hubMap);
+        Set<String> normalizedRequiredCaps = scoringEngine.normalizeCapabilities(req.requiredCapabilities());
+        List<String> staticallyEligibleIds = candidatePool.stream()
+                .filter(d -> scoringEngine.checkStaticIneligibility(
+                        d, req, hubDistances, normalizedRequiredCaps, reservedDroneIds) == null)
+                .map(DroneClientVm::id)
+                .toList();
+
+        Map<String, Double> activeBatteries = joinUnchecked(activeBatteriesFuture);
+        Map<String, Optional<Double>> fetchedBatteries = new HashMap<>();
+        prefetchBatteryLevels(staticallyEligibleIds, activeBatteries, fetchedBatteries);
+        Map<String, Double> liveBatteries = new HashMap<>();
+        for (String droneId : staticallyEligibleIds) {
+            Double batchBattery = activeBatteries != null ? activeBatteries.get(droneId) : null;
+            if (batchBattery != null) {
+                liveBatteries.put(droneId, batchBattery);
+            } else {
+                fetchedBatteries.getOrDefault(droneId, Optional.empty()).ifPresent(b -> liveBatteries.put(droneId, b));
+            }
+        }
+
+        double avgHours = calculateAverageFlightHours(allDrones);
+        List<ScoredDrone> scored = scoringEngine.scoreDrones(
+                candidatePool, req, weights, hubMap, liveBatteries, avgHours, reservedDroneIds);
         List<ScoredDrone> eligible = scored.stream().filter(ScoredDrone::eligible).toList();
 
         if (eligible.isEmpty()) {
@@ -386,103 +422,275 @@ public class FleetServiceImpl implements FleetService {
         }
 
         long activeRepositions = rebalancingRepository.countByStatus(RebalancingStatus.IN_PROGRESS);
-        if (activeRepositions >= thresholds.maxConcurrentRepositions()) {
+        int remainingSlots = (int) Math.max(0L, thresholds.maxConcurrentRepositions() - activeRepositions);
+        if (remainingSlots <= 0) {
             return List.of();
         }
 
+        List<RebalancingTask> openTasks = loadOpenRebalancingTasks();
         Set<String> reservedDroneIds = new HashSet<>();
-        List<RebalancingTask> pendingTasks = rebalancingRepository.findByStatusOrderByPriorityDescCreatedOnAsc(RebalancingStatus.PENDING);
-        if (pendingTasks != null) {
-            pendingTasks.stream().map(RebalancingTask::getDroneId).filter(Objects::nonNull).forEach(reservedDroneIds::add);
-        }
-        List<RebalancingTask> activeTasks = rebalancingRepository.findByStatusInOrderByPriorityDescCreatedOnAsc(
-                List.of(RebalancingStatus.APPROVED, RebalancingStatus.IN_PROGRESS));
-        if (activeTasks != null) {
-            activeTasks.stream().map(RebalancingTask::getDroneId).filter(Objects::nonNull).forEach(reservedDroneIds::add);
-        }
-
-        List<DroneClientVm> allDrones = interopClient.getAllDrones(null);
-        List<HubClientVm> allHubs = interopClient.getAllHubs();
-        Map<String, List<DroneClientVm>> dronesByHub = groupDronesByHub(allDrones);
-
-        List<HubFleetStatusVm> hubStatuses = allHubs.stream()
-                .filter(this::isActiveHub)
-                .map(h -> buildHubFleetStatus(h, dronesByHub.getOrDefault(h.id(), List.of())))
-                .toList();
-
-        List<HubFleetStatusVm> needyHubs = hubStatuses.stream()
-                .filter(hs -> hs.availableDrones() < thresholds.minDronesPerHub())
-                .toList();
-        List<HubFleetStatusVm> donorHubs = hubStatuses.stream()
-                .filter(hs -> hs.availableDrones() > thresholds.minDonorReserve())
-                .toList();
-
-        Map<String, Double> activeBatteries = interopClient.getActiveBatteryLevelsByDrone();
-        Map<String, Optional<Double>> batteryLookupCache = new HashMap<>();
-        Map<String, Integer> donorRemainingAvailable = new HashMap<>();
-        List<RebalancingRecommendationVm> recommendations = new ArrayList<>();
-        for (HubFleetStatusVm needy : needyHubs) {
-            for (HubFleetStatusVm donor : donorHubs) {
-                if (needy.hubId().equals(donor.hubId())) {
-                    continue;
-                }
-                List<DroneClientVm> donorAvailable = dronesByHub.getOrDefault(donor.hubId(), List.of()).stream()
-                        .filter(d -> isAvailableStatus(d.status()))
-                        .sorted(Comparator.comparingDouble(d -> d.totalFlightHours() != null ? d.totalFlightHours() : 0.0))
-                        .toList();
-                int remainingAtDonor = donorRemainingAvailable.computeIfAbsent(donor.hubId(), k -> donorAvailable.size());
-                if (remainingAtDonor <= thresholds.minDonorReserve()) {
-                    continue;
-                }
-
-                DroneClientVm chosen = null;
-                for (DroneClientVm candidate : donorAvailable) {
-                    if (reservedDroneIds.contains(candidate.id())) {
-                        continue;
-                    }
-                    Double batchBattery = activeBatteries != null ? activeBatteries.get(candidate.id()) : null;
-                    Optional<Double> resolvedBattery = batchBattery != null
-                            ? Optional.of(batchBattery)
-                            : batteryLookupCache.computeIfAbsent(candidate.id(), interopClient::getLatestBatteryLevel);
-                    double batt = resolvedBattery
-                            .orElse(candidate.batteryHealthPct() != null ? candidate.batteryHealthPct() : 90.0);
-                    if (batt >= thresholds.minBatteryForReposition()) {
-                        chosen = candidate;
-                        break;
-                    }
-                }
-                if (chosen == null) {
-                    continue;
-                }
-
-                reservedDroneIds.add(chosen.id());
-                donorRemainingAvailable.put(donor.hubId(), remainingAtDonor - 1);
-
-                int priority = (needy.availableDrones() == 0 ? 100 : (needy.availableDrones() == 1 ? 50 : 25))
-                        + (donor.availableDrones() > 5 ? 10 : 0);
-                String reason = String.format("Hub %s has %d available drones (minimum: %d)",
-                        needy.hubName(), needy.availableDrones(), thresholds.minDronesPerHub());
-                LocalizedMessageVm reasonMsg = new LocalizedMessageVm(
-                        "FLEET_REBALANCE_LOW_DRONES",
-                        Map.of(
-                                "hubName", needy.hubName() != null ? needy.hubName() : "",
-                                "availableDrones", needy.availableDrones(),
-                                "minDrones", thresholds.minDronesPerHub()),
-                        reason);
-
-                recommendations.add(new RebalancingRecommendationVm(
-                        donor,
-                        needy,
-                        chosen,
-                        RebalancingTrigger.THRESHOLD_BREACH.getValue(),
-                        priority,
-                        reason,
-                        reasonMsg));
+        Map<String, Integer> inboundByHub = new HashMap<>();
+        for (RebalancingTask task : openTasks) {
+            if (task.getDroneId() != null && !task.getDroneId().isBlank()) {
+                reservedDroneIds.add(task.getDroneId());
+            }
+            if (task.getTargetHubId() != null && !task.getTargetHubId().isBlank()) {
+                inboundByHub.merge(task.getTargetHubId(), 1, Integer::sum);
             }
         }
 
-        recommendations.sort(Comparator.comparingInt(RebalancingRecommendationVm::priority).reversed());
-        return recommendations;
+        Set<String> cooldownHubIds = new HashSet<>();
+        if (thresholds.rebalanceCooldownMinutes() > 0) {
+            ZonedDateTime cooldownCutoff = ZonedDateTime.now().minusMinutes(thresholds.rebalanceCooldownMinutes());
+            List<RebalancingTask> recentCompleted = rebalancingRepository.findByStatusAndCompletedAtAfter(
+                    RebalancingStatus.COMPLETED, cooldownCutoff);
+            if (recentCompleted != null) {
+                for (RebalancingTask task : recentCompleted) {
+                    if (task.getSourceHubId() != null) {
+                        cooldownHubIds.add(task.getSourceHubId());
+                    }
+                    if (task.getTargetHubId() != null) {
+                        cooldownHubIds.add(task.getTargetHubId());
+                    }
+                }
+            }
+        }
+
+        CompletableFuture<List<DroneClientVm>> allDronesFuture = supplyAsyncWithSecurityContext(() -> interopClient.getAllDrones(null));
+        CompletableFuture<List<HubClientVm>> allHubsFuture = supplyAsyncWithSecurityContext(interopClient::getAllHubs);
+        CompletableFuture<Map<String, Double>> activeBatteriesFuture = supplyAsyncWithSecurityContext(interopClient::getActiveBatteryLevelsByDrone);
+        List<DroneClientVm> allDrones = joinUnchecked(allDronesFuture);
+        List<HubClientVm> allHubs = joinUnchecked(allHubsFuture);
+        Map<String, List<DroneClientVm>> dronesByHub = groupDronesByHub(allDrones);
+
+        List<NeedyHubDemand> needyDemands = new ArrayList<>();
+        List<DonorHubSupply> donorSupplies = new ArrayList<>();
+        for (HubClientVm hub : allHubs) {
+            if (!isActiveHub(hub) || hub.id() == null || cooldownHubIds.contains(hub.id())) {
+                continue;
+            }
+            List<DroneClientVm> hubDrones = dronesByHub.getOrDefault(hub.id(), List.of());
+            HubFleetStatusVm hs = buildHubFleetStatus(hub, hubDrones);
+
+            int inbound = inboundByHub.getOrDefault(hub.id(), 0);
+            int effectiveAvailable = hs.availableDrones() + inbound;
+            int rawDeficit = thresholds.minDronesPerHub() - effectiveAvailable;
+            int maxCapacity = hub.maxDroneCapacity() != null && hub.maxDroneCapacity() > 0
+                    ? hub.maxDroneCapacity()
+                    : Integer.MAX_VALUE;
+            int freeCapacity = Math.max(0, maxCapacity - (hs.totalDrones() + inbound));
+            int netDeficit = Math.min(Math.max(0, rawDeficit), freeCapacity);
+            if (netDeficit > 0) {
+                needyDemands.add(new NeedyHubDemand(hub, hs, effectiveAvailable, netDeficit));
+            }
+
+            List<DroneClientVm> unreservedSorted = hubDrones.stream()
+                    .filter(d -> isAvailableStatus(d.status()) && !reservedDroneIds.contains(d.id()))
+                    .sorted(Comparator
+                            .comparingDouble((DroneClientVm d) -> d.totalFlightHours() != null ? d.totalFlightHours() : 0.0)
+                            .thenComparing(d -> d.id() != null ? d.id() : ""))
+                    .toList();
+            int surplus = unreservedSorted.size() - thresholds.minDonorReserve();
+            if (surplus > 0) {
+                donorSupplies.add(new DonorHubSupply(hub, hs, unreservedSorted, surplus));
+            }
+        }
+
+        if (needyDemands.isEmpty() || donorSupplies.isEmpty()) {
+            return List.of();
+        }
+
+        int numDonors = donorSupplies.size();
+        int numNeedy = needyDemands.size();
+        double[][] distMatrix = new double[numDonors][numNeedy];
+        for (int i = 0; i < numDonors; i++) {
+            HubClientVm donorHub = donorSupplies.get(i).hub();
+            for (int j = 0; j < numNeedy; j++) {
+                HubClientVm needyHub = needyDemands.get(j).hub();
+                if (donorHub.id().equals(needyHub.id())) {
+                    distMatrix[i][j] = Double.POSITIVE_INFINITY;
+                } else if (donorHub.latitude() != null && donorHub.longitude() != null
+                        && needyHub.latitude() != null && needyHub.longitude() != null) {
+                    distMatrix[i][j] = scoringEngine.haversineMeters(
+                            donorHub.latitude(), donorHub.longitude(),
+                            needyHub.latitude(), needyHub.longitude());
+                } else {
+                    distMatrix[i][j] = 0.0;
+                }
+            }
+        }
+
+        List<List<CandidateDonorDrone>> candidatesByDonor = new ArrayList<>(numDonors);
+        List<String> wave1Ids = new ArrayList<>();
+        int totalRangeFeasible = 0;
+        for (int i = 0; i < numDonors; i++) {
+            DonorHubSupply donor = donorSupplies.get(i);
+            int donorCap = Math.min(donor.surplus(), remainingSlots);
+            List<CandidateDonorDrone> donorCandidates = new ArrayList<>();
+            for (DroneClientVm drone : donor.unreservedAvailable()) {
+                double maxUsableRange = (drone.maxRangeM() != null && drone.maxRangeM() > 0
+                        ? drone.maxRangeM()
+                        : 50000.0) * (1.0 - ScoringEngineService.RESERVE_FRACTION);
+                boolean canReachAny = false;
+                for (int j = 0; j < numNeedy; j++) {
+                    if (distMatrix[i][j] <= maxUsableRange) {
+                        canReachAny = true;
+                        break;
+                    }
+                }
+                if (canReachAny) {
+                    donorCandidates.add(new CandidateDonorDrone(i, drone, maxUsableRange));
+                    if (donorCandidates.size() <= donorCap && drone.id() != null) {
+                        wave1Ids.add(drone.id());
+                    }
+                }
+            }
+            candidatesByDonor.add(donorCandidates);
+            totalRangeFeasible += donorCandidates.size();
+        }
+        if (totalRangeFeasible == 0) {
+            return List.of();
+        }
+
+        Map<String, Double> activeBatteries = joinUnchecked(activeBatteriesFuture);
+        Map<String, Optional<Double>> batteryLookupCache = new HashMap<>();
+        prefetchBatteryLevels(wave1Ids, activeBatteries, batteryLookupCache);
+
+        // Fetch remaining higher-hour drones only when wave-1 drones cannot saturate a reachable needy hub.
+        List<CandidateDonorDrone> candidateDrones = new ArrayList<>();
+        List<String> wave2Ids = new ArrayList<>();
+        List<CandidateDonorDrone> wave2Candidates = new ArrayList<>();
+        for (int i = 0; i < numDonors; i++) {
+            List<CandidateDonorDrone> donorCandidates = candidatesByDonor.get(i);
+            int donorCap = Math.min(donorSupplies.get(i).surplus(), remainingSlots);
+            int wave1Count = Math.min(donorCap, donorCandidates.size());
+            int[] readyPerNeedy = new int[numNeedy];
+            for (int k = 0; k < wave1Count; k++) {
+                CandidateDonorDrone cand = donorCandidates.get(k);
+                candidateDrones.add(cand);
+                double effBatt = resolveEffectiveRebalanceBattery(cand.drone().id(), activeBatteries, batteryLookupCache);
+                for (int j = 0; j < numNeedy; j++) {
+                    double distM = distMatrix[i][j];
+                    if (distM <= cand.maxUsableRangeM()
+                            && effBatt >= Math.max(thresholds.minBatteryForReposition(),
+                                    scoringEngine.estimateFerryBatteryPct(cand.drone(), distM))) {
+                        readyPerNeedy[j]++;
+                    }
+                }
+            }
+            if (wave1Count < donorCandidates.size()) {
+                for (int k = wave1Count; k < donorCandidates.size(); k++) {
+                    CandidateDonorDrone cand = donorCandidates.get(k);
+                    boolean needed = false;
+                    for (int j = 0; j < numNeedy; j++) {
+                        int capToNeedy = Math.min(donorCap, needyDemands.get(j).netDeficit());
+                        if (distMatrix[i][j] <= cand.maxUsableRangeM() && readyPerNeedy[j] < capToNeedy) {
+                            needed = true;
+                            break;
+                        }
+                    }
+                    if (needed) {
+                        wave2Candidates.add(cand);
+                        if (cand.drone().id() != null) {
+                            wave2Ids.add(cand.drone().id());
+                        }
+                    }
+                }
+            }
+        }
+        if (!wave2Ids.isEmpty()) {
+            prefetchBatteryLevels(wave2Ids, activeBatteries, batteryLookupCache);
+        }
+        candidateDrones.addAll(wave2Candidates);
+
+        int numCandidates = candidateDrones.size();
+        int source = 0;
+        int donorOffset = 1;
+        int droneOffset = donorOffset + numDonors;
+        int needyOffset = droneOffset + numCandidates;
+        int sink = needyOffset + numNeedy;
+
+        MinCostMaxFlow mcmf = new MinCostMaxFlow(sink + 1);
+        for (int i = 0; i < numDonors; i++) {
+            mcmf.addEdge(source, donorOffset + i, donorSupplies.get(i).surplus(), 0L);
+        }
+
+        List<AssignedFlowArc> candidateArcs = new ArrayList<>();
+        for (int dIdx = 0; dIdx < numCandidates; dIdx++) {
+            CandidateDonorDrone cand = candidateDrones.get(dIdx);
+            DroneClientVm drone = cand.drone();
+            double effectiveBattery = resolveEffectiveRebalanceBattery(drone.id(), activeBatteries, batteryLookupCache);
+            long wearCost = Math.max(0L, Math.round((drone.totalFlightHours() != null ? drone.totalFlightHours() : 0.0) * 10.0));
+            boolean hasFeasibleEdge = false;
+            int droneNode = droneOffset + dIdx;
+
+            for (int j = 0; j < numNeedy; j++) {
+                double distM = distMatrix[cand.donorIndex()][j];
+                if (distM > cand.maxUsableRangeM()) {
+                    continue;
+                }
+                double requiredBattery = Math.max(
+                        thresholds.minBatteryForReposition(),
+                        scoringEngine.estimateFerryBatteryPct(drone, distM));
+                if (effectiveBattery < requiredBattery) {
+                    continue;
+                }
+                hasFeasibleEdge = true;
+                long distCost = Math.max(0L, Math.round(distM));
+                MinCostMaxFlow.Edge arc = mcmf.addEdge(droneNode, needyOffset + j, 1, distCost);
+                candidateArcs.add(new AssignedFlowArc(cand.donorIndex(), j, drone, distM, arc));
+            }
+            if (hasFeasibleEdge) {
+                mcmf.addEdge(donorOffset + cand.donorIndex(), droneNode, 1, wearCost);
+            }
+        }
+
+        // Shift sink slot costs non-negative so Johnson potentials start at 0 while
+        // strictly prioritizing 0-drone starved hubs over 1-drone and 2+-drone hubs.
+        for (int j = 0; j < numNeedy; j++) {
+            NeedyHubDemand needy = needyDemands.get(j);
+            for (int slot = 0; slot < needy.netDeficit(); slot++) {
+                int countBefore = needy.effectiveAvailable() + slot;
+                long slotCost = countBefore == 0 ? 0L : (countBefore == 1 ? 900_000_000L : 1_000_000_000L);
+                mcmf.addEdge(needyOffset + j, sink, 1, slotCost);
+            }
+        }
+
+        mcmf.sendFlow(source, sink, remainingSlots);
+
+        List<MatchedRecommendation> matched = new ArrayList<>();
+        for (AssignedFlowArc flowArc : candidateArcs) {
+            if (flowArc.edge().flow <= 0) {
+                continue;
+            }
+            HubFleetStatusVm donor = donorSupplies.get(flowArc.donorIndex()).status();
+            HubFleetStatusVm needy = needyDemands.get(flowArc.needyIndex()).status();
+            int priority = (needy.availableDrones() == 0 ? 100 : (needy.availableDrones() == 1 ? 50 : 25))
+                    + (donor.availableDrones() > 5 ? 10 : 0);
+            String reason = String.format("Hub %s has %d available drones (minimum: %d)",
+                    needy.hubName(), needy.availableDrones(), thresholds.minDronesPerHub());
+            LocalizedMessageVm reasonMsg = new LocalizedMessageVm(
+                    "FLEET_REBALANCE_LOW_DRONES",
+                    Map.of(
+                            "hubName", needy.hubName() != null ? needy.hubName() : "",
+                            "availableDrones", needy.availableDrones(),
+                            "minDrones", thresholds.minDronesPerHub()),
+                    reason);
+            RebalancingRecommendationVm rec = new RebalancingRecommendationVm(
+                    donor,
+                    needy,
+                    flowArc.drone(),
+                    RebalancingTrigger.THRESHOLD_BREACH.getValue(),
+                    priority,
+                    reason,
+                    reasonMsg);
+            matched.add(new MatchedRecommendation(rec, flowArc.distanceMeters()));
+        }
+
+        matched.sort(Comparator
+                .comparingInt((MatchedRecommendation m) -> m.recommendation().priority()).reversed()
+                .thenComparingDouble(MatchedRecommendation::distanceMeters));
+        return matched.stream().map(MatchedRecommendation::recommendation).toList();
     }
 
     @Override
@@ -935,11 +1143,207 @@ public class FleetServiceImpl implements FleetService {
         return hour >= start || hour < end;
     }
 
+    private void prefetchBatteryLevels(List<String> droneIds, Map<String, Double> activeBatteries, Map<String, Optional<Double>> cache) {
+        List<String> missing = droneIds.stream()
+                .filter(id -> id != null && !id.isBlank())
+                .distinct()
+                .filter(id -> (activeBatteries == null || activeBatteries.get(id) == null) && !cache.containsKey(id))
+                .toList();
+        if (missing.isEmpty()) { return; }
+        if (missing.size() == 1) {
+            String singleId = missing.getFirst();
+            Optional<Double> val = interopClient.getLatestBatteryLevel(singleId);
+            cache.put(singleId, val != null ? val : Optional.empty());
+            return;
+        }
+        Semaphore limiter = new Semaphore(MAX_CONCURRENT_TELEMETRY_LOOKUPS);
+        List<Map.Entry<String, CompletableFuture<Optional<Double>>>> futures = missing.stream()
+                .map(id -> Map.entry(id, supplyAsyncWithSecurityContext(() -> {
+                    limiter.acquireUninterruptibly();
+                    try {
+                        Optional<Double> val = interopClient.getLatestBatteryLevel(id);
+                        return val != null ? val : Optional.<Double>empty();
+                    } finally {
+                        limiter.release();
+                    }
+                })))
+                .toList();
+        for (var entry : futures) {
+            cache.put(entry.getKey(), joinUnchecked(entry.getValue()));
+        }
+    }
+
+    private static <T> CompletableFuture<T> supplyAsyncWithSecurityContext(Supplier<T> supplier) {
+        SecurityContext ctx = SecurityContextHolder.getContext();
+        return CompletableFuture.supplyAsync(() -> {
+            try {
+                SecurityContextHolder.setContext(ctx);
+                return supplier.get();
+            } finally {
+                SecurityContextHolder.clearContext();
+            }
+        }, VIRTUAL_EXECUTOR);
+    }
+
+    private static <T> T joinUnchecked(CompletableFuture<T> future) {
+        try { return future.join(); } catch (CompletionException ex) {
+            if (ex.getCause() instanceof RuntimeException re) { throw re; }
+            if (ex.getCause() instanceof Error err) { throw err; }
+            throw ex;
+        }
+    }
+
+    private double resolveEffectiveRebalanceBattery(
+            String droneId,
+            Map<String, Double> activeBatteries,
+            Map<String, Optional<Double>> batteryLookupCache) {
+        if (droneId == null) {
+            return ScoringEngineService.UNKNOWN_LIVE_SOC_PCT;
+        }
+        Double batchBattery = activeBatteries != null ? activeBatteries.get(droneId) : null;
+        if (batchBattery != null) {
+            return batchBattery;
+        }
+        return batteryLookupCache.getOrDefault(droneId, Optional.empty())
+                .orElse(ScoringEngineService.UNKNOWN_LIVE_SOC_PCT);
+    }
+
+    private List<RebalancingTask> loadOpenRebalancingTasks() {
+        List<RebalancingTask> tasks = new ArrayList<>();
+        List<RebalancingTask> pending = rebalancingRepository.findByStatusOrderByPriorityDescCreatedOnAsc(RebalancingStatus.PENDING);
+        if (pending != null) {
+            tasks.addAll(pending);
+        }
+        List<RebalancingTask> active = rebalancingRepository.findByStatusInOrderByPriorityDescCreatedOnAsc(
+                List.of(RebalancingStatus.APPROVED, RebalancingStatus.IN_PROGRESS));
+        if (active != null) {
+            tasks.addAll(active);
+        }
+        return tasks;
+    }
+
     private String resolveActorId(String fallback) {
         try {
             return AuthenticationUtils.extractUserId();
         } catch (Exception ignored) {
             return fallback != null && !fallback.isBlank() ? fallback.trim() : "system";
+        }
+    }
+
+    private record NeedyHubDemand(HubClientVm hub, HubFleetStatusVm status, int effectiveAvailable, int netDeficit) {
+    }
+
+    private record DonorHubSupply(HubClientVm hub, HubFleetStatusVm status, List<DroneClientVm> unreservedAvailable, int surplus) {
+    }
+
+    private record CandidateDonorDrone(int donorIndex, DroneClientVm drone, double maxUsableRangeM) {
+    }
+
+    private record AssignedFlowArc(int donorIndex, int needyIndex, DroneClientVm drone, double distanceMeters, MinCostMaxFlow.Edge edge) {
+    }
+
+    private record MatchedRecommendation(RebalancingRecommendationVm recommendation, double distanceMeters) {
+    }
+
+    private static final class MinCostMaxFlow {
+        private static final long INF = Long.MAX_VALUE / 4;
+
+        private static final class Edge {
+            final int to;
+            final int rev;
+            final int capacity;
+            final long cost;
+            int flow;
+
+            Edge(int to, int rev, int capacity, long cost) {
+                this.to = to;
+                this.rev = rev;
+                this.capacity = capacity;
+                this.cost = cost;
+            }
+
+            int residual() {
+                return capacity - flow;
+            }
+        }
+
+        private final List<List<Edge>> graph;
+
+        MinCostMaxFlow(int nodeCount) {
+            this.graph = new ArrayList<>(nodeCount);
+            for (int i = 0; i < nodeCount; i++) {
+                this.graph.add(new ArrayList<>());
+            }
+        }
+
+        Edge addEdge(int from, int to, int capacity, long cost) {
+            Edge forward = new Edge(to, graph.get(to).size(), capacity, cost);
+            Edge backward = new Edge(from, graph.get(from).size(), 0, -cost);
+            graph.get(from).add(forward);
+            graph.get(to).add(backward);
+            return forward;
+        }
+
+        int sendFlow(int source, int sink, int maxFlow) {
+            int n = graph.size();
+            long[] potential = new long[n];
+            long[] dist = new long[n];
+            int[] parentNode = new int[n];
+            int[] parentEdge = new int[n];
+            int totalFlow = 0;
+
+            while (totalFlow < maxFlow) {
+                Arrays.fill(dist, INF);
+                Arrays.fill(parentNode, -1);
+                dist[source] = 0L;
+                PriorityQueue<long[]> pq = new PriorityQueue<>(Comparator.comparingLong(a -> a[0]));
+                pq.add(new long[] { 0L, source });
+
+                while (!pq.isEmpty()) {
+                    long[] cur = pq.poll();
+                    long d = cur[0];
+                    int u = (int) cur[1];
+                    if (d != dist[u]) {
+                        continue;
+                    }
+                    List<Edge> edges = graph.get(u);
+                    for (int i = 0; i < edges.size(); i++) {
+                        Edge e = edges.get(i);
+                        if (e.residual() <= 0) {
+                            continue;
+                        }
+                        long nd = d + e.cost + potential[u] - potential[e.to];
+                        if (nd < dist[e.to]) {
+                            dist[e.to] = nd;
+                            parentNode[e.to] = u;
+                            parentEdge[e.to] = i;
+                            pq.add(new long[] { nd, e.to });
+                        }
+                    }
+                }
+
+                if (dist[sink] == INF) {
+                    break;
+                }
+                for (int v = 0; v < n; v++) {
+                    if (dist[v] < INF) {
+                        potential[v] += dist[v];
+                    }
+                }
+                int add = maxFlow - totalFlow;
+                for (int v = sink; v != source; v = parentNode[v]) {
+                    Edge e = graph.get(parentNode[v]).get(parentEdge[v]);
+                    add = Math.min(add, e.residual());
+                }
+                for (int v = sink; v != source; v = parentNode[v]) {
+                    int u = parentNode[v];
+                    Edge e = graph.get(u).get(parentEdge[v]);
+                    e.flow += add;
+                    graph.get(v).get(e.rev).flow -= add;
+                }
+                totalFlow += add;
+            }
+            return totalFlow;
         }
     }
 }

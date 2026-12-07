@@ -5,3 +5,5 @@ databaseChangeLog:
       file: db/changelog/changes/02-standardize-connectivity-schema.yaml
   - include:
       file: db/changelog/changes/03-add-pki-adaptive-rate-and-oem-integration.yaml
+  - include:
+      file: db/changelog/changes/04-add-connectivity-performance-indexes.yaml

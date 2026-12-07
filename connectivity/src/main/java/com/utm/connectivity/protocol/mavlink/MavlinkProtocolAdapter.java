@@ -32,6 +32,7 @@ import io.dronefleet.mavlink.common.MissionCurrent;
 import io.dronefleet.mavlink.common.MissionItemInt;
 import io.dronefleet.mavlink.common.MissionItemReached;
 import io.dronefleet.mavlink.common.MissionRequestInt;
+import io.dronefleet.mavlink.common.RadioStatus;
 import io.dronefleet.mavlink.common.Statustext;
 import io.dronefleet.mavlink.common.SysStatus;
 import io.dronefleet.mavlink.common.VfrHud;
@@ -46,7 +47,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
 import java.io.IOException;
@@ -58,6 +58,7 @@ import java.net.InetSocketAddress;
 import java.net.SocketAddress;
 import java.net.SocketException;
 import java.net.SocketTimeoutException;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
@@ -71,8 +72,13 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 
 @Component
@@ -85,6 +91,17 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
     private static final float PX4_DEFAULT_CRUISE_SPEED_MS = 15.0f;
     private static final float PX4_FORCE_DISARM_MAGIC = 21196.0f;
     private static final long RESOLUTION_RETRY_INTERVAL_MS = 5_000L;
+    private static final long STATUS_TEXT_TTL_MS = 30_000L;
+    private static final long SENSOR_STALE_TTL_MS = 5_000L;
+    private static final double DEFAULT_SIGNAL_STRENGTH_PCT = 100.0;
+    private static final Heartbeat GCS_HEARTBEAT = Heartbeat.builder()
+            .type(MavType.MAV_TYPE_GCS)
+            .autopilot(MavAutopilot.MAV_AUTOPILOT_INVALID)
+            .baseMode(EnumValue.create(0))
+            .customMode(0L)
+            .systemStatus(MavState.MAV_STATE_ACTIVE)
+            .mavlinkVersion(3)
+            .build();
 
     private final MavlinkProperties properties;
     private final DeviceRegistrationRepository deviceRegistrationRepository;
@@ -93,14 +110,18 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
     private final ByteArrayOutputStream outboundBuffer = new ByteArrayOutputStream(512);
     private final MavlinkConnection outboundConnection =
             MavlinkConnection.create(InputStream.nullInputStream(), outboundBuffer);
-    private final Object outboundLock = new Object();
+    private final ReentrantLock outboundLock = new ReentrantLock();
+    private final ReentrantLock lifecycleLock = new ReentrantLock();
+    private volatile ExecutorService dbTaskExecutor = Executors.newVirtualThreadPerTaskExecutor();
 
     private final Map<Integer, MavlinkPeerState> peersBySysId = new ConcurrentHashMap<>();
     private final Map<String, Integer> deviceIdToSysId = new ConcurrentHashMap<>();
     private final Map<String, PendingMavCommand> pendingCommandsByKey = new ConcurrentHashMap<>();
     private final Map<Integer, MissionUploadState> missionUploadsBySysId = new ConcurrentHashMap<>();
     private final AtomicLong messagesRoutedCount = new AtomicLong();
+    private final AtomicLong rxParserCreationCount = new AtomicLong();
     private final AtomicBoolean running = new AtomicBoolean(false);
+    private volatile Clock clock = Clock.systemUTC();
 
     private volatile DatagramSocket socket;
     private volatile Thread receiverThread;
@@ -125,52 +146,74 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
         startOnPort(properties.getUdpPort());
     }
 
-    public synchronized void startOnPort(int port) {
-        if (running.get()) {
-            return;
-        }
-        DatagramSocket boundSocket = null;
+    public void startOnPort(int port) {
+        lifecycleLock.lock();
         try {
-            boundSocket = new DatagramSocket(port);
-            boundSocket.setSoTimeout(1000);
-            this.socket = boundSocket;
-            this.running.set(true);
-            DatagramSocket activeSocket = boundSocket;
-            this.receiverThread = Thread.ofVirtual()
-                    .name("mavlink-udp-rx")
-                    .start(() -> receiveLoop(activeSocket));
-            log.info("MAVLink v2 UDP adapter listening on port {} (GCS sysId={}, compId={})",
-                    boundSocket.getLocalPort(), properties.getGcsSystemId(), properties.getGcsComponentId());
-        } catch (SocketException ex) {
-            if (boundSocket != null && !boundSocket.isClosed()) {
-                boundSocket.close();
+            if (running.get()) {
+                return;
             }
-            log.error("Failed to bind MAVLink UDP port {}: {}", port, ex.getMessage());
+            if (dbTaskExecutor.isShutdown()) {
+                dbTaskExecutor = Executors.newVirtualThreadPerTaskExecutor();
+            }
+            DatagramSocket boundSocket = null;
+            try {
+                boundSocket = new DatagramSocket(port);
+                boundSocket.setSoTimeout(1000);
+                this.socket = boundSocket;
+                this.running.set(true);
+                DatagramSocket activeSocket = boundSocket;
+                this.receiverThread = Thread.ofVirtual()
+                        .name("mavlink-udp-rx")
+                        .start(() -> receiveLoop(activeSocket));
+                log.info("MAVLink v2 UDP adapter listening on port {} (GCS sysId={}, compId={})",
+                        boundSocket.getLocalPort(), properties.getGcsSystemId(), properties.getGcsComponentId());
+            } catch (SocketException ex) {
+                if (boundSocket != null && !boundSocket.isClosed()) {
+                    boundSocket.close();
+                }
+                log.error("Failed to bind MAVLink UDP port {}: {}", port, ex.getMessage());
+            }
+        } finally {
+            lifecycleLock.unlock();
         }
     }
 
     @PreDestroy
-    public synchronized void shutdown() {
-        running.set(false);
-        DatagramSocket activeSocket = this.socket;
-        this.socket = null;
-        if (activeSocket != null && !activeSocket.isClosed()) {
-            activeSocket.close();
+    public void shutdown() {
+        lifecycleLock.lock();
+        try {
+            running.set(false);
+            DatagramSocket activeSocket = this.socket;
+            this.socket = null;
+            if (activeSocket != null && !activeSocket.isClosed()) {
+                activeSocket.close();
+            }
+            Thread rx = this.receiverThread;
+            this.receiverThread = null;
+            if (rx != null) {
+                rx.interrupt();
+            }
+            dbTaskExecutor.shutdownNow();
+            peersBySysId.clear();
+            deviceIdToSysId.clear();
+            pendingCommandsByKey.clear();
+            missionUploadsBySysId.clear();
+        } finally {
+            lifecycleLock.unlock();
         }
-        Thread rx = this.receiverThread;
-        this.receiverThread = null;
-        if (rx != null) {
-            rx.interrupt();
-        }
-        peersBySysId.clear();
-        deviceIdToSysId.clear();
-        pendingCommandsByKey.clear();
-        missionUploadsBySysId.clear();
     }
 
     public int getBoundPort() {
         DatagramSocket activeSocket = this.socket;
         return activeSocket != null ? activeSocket.getLocalPort() : -1;
+    }
+
+    void setClock(Clock clock) {
+        this.clock = clock != null ? clock : Clock.systemUTC();
+    }
+
+    long getRxParserCreationCount() {
+        return rxParserCreationCount.get();
     }
 
     @Override
@@ -295,11 +338,8 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
         if (peer == null || peer.address == null) {
             return;
         }
-        long effectiveIntervalMs = intervalMs > 0
-                ? (intervalMs <= 2000L ? Math.min(intervalMs, 500L) : intervalMs)
-                : 0L;
-        float intervalUs = effectiveIntervalMs > 0
-                ? effectiveIntervalMs * 1000.0f
+        float intervalUs = intervalMs > 0
+                ? intervalMs * 1000.0f
                 : (rateHz > 0 ? (float) (1_000_000.0 / rateHz) : 1_000_000.0f);
         try {
             sendMavlink2(peer.address, CommandLong.builder()
@@ -366,21 +406,22 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
 
     @Scheduled(fixedRate = 1000)
     public void sendGcsHeartbeats() {
-        if (!isEnabled() || peersBySysId.isEmpty()) {
+        DatagramSocket activeSocket = this.socket;
+        if (!isEnabled() || activeSocket == null || activeSocket.isClosed() || peersBySysId.isEmpty()) {
             return;
         }
-        Heartbeat gcsHeartbeat = Heartbeat.builder()
-                .type(MavType.MAV_TYPE_GCS)
-                .autopilot(MavAutopilot.MAV_AUTOPILOT_INVALID)
-                .baseMode(EnumValue.create(0))
-                .customMode(0L)
-                .systemStatus(MavState.MAV_STATE_ACTIVE)
-                .mavlinkVersion(3)
-                .build();
+        byte[] frame;
+        try {
+            frame = serializeMavlink2(GCS_HEARTBEAT);
+        } catch (IOException ex) {
+            log.debug("Failed to serialize GCS heartbeat: {}", ex.getMessage());
+            return;
+        }
         for (MavlinkPeerState peer : peersBySysId.values()) {
-            if (peer.address != null) {
+            SocketAddress target = peer.address;
+            if (target != null) {
                 try {
-                    sendMavlink2(peer.address, gcsHeartbeat);
+                    activeSocket.send(new DatagramPacket(frame, frame.length, target));
                 } catch (IOException ex) {
                     log.debug("Failed to send GCS heartbeat to {}: {}", peer.endpointString(), ex.getMessage());
                 }
@@ -390,7 +431,7 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
 
     @Scheduled(fixedDelay = 5000)
     public void sweepStalePeers() {
-        Instant cutoff = Instant.now().minusSeconds(Math.max(5, properties.getPeerTimeoutSeconds()));
+        Instant cutoff = clock.instant().minusSeconds(Math.max(5, properties.getPeerTimeoutSeconds()));
         List<MavlinkPeerState> expired = new ArrayList<>();
         for (MavlinkPeerState peer : peersBySysId.values()) {
             if (peer.lastSeenInstant.isBefore(cutoff)) {
@@ -413,11 +454,14 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
 
     private void receiveLoop(DatagramSocket activeSocket) {
         byte[] buffer = new byte[UDP_BUFFER_SIZE];
+        DatagramPacket packet = new DatagramPacket(buffer, buffer.length);
+        ResettableByteArrayInputStream rxStream = new ResettableByteArrayInputStream();
+        MavlinkConnection rxConn = createRxConnection(rxStream);
         while (running.get() && !activeSocket.isClosed()) {
             try {
-                DatagramPacket packet = new DatagramPacket(buffer, buffer.length);
+                packet.setLength(buffer.length);
                 activeSocket.receive(packet);
-                handleDatagram(packet.getData(), packet.getLength(), packet.getSocketAddress());
+                rxConn = handleDatagram(rxConn, rxStream, packet.getData(), packet.getLength(), packet.getSocketAddress());
             } catch (SocketTimeoutException ignored) {
             } catch (SocketException ex) {
                 if (running.get()) {
@@ -430,96 +474,163 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
         }
     }
 
-    private void handleDatagram(byte[] data, int length, SocketAddress senderAddress) {
+    private MavlinkConnection createRxConnection(ResettableByteArrayInputStream rxStream) {
+        rxParserCreationCount.incrementAndGet();
+        return MavlinkConnection.create(rxStream, OutputStream.nullOutputStream());
+    }
+
+    private MavlinkConnection handleDatagram(
+            MavlinkConnection rxConn,
+            ResettableByteArrayInputStream rxStream,
+            byte[] data,
+            int length,
+            SocketAddress senderAddress) {
         if (length <= 0) {
-            return;
+            return rxConn;
         }
-        MavlinkConnection rxConn = MavlinkConnection.create(
-                new ByteArrayInputStream(data, 0, length),
-                OutputStream.nullOutputStream());
+        rxStream.reset(data, length);
+        Instant nowInstant = clock.instant();
+        long nowMs = nowInstant.toEpochMilli();
+        ZonedDateTime nowUtc = ZonedDateTime.ofInstant(nowInstant, ZoneOffset.UTC);
+
+        MavlinkPeerState peerToResolve = null;
+        boolean resolveForceLog = false;
+        MavlinkPeerState peerToUpdateSocket = null;
+        MavlinkConnection activeConn = rxConn;
         while (true) {
             try {
-                MavlinkMessage<?> msg = rxConn.next();
+                MavlinkMessage<?> msg = activeConn.next();
                 if (msg == null) {
                     break;
                 }
-                processMavlinkMessage(msg, senderAddress);
+                PeerDbAction action = processMavlinkMessage(msg, senderAddress, nowInstant, nowMs, nowUtc);
+                if (action != null) {
+                    if (action.needsResolve()) {
+                        if (peerToResolve != null && peerToResolve != action.peer()) {
+                            scheduleDeviceResolution(peerToResolve, resolveForceLog);
+                            resolveForceLog = false;
+                        }
+                        peerToResolve = action.peer();
+                        resolveForceLog = resolveForceLog || action.forceLog();
+                    } else if (action.needsSocketUpdate()) {
+                        if (peerToUpdateSocket != null && peerToUpdateSocket != action.peer()) {
+                            scheduleSocketUpdate(peerToUpdateSocket);
+                        }
+                        peerToUpdateSocket = action.peer();
+                    }
+                }
             } catch (EOFException eof) {
                 break;
             } catch (IOException ex) {
                 log.debug("Malformed MAVLink packet from {}: {}", senderAddress, ex.getMessage());
+                activeConn = createRxConnection(rxStream);
                 break;
             }
         }
+        if (peerToResolve != null) {
+            scheduleDeviceResolution(peerToResolve, resolveForceLog);
+        }
+        if (peerToUpdateSocket != null && peerToUpdateSocket != peerToResolve) {
+            scheduleSocketUpdate(peerToUpdateSocket);
+        }
+        return activeConn;
     }
 
-    private void processMavlinkMessage(MavlinkMessage<?> msg, SocketAddress senderAddress) {
+    private PeerDbAction processMavlinkMessage(
+            MavlinkMessage<?> msg,
+            SocketAddress senderAddress,
+            Instant nowInstant,
+            long nowMs,
+            ZonedDateTime nowUtc) {
         Object payload = msg.getPayload();
         if (payload instanceof Heartbeat hb
                 && hb.type() != null
                 && hb.type().entry() == MavType.MAV_TYPE_GCS) {
-            return;
+            return null;
         }
         int sysId = msg.getOriginSystemId();
         int compId = msg.getOriginComponentId();
         if (sysId <= 0 || sysId == properties.getGcsSystemId()) {
-            return;
+            return null;
         }
 
-        MavlinkPeerState peer = peersBySysId.computeIfAbsent(sysId, id -> new MavlinkPeerState(id));
+        MavlinkPeerState peer = peersBySysId.computeIfAbsent(sysId, id -> new MavlinkPeerState(id, nowInstant, nowUtc));
         boolean endpointChanged = !Objects.equals(peer.address, senderAddress);
         peer.address = senderAddress;
         if (compId > 0) {
             peer.componentId = compId;
         }
-        peer.lastSeenInstant = Instant.now();
-        peer.lastSeenAt = ZonedDateTime.now(ZoneOffset.UTC);
+        peer.lastSeenInstant = nowInstant;
+        peer.lastSeenAt = nowUtc;
 
+        PeerDbAction deferredAction = null;
         if (peer.deviceId == null) {
-            tryResolveDeviceRegistration(peer, endpointChanged);
+            deferredAction = new PeerDbAction(peer, true, endpointChanged, false);
         } else if (endpointChanged) {
-            updateDeviceOnlineSocket(peer);
+            deferredAction = new PeerDbAction(peer, false, false, true);
         }
 
         if (payload instanceof Heartbeat hb) {
             handleHeartbeat(peer, hb);
         } else if (payload instanceof GlobalPositionInt pos) {
-            handleGlobalPositionInt(peer, pos);
+            handleGlobalPositionInt(peer, pos, nowMs, nowUtc);
         } else if (payload instanceof Attitude att) {
             peer.rollDeg = Math.toDegrees(att.roll());
             peer.pitchDeg = Math.toDegrees(att.pitch());
             double yawDeg = Math.toDegrees(att.yaw());
             peer.yawDeg = yawDeg < 0 ? yawDeg + 360.0 : yawDeg;
+            peer.attitudeUpdatedAtMs = nowMs;
         } else if (payload instanceof SysStatus sys) {
             if (sys.voltageBattery() > 0 && sys.voltageBattery() != 65535) {
                 peer.batteryVoltage = sys.voltageBattery() / 1000.0;
+                peer.batteryVoltageUpdatedAtMs = nowMs;
             }
             if (sys.batteryRemaining() >= 0 && sys.batteryRemaining() <= 100) {
                 peer.batteryPercentage = (double) sys.batteryRemaining();
+                peer.batteryPctUpdatedAtMs = nowMs;
             }
             if (sys.currentBattery() >= 0) {
                 peer.batteryDischargeRate = sys.currentBattery() / 100.0;
+                peer.batteryDischargeUpdatedAtMs = nowMs;
             }
         } else if (payload instanceof BatteryStatus bat) {
-            if (bat.batteryRemaining() >= 0 && bat.batteryRemaining() <= 100) {
-                peer.batteryPercentage = (double) bat.batteryRemaining();
-            }
-            if (bat.temperature() != Short.MAX_VALUE) {
-                peer.batteryTemperature = bat.temperature() / 100.0;
+            // Isolate primary propulsion battery pack (id == 0) so auxiliary/payload packs do not overwrite SoC.
+            if (bat.id() == 0) {
+                if (bat.batteryRemaining() >= 0 && bat.batteryRemaining() <= 100) {
+                    peer.batteryPercentage = (double) bat.batteryRemaining();
+                    peer.batteryPctUpdatedAtMs = nowMs;
+                }
+                if (bat.temperature() != Short.MAX_VALUE) {
+                    peer.batteryTemperature = bat.temperature() / 100.0;
+                    peer.batteryTempUpdatedAtMs = nowMs;
+                }
             }
         } else if (payload instanceof GpsRawInt gps) {
+            boolean updated = false;
             if (gps.satellitesVisible() != 255) {
                 peer.gpsSatellites = gps.satellitesVisible();
+                updated = true;
             }
             if (gps.eph() != 65535) {
                 peer.gpsHdop = gps.eph() / 100.0;
+                updated = true;
+            }
+            if (updated) {
+                peer.gpsUpdatedAtMs = nowMs;
+            }
+        } else if (payload instanceof RadioStatus radio) {
+            int rssi = radio.rssi();
+            if (rssi >= 0 && rssi <= 254) {
+                peer.signalStrength = Math.max(0.0, Math.min(100.0, (rssi / 254.0) * 100.0));
+                peer.radioUpdatedAtMs = nowMs;
             }
         } else if (payload instanceof VfrHud hud) {
             peer.fallbackSpeed = (double) hud.groundspeed();
             peer.fallbackHeading = (double) hud.heading();
             peer.fallbackVerticalSpeed = (double) hud.climb();
+            peer.vfrHudUpdatedAtMs = nowMs;
         } else if (payload instanceof Statustext st) {
-            recordStatusText(peer, st);
+            recordStatusText(peer, st, nowMs);
         } else if (payload instanceof CommandAck ack) {
             handleCommandAck(peer, ack);
         } else if (payload instanceof MissionCurrent missionCurrent) {
@@ -536,6 +647,7 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
                 handleMissionRequest(peer, legacySeq);
             }
         }
+        return deferredAction;
     }
 
     private void handleHeartbeat(MavlinkPeerState peer, Heartbeat hb) {
@@ -550,7 +662,11 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
         peer.systemStatus = normalizerService.decodeSystemStatus(stateCode);
     }
 
-    private void handleGlobalPositionInt(MavlinkPeerState peer, GlobalPositionInt pos) {
+    private void handleGlobalPositionInt(
+            MavlinkPeerState peer,
+            GlobalPositionInt pos,
+            long nowMs,
+            ZonedDateTime nowUtc) {
         double lat = pos.lat() / 1e7;
         double lon = pos.lon() / 1e7;
         double altMsl = pos.alt() / 1000.0;
@@ -559,8 +675,14 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
         double vy = pos.vy() / 100.0;
         double vz = pos.vz() / 100.0;
         double speed = Math.hypot(vx, vy);
-        double verticalSpeed = (pos.vz() != 0 || peer.fallbackVerticalSpeed == null) ? -vz : peer.fallbackVerticalSpeed;
-        Double heading = pos.hdg() != 65535 ? pos.hdg() / 100.0 : peer.fallbackHeading;
+
+        boolean vfrFresh = isSensorFresh(peer.vfrHudUpdatedAtMs, nowMs);
+        Double fallbackSpeed = vfrFresh ? peer.fallbackSpeed : null;
+        Double fallbackHeading = vfrFresh ? peer.fallbackHeading : null;
+        Double fallbackVerticalSpeed = vfrFresh ? peer.fallbackVerticalSpeed : null;
+
+        double verticalSpeed = (pos.vz() != 0 || fallbackVerticalSpeed == null) ? -vz : fallbackVerticalSpeed;
+        Double heading = pos.hdg() != 65535 ? pos.hdg() / 100.0 : fallbackHeading;
 
         peer.latitude = lat;
         peer.longitude = lon;
@@ -569,14 +691,45 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
         peer.hasPosition = true;
 
         if (peer.deviceId == null || peer.droneId == null) {
-            return;
+            peer.pendingInitialPosition.set(pos);
+            if (peer.deviceId == null || peer.droneId == null) {
+                return;
+            }
+            if (peer.pendingInitialPosition.getAndSet(null) == null) {
+                return;
+            }
         }
 
         List<String> warningsCopy;
         List<String> errorsCopy;
         synchronized (peer.statusBuffersLock) {
-            warningsCopy = peer.warnings.isEmpty() ? null : new ArrayList<>(peer.warnings);
-            errorsCopy = peer.errors.isEmpty() ? null : new ArrayList<>(peer.errors);
+            pruneExpiredStatuses(peer.warnings, nowMs);
+            pruneExpiredStatuses(peer.errors, nowMs);
+            warningsCopy = extractStatusTexts(peer.warnings);
+            errorsCopy = extractStatusTexts(peer.errors);
+        }
+
+        boolean attitudeFresh = isSensorFresh(peer.attitudeUpdatedAtMs, nowMs);
+        Double pitchDeg = attitudeFresh ? peer.pitchDeg : null;
+        Double rollDeg = attitudeFresh ? peer.rollDeg : null;
+        Double yawDeg = attitudeFresh && peer.yawDeg != null ? peer.yawDeg : heading;
+
+        Double batteryPct = isSensorFresh(peer.batteryPctUpdatedAtMs, nowMs) ? peer.batteryPercentage : null;
+        Double batteryVoltage = isSensorFresh(peer.batteryVoltageUpdatedAtMs, nowMs) ? peer.batteryVoltage : null;
+        Double batteryTemp = isSensorFresh(peer.batteryTempUpdatedAtMs, nowMs) ? peer.batteryTemperature : null;
+        Double batteryDischarge = isSensorFresh(peer.batteryDischargeUpdatedAtMs, nowMs) ? peer.batteryDischargeRate : null;
+
+        boolean gpsFresh = isSensorFresh(peer.gpsUpdatedAtMs, nowMs);
+        Double gpsHdop = gpsFresh ? peer.gpsHdop : null;
+        Integer gpsSatellites = gpsFresh ? peer.gpsSatellites : null;
+
+        Double signalStrength;
+        if (peer.radioUpdatedAtMs == 0L) {
+            signalStrength = DEFAULT_SIGNAL_STRENGTH_PCT;
+        } else if (isSensorFresh(peer.radioUpdatedAtMs, nowMs)) {
+            signalStrength = peer.signalStrength;
+        } else {
+            signalStrength = null;
         }
 
         NormalizedTelemetryMessage normalized = new NormalizedTelemetryMessage(
@@ -588,25 +741,25 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
                 lon,
                 altMsl,
                 altAgl,
-                speed > 0 || peer.fallbackSpeed == null ? speed : peer.fallbackSpeed,
+                speed > 0 || fallbackSpeed == null ? speed : fallbackSpeed,
                 verticalSpeed,
                 heading,
-                peer.pitchDeg,
-                peer.rollDeg,
-                peer.yawDeg != null ? peer.yawDeg : heading,
-                peer.batteryPercentage,
-                peer.batteryVoltage,
-                peer.batteryTemperature,
-                peer.batteryDischargeRate,
-                100.0,
-                peer.gpsHdop,
-                peer.gpsSatellites,
+                pitchDeg,
+                rollDeg,
+                yawDeg,
+                batteryPct,
+                batteryVoltage,
+                batteryTemp,
+                batteryDischarge,
+                signalStrength,
+                gpsHdop,
+                gpsSatellites,
                 peer.flightMode,
                 peer.systemStatus,
                 peer.armed,
                 warningsCopy,
                 errorsCopy,
-                ZonedDateTime.now(ZoneOffset.UTC)
+                nowUtc
         );
 
         messagesRoutedCount.incrementAndGet();
@@ -616,7 +769,7 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
         }
     }
 
-    private void recordStatusText(MavlinkPeerState peer, Statustext st) {
+    private void recordStatusText(MavlinkPeerState peer, Statustext st, long nowMs) {
         String text = st.text() != null ? st.text().replace("\0", "").trim() : "";
         if (text.isBlank()) {
             return;
@@ -624,9 +777,11 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
         int sev = st.severity() != null ? st.severity().value() : 6;
         synchronized (peer.statusBuffersLock) {
             if (sev <= 3) {
-                pushBounded(peer.errors, text, 5);
+                pruneExpiredStatuses(peer.errors, nowMs);
+                pushBounded(peer.errors, new TimestampedStatus(text, nowMs), 5);
             } else if (sev == 4) {
-                pushBounded(peer.warnings, text, 5);
+                pruneExpiredStatuses(peer.warnings, nowMs);
+                pushBounded(peer.warnings, new TimestampedStatus(text, nowMs), 5);
             }
         }
     }
@@ -883,28 +1038,20 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
         }
 
         int bestSegIdx = -1;
-        double bestSegDist = Double.MAX_VALUE;
-        double cosLat = Math.max(1e-6, Math.cos(Math.toRadians(peer.latitude)));
+        double bestSegDistSq = Double.MAX_VALUE;
+        double metersPerDegLon = 111_320.0 * Math.max(0.1, Math.cos(Math.toRadians(peer.latitude)));
         for (int i = 0; i < original.size() - 1; i++) {
             double[] a = original.get(i);
             double[] b = original.get(i + 1);
-            if (horizontalDistanceMeters(a[0], a[1], b[0], b[1]) <= 2.0) {
+            double segDx = (b[1] - a[1]) * metersPerDegLon;
+            double segDy = (b[0] - a[0]) * 111_320.0;
+            if (segDx * segDx + segDy * segDy <= 4.0) {
                 continue;
             }
-            double ax = (a[1] - peer.longitude) * 111320.0 * cosLat;
-            double ay = (a[0] - peer.latitude) * 111320.0;
-            double bx = (b[1] - peer.longitude) * 111320.0 * cosLat;
-            double by = (b[0] - peer.latitude) * 111320.0;
-            double dx = bx - ax;
-            double dy = by - ay;
-            double lenSq = dx * dx + dy * dy;
-            double t = lenSq > 0.01 ? Math.max(0.0, Math.min(1.0, ((-ax) * dx + (-ay) * dy) / lenSq)) : 0.0;
-            double d = horizontalDistanceMeters(
-                    peer.latitude, peer.longitude,
-                    a[0] + t * (b[0] - a[0]),
-                    a[1] + t * (b[1] - a[1]));
-            if (d < bestSegDist) {
-                bestSegDist = d;
+            double dSq = pointToSegmentDistanceSqMeters(
+                    peer.latitude, peer.longitude, a[0], a[1], b[0], b[1], metersPerDegLon);
+            if (dSq < bestSegDistSq) {
+                bestSegDistSq = dSq;
                 bestSegIdx = i;
             }
         }
@@ -1311,29 +1458,79 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
         if (activeSocket == null || activeSocket.isClosed() || target == null) {
             throw new IOException("MAVLink UDP socket is not open");
         }
-        byte[] frame;
-        synchronized (outboundLock) {
-            outboundBuffer.reset();
-            outboundConnection.send2(properties.getGcsSystemId(), properties.getGcsComponentId(), payload);
-            frame = outboundBuffer.toByteArray();
-        }
+        byte[] frame = serializeMavlink2(payload);
         activeSocket.send(new DatagramPacket(frame, frame.length, target));
     }
 
-    private void tryResolveDeviceRegistration(MavlinkPeerState peer, boolean forceLog) {
+    private byte[] serializeMavlink2(Object payload) throws IOException {
+        outboundLock.lock();
+        try {
+            outboundBuffer.reset();
+            outboundConnection.send2(properties.getGcsSystemId(), properties.getGcsComponentId(), payload);
+            return outboundBuffer.toByteArray();
+        } finally {
+            outboundLock.unlock();
+        }
+    }
+
+    private void scheduleDeviceResolution(MavlinkPeerState peer, boolean forceLog) {
         long nowMs = System.currentTimeMillis();
-        if (nowMs - peer.lastResolutionAttemptMs < RESOLUTION_RETRY_INTERVAL_MS) {
+        if (peer.deviceId != null || nowMs - peer.lastResolutionAttemptMs < RESOLUTION_RETRY_INTERVAL_MS) {
+            return;
+        }
+        if (!peer.resolutionInFlight.compareAndSet(false, true)) {
             return;
         }
         peer.lastResolutionAttemptMs = nowMs;
+        try {
+            dbTaskExecutor.execute(() -> {
+                try {
+                    tryResolveDeviceRegistration(peer, forceLog);
+                } catch (Exception ex) {
+                    log.debug("Async MAVLink device resolution failed for sysId={}: {}", peer.systemId, ex.getMessage());
+                } finally {
+                    peer.resolutionInFlight.set(false);
+                }
+            });
+        } catch (RejectedExecutionException ex) {
+            peer.resolutionInFlight.set(false);
+        }
+    }
 
+    private void scheduleSocketUpdate(MavlinkPeerState peer) {
+        if (peer.deviceId == null || !peer.socketUpdateInFlight.compareAndSet(false, true)) {
+            return;
+        }
+        try {
+            dbTaskExecutor.execute(() -> {
+                try {
+                    updateDeviceOnlineSocket(peer);
+                } finally {
+                    peer.socketUpdateInFlight.set(false);
+                }
+            });
+        } catch (RejectedExecutionException ex) {
+            peer.socketUpdateInFlight.set(false);
+        }
+    }
+
+    private void tryResolveDeviceRegistration(MavlinkPeerState peer, boolean forceLog) {
         Optional<DeviceRegistration> match = findMatchingDevice(peer.systemId);
         if (match.isPresent()) {
+            if (!running.get() || peersBySysId.get(peer.systemId) != peer) {
+                return;
+            }
             DeviceRegistration reg = match.get();
-            peer.deviceId = reg.getId();
             peer.deviceIdentifier = reg.getDeviceIdentifier();
             peer.droneId = reg.getDroneId();
+            peer.deviceId = reg.getId();
             deviceIdToSysId.put(reg.getId(), peer.systemId);
+            GlobalPositionInt pendingPos = peer.pendingInitialPosition.getAndSet(null);
+            if (pendingPos != null) {
+                Instant nowInstant = clock.instant();
+                handleGlobalPositionInt(
+                        peer, pendingPos, nowInstant.toEpochMilli(), ZonedDateTime.ofInstant(nowInstant, ZoneOffset.UTC));
+            }
             updateDeviceOnlineSocket(peer);
             log.info("Bound MAVLink sysId={} ({}) to device '{}' (drone={})",
                     peer.systemId, peer.endpointString(), reg.getDeviceIdentifier(), reg.getDroneId());
@@ -1483,12 +1680,14 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
         if (!peer.hasPosition) {
             rejoinIdx = Math.min(Math.max(1, peer.currentMissionSeq), size - 1);
         } else {
+            double metersPerDegLon = 111_320.0 * Math.max(0.1, Math.cos(Math.toRadians(peer.latitude)));
             double bestDistSq = Double.MAX_VALUE;
             int bestSegIdx = 0;
             for (int i = 0; i < size - 1; i++) {
                 double[] a = original.get(i);
                 double[] b = original.get(i + 1);
-                double dSq = pointToSegmentDistanceSqMeters(peer.latitude, peer.longitude, a[0], a[1], b[0], b[1]);
+                double dSq = pointToSegmentDistanceSqMeters(
+                        peer.latitude, peer.longitude, a[0], a[1], b[0], b[1], metersPerDegLon);
                 if (dSq < bestDistSq) {
                     bestDistSq = dSq;
                     bestSegIdx = i;
@@ -1534,10 +1733,9 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
     private static double pointToSegmentDistanceSqMeters(
             double pLat, double pLon,
             double aLat, double aLon,
-            double bLat, double bLon) {
-        double cosLat = Math.cos(Math.toRadians(pLat));
+            double bLat, double bLon,
+            double metersPerDegLon) {
         double metersPerDegLat = 111_320.0;
-        double metersPerDegLon = 111_320.0 * Math.max(0.1, cosLat);
         double ax = (aLon - pLon) * metersPerDegLon;
         double ay = (aLat - pLat) * metersPerDegLat;
         double bx = (bLon - pLon) * metersPerDegLon;
@@ -1586,7 +1784,28 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
         return null;
     }
 
-    private static void pushBounded(Deque<String> deque, String item, int maxSize) {
+    private static boolean isSensorFresh(long updatedAtMs, long nowMs) {
+        return updatedAtMs > 0L && (nowMs - updatedAtMs) <= SENSOR_STALE_TTL_MS;
+    }
+
+    private static void pruneExpiredStatuses(Deque<TimestampedStatus> deque, long nowMs) {
+        while (!deque.isEmpty() && (nowMs - deque.peekFirst().recordedAtMs()) > STATUS_TEXT_TTL_MS) {
+            deque.pollFirst();
+        }
+    }
+
+    private static List<String> extractStatusTexts(Deque<TimestampedStatus> deque) {
+        if (deque.isEmpty()) {
+            return null;
+        }
+        List<String> copy = new ArrayList<>(deque.size());
+        for (TimestampedStatus item : deque) {
+            copy.add(item.text());
+        }
+        return copy;
+    }
+
+    private static <T> void pushBounded(Deque<T> deque, T item, int maxSize) {
         if (deque.size() >= maxSize) {
             deque.pollFirst();
         }
@@ -1595,6 +1814,46 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
 
     private static String commandKey(int sysId, int mavCmdCode) {
         return sysId + ":" + mavCmdCode;
+    }
+
+    private record TimestampedStatus(String text, long recordedAtMs) {
+    }
+
+    private static final class ResettableByteArrayInputStream extends InputStream {
+        private byte[] buf = new byte[0];
+        private int pos;
+        private int count;
+
+        void reset(byte[] data, int length) {
+            this.buf = data;
+            this.pos = 0;
+            this.count = Math.max(0, Math.min(length, data.length));
+        }
+
+        @Override
+        public int read() {
+            return pos < count ? (buf[pos++] & 0xFF) : -1;
+        }
+
+        @Override
+        public int read(byte[] b, int off, int len) {
+            if (pos >= count) {
+                return -1;
+            }
+            int avail = count - pos;
+            int toCopy = Math.min(len, avail);
+            System.arraycopy(buf, pos, b, off, toCopy);
+            pos += toCopy;
+            return toCopy;
+        }
+
+        @Override
+        public int available() {
+            return Math.max(0, count - pos);
+        }
+    }
+
+    private record PeerDbAction(MavlinkPeerState peer, boolean needsResolve, boolean forceLog, boolean needsSocketUpdate) {
     }
 
     private record PendingMavCommand(String utmCommandId, String utmCommandType) {
@@ -1614,11 +1873,14 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
         volatile String deviceId;
         volatile String deviceIdentifier;
         volatile String droneId;
-        final ZonedDateTime connectedAt = ZonedDateTime.now(ZoneOffset.UTC);
-        volatile ZonedDateTime lastSeenAt = ZonedDateTime.now(ZoneOffset.UTC);
-        volatile Instant lastSeenInstant = Instant.now();
+        final ZonedDateTime connectedAt;
+        volatile ZonedDateTime lastSeenAt;
+        volatile Instant lastSeenInstant;
         volatile long lastResolutionAttemptMs = 0L;
         volatile boolean warnedUnregistered = false;
+        final AtomicBoolean resolutionInFlight = new AtomicBoolean(false);
+        final AtomicBoolean socketUpdateInFlight = new AtomicBoolean(false);
+        final AtomicReference<GlobalPositionInt> pendingInitialPosition = new AtomicReference<>();
 
         volatile int autopilotType = MessageNormalizerService.MAV_AUTOPILOT_PX4;
         volatile boolean armed = false;
@@ -1643,22 +1905,34 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
         volatile Double rollDeg;
         volatile Double pitchDeg;
         volatile Double yawDeg;
+        volatile long attitudeUpdatedAtMs;
         volatile Double batteryVoltage;
+        volatile long batteryVoltageUpdatedAtMs;
         volatile Double batteryPercentage;
+        volatile long batteryPctUpdatedAtMs;
         volatile Double batteryTemperature;
+        volatile long batteryTempUpdatedAtMs;
         volatile Double batteryDischargeRate;
+        volatile long batteryDischargeUpdatedAtMs;
+        volatile Double signalStrength;
+        volatile long radioUpdatedAtMs;
         volatile Double gpsHdop;
         volatile Integer gpsSatellites;
+        volatile long gpsUpdatedAtMs;
         volatile Double fallbackSpeed;
         volatile Double fallbackHeading;
         volatile Double fallbackVerticalSpeed;
+        volatile long vfrHudUpdatedAtMs;
 
         final Object statusBuffersLock = new Object();
-        final Deque<String> warnings = new ArrayDeque<>(5);
-        final Deque<String> errors = new ArrayDeque<>(5);
+        final Deque<TimestampedStatus> warnings = new ArrayDeque<>(5);
+        final Deque<TimestampedStatus> errors = new ArrayDeque<>(5);
 
-        MavlinkPeerState(int systemId) {
+        MavlinkPeerState(int systemId, Instant nowInstant, ZonedDateTime nowUtc) {
             this.systemId = systemId;
+            this.connectedAt = nowUtc;
+            this.lastSeenAt = nowUtc;
+            this.lastSeenInstant = nowInstant;
         }
 
         String endpointString() {

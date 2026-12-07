@@ -70,20 +70,25 @@ public final class SeraRightOfWayEvaluator {
         }
 
         if (geom.relAB() != null && geom.relBA() != null) {
-            boolean bOnRightOfA = geom.relAB() > 5.0 && geom.relAB() < 175.0;
-            boolean aOnRightOfB = geom.relBA() > 5.0 && geom.relBA() < 175.0;
+            double relAB = geom.relAB();
+            double relBA = geom.relBA();
+            // SERA.3210(c)(2)-(3): forward-right converging sector (5, 110] complements < 70 deg rear overtaking cone
+            boolean bOnRightOfA = relAB > 5.0 && relAB <= 110.0;
+            boolean aOnRightOfB = relBA > 5.0 && relBA <= 110.0;
             if (bOnRightOfA && !aOnRightOfB) {
                 return new Decision(geom.geometry(), a.id(), b.id(), "SERA_3210_CROSSING_RIGHT_YIELDS", false);
             }
             if (aOnRightOfB && !bOnRightOfA) {
                 return new Decision(geom.geometry(), b.id(), a.id(), "SERA_3210_CROSSING_RIGHT_YIELDS", false);
             }
-            double rightWeightA = Math.sin(Math.toRadians(geom.relAB()));
-            double rightWeightB = Math.sin(Math.toRadians(geom.relBA()));
-            if (Math.abs(rightWeightA - rightWeightB) > 1e-4) {
-                Participant yielder = rightWeightA > rightWeightB ? a : b;
-                Participant keeper = yielder == a ? b : a;
-                return new Decision(geom.geometry(), yielder.id(), keeper.id(), "SERA_3210_CROSSING_RIGHT_YIELDS", false);
+            if (bOnRightOfA && aOnRightOfB) {
+                double rightWeightA = Math.cos(Math.toRadians(relAB - 55.0));
+                double rightWeightB = Math.cos(Math.toRadians(relBA - 55.0));
+                if (Math.abs(rightWeightA - rightWeightB) > 1e-4) {
+                    Participant yielder = rightWeightA > rightWeightB ? a : b;
+                    Participant keeper = yielder == a ? b : a;
+                    return new Decision(geom.geometry(), yielder.id(), keeper.id(), "SERA_3210_CROSSING_RIGHT_YIELDS", false);
+                }
             }
         }
 
@@ -153,12 +158,22 @@ public final class SeraRightOfWayEvaluator {
     }
 
     private static double bearingDeg(double lat1, double lon1, double lat2, double lon2) {
+        double dLat = lat2 - lat1;
+        double dLon = lon2 - lon1;
+        if (Math.abs(dLat) <= 2.0 && Math.abs(dLon) <= 2.0) {
+            double avgLatRad = Math.toRadians((lat1 + lat2) * 0.5);
+            double dx = dLon * Math.max(0.1, Math.cos(avgLatRad));
+            if (Math.abs(dx) < 1e-12 && Math.abs(dLat) < 1e-12) {
+                return 0.0;
+            }
+            return (Math.toDegrees(Math.atan2(dx, dLat)) + 360.0) % 360.0;
+        }
         double phi1 = Math.toRadians(lat1);
         double phi2 = Math.toRadians(lat2);
-        double dLon = Math.toRadians(lon2 - lon1);
-        double y = Math.sin(dLon) * Math.cos(phi2);
+        double dLonRad = Math.toRadians(dLon);
+        double y = Math.sin(dLonRad) * Math.cos(phi2);
         double x = Math.cos(phi1) * Math.sin(phi2)
-                - Math.sin(phi1) * Math.cos(phi2) * Math.cos(dLon);
+                - Math.sin(phi1) * Math.cos(phi2) * Math.cos(dLonRad);
         return (Math.toDegrees(Math.atan2(y, x)) + 360.0) % 360.0;
     }
 }

@@ -1,0 +1,36 @@
+databaseChangeLog:
+  - changeSet:
+      id: 04-add-simulation-status-created-index
+      author: utm-architecture
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - indexExists:
+                tableName: simulation_session
+                indexName: idx_sim_session_status_created
+      changes:
+        - sql:
+            splitStatements: false
+            sql: CREATE INDEX IF NOT EXISTS idx_sim_session_status_created ON simulation_session (status, created_on DESC);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: DROP INDEX IF EXISTS idx_sim_session_status_created;
+
+  - changeSet:
+      id: 04-add-simulation-created-on-index
+      author: utm-architecture
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - indexExists:
+                tableName: simulation_session
+                indexName: idx_sim_session_created_on
+      changes:
+        - sql:
+            splitStatements: false
+            sql: CREATE INDEX IF NOT EXISTS idx_sim_session_created_on ON simulation_session (created_on DESC);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: DROP INDEX IF EXISTS idx_sim_session_created_on;

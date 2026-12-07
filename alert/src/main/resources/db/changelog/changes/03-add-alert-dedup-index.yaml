@@ -1,0 +1,18 @@
+databaseChangeLog:
+  - changeSet:
+      id: 03-add-idx-alert-dedup
+      author: utm-architecture
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - indexExists:
+                tableName: alert
+                indexName: idx_alert_dedup
+      changes:
+        - sql:
+            splitStatements: false
+            sql: CREATE INDEX IF NOT EXISTS idx_alert_dedup ON alert (flight_id, drone_id, alert_type, status, created_on DESC);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: DROP INDEX IF EXISTS idx_alert_dedup;

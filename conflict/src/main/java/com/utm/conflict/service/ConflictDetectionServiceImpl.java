@@ -24,6 +24,13 @@ import com.utm.conflict.viewmodel.conflict.TrajectoryConflictDetailVm;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
+import org.springframework.context.i18n.LocaleContext;
+import org.springframework.context.i18n.LocaleContextHolder;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
@@ -40,12 +47,19 @@ import java.util.Deque;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.ReentrantLock;
 
 @Service
 @Slf4j
@@ -55,8 +69,19 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
     private static final int MAX_CACHED_TELEMETRY_FLIGHTS = 500;
     private static final long TELEMETRY_CACHE_TTL_SECONDS = 30L;
     private static final long ACTIVE_FLIGHTS_CACHE_TTL_MS = 3_000L;
-    private static final long STRATEGIC_SAMPLE_STEP_SEC = 5L;
-    private static final int MAX_STRATEGIC_SAMPLES = 2_000;
+    private static final long ACTIVE_FLIGHTS_STALE_MAX_MS = 30_000L;
+    private static final double AIRSPACE_CACHE_MAX_HORIZ_DELTA_M = 15.0;
+    private static final double AIRSPACE_CACHE_MAX_VERT_DELTA_M = 3.0;
+    private static final long AIRSPACE_CACHE_TTL_MS = 2_000L;
+    private static final int MAX_AIRSPACE_CACHE_ENTRIES = 1_000;
+    private static final long SNAPSHOT_MIN_INTERVAL_MS = 2_000L;
+    private static final long SNAPSHOT_CACHE_TTL_MS = 300_000L;
+    private static final int MAX_SNAPSHOT_CACHE_ENTRIES = 2_000;
+    private static final double METERS_PER_DEGREE_CONSERVATIVE = 110_574.0;
+    private static final double MAX_SUM_HORIZ_PADDING_M = 60.0;
+    private static final double SHORT_RANGE_ENU_MAX_M = 50_000.0;
+    private static final long MIN_PERSISTENCE_EPOCH_STEP_MS = 500L;
+    private static final double ACAS_NON_CROSSING_TCPA_SEC = 12.0;
     private static final Set<String> TERMINAL_FLIGHT_STATUSES = Set.of(
             "completed", "cancelled", "aborted", "rejected", "emergency_landing");
     private static final List<ConflictStatus> ACTIVE_STATUSES = List.of(
@@ -72,12 +97,29 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
     private final ConflictDetectionMapper conflictDetectionMapper;
     private final TransactionTemplate transactionTemplate;
     private final Map<String, CachedTelemetry> latestTelemetryCache = new ConcurrentHashMap<>();
+    private final Map<Long, Set<String>> telemetrySpatialGrid = new ConcurrentHashMap<>();
+    private final Map<String, Long> flightSpatialCell = new ConcurrentHashMap<>();
     private final Map<String, Instant> pairResolutionCooldownUntil = new ConcurrentHashMap<>();
-    private final Map<String, Deque<PersistenceSample>> pairPersistenceWindows = new ConcurrentHashMap<>();
+    private final Map<String, PairPersistenceState> pairPersistenceWindows = new ConcurrentHashMap<>();
     private final Map<String, Instant> pairLastConflictAt = new ConcurrentHashMap<>();
     private final AtomicReference<CachedActiveFlights> activeFlightsCache = new AtomicReference<>();
+    private final ReentrantLock activeFlightsRefreshLock = new ReentrantLock();
+    private final Set<String> flightsWithOpenAirspaceBreach = ConcurrentHashMap.newKeySet();
+    private final Set<String> flightsWithActivePairConflicts = ConcurrentHashMap.newKeySet();
+    private final AtomicBoolean pairConflictCacheInitialized = new AtomicBoolean(false);
+    private final Map<String, CachedAirspaceCheck> airspaceCheckCache = new ConcurrentHashMap<>();
+    private final Map<String, SnapshotThrottleState> lastSnapshotByConflict = new ConcurrentHashMap<>();
 
-    private record PersistenceSample(Instant timestamp, boolean hit) {
+    private record PersistenceSample(Instant sampleEpoch, Instant recordedAt, boolean hit) {
+    }
+
+    private static final class PairPersistenceState {
+        final Deque<PersistenceSample> samples = new ArrayDeque<>();
+        Instant lastSampleTsA;
+        Instant lastSampleTsB;
+        String lastTriggerFlightId;
+        Instant lastSampleEpoch;
+        Instant lastWallUpdatedAt;
     }
 
     @Value("${utm.conflict.threshold.horizontal-m:150.0}")
@@ -138,6 +180,48 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
         this.transactionTemplate = transactionTemplate;
     }
 
+    @EventListener(ApplicationReadyEvent.class)
+    void hydrateActiveConflictSets() {
+        try {
+            List<Conflict> openConflicts = conflictRepository.findByStatusInOrderByDetectedAtDesc(ACTIVE_STATUSES);
+            if (openConflicts != null) {
+                for (Conflict c : openConflicts) {
+                    if (c.getSecondaryFlightId() == null && c.getConflictType() == ConflictType.AIRSPACE_BREACH && c.getPrimaryFlightId() != null) {
+                        flightsWithOpenAirspaceBreach.add(c.getPrimaryFlightId());
+                    } else if (c.getPrimaryFlightId() != null && c.getSecondaryFlightId() != null) {
+                        flightsWithActivePairConflicts.add(c.getPrimaryFlightId());
+                        flightsWithActivePairConflicts.add(c.getSecondaryFlightId());
+                    }
+                }
+            }
+            pairConflictCacheInitialized.set(true);
+        } catch (Exception ex) {
+            log.warn("Could not hydrate active conflict flight sets: {}", ex.getMessage());
+        }
+    }
+
+    @Override
+    public void trackActiveConflict(String primaryFlightId, String secondaryFlightId, boolean airspaceBreach) {
+        if (airspaceBreach && primaryFlightId != null && !primaryFlightId.isBlank()) {
+            flightsWithOpenAirspaceBreach.add(primaryFlightId.trim());
+        } else if (primaryFlightId != null && !primaryFlightId.isBlank() && secondaryFlightId != null && !secondaryFlightId.isBlank()) {
+            flightsWithActivePairConflicts.add(primaryFlightId.trim());
+            flightsWithActivePairConflicts.add(secondaryFlightId.trim());
+        }
+    }
+
+    @Scheduled(fixedDelay = 60_000L)
+    void scheduledCacheMaintenance() {
+        if (!pairConflictCacheInitialized.get()) {
+            hydrateActiveConflictSets();
+        }
+        CachedActiveFlights cached = activeFlightsCache.get();
+        Set<String> activeIds = (cached != null && cached.activeFlightsById() != null)
+                ? cached.activeFlightsById().keySet()
+                : Collections.emptySet();
+        pruneStalePairMaps(activeIds);
+    }
+
     @Override
     public void evaluateLiveTelemetry(TelemetryBriefVm incomingTelemetry) {
         if (incomingTelemetry == null || incomingTelemetry.latitude() == null
@@ -149,11 +233,10 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
 
         cacheLatestTelemetry(incomingTelemetry.flightId(), incomingTelemetry);
 
-        List<FlightBriefVm> activeFlights = fetchActiveFlightsCached();
-        FlightBriefVm currentFlight = activeFlights.stream()
-                .filter(f -> incomingTelemetry.flightId().equals(f.id()))
-                .findFirst()
-                .orElse(null);
+        CachedActiveFlights activeSnapshot = fetchActiveFlightsCachedSnapshot();
+        List<FlightBriefVm> activeFlights = activeSnapshot.flights();
+        Map<String, FlightBriefVm> activeFlightsById = activeSnapshot.activeFlightsById();
+        FlightBriefVm currentFlight = activeFlightsById.get(incomingTelemetry.flightId());
 
         AirspaceCheckResponseVm airspaceCheck = checkAirspaceCompliance(incomingTelemetry);
         EffectiveAirspaceBreach breach = extractEffectiveAirspaceViolation(
@@ -196,6 +279,7 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                 }
                 return null;
             });
+            flightsWithOpenAirspaceBreach.add(incomingTelemetry.flightId());
 
             if (createdConflictId != null) {
                 triggerAlert(
@@ -212,7 +296,7 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                 log.warn("LIVE CONFLICT DETECTED: Airspace breach for flight {} ({})",
                         incomingTelemetry.flightId(), breach.description());
             }
-        } else if (airspaceCheck != null) {
+        } else if (airspaceCheck != null && flightsWithOpenAirspaceBreach.contains(incomingTelemetry.flightId())) {
             List<String> resolvedIds = runInTransactionResult(() -> {
                 List<Conflict> openBreaches = conflictRepository
                         .findByPrimaryFlightIdAndStatusIn(incomingTelemetry.flightId(), ACTIVE_STATUSES)
@@ -228,6 +312,7 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                 }
                 return ids;
             });
+            flightsWithOpenAirspaceBreach.remove(incomingTelemetry.flightId());
             if (resolvedIds != null) {
                 for (String resolvedId : resolvedIds) {
                     autoResolveLinkedAlerts(resolvedId, "Flight exited restricted or non-compliant airspace band");
@@ -238,10 +323,13 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
 
         Set<String> activePartnerFlightIds = Collections.emptySet();
         Set<String> nonAcasPartnerFlightIds = Collections.emptySet();
-        if (activeFlights.size() > 1) {
+        if (activeFlights.size() > 1
+                && (!pairConflictCacheInitialized.get()
+                        || flightsWithActivePairConflicts.contains(incomingTelemetry.flightId()))) {
             List<Conflict> activePairsForFlight = conflictRepository.findActivePairConflictsForFlight(
                     incomingTelemetry.flightId(), ACTIVE_STATUSES);
             if (activePairsForFlight != null && !activePairsForFlight.isEmpty()) {
+                flightsWithActivePairConflicts.add(incomingTelemetry.flightId());
                 activePartnerFlightIds = new HashSet<>();
                 nonAcasPartnerFlightIds = new HashSet<>();
                 for (Conflict c : activePairsForFlight) {
@@ -255,17 +343,27 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                     }
                     if (partnerId != null) {
                         activePartnerFlightIds.add(partnerId);
+                        flightsWithActivePairConflicts.add(partnerId);
                         if (!isAlreadyAcasResolving(c)) {
                             nonAcasPartnerFlightIds.add(partnerId);
                         }
                     }
                 }
+            } else {
+                flightsWithActivePairConflicts.remove(incomingTelemetry.flightId());
             }
         }
 
         boolean incomingGroundOrPad = isGroundOrTerminalPadPhase(incomingTelemetry);
-        for (FlightBriefVm otherFlight : activeFlights) {
-            if (otherFlight.id().equals(incomingTelemetry.flightId())) {
+        Set<String> candidateFlightIds = collectSpatialCandidates(
+                incomingTelemetry.latitude(),
+                incomingTelemetry.longitude(),
+                incomingTelemetry.flightId(),
+                activePartnerFlightIds,
+                activeFlights);
+        for (String otherFlightId : candidateFlightIds) {
+            FlightBriefVm otherFlight = activeFlightsById.get(otherFlightId);
+            if (otherFlight == null || otherFlight.id().equals(incomingTelemetry.flightId())) {
                 continue;
             }
             if (incomingGroundOrPad && !activePartnerFlightIds.contains(otherFlight.id())) {
@@ -289,29 +387,30 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                 continue;
             }
 
-            double distHoriz = calculateHaversineDistance(
-                    incomingTelemetry.latitude(), incomingTelemetry.longitude(),
-                    otherTelemetry.latitude(), otherTelemetry.longitude());
             double distVert = Math.abs(incomingEffAlt - otherEffAlt);
-            CpaResult cpa = calculateCpa(incomingTelemetry, otherTelemetry);
-
             double sumHorizPaddingM = computeSumHorizontalPadding(incomingTelemetry, otherTelemetry);
             double sumVertPaddingM = computeSumVerticalPadding(incomingTelemetry, otherTelemetry);
             double effHorizThresholdM = horizontalThresholdM + sumHorizPaddingM;
             double effVertThresholdM = verticalThresholdM + sumVertPaddingM;
+            CpaResult cpa = calculateCpa(incomingTelemetry, otherTelemetry, effHorizThresholdM, effVertThresholdM);
+            double distHoriz = cpa.currentDistance();
             String pairKey = canonicalPairKey(incomingTelemetry.flightId(), otherFlight.id());
 
             boolean isSeparationLoss = (distHoriz < effHorizThresholdM) && (distVert < effVertThresholdM);
-            boolean isPredictedLoss = (cpa.tcpa() > 0.0 && cpa.tcpa() <= predictedTcpaMaxSec)
-                    && (cpa.dcpa() < effHorizThresholdM)
-                    && (cpa.projectedVertDist() < effVertThresholdM)
+            boolean isPredictedLoss = cpa.wellClearBreachPredicted()
+                    && (cpa.wellClearEntrySec() > 0.0 || cpa.tcpa() > 0.0)
                     && (distHoriz < predictedMaxDistanceM);
             boolean immediateNmac = isImmediateNmac(distHoriz, distVert);
             boolean imminentAcasRa = isImminentAcasRa(distHoriz, distVert, cpa);
 
             if (isSeparationLoss || isPredictedLoss) {
                 pairLastConflictAt.put(pairKey, Instant.now());
-                int persistenceHits = recordPersistenceSample(pairKey, true);
+                int persistenceHits = recordPersistenceSample(
+                        pairKey,
+                        incomingTelemetry.flightId(), incomingTelemetry,
+                        otherFlight.id(), otherTelemetry,
+                        incomingTelemetry.flightId(),
+                        true);
                 ConflictSeverity severity = determinePairSeverity(distHoriz, distVert, isPredictedLoss, cpa);
                 FlightBriefVm primaryBrief = currentFlight != null
                         ? currentFlight
@@ -342,7 +441,7 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                 AcasVerticalPlan acasPlan = imminentAcasRa
                         ? computeCoordinatedVerticalPlan(
                                 incomingTelemetry.flightId(), primaryLabel, primaryDroneId, incomingEffAlt,
-                                otherFlight.id(), secondaryLabel, secondaryDroneId, otherEffAlt, sera)
+                                otherFlight.id(), secondaryLabel, secondaryDroneId, otherEffAlt, sera, cpa)
                         : null;
 
                 PairEvaluationOutcome outcome = runInTransactionResult(() -> {
@@ -382,7 +481,7 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                                     existing,
                                     incomingTelemetry.flightId(), incomingTelemetry,
                                     otherFlight.id(), otherTelemetry,
-                                    distHoriz, distVert, timeToConflict, severity);
+                                    distHoriz, distVert, timeToConflict, severity, false);
                         }
                         return new PairEvaluationOutcome(
                                 primaryConflictId, false, alertEscalated, nmacEscalated, acasTriggered);
@@ -429,7 +528,7 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                             newConflict,
                             incomingTelemetry.flightId(), incomingTelemetry,
                             otherFlight.id(), otherTelemetry,
-                            distHoriz, distVert, timeToConflict, severity);
+                            distHoriz, distVert, timeToConflict, severity, true);
                     return new PairEvaluationOutcome(
                             newConflict != null ? newConflict.getId() : null,
                             true,
@@ -439,6 +538,8 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                 });
 
                 if (outcome != null && outcome.conflictId() != null) {
+                    flightsWithActivePairConflicts.add(incomingTelemetry.flightId());
+                    flightsWithActivePairConflicts.add(otherFlight.id());
                     if (outcome.shouldExecuteAcas() && acasPlan != null) {
                         dispatchAcasAvoidanceCommands(outcome.conflictId(), acasPlan);
                     }
@@ -484,7 +585,12 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                     }
                 }
             } else {
-                recordPersistenceSample(pairKey, false);
+                recordPersistenceSample(
+                        pairKey,
+                        incomingTelemetry.flightId(), incomingTelemetry,
+                        otherFlight.id(), otherTelemetry,
+                        incomingTelemetry.flightId(),
+                        false);
                 if (activePartnerFlightIds.contains(otherFlight.id())) {
                     boolean horizontallyClear = isHorizontallyClearOfConflict(distHoriz, cpa, sumHorizPaddingM);
                     boolean verticallyClear = isVerticallyClearOfConflict(distVert, cpa, sumVertPaddingM);
@@ -507,6 +613,7 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
         List<FlightBriefVm> activeFlights = fetchActiveFlights();
         if (activeFlights.isEmpty()) {
             latestTelemetryCache.clear();
+            clearSpatialGrid();
             return conflictDetectionMapper.toScanResultVm(0, 0, 0, 0, 0, ZonedDateTime.now());
         }
 
@@ -525,7 +632,7 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                 flightDataList.add(new FlightWithTelemetry(flight, telemetry));
             }
         }
-        latestTelemetryCache.keySet().retainAll(activeFlightIds);
+        retainActiveTelemetryEntries(activeFlightIds);
         pruneStalePairMaps(activeFlightIds);
 
         List<Conflict> openAllActive = conflictRepository.findByStatusInOrderByDetectedAtDesc(ACTIVE_STATUSES);
@@ -539,6 +646,7 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                     openAirspaceByFlight
                             .computeIfAbsent(activeConflict.getPrimaryFlightId(), k -> new ArrayList<>())
                             .add(activeConflict);
+                    flightsWithOpenAirspaceBreach.add(activeConflict.getPrimaryFlightId());
                 } else if (activeConflict.getPrimaryFlightId() != null
                         && activeConflict.getSecondaryFlightId() != null) {
                     openPairByKey
@@ -548,9 +656,12 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                                             activeConflict.getSecondaryFlightId()),
                                     k -> new ArrayList<>())
                             .add(activeConflict);
+                    flightsWithActivePairConflicts.add(activeConflict.getPrimaryFlightId());
+                    flightsWithActivePairConflicts.add(activeConflict.getSecondaryFlightId());
                 }
             }
         }
+        pairConflictCacheInitialized.set(true);
 
         int evaluatedPairs = 0;
         int newConflictsDetected = 0;
@@ -558,8 +669,10 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
         int resolvedConflictsCount = 0;
         Set<Conflict> handledOpenConflicts = Collections.newSetFromMap(new IdentityHashMap<>());
 
-        for (FlightWithTelemetry ft : flightDataList) {
-            AirspaceCheckResponseVm airspaceCheck = checkAirspaceCompliance(ft.telemetry());
+        List<AirspaceCheckResponseVm> airspaceChecks = checkAirspaceComplianceBatch(flightDataList);
+        for (int ftIdx = 0; ftIdx < flightDataList.size(); ftIdx++) {
+            FlightWithTelemetry ft = flightDataList.get(ftIdx);
+            AirspaceCheckResponseVm airspaceCheck = airspaceChecks.get(ftIdx);
             EffectiveAirspaceBreach breach = extractEffectiveAirspaceViolation(
                     airspaceCheck, ft.flight(), ft.telemetry(), ft.flight().flightNumber());
             List<Conflict> openAirspaceForFlight = openAirspaceByFlight.getOrDefault(
@@ -600,6 +713,7 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                         openAirspaceByFlight
                                 .computeIfAbsent(ft.flight().id(), k -> new ArrayList<>())
                                 .add(savedSingle);
+                        flightsWithOpenAirspaceBreach.add(ft.flight().id());
                     }
                     newConflictsDetected++;
 
@@ -635,6 +749,7 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                     }
                 }
                 openAirspaceByFlight.remove(ft.flight().id());
+                flightsWithOpenAirspaceBreach.remove(ft.flight().id());
             }
         }
 
@@ -664,12 +779,18 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                         return resolved;
                     });
                     resolvedConflictsCount++;
+                    if (open.getId() != null) lastSnapshotByConflict.remove(open.getId());
                     handlePostClearOfConflict(ctx, activeFlights, "Conflicting flight completed or exited airspace");
                 }
             }
         }
+        flightsWithOpenAirspaceBreach.retainAll(activeFlightIds);
+        flightsWithActivePairConflicts.retainAll(activeFlightIds);
 
         if (flightDataList.size() >= 2) {
+            double maxPairRangeM = Math.max(
+                    Math.max(horizontalThresholdM + MAX_SUM_HORIZ_PADDING_M, predictedMaxDistanceM),
+                    Math.max(criticalHorizontalM, acasRaMaxDistanceM));
             for (int i = 0; i < flightDataList.size(); i++) {
                 for (int j = i + 1; j < flightDataList.size(); j++) {
                     FlightWithTelemetry f1 = flightDataList.get(i);
@@ -689,35 +810,47 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                         continue;
                     }
                     evaluatedPairs++;
+                    String pairKey = canonicalPairKey(f1.flight().id(), f2.flight().id());
+                    List<Conflict> activeConflicts = openPairByKey.getOrDefault(pairKey, Collections.emptyList());
+                    if (activeConflicts.isEmpty()
+                            && !pointsWithinHorizontalAabb(
+                                    f1.telemetry().latitude(), f1.telemetry().longitude(),
+                                    f2.telemetry().latitude(), f2.telemetry().longitude(),
+                                    maxPairRangeM)) {
+                        recordPersistenceSample(
+                                pairKey,
+                                f1.flight().id(), f1.telemetry(),
+                                f2.flight().id(), f2.telemetry(),
+                                null,
+                                false);
+                        continue;
+                    }
 
                     double f1EffAlt = f1.telemetry().effectiveAltitudeM();
                     double f2EffAlt = f2.telemetry().effectiveAltitudeM();
-                    double distHoriz = calculateHaversineDistance(
-                            f1.telemetry().latitude(), f1.telemetry().longitude(),
-                            f2.telemetry().latitude(), f2.telemetry().longitude());
                     double distVert = Math.abs(f1EffAlt - f2EffAlt);
-
-                    CpaResult cpa = calculateCpa(f1.telemetry(), f2.telemetry());
                     double sumHorizPaddingM = computeSumHorizontalPadding(f1.telemetry(), f2.telemetry());
                     double sumVertPaddingM = computeSumVerticalPadding(f1.telemetry(), f2.telemetry());
                     double effHorizThresholdM = horizontalThresholdM + sumHorizPaddingM;
                     double effVertThresholdM = verticalThresholdM + sumVertPaddingM;
-                    String pairKey = canonicalPairKey(f1.flight().id(), f2.flight().id());
+                    CpaResult cpa = calculateCpa(f1.telemetry(), f2.telemetry(), effHorizThresholdM, effVertThresholdM);
+                    double distHoriz = cpa.currentDistance();
 
                     boolean isSeparationLoss = (distHoriz < effHorizThresholdM) && (distVert < effVertThresholdM);
-                    boolean isPredictedLoss = (cpa.tcpa() > 0.0 && cpa.tcpa() <= predictedTcpaMaxSec)
-                            && (cpa.dcpa() < effHorizThresholdM)
-                            && (cpa.projectedVertDist() < effVertThresholdM)
+                    boolean isPredictedLoss = cpa.wellClearBreachPredicted()
+                            && (cpa.wellClearEntrySec() > 0.0 || cpa.tcpa() > 0.0)
                             && (distHoriz < predictedMaxDistanceM);
                     boolean immediateNmac = isImmediateNmac(distHoriz, distVert);
                     boolean imminentAcasRa = isImminentAcasRa(distHoriz, distVert, cpa);
 
-                    List<Conflict> activeConflicts = openPairByKey.getOrDefault(
-                            pairKey, Collections.emptyList());
-
                     if (isSeparationLoss || isPredictedLoss) {
                         pairLastConflictAt.put(pairKey, Instant.now());
-                        int persistenceHits = recordPersistenceSample(pairKey, true);
+                        int persistenceHits = recordPersistenceSample(
+                                pairKey,
+                                f1.flight().id(), f1.telemetry(),
+                                f2.flight().id(), f2.telemetry(),
+                                null,
+                                true);
                         ConflictSeverity severity = determinePairSeverity(distHoriz, distVert, isPredictedLoss, cpa);
                         SeraRightOfWayEvaluator.Decision sera = SeraRightOfWayEvaluator.evaluate(
                                 SeraRightOfWayEvaluator.participant(f1.flight(), f1.telemetry(), false),
@@ -738,7 +871,7 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                         AcasVerticalPlan acasPlan = imminentAcasRa
                                 ? computeCoordinatedVerticalPlan(
                                         f1.flight().id(), f1Label, f1.flight().droneId(), f1EffAlt,
-                                        f2.flight().id(), f2Label, f2.flight().droneId(), f2EffAlt, sera)
+                                        f2.flight().id(), f2Label, f2.flight().droneId(), f2EffAlt, sera, cpa)
                                 : null;
 
                         if (!activeConflicts.isEmpty()) {
@@ -778,7 +911,7 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                                             existing,
                                             f1.flight().id(), f1.telemetry(),
                                             f2.flight().id(), f2.telemetry(),
-                                            distHoriz, distVert, timeToConflict, severity);
+                                            distHoriz, distVert, timeToConflict, severity, false);
                                 }
                                 return new PairEvaluationOutcome(
                                         primaryConflictId, false, alertEsc, nmacEsc, acasTrig);
@@ -867,9 +1000,13 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                                         created,
                                         f1.flight().id(), f1.telemetry(),
                                         f2.flight().id(), f2.telemetry(),
-                                        distHoriz, distVert, timeToConflict, severity);
+                                        distHoriz, distVert, timeToConflict, severity, true);
                                 return created;
                             });
+                            if (newConflict != null) {
+                                flightsWithActivePairConflicts.add(f1.flight().id());
+                                flightsWithActivePairConflicts.add(f2.flight().id());
+                            }
                             boolean acasTriggered = acasFlag[0];
                             newConflictsDetected++;
 
@@ -914,7 +1051,12 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                                     Math.round(distHoriz), Math.round(distVert));
                         }
                     } else {
-                        recordPersistenceSample(pairKey, false);
+                        recordPersistenceSample(
+                                pairKey,
+                                f1.flight().id(), f1.telemetry(),
+                                f2.flight().id(), f2.telemetry(),
+                                null,
+                                false);
                         if (!activeConflicts.isEmpty()) {
                             boolean horizontallyClear = isHorizontallyClearOfConflict(distHoriz, cpa, sumHorizPaddingM);
                             boolean verticallyClear = isVerticallyClearOfConflict(distVert, cpa, sumVertPaddingM);
@@ -956,12 +1098,20 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
 
         List<StrategicTrajectoryPointVm> candidatePoints = request.waypoints();
         double speedMps = (request.speedMps() != null && request.speedMps() > 0.5) ? request.speedMps() : 15.0;
-        double candidateDist = computeRouteDistance(candidatePoints);
+        PrecomputedRoute candidateRoute = precomputeRoute(candidatePoints);
+        double candidateDist = candidateRoute.totalDistM();
         ZonedDateTime reqStart = request.scheduledDeparture() != null ? request.scheduledDeparture()
                 : ZonedDateTime.now();
         ZonedDateTime reqEnd = (request.scheduledArrival() != null && request.scheduledArrival().isAfter(reqStart))
                 ? request.scheduledArrival()
                 : reqStart.plusSeconds(Math.max(60L, (long) Math.ceil(candidateDist / speedMps)));
+        double reqDurSec = Math.max(1e-3, Duration.between(reqStart, reqEnd).toNanos() / 1_000_000_000.0);
+        double refLat = 0.5 * (candidateRoute.minLat() + candidateRoute.maxLat());
+        double refLon = 0.5 * (candidateRoute.minLon() + candidateRoute.maxLon());
+        double metersPerLatDeg = Math.toRadians(1.0) * EARTH_RADIUS_M;
+        double metersPerLonDeg = metersPerLatDeg * Math.max(0.01, Math.cos(Math.toRadians(refLat)));
+        List<RouteSegment4D> candidateSegments = buildRouteSegments4D(
+                candidateRoute, 0.0, reqDurSec, refLat, refLon, metersPerLatDeg, metersPerLonDeg);
 
         List<FlightBriefVm> existingFlights = fetchAllNonTerminalFlights();
         List<TrajectoryConflictDetailVm> conflicts = new ArrayList<>();
@@ -986,6 +1136,19 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                     && TERMINAL_FLIGHT_STATUSES.contains(other.status().trim().toLowerCase(Locale.ROOT))) {
                 continue;
             }
+
+            ZonedDateTime otherStart = other.scheduledDeparture() != null ? other.scheduledDeparture() : reqStart;
+            ZonedDateTime knownOtherEnd = (other.scheduledArrival() != null && other.scheduledArrival().isAfter(otherStart))
+                    ? other.scheduledArrival()
+                    : null;
+            if (knownOtherEnd != null) {
+                ZonedDateTime earlyOverlapStart = reqStart.isAfter(otherStart) ? reqStart : otherStart;
+                ZonedDateTime earlyOverlapEnd = reqEnd.isBefore(knownOtherEnd) ? reqEnd : knownOtherEnd;
+                if (!earlyOverlapEnd.isAfter(earlyOverlapStart)) {
+                    continue;
+                }
+            }
+
             GeoJsonLineStringVm effectiveRoute = ("diverted".equalsIgnoreCase(other.status())
                     && other.contingencyRoute() != null
                     && other.contingencyRoute().coordinates() != null
@@ -998,10 +1161,10 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                 continue;
             }
 
-            ZonedDateTime otherStart = other.scheduledDeparture() != null ? other.scheduledDeparture() : reqStart;
-            double otherDist = computeRouteDistance(otherPoints);
-            ZonedDateTime otherEnd = (other.scheduledArrival() != null && other.scheduledArrival().isAfter(otherStart))
-                    ? other.scheduledArrival()
+            PrecomputedRoute otherRoute = precomputeRoute(otherPoints);
+            double otherDist = otherRoute.totalDistM();
+            ZonedDateTime otherEnd = knownOtherEnd != null
+                    ? knownOtherEnd
                     : otherStart.plusSeconds(Math.max(60L, (long) Math.ceil(otherDist / 15.0)));
 
             ZonedDateTime overlapStart = reqStart.isAfter(otherStart) ? reqStart : otherStart;
@@ -1040,49 +1203,30 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
             }
 
             evaluatedCount++;
-            long overlapSec = Duration.between(overlapStart, overlapEnd).getSeconds();
-            long stepSec = Math.max(STRATEGIC_SAMPLE_STEP_SEC,
-                    (long) Math.ceil((double) overlapSec / MAX_STRATEGIC_SAMPLES));
-
-            TrajectoryConflictDetailVm worstConflict = null;
-            double minCombinedDist = Double.MAX_VALUE;
-
-            for (long offset = 0; offset <= overlapSec; offset += stepSec) {
-                ZonedDateTime sampleTime = overlapStart.plusSeconds(offset);
-                double f1 = fractionInWindow(reqStart, reqEnd, sampleTime);
-                double f2 = fractionInWindow(otherStart, otherEnd, sampleTime);
-
-                StrategicTrajectoryPointVm p1 = interpolatePoint(candidatePoints, candidateDist, f1);
-                StrategicTrajectoryPointVm p2 = interpolatePoint(otherPoints, otherDist, f2);
-
-                double distHoriz = calculateHaversineDistance(p1.lat(), p1.lon(), p2.lat(), p2.lon());
-                double distVert = Math.abs(p1.alt() - p2.alt());
-                if (distHoriz < effectiveHorizM && distVert < effectiveVertM) {
-                    double combined = Math.hypot(distHoriz, distVert * 5.0);
-                    if (combined < minCombinedDist) {
-                        minCombinedDist = combined;
-                        ConflictSeverity sev = determineSeverity(distHoriz, distVert);
-                        worstConflict = new TrajectoryConflictDetailVm(
-                                other.id(),
-                                other.flightNumber(),
-                                Math.round(distHoriz * 10.0) / 10.0,
-                                Math.round(distVert * 10.0) / 10.0,
-                                sampleTime,
-                                (p1.lat() + p2.lat()) / 2.0,
-                                (p1.lon() + p2.lon()) / 2.0,
-                                (p1.alt() + p2.alt()) / 2.0,
-                                sev.getValue(),
-                                String.format(Locale.US,
-                                        "Predicted 4D Volume4D overlap with %s at %s (horiz=%.1fm < %.0fm, vert=%.1fm < %.0fm; %s)",
-                                        other.flightNumber() != null ? other.flightNumber() : other.id(),
-                                        sampleTime, distHoriz, effectiveHorizM, distVert, effectiveVertM, arbitration),
-                                blocking,
-                                arbitration,
-                                candidatePriority,
-                                otherPriority);
-                    }
-                }
+            if (!routesOverlapAabb(candidateRoute, otherRoute, effectiveHorizM, effectiveVertM)) {
+                continue;
             }
+
+            double otherStartSec = Duration.between(reqStart, otherStart).toNanos() / 1_000_000_000.0;
+            double otherEndSec = Duration.between(reqStart, otherEnd).toNanos() / 1_000_000_000.0;
+            double ovStartSec = Duration.between(reqStart, overlapStart).toNanos() / 1_000_000_000.0;
+            double ovEndSec = Duration.between(reqStart, overlapEnd).toNanos() / 1_000_000_000.0;
+            List<RouteSegment4D> otherSegments = buildRouteSegments4D(
+                    otherRoute, otherStartSec, otherEndSec, refLat, refLon, metersPerLatDeg, metersPerLonDeg);
+
+            TrajectoryConflictDetailVm worstConflict = findWorstSegmentPairConflict(
+                    candidateSegments,
+                    otherSegments,
+                    ovStartSec,
+                    ovEndSec,
+                    reqStart,
+                    other,
+                    effectiveHorizM,
+                    effectiveVertM,
+                    blocking,
+                    arbitration,
+                    candidatePriority,
+                    otherPriority);
 
             if (worstConflict != null) {
                 conflicts.add(worstConflict);
@@ -1117,7 +1261,7 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
 
     private List<FlightBriefVm> fetchAllNonTerminalFlights() {
         try {
-            String url = serviceUrlConfig.getFlightUrl() + "/api/v1/flights?limit=0";
+            String url = serviceUrlConfig.getFlightUrl() + "/api/v1/flights?status=planned,scheduled,authorized,active,diverted&limit=0";
             FlightListBriefVm response = restClient.get()
                     .uri(url)
                     .retrieve()
@@ -1147,49 +1291,339 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
         return points;
     }
 
-    private double computeRouteDistance(List<StrategicTrajectoryPointVm> points) {
-        double total = 0.0;
-        for (int i = 0; i < points.size() - 1; i++) {
-            total += calculateHaversineDistance(
-                    points.get(i).lat(), points.get(i).lon(),
-                    points.get(i + 1).lat(), points.get(i + 1).lon());
+    private PrecomputedRoute precomputeRoute(List<StrategicTrajectoryPointVm> points) {
+        int n = points.size();
+        double[] cum = new double[n];
+        StrategicTrajectoryPointVm first = points.getFirst();
+        double minLat = first.lat(), maxLat = first.lat();
+        double minLon = first.lon(), maxLon = first.lon();
+        double minAlt = first.alt(), maxAlt = first.alt();
+        for (int i = 1; i < n; i++) {
+            StrategicTrajectoryPointVm prev = points.get(i - 1);
+            StrategicTrajectoryPointVm cur = points.get(i);
+            cum[i] = cum[i - 1] + calculateHaversineDistance(prev.lat(), prev.lon(), cur.lat(), cur.lon());
+            if (cur.lat() < minLat) minLat = cur.lat();
+            if (cur.lat() > maxLat) maxLat = cur.lat();
+            if (cur.lon() < minLon) minLon = cur.lon();
+            if (cur.lon() > maxLon) maxLon = cur.lon();
+            if (cur.alt() < minAlt) minAlt = cur.alt();
+            if (cur.alt() > maxAlt) maxAlt = cur.alt();
         }
-        return total;
+        return new PrecomputedRoute(points, cum, cum[n - 1], minLat, maxLat, minLon, maxLon, minAlt, maxAlt);
     }
 
-    private double fractionInWindow(ZonedDateTime start, ZonedDateTime end, ZonedDateTime target) {
-        long total = Math.max(1L, Duration.between(start, end).getSeconds());
-        long elapsed = Duration.between(start, target).getSeconds();
-        return Math.max(0.0, Math.min(1.0, (double) elapsed / total));
+    private static boolean routesOverlapAabb(PrecomputedRoute a, PrecomputedRoute b, double horizMarginM, double vertMarginM) {
+        if (a.maxAlt() + vertMarginM < b.minAlt() || b.maxAlt() + vertMarginM < a.minAlt()) return false;
+        double latPadDeg = (horizMarginM / METERS_PER_DEGREE_CONSERVATIVE) + 1e-6;
+        if (a.maxLat() + latPadDeg < b.minLat() || b.maxLat() + latPadDeg < a.minLat()) return false;
+        double maxAbsLat = Math.max(Math.max(Math.abs(a.minLat()), Math.abs(a.maxLat())), Math.max(Math.abs(b.minLat()), Math.abs(b.maxLat())));
+        if (maxAbsLat >= 89.0 || Math.abs(a.minLon() - b.maxLon()) > 180.0 || Math.abs(b.minLon() - a.maxLon()) > 180.0) return true;
+        double lonPadDeg = (horizMarginM / (METERS_PER_DEGREE_CONSERVATIVE * Math.max(0.01, Math.cos(Math.toRadians(maxAbsLat))))) + 1e-6;
+        return !(a.maxLon() + lonPadDeg < b.minLon() || b.maxLon() + lonPadDeg < a.minLon());
     }
 
-    private StrategicTrajectoryPointVm interpolatePoint(
-            List<StrategicTrajectoryPointVm> points, double totalDist, double fraction) {
-        if (fraction <= 0.0 || points.size() == 1) {
-            return points.getFirst();
+    private static boolean pointsWithinHorizontalAabb(double lat1, double lon1, double lat2, double lon2, double maxDistM) {
+        double latPadDeg = (maxDistM / METERS_PER_DEGREE_CONSERVATIVE) + 1e-6;
+        if (Math.abs(lat1 - lat2) > latPadDeg) return false;
+        double maxAbsLat = Math.max(Math.abs(lat1), Math.abs(lat2));
+        if (maxAbsLat >= 89.0) return true;
+        double dLon = Math.abs(lon1 - lon2);
+        if (dLon > 180.0) dLon = 360.0 - dLon;
+        double lonPadDeg = (maxDistM / (METERS_PER_DEGREE_CONSERVATIVE * Math.max(0.01, Math.cos(Math.toRadians(maxAbsLat))))) + 1e-6;
+        return dLon <= lonPadDeg;
+    }
+
+    private List<RouteSegment4D> buildRouteSegments4D(
+            PrecomputedRoute route,
+            double startSec,
+            double endSec,
+            double refLat,
+            double refLon,
+            double metersPerLatDeg,
+            double metersPerLonDeg) {
+        List<StrategicTrajectoryPointVm> points = route.points();
+        double duration = endSec - startSec;
+        if (points.isEmpty() || duration <= 0.0) {
+            return List.of();
         }
-        if (fraction >= 1.0) {
-            return points.getLast();
+        if (points.size() == 1) {
+            StrategicTrajectoryPointVm p = points.getFirst();
+            double x = normalizeDeltaLon(p.lon() - refLon) * metersPerLonDeg;
+            double y = (p.lat() - refLat) * metersPerLatDeg;
+            return List.of(new RouteSegment4D(
+                    startSec, endSec, x, y, p.alt(), 0.0, 0.0, 0.0, p.lat(), p.lon(), 0.0, 0.0));
         }
-        if (totalDist <= 0.001) {
-            return points.getFirst();
+        if (route.totalDistM() <= 0.001) {
+            double totalVert = 0.0;
+            for (int i = 0; i < points.size() - 1; i++) {
+                totalVert += Math.abs(points.get(i + 1).alt() - points.get(i).alt());
+            }
+            if (totalVert <= 0.001) {
+                StrategicTrajectoryPointVm p = points.getFirst();
+                double x = normalizeDeltaLon(p.lon() - refLon) * metersPerLonDeg;
+                double y = (p.lat() - refLat) * metersPerLatDeg;
+                return List.of(new RouteSegment4D(
+                        startSec, endSec, x, y, p.alt(), 0.0, 0.0, 0.0, p.lat(), p.lon(), 0.0, 0.0));
+            }
+            List<RouteSegment4D> vertSegs = new ArrayList<>(points.size() - 1);
+            double accVert = 0.0;
+            for (int i = 0; i < points.size() - 1; i++) {
+                StrategicTrajectoryPointVm p1 = points.get(i);
+                StrategicTrajectoryPointVm p2 = points.get(i + 1);
+                double segVert = Math.abs(p2.alt() - p1.alt());
+                if (segVert <= 1e-6) {
+                    continue;
+                }
+                double t0 = startSec + duration * (accVert / totalVert);
+                accVert += segVert;
+                double t1 = startSec + duration * (accVert / totalVert);
+                double dt = t1 - t0;
+                if (dt <= 1e-9) {
+                    continue;
+                }
+                double x0 = normalizeDeltaLon(p1.lon() - refLon) * metersPerLonDeg;
+                double y0 = (p1.lat() - refLat) * metersPerLatDeg;
+                vertSegs.add(new RouteSegment4D(
+                        t0, t1, x0, y0, p1.alt(),
+                        0.0, 0.0, (p2.alt() - p1.alt()) / dt,
+                        p1.lat(), p1.lon(), 0.0, 0.0));
+            }
+            return vertSegs;
         }
-        double targetDist = totalDist * fraction;
-        double acc = 0.0;
+
+        double[] cum = route.cumulativeDistM();
+        double totalDist = route.totalDistM();
+        List<RouteSegment4D> segments = new ArrayList<>(points.size() - 1);
         for (int i = 0; i < points.size() - 1; i++) {
+            double segLen = cum[i + 1] - cum[i];
+            if (segLen <= 0.001) {
+                continue;
+            }
+            double t0 = startSec + duration * (cum[i] / totalDist);
+            double t1 = startSec + duration * (cum[i + 1] / totalDist);
+            double dt = t1 - t0;
+            if (dt <= 1e-9) {
+                continue;
+            }
             StrategicTrajectoryPointVm p1 = points.get(i);
             StrategicTrajectoryPointVm p2 = points.get(i + 1);
-            double seg = calculateHaversineDistance(p1.lat(), p1.lon(), p2.lat(), p2.lon());
-            if (acc + seg >= targetDist && seg > 0.001) {
-                double localFrac = (targetDist - acc) / seg;
-                return new StrategicTrajectoryPointVm(
-                        p1.lat() + localFrac * (p2.lat() - p1.lat()),
-                        p1.lon() + localFrac * (p2.lon() - p1.lon()),
-                        p1.alt() + localFrac * (p2.alt() - p1.alt()));
-            }
-            acc += seg;
+            double x0 = normalizeDeltaLon(p1.lon() - refLon) * metersPerLonDeg;
+            double y0 = (p1.lat() - refLat) * metersPerLatDeg;
+            double dLonStep = normalizeDeltaLon(p2.lon() - p1.lon());
+            double x1 = x0 + dLonStep * metersPerLonDeg;
+            double y1 = (p2.lat() - refLat) * metersPerLatDeg;
+            segments.add(new RouteSegment4D(
+                    t0, t1,
+                    x0, y0, p1.alt(),
+                    (x1 - x0) / dt, (y1 - y0) / dt, (p2.alt() - p1.alt()) / dt,
+                    p1.lat(), p1.lon(),
+                    (p2.lat() - p1.lat()) / dt, dLonStep / dt));
         }
-        return points.getLast();
+        return segments;
+    }
+
+    private TrajectoryConflictDetailVm findWorstSegmentPairConflict(
+            List<RouteSegment4D> candidateSegments,
+            List<RouteSegment4D> otherSegments,
+            double ovStartSec,
+            double ovEndSec,
+            ZonedDateTime reqStart,
+            FlightBriefVm other,
+            double effectiveHorizM,
+            double effectiveVertM,
+            boolean blocking,
+            String arbitration,
+            int candidatePriority,
+            int otherPriority) {
+        int i = 0;
+        int j = 0;
+        int n1 = candidateSegments.size();
+        int n2 = otherSegments.size();
+        TrajectoryConflictDetailVm worstConflict = null;
+        double minCombinedDist = Double.MAX_VALUE;
+        // Pad the ENU quadratic filter slightly to absorb cos(lat) variation across long routes,
+        // then verify exact Haversine separation at the closed-form minimizer (< 1 cm precision).
+        double rEnuM = effectiveHorizM * 1.005 + 0.1;
+
+        while (i < n1 && j < n2) {
+            RouteSegment4D s1 = candidateSegments.get(i);
+            RouteSegment4D s2 = otherSegments.get(j);
+            double tA = Math.max(ovStartSec, Math.max(s1.tStart(), s2.tStart()));
+            double tB = Math.min(ovEndSec, Math.min(s1.tEnd(), s2.tEnd()));
+            if (tB >= tA) {
+                double du = tB - tA;
+                double dt1Start = tA - s1.tStart();
+                double dt2Start = tA - s2.tStart();
+                double rx = (s2.x0() + s2.vx() * dt2Start) - (s1.x0() + s1.vx() * dt1Start);
+                double ry = (s2.y0() + s2.vy() * dt2Start) - (s1.y0() + s1.vy() * dt1Start);
+                double rz = (s2.z0() + s2.vz() * dt2Start) - (s1.z0() + s1.vz() * dt1Start);
+                double vx = s2.vx() - s1.vx();
+                double vy = s2.vy() - s1.vy();
+                double vz = s2.vz() - s1.vz();
+
+                double uZIn;
+                double uZOut;
+                boolean vertValid = true;
+                if (Math.abs(vz) < 1e-9) {
+                    if (Math.abs(rz) >= effectiveVertM) {
+                        vertValid = false;
+                        uZIn = 0.0;
+                        uZOut = -1.0;
+                    } else {
+                        uZIn = 0.0;
+                        uZOut = du;
+                    }
+                } else {
+                    double tz1 = (-effectiveVertM - rz) / vz;
+                    double tz2 = (effectiveVertM - rz) / vz;
+                    uZIn = Math.max(0.0, Math.min(tz1, tz2));
+                    uZOut = Math.min(du, Math.max(tz1, tz2));
+                    if (uZIn > uZOut || (uZIn == uZOut && Math.abs(rz + vz * uZIn) >= effectiveVertM)) {
+                        vertValid = false;
+                    }
+                }
+
+                if (vertValid) {
+                    double a = vx * vx + vy * vy;
+                    double bHalf = rx * vx + ry * vy;
+                    double c = rx * rx + ry * ry - rEnuM * rEnuM;
+                    double uHIn;
+                    double uHOut;
+                    boolean horizValid = true;
+                    if (a < 1e-9) {
+                        if (c >= 0.0) {
+                            horizValid = false;
+                            uHIn = 0.0;
+                            uHOut = -1.0;
+                        } else {
+                            uHIn = 0.0;
+                            uHOut = du;
+                        }
+                    } else {
+                        double disc = bHalf * bHalf - a * c;
+                        if (disc < 0.0) {
+                            horizValid = false;
+                            uHIn = 0.0;
+                            uHOut = -1.0;
+                        } else {
+                            double sqrtDisc = Math.sqrt(disc);
+                            uHIn = Math.max(0.0, (-bHalf - sqrtDisc) / a);
+                            uHOut = Math.min(du, (-bHalf + sqrtDisc) / a);
+                        }
+                    }
+
+                    if (horizValid) {
+                        double uLo = Math.max(uZIn, uHIn);
+                        double uHi = Math.min(uZOut, uHOut);
+                        if (uLo <= uHi) {
+                            double qA = a + 25.0 * vz * vz;
+                            double qB = bHalf + 25.0 * rz * vz;
+                            double uOpt = qA > 1e-12 ? Math.max(uLo, Math.min(uHi, -qB / qA)) : uLo;
+                            SegmentConflictCandidate candidate = evaluateExactSegmentInstant(
+                                    s1, s2, tA + uOpt, effectiveHorizM, effectiveVertM);
+                            if (candidate == null && uLo < uHi) {
+                                double eps = Math.min(1e-3, 0.5 * (uHi - uLo));
+                                if (uOpt <= uLo) {
+                                    candidate = evaluateExactSegmentInstant(
+                                            s1, s2, tA + uLo + eps, effectiveHorizM, effectiveVertM);
+                                } else if (uOpt >= uHi) {
+                                    candidate = evaluateExactSegmentInstant(
+                                            s1, s2, tA + uHi - eps, effectiveHorizM, effectiveVertM);
+                                }
+                                if (candidate == null && a >= 1e-9) {
+                                    double uHOpt = Math.max(uLo, Math.min(uHi, -bHalf / a));
+                                    if (uHOpt <= uLo) {
+                                        uHOpt = uLo + eps;
+                                    } else if (uHOpt >= uHi) {
+                                        uHOpt = uHi - eps;
+                                    }
+                                    candidate = evaluateExactSegmentInstant(
+                                            s1, s2, tA + uHOpt, effectiveHorizM, effectiveVertM);
+                                }
+                                if (candidate == null) {
+                                    candidate = evaluateExactSegmentInstant(
+                                            s1, s2, tA + 0.5 * (uLo + uHi), effectiveHorizM, effectiveVertM);
+                                }
+                            }
+                            if (candidate != null && candidate.combinedDist() < minCombinedDist) {
+                                minCombinedDist = candidate.combinedDist();
+                                ZonedDateTime sampleTime = reqStart.plusNanos(
+                                        Math.round(candidate.timeSec() * 1_000_000_000.0));
+                                ConflictSeverity sev = determineSeverity(candidate.distHoriz(), candidate.distVert());
+                                worstConflict = new TrajectoryConflictDetailVm(
+                                        other.id(),
+                                        other.flightNumber(),
+                                        Math.round(candidate.distHoriz() * 10.0) / 10.0,
+                                        Math.round(candidate.distVert() * 10.0) / 10.0,
+                                        sampleTime,
+                                        candidate.midLat(),
+                                        candidate.midLon(),
+                                        candidate.midAlt(),
+                                        sev.getValue(),
+                                        String.format(Locale.US,
+                                                "Predicted 4D Volume4D overlap with %s at %s (horiz=%.1fm < %.0fm, vert=%.1fm < %.0fm; %s)",
+                                                other.flightNumber() != null ? other.flightNumber() : other.id(),
+                                                sampleTime, candidate.distHoriz(), effectiveHorizM,
+                                                candidate.distVert(), effectiveVertM, arbitration),
+                                        blocking,
+                                        arbitration,
+                                        candidatePriority,
+                                        otherPriority);
+                            }
+                        }
+                    }
+                }
+            }
+            if (s1.tEnd() <= s2.tEnd()) {
+                i++;
+            } else {
+                j++;
+            }
+        }
+        return worstConflict;
+    }
+
+    private SegmentConflictCandidate evaluateExactSegmentInstant(
+            RouteSegment4D s1,
+            RouteSegment4D s2,
+            double tSec,
+            double effectiveHorizM,
+            double effectiveVertM) {
+        double dt1 = tSec - s1.tStart();
+        double dt2 = tSec - s2.tStart();
+        double lat1 = s1.lat0() + s1.latRate() * dt1;
+        double lon1 = normalizeLon(s1.lon0() + s1.lonRate() * dt1);
+        double alt1 = s1.z0() + s1.vz() * dt1;
+        double lat2 = s2.lat0() + s2.latRate() * dt2;
+        double lon2 = normalizeLon(s2.lon0() + s2.lonRate() * dt2);
+        double alt2 = s2.z0() + s2.vz() * dt2;
+        double distVert = Math.abs(alt1 - alt2);
+        if (distVert >= effectiveVertM) {
+            return null;
+        }
+        double distHoriz = calculateHaversineDistance(lat1, lon1, lat2, lon2);
+        if (distHoriz >= effectiveHorizM) {
+            return null;
+        }
+        double midLon = normalizeLon(lon1 + 0.5 * normalizeDeltaLon(lon2 - lon1));
+        return new SegmentConflictCandidate(
+                tSec,
+                distHoriz,
+                distVert,
+                Math.hypot(distHoriz, distVert * 5.0),
+                0.5 * (lat1 + lat2),
+                midLon,
+                0.5 * (alt1 + alt2));
+    }
+
+    private static double normalizeDeltaLon(double dLon) {
+        double wrapped = ((dLon + 540.0) % 360.0) - 180.0;
+        return wrapped <= -180.0 ? 180.0 : wrapped;
+    }
+
+    private static double normalizeLon(double lon) {
+        double wrapped = ((lon + 540.0) % 360.0) - 180.0;
+        return wrapped <= -180.0 ? 180.0 : wrapped;
     }
 
     private <T> T runInTransactionResult(java.util.function.Supplier<T> supplier) {
@@ -1208,7 +1642,11 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
             double distHoriz,
             double distVert,
             int timeToConflict,
-            ConflictSeverity severity) {
+            ConflictSeverity severity,
+            boolean forceRecord) {
+        if (!shouldRecordSnapshot(conflict != null ? conflict.getId() : null, severity, forceRecord)) {
+            return;
+        }
         boolean reversed = conflict != null
                 && conflict.getPrimaryFlightId() != null
                 && flightBId != null
@@ -1221,6 +1659,22 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                 primaryTel.latitude(), primaryTel.longitude(), primaryTel.altitude(),
                 secondaryTel.latitude(), secondaryTel.longitude(), secondaryTel.altitude(),
                 distHoriz, distVert, timeToConflict, severity);
+    }
+
+    private boolean shouldRecordSnapshot(String conflictId, ConflictSeverity severity, boolean forceRecord) {
+        if (conflictId == null || conflictId.isBlank()) {
+            return true;
+        }
+        long nowMs = System.currentTimeMillis();
+        boolean[] record = new boolean[1];
+        lastSnapshotByConflict.compute(conflictId, (id, prev) -> {
+            if (forceRecord || prev == null || prev.severity() != severity || (nowMs - prev.recordedAtMs()) >= SNAPSHOT_MIN_INTERVAL_MS) {
+                record[0] = true;
+                return new SnapshotThrottleState(nowMs, severity);
+            }
+            return prev;
+        });
+        return record[0];
     }
 
     private record EffectiveAirspaceBreach(
@@ -1346,16 +1800,34 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
         return distDep <= 180.0 || distArr <= 180.0;
     }
 
-    private List<FlightBriefVm> fetchActiveFlightsCached() {
+    private CachedActiveFlights fetchActiveFlightsCachedSnapshot() {
         CachedActiveFlights cached = activeFlightsCache.get();
         long nowMs = System.currentTimeMillis();
         if (cached != null && (nowMs - cached.fetchedAtMs()) < ACTIVE_FLIGHTS_CACHE_TTL_MS) {
-            return cached.flights();
+            return cached;
         }
-        return fetchActiveFlights();
+        if (cached != null && !activeFlightsRefreshLock.tryLock()) {
+            return cached;
+        }
+        if (cached == null) {
+            activeFlightsRefreshLock.lock();
+        }
+        try {
+            CachedActiveFlights rechecked = activeFlightsCache.get();
+            if (rechecked != null && (System.currentTimeMillis() - rechecked.fetchedAtMs()) < ACTIVE_FLIGHTS_CACHE_TTL_MS) {
+                return rechecked;
+            }
+            return fetchActiveFlightsWithFallback(rechecked);
+        } finally {
+            activeFlightsRefreshLock.unlock();
+        }
     }
 
     private List<FlightBriefVm> fetchActiveFlights() {
+        return fetchActiveFlightsWithFallback(null).flights();
+    }
+
+    private CachedActiveFlights fetchActiveFlightsWithFallback(CachedActiveFlights stale) {
         try {
             String url = serviceUrlConfig.getFlightUrl() + "/api/v1/flights?status=active,diverted&limit=0";
             FlightListBriefVm response = restClient.get()
@@ -1365,11 +1837,22 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
             List<FlightBriefVm> items = response != null && response.items() != null
                     ? response.items()
                     : Collections.emptyList();
-            activeFlightsCache.set(new CachedActiveFlights(items, System.currentTimeMillis()));
-            return items;
+            Map<String, FlightBriefVm> byId = new LinkedHashMap<>(Math.max(16, items.size() * 2));
+            for (FlightBriefVm item : items) {
+                if (item != null && item.id() != null) {
+                    byId.putIfAbsent(item.id(), item);
+                }
+            }
+            CachedActiveFlights fresh = new CachedActiveFlights(
+                    items, Collections.unmodifiableMap(byId), System.currentTimeMillis());
+            activeFlightsCache.set(fresh);
+            return fresh;
         } catch (Exception ex) {
             log.warn("Failed to query active flights from flight service: {}", ex.getMessage());
-            return Collections.emptyList();
+            if (stale != null && (System.currentTimeMillis() - stale.fetchedAtMs()) < ACTIVE_FLIGHTS_STALE_MAX_MS) {
+                return stale;
+            }
+            return new CachedActiveFlights(Collections.emptyList(), Collections.emptyMap(), 0L);
         }
     }
 
@@ -1381,12 +1864,153 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
         if (latestTelemetryCache.size() >= MAX_CACHED_TELEMETRY_FLIGHTS
                 && !latestTelemetryCache.containsKey(flightId)) {
             Instant cutoff = now.minusSeconds(TELEMETRY_CACHE_TTL_SECONDS);
-            latestTelemetryCache.entrySet().removeIf(entry -> entry.getValue().cachedAt().isBefore(cutoff));
+            List<String> expiredKeys = new ArrayList<>();
+            for (Map.Entry<String, CachedTelemetry> entry : latestTelemetryCache.entrySet()) {
+                if (entry.getValue() == null || entry.getValue().cachedAt().isBefore(cutoff)) {
+                    expiredKeys.add(entry.getKey());
+                }
+            }
+            for (String expiredKey : expiredKeys) {
+                latestTelemetryCache.remove(expiredKey);
+                removeFlightFromSpatialGrid(expiredKey);
+            }
             if (latestTelemetryCache.size() >= MAX_CACHED_TELEMETRY_FLIGHTS) {
-                latestTelemetryCache.clear();
+                List<Map.Entry<String, Instant>> snapshot = new ArrayList<>(latestTelemetryCache.size());
+                for (Map.Entry<String, CachedTelemetry> entry : latestTelemetryCache.entrySet()) {
+                    CachedTelemetry val = entry.getValue();
+                    if (val != null && val.cachedAt() != null) {
+                        snapshot.add(Map.entry(entry.getKey(), val.cachedAt()));
+                    }
+                }
+                snapshot.sort(Map.Entry.comparingByValue());
+                int evictCount = Math.max(1, Math.min(snapshot.size(), MAX_CACHED_TELEMETRY_FLIGHTS / 5));
+                for (int i = 0; i < evictCount; i++) {
+                    String evictedKey = snapshot.get(i).getKey();
+                    latestTelemetryCache.remove(evictedKey);
+                    removeFlightFromSpatialGrid(evictedKey);
+                }
             }
         }
         latestTelemetryCache.put(flightId, new CachedTelemetry(telemetry, now));
+        if (telemetry.latitude() != null && telemetry.longitude() != null) {
+            updateSpatialGrid(flightId, telemetry.latitude(), telemetry.longitude());
+        } else {
+            removeFlightFromSpatialGrid(flightId);
+        }
+    }
+
+    private void retainActiveTelemetryEntries(Set<String> activeFlightIds) {
+        List<String> toRemove = new ArrayList<>();
+        for (String key : latestTelemetryCache.keySet()) {
+            if (!activeFlightIds.contains(key)) {
+                toRemove.add(key);
+            }
+        }
+        for (String key : toRemove) {
+            latestTelemetryCache.remove(key);
+            removeFlightFromSpatialGrid(key);
+        }
+    }
+
+    private double resolveSpatialCellDegLat() {
+        double cellSizeM = Math.max(
+                Math.max(1000.0, predictedMaxDistanceM),
+                Math.max(horizontalThresholdM + MAX_SUM_HORIZ_PADDING_M, acasRaMaxDistanceM));
+        return cellSizeM / METERS_PER_DEGREE_CONSERVATIVE;
+    }
+
+    private static long packCellKey(int gx, int gy) {
+        return (((long) gx) << 32) | (gy & 0xFFFFFFFFL);
+    }
+
+    private long spatialCellKey(double lat, double lon) {
+        double cellDegLat = resolveSpatialCellDegLat();
+        double cellDegLon = 2.0 * cellDegLat;
+        int gy = (int) Math.floor(lat / cellDegLat);
+        int gx = (int) Math.floor(lon / cellDegLon);
+        return packCellKey(gx, gy);
+    }
+
+    private void updateSpatialGrid(String flightId, double lat, double lon) {
+        long newCell = spatialCellKey(lat, lon);
+        Long prevCell = flightSpatialCell.put(flightId, newCell);
+        if (prevCell != null && prevCell.longValue() == newCell) {
+            return;
+        }
+        if (prevCell != null) {
+            removeFlightFromGridCell(flightId, prevCell);
+        }
+        telemetrySpatialGrid.compute(newCell, (k, set) -> {
+            Set<String> target = (set != null) ? set : ConcurrentHashMap.newKeySet();
+            target.add(flightId);
+            return target;
+        });
+    }
+
+    private void removeFlightFromGridCell(String flightId, Long cellKey) {
+        if (cellKey == null) {
+            return;
+        }
+        telemetrySpatialGrid.computeIfPresent(cellKey, (k, set) -> {
+            set.remove(flightId);
+            return set.isEmpty() ? null : set;
+        });
+    }
+
+    private void removeFlightFromSpatialGrid(String flightId) {
+        Long prevCell = flightSpatialCell.remove(flightId);
+        if (prevCell != null) {
+            removeFlightFromGridCell(flightId, prevCell);
+        }
+    }
+
+    private void clearSpatialGrid() {
+        telemetrySpatialGrid.clear();
+        flightSpatialCell.clear();
+    }
+
+    private Set<String> collectSpatialCandidates(
+            double lat,
+            double lon,
+            String selfFlightId,
+            Set<String> activePartnerFlightIds,
+            List<FlightBriefVm> activeFlights) {
+        Set<String> candidates = new LinkedHashSet<>();
+        if (Math.abs(lat) > 85.0 || Math.abs(lon) > 179.0) {
+            for (FlightBriefVm flight : activeFlights) {
+                if (flight != null && flight.id() != null && !flight.id().equals(selfFlightId)) {
+                    candidates.add(flight.id());
+                }
+            }
+            return candidates;
+        }
+        double cellDegLat = resolveSpatialCellDegLat();
+        double cellDegLon = 2.0 * cellDegLat;
+        int baseGy = (int) Math.floor(lat / cellDegLat);
+        int baseGx = (int) Math.floor(lon / cellDegLon);
+        int lonSpan = Math.abs(lat) <= 60.0
+                ? 1
+                : (int) Math.ceil(1.0 / Math.max(0.05, 2.0 * Math.cos(Math.toRadians(Math.abs(lat)))));
+        for (int dx = -lonSpan; dx <= lonSpan; dx++) {
+            for (int dy = -1; dy <= 1; dy++) {
+                Set<String> bucket = telemetrySpatialGrid.get(packCellKey(baseGx + dx, baseGy + dy));
+                if (bucket != null) {
+                    for (String id : bucket) {
+                        if (!selfFlightId.equals(id)) {
+                            candidates.add(id);
+                        }
+                    }
+                }
+            }
+        }
+        if (activePartnerFlightIds != null && !activePartnerFlightIds.isEmpty()) {
+            for (String partnerId : activePartnerFlightIds) {
+                if (partnerId != null && !selfFlightId.equals(partnerId)) {
+                    candidates.add(partnerId);
+                }
+            }
+        }
+        return candidates;
     }
 
     private TelemetryBriefVm getCachedOrFetchLatestTelemetry(String flightId) {
@@ -1438,16 +2062,82 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
         }
     }
 
+    private List<AirspaceCheckResponseVm> checkAirspaceComplianceBatch(List<FlightWithTelemetry> flightDataList) {
+        if (flightDataList.size() <= 1) {
+            List<AirspaceCheckResponseVm> single = new ArrayList<>(flightDataList.size());
+            for (FlightWithTelemetry ft : flightDataList) {
+                single.add(checkAirspaceCompliance(ft.flight().id(), ft.telemetry()));
+            }
+            return single;
+        }
+        SecurityContext sc = SecurityContextHolder.getContext();
+        LocaleContext lc = LocaleContextHolder.getLocaleContext();
+        List<Future<AirspaceCheckResponseVm>> futures = new ArrayList<>(flightDataList.size());
+        List<AirspaceCheckResponseVm> results = new ArrayList<>(flightDataList.size());
+        try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            for (FlightWithTelemetry ft : flightDataList) {
+                futures.add(executor.submit(() -> {
+                    SecurityContextHolder.setContext(sc);
+                    LocaleContextHolder.setLocaleContext(lc);
+                    try {
+                        return checkAirspaceCompliance(ft.flight().id(), ft.telemetry());
+                    } finally {
+                        SecurityContextHolder.clearContext();
+                        LocaleContextHolder.resetLocaleContext();
+                    }
+                }));
+            }
+            for (Future<AirspaceCheckResponseVm> future : futures) {
+                try {
+                    results.add(future.get());
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    results.add(null);
+                } catch (ExecutionException ee) {
+                    log.debug("Parallel airspace check failed: {}", ee.getCause() != null ? ee.getCause().getMessage() : ee.getMessage());
+                    results.add(null);
+                }
+            }
+        }
+        return results;
+    }
+
     private AirspaceCheckResponseVm checkAirspaceCompliance(TelemetryBriefVm telemetry) {
-        Double effAlt = telemetry != null ? telemetry.effectiveAltitudeM() : null;
+        return checkAirspaceCompliance(telemetry != null ? telemetry.flightId() : null, telemetry);
+    }
+
+    private AirspaceCheckResponseVm checkAirspaceCompliance(String flightId, TelemetryBriefVm telemetry) {
+        if (telemetry == null || telemetry.latitude() == null || telemetry.longitude() == null) {
+            return null;
+        }
+        Double effAlt = telemetry.effectiveAltitudeM();
+        String cacheKey = (flightId != null && !flightId.isBlank()) ? flightId : null;
+        if (cacheKey != null && effAlt != null) {
+            CachedAirspaceCheck cached = airspaceCheckCache.get(cacheKey);
+            long nowMs = System.currentTimeMillis();
+            if (cached != null && cached.response() != null && cached.response().safe()
+                    && (nowMs - cached.checkedAtMs()) < AIRSPACE_CACHE_TTL_MS
+                    && Math.abs(effAlt - cached.alt()) < AIRSPACE_CACHE_MAX_VERT_DELTA_M
+                    && calculateHaversineDistance(cached.lat(), cached.lon(), telemetry.latitude(), telemetry.longitude()) < AIRSPACE_CACHE_MAX_HORIZ_DELTA_M) {
+                return cached.response();
+            }
+        }
         try {
             String url = serviceUrlConfig.getAirspaceUrl() + "/api/v1/airspace/check";
-            return restClient.post()
+            AirspaceCheckResponseVm response = restClient.post()
                     .uri(url)
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(new AirspaceCheckPostVm(telemetry.latitude(), telemetry.longitude(), effAlt))
                     .retrieve()
                     .body(AirspaceCheckResponseVm.class);
+            if (cacheKey != null && response != null) {
+                if (response.safe() && effAlt != null) {
+                    airspaceCheckCache.put(cacheKey, new CachedAirspaceCheck(telemetry.latitude(), telemetry.longitude(), effAlt, System.currentTimeMillis(), response));
+                } else if (!response.safe()) {
+                    airspaceCheckCache.remove(cacheKey);
+                }
+            }
+            return response;
         } catch (Exception ex) {
             log.debug("Airspace compliance check failed for telemetry [lat={}, lon={}, alt={}]: {}",
                     telemetry.latitude(), telemetry.longitude(), effAlt, ex.getMessage());
@@ -1576,23 +2266,22 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
             return true;
         }
         return cpa != null
-                && cpa.tcpa() > 0.0
-                && cpa.tcpa() <= acasRaTcpaSec
-                && cpa.dcpa() < criticalHorizontalM
-                && cpa.projectedVertDist() < criticalVerticalM
+                && cpa.acasRaBreachPredicted()
                 && distHoriz < acasRaMaxDistanceM;
     }
 
     private boolean isHorizontallyClearOfConflict(double distHoriz, CpaResult cpa, double sumHorizPaddingM) {
         double effHoriz = horizontalThresholdM + sumHorizPaddingM;
         return distHoriz > (effHoriz + 50.0)
-                && (cpa == null || cpa.tcpa() <= 0.0 || cpa.dcpa() >= effHoriz);
+                && (cpa == null || (!cpa.wellClearBreachPredicted()
+                        && (cpa.horizTcpa() <= 0.0 || cpa.horizDcpa() >= effHoriz)));
     }
 
     private boolean isVerticallyClearOfConflict(double distVert, CpaResult cpa, double sumVertPaddingM) {
         double effVert = verticalThresholdM + sumVertPaddingM;
         return distVert >= (effVert + 10.0)
-                && (cpa == null || cpa.tcpa() <= 0.0 || cpa.projectedVertDist() >= effVert);
+                && (cpa == null || (!cpa.wellClearBreachPredicted()
+                        && (cpa.tcpa() <= 0.0 || cpa.projectedVertDist() >= effVert)));
     }
 
     private double computeSumHorizontalPadding(TelemetryBriefVm t1, TelemetryBriefVm t2) {
@@ -1617,30 +2306,92 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
         return Math.round(Math.min(20.0, sumVertZScore * Math.hypot(v1, v2)) * 100.0) / 100.0;
     }
 
-    private int recordPersistenceSample(String pairKey, boolean hit) {
-        if (pairKey == null) {
+    private int recordPersistenceSample(
+            String pairKey,
+            String flight1Id,
+            TelemetryBriefVm tel1,
+            String flight2Id,
+            TelemetryBriefVm tel2,
+            String triggerFlightId,
+            boolean hit) {
+        if (pairKey == null || (!hit && !pairPersistenceWindows.containsKey(pairKey))) {
             return hit ? 1 : 0;
         }
-        int windowN = Math.max(1, daaPersistenceN);
+        boolean f1CanonicalFirst = flight1Id != null && (flight2Id == null || flight1Id.compareTo(flight2Id) <= 0);
+        TelemetryBriefVm telA = f1CanonicalFirst ? tel1 : tel2;
+        TelemetryBriefVm telB = f1CanonicalFirst ? tel2 : tel1;
+        Instant tsA = telA != null && telA.timestamp() != null ? telA.timestamp().toInstant() : null;
+        Instant tsB = telB != null && telB.timestamp() != null ? telB.timestamp().toInstant() : null;
         Instant now = Instant.now();
-        Instant sampleCutoff = now.minusMillis((long) (Math.max(daaPersistenceTimeSec * 2.0, 15.0) * 1000.0));
-        Deque<PersistenceSample> queue = pairPersistenceWindows.computeIfAbsent(pairKey, k -> new ArrayDeque<>());
-        synchronized (queue) {
-            while (!queue.isEmpty() && queue.peekFirst().timestamp().isBefore(sampleCutoff)) {
-                queue.removeFirst();
+        Instant sampleEpoch = resolveSampleEpoch(tsA, tsB, now);
+
+        int windowN = Math.max(1, daaPersistenceN);
+        Instant sampleCutoff = sampleEpoch.minusMillis((long) (Math.max(daaPersistenceTimeSec * 2.0, 15.0) * 1000.0));
+        PairPersistenceState state = pairPersistenceWindows.computeIfAbsent(pairKey, k -> new PairPersistenceState());
+        synchronized (state) {
+            while (!state.samples.isEmpty() && state.samples.peekFirst().sampleEpoch().isBefore(sampleCutoff)) {
+                state.samples.removeFirst();
             }
-            queue.addLast(new PersistenceSample(now, hit));
-            while (queue.size() > windowN) {
-                queue.removeFirst();
+
+            boolean shouldCommit;
+            if (state.samples.isEmpty()) {
+                shouldCommit = true;
+            } else if (tsA != null || tsB != null) {
+                boolean aAdvanced = tsA != null && !tsA.equals(state.lastSampleTsA);
+                boolean bAdvanced = tsB != null && !tsB.equals(state.lastSampleTsB);
+                boolean bothAdvanced = aAdvanced && bAdvanced;
+                long epochStepMs = state.lastSampleEpoch != null
+                        ? Math.abs(Duration.between(state.lastSampleEpoch, sampleEpoch).toMillis())
+                        : MIN_PERSISTENCE_EPOCH_STEP_MS;
+                shouldCommit = bothAdvanced
+                        || ((aAdvanced || bAdvanced) && epochStepMs >= MIN_PERSISTENCE_EPOCH_STEP_MS);
+            } else {
+                long wallStepMs = state.lastWallUpdatedAt != null
+                        ? Duration.between(state.lastWallUpdatedAt, now).toMillis()
+                        : MIN_PERSISTENCE_EPOCH_STEP_MS;
+                boolean oppositeFlightPingPong = triggerFlightId != null
+                        && state.lastTriggerFlightId != null
+                        && !triggerFlightId.equals(state.lastTriggerFlightId);
+                shouldCommit = !oppositeFlightPingPong || wallStepMs >= MIN_PERSISTENCE_EPOCH_STEP_MS;
             }
+
+            if (shouldCommit) {
+                state.samples.addLast(new PersistenceSample(sampleEpoch, now, hit));
+                while (state.samples.size() > windowN) {
+                    state.samples.removeFirst();
+                }
+                state.lastSampleTsA = tsA;
+                state.lastSampleTsB = tsB;
+                state.lastTriggerFlightId = triggerFlightId;
+                state.lastSampleEpoch = sampleEpoch;
+                state.lastWallUpdatedAt = now;
+            } else if (hit && !state.samples.peekLast().hit()) {
+                state.samples.removeLast();
+                state.samples.addLast(new PersistenceSample(sampleEpoch, now, true));
+                state.lastWallUpdatedAt = now;
+            }
+
             int hits = 0;
-            for (PersistenceSample sample : queue) {
+            for (PersistenceSample sample : state.samples) {
                 if (sample.hit()) {
                     hits++;
                 }
             }
             return hits;
         }
+    }
+
+    private static Instant resolveSampleEpoch(Instant tsA, Instant tsB, Instant fallbackNow) {
+        if (tsA != null && tsB != null) {
+            return tsA.isAfter(tsB) ? tsA : tsB;
+        }
+        if (tsA != null) {
+            return tsA;
+        }
+        if (tsB != null) {
+            return tsB;
+        }
+        return fallbackNow;
     }
 
     private boolean isPersistenceQualifiedForCreation(
@@ -1650,29 +2401,34 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
             boolean immediateNmac,
             boolean imminentAcasRa,
             CpaResult cpa) {
-        if (immediateNmac || imminentAcasRa || isSeparationLoss || cpa == null || cpa.tcpa() <= 45.0) {
+        double urgencySec = cpa == null
+                ? 0.0
+                : (cpa.wellClearBreachPredicted()
+                        ? Math.min(cpa.tcpa(), cpa.wellClearEntrySec())
+                        : cpa.tcpa());
+        if (immediateNmac || imminentAcasRa || isSeparationLoss || urgencySec <= 45.0) {
             return true;
         }
         if (persistenceHits >= Math.max(1, daaPersistenceM)) {
             return true;
         }
-        Deque<PersistenceSample> queue = pairPersistenceWindows.get(pairKey);
-        if (queue == null) {
+        PairPersistenceState state = pairPersistenceWindows.get(pairKey);
+        if (state == null) {
             return false;
         }
-        synchronized (queue) {
+        synchronized (state) {
             Instant firstHit = null;
             Instant lastHit = null;
-            for (PersistenceSample sample : queue) {
+            for (PersistenceSample sample : state.samples) {
                 if (sample.hit()) {
                     if (firstHit == null) {
-                        firstHit = sample.timestamp();
+                        firstHit = sample.sampleEpoch();
                     }
-                    lastHit = sample.timestamp();
+                    lastHit = sample.sampleEpoch();
                 }
             }
             if (firstHit != null && lastHit != null) {
-                double spanSec = Duration.between(firstHit, lastHit).toMillis() / 1000.0;
+                double spanSec = Math.abs(Duration.between(firstHit, lastHit).toMillis()) / 1000.0;
                 return spanSec >= daaPersistenceTimeSec;
             }
         }
@@ -1701,17 +2457,44 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
 
     private void pruneStalePairMaps(Set<String> activeFlightIds) {
         Instant now = Instant.now();
-        pairResolutionCooldownUntil.entrySet().removeIf(e -> now.isAfter(e.getValue()));
-        pairPersistenceWindows.keySet().removeIf(k -> !isPairKeyActive(k, activeFlightIds));
+        long nowMs = System.currentTimeMillis();
+        pairResolutionCooldownUntil.entrySet().removeIf(entry -> now.isAfter(entry.getValue()));
+        Instant sampleCutoff = now.minusMillis((long) (Math.max(daaPersistenceTimeSec * 2.0, 15.0) * 1000.0));
+        pairPersistenceWindows.entrySet().removeIf(entry -> {
+            if (isPairKeyActive(entry.getKey(), activeFlightIds)) return false;
+            PairPersistenceState st = entry.getValue();
+            if (st == null) return true;
+            synchronized (st) {
+                return st.samples.isEmpty()
+                        || st.lastWallUpdatedAt == null
+                        || st.lastWallUpdatedAt.isBefore(sampleCutoff);
+            }
+        });
         Instant lastCutoff = now.minusMillis((long) (Math.max(daaHysteresisTimeSec * 4.0, 60.0) * 1000.0));
         pairLastConflictAt.entrySet().removeIf(
-                e -> !isPairKeyActive(e.getKey(), activeFlightIds) && e.getValue().isBefore(lastCutoff));
-        if (pairPersistenceWindows.size() > 512) {
-            pairPersistenceWindows.clear();
+                entry -> !isPairKeyActive(entry.getKey(), activeFlightIds) && entry.getValue().isBefore(lastCutoff));
+        airspaceCheckCache.entrySet().removeIf(entry -> (nowMs - entry.getValue().checkedAtMs()) >= AIRSPACE_CACHE_TTL_MS);
+        lastSnapshotByConflict.entrySet().removeIf(entry -> (nowMs - entry.getValue().recordedAtMs()) >= SNAPSHOT_CACHE_TTL_MS);
+        Instant telemetryCutoff = now.minusSeconds(TELEMETRY_CACHE_TTL_SECONDS);
+        List<String> expiredTelemetryKeys = new ArrayList<>();
+        for (Map.Entry<String, CachedTelemetry> entry : latestTelemetryCache.entrySet()) {
+            if (entry.getValue() == null || entry.getValue().cachedAt().isBefore(telemetryCutoff)) {
+                expiredTelemetryKeys.add(entry.getKey());
+            }
         }
-        if (pairLastConflictAt.size() > 512) {
-            pairLastConflictAt.clear();
+        for (String expiredKey : expiredTelemetryKeys) {
+            latestTelemetryCache.remove(expiredKey);
+            removeFlightFromSpatialGrid(expiredKey);
         }
+        for (String gridFlightId : new ArrayList<>(flightSpatialCell.keySet())) {
+            if (!latestTelemetryCache.containsKey(gridFlightId)) {
+                removeFlightFromSpatialGrid(gridFlightId);
+            }
+        }
+        if (pairPersistenceWindows.size() > 512) pairPersistenceWindows.clear();
+        if (pairLastConflictAt.size() > 512) pairLastConflictAt.clear();
+        if (airspaceCheckCache.size() > MAX_AIRSPACE_CACHE_ENTRIES) airspaceCheckCache.clear();
+        if (lastSnapshotByConflict.size() > MAX_SNAPSHOT_CACHE_ENTRIES) lastSnapshotByConflict.clear();
     }
 
     private static boolean isPairKeyActive(String pairKey, Set<String> activeFlightIds) {
@@ -1773,10 +2556,11 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
             List<FlightBriefVm> activeFlights,
             String reason,
             boolean allowResolveAcas) {
-        List<ResolvedConflictContext> resolvedContexts = runInTransactionResult(() -> {
+        LiveAutoResolveResult outcome = runInTransactionResult(() -> {
             List<Conflict> activeConflicts = conflictRepository.findActiveBetweenFlights(
                     flightAId, flightBId, ACTIVE_STATUSES);
             List<ResolvedConflictContext> contexts = new ArrayList<>();
+            Set<String> resolvedIds = new HashSet<>();
             for (Conflict existing : activeConflicts) {
                 if (!allowResolveAcas && isAlreadyAcasResolving(existing)) {
                     continue;
@@ -1785,17 +2569,50 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                     continue;
                 }
                 contexts.add(toResolvedContext(existing));
+                if (existing.getId() != null) {
+                    resolvedIds.add(existing.getId());
+                }
                 conflictDetectionMapper.resolveConflictAuto(existing, "SYSTEM_AUTO");
                 conflictRepository.save(existing);
                 log.info("LIVE CONFLICT AUTO-RESOLVED: Conflict {} ({})", existing.getId(), reason);
             }
-            return contexts;
+            if (contexts.isEmpty()) {
+                return new LiveAutoResolveResult(contexts, false, false);
+            }
+            boolean flightACleared = !hasRemainingActivePairConflicts(flightAId, resolvedIds);
+            boolean flightBCleared = !hasRemainingActivePairConflicts(flightBId, resolvedIds);
+            return new LiveAutoResolveResult(contexts, flightACleared, flightBCleared);
         });
-        if (resolvedContexts != null) {
-            for (ResolvedConflictContext ctx : resolvedContexts) {
-                handlePostClearOfConflict(ctx, activeFlights, reason);
+        if (outcome != null) {
+            if (outcome.flightACleared() && flightAId != null) {
+                flightsWithActivePairConflicts.remove(flightAId);
+            }
+            if (outcome.flightBCleared() && flightBId != null) {
+                flightsWithActivePairConflicts.remove(flightBId);
+            }
+            if (outcome.contexts() != null) {
+                for (ResolvedConflictContext ctx : outcome.contexts()) {
+                    if (ctx.conflictId() != null) lastSnapshotByConflict.remove(ctx.conflictId());
+                    handlePostClearOfConflict(ctx, activeFlights, reason);
+                }
             }
         }
+    }
+
+    private boolean hasRemainingActivePairConflicts(String flightId, Set<String> justResolvedIds) {
+        if (flightId == null || flightId.isBlank()) {
+            return false;
+        }
+        List<Conflict> remaining = conflictRepository.findActivePairConflictsForFlight(flightId, ACTIVE_STATUSES);
+        if (remaining == null || remaining.isEmpty()) {
+            return false;
+        }
+        for (Conflict conflict : remaining) {
+            if (conflict != null && (conflict.getId() == null || !justResolvedIds.contains(conflict.getId()))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private int resolveScanPairConflicts(
@@ -1818,6 +2635,7 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
             for (int idx = 0; idx < contexts.size(); idx++) {
                 ResolvedConflictContext ctx = contexts.get(idx);
                 Conflict existing = activeConflicts.get(idx);
+                if (ctx.conflictId() != null) lastSnapshotByConflict.remove(ctx.conflictId());
                 resolvedCount++;
                 handlePostClearOfConflict(ctx, activeFlights, reason);
                 if (distHoriz >= 0.0 && distVert >= 0.0) {
@@ -1945,7 +2763,8 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
             String flightBLabel,
             String droneBId,
             double altB,
-            SeraRightOfWayEvaluator.Decision sera) {
+            SeraRightOfWayEvaluator.Decision sera,
+            CpaResult cpa) {
         boolean singleSidedYield = sera != null && sera.giveWayFlightId() != null
                 && ("SERA_3210_MANNED_PRIORITY".equals(sera.rightOfWayRule())
                         || "SERA_3210_SPECIAL_OPS".equals(sera.rightOfWayRule())
@@ -1959,14 +2778,28 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
             String keeperLabel = aYields ? flightBLabel : flightALabel;
             double keeperAlt = aYields ? altB : altA;
 
+            double effectiveTcpa = cpa == null
+                    ? 0.0
+                    : (cpa.acasRaBreachPredicted()
+                            ? Math.min(cpa.tcpa(), cpa.acasRaEntrySec())
+                            : cpa.tcpa());
+            boolean imminentNonCrossingGuard = effectiveTcpa < ACAS_NON_CROSSING_TCPA_SEC;
+
             boolean climb = yieldAlt >= keeperAlt;
             double targetAlt = climb
                     ? Math.min(145.0, Math.max(Math.round(yieldAlt + 35.0), Math.round(keeperAlt + 45.0)))
                     : Math.max(35.0, Math.min(Math.round(yieldAlt - 35.0), Math.round(keeperAlt - 45.0)));
-            if (climb && Math.abs(targetAlt - keeperAlt) < 40.0 && keeperAlt - 45.0 >= 35.0) {
+            double nonCrossingSep = Math.abs(targetAlt - keeperAlt);
+            boolean blockCrossingDescent = imminentNonCrossingGuard
+                    && yieldAlt > keeperAlt
+                    && nonCrossingSep >= criticalVerticalM;
+            boolean blockCrossingClimb = imminentNonCrossingGuard
+                    && yieldAlt < keeperAlt
+                    && nonCrossingSep >= criticalVerticalM;
+            if (climb && nonCrossingSep < 40.0 && keeperAlt - 45.0 >= 35.0 && !blockCrossingDescent) {
                 climb = false;
                 targetAlt = Math.max(35.0, Math.round(keeperAlt - 45.0));
-            } else if (!climb && Math.abs(keeperAlt - targetAlt) < 40.0 && keeperAlt + 45.0 <= 145.0) {
+            } else if (!climb && nonCrossingSep < 40.0 && keeperAlt + 45.0 <= 145.0 && !blockCrossingClimb) {
                 climb = true;
                 targetAlt = Math.min(145.0, Math.round(keeperAlt + 45.0));
             }
@@ -2342,7 +3175,11 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
         return EARTH_RADIUS_M * c;
     }
 
-    private CpaResult calculateCpa(TelemetryBriefVm t1, TelemetryBriefVm t2) {
+    private CpaResult calculateCpa(
+            TelemetryBriefVm t1,
+            TelemetryBriefVm t2,
+            double effHorizThresholdM,
+            double effVertThresholdM) {
         double speed1 = resolveDouble(t1.speed(), 0.0);
         double speed2 = resolveDouble(t2.speed(), 0.0);
         double heading1 = resolveDouble(t1.heading(), 0.0);
@@ -2353,40 +3190,146 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
         double lon1 = resolveDouble(t1.longitude(), 0.0);
         double lon2 = resolveDouble(t2.longitude(), 0.0);
 
-        double latRad = Math.toRadians((lat1 + lat2) / 2.0);
-        double dx = Math.toRadians(lon2 - lon1) * EARTH_RADIUS_M * Math.cos(latRad);
+        double midLatDeg = 0.5 * (lat1 + lat2);
+        double dLonDeg = normalizeDeltaLon(lon2 - lon1);
+        double latRad = Math.toRadians(midLatDeg);
+        double dx = Math.toRadians(dLonDeg) * EARTH_RADIUS_M * Math.cos(latRad);
         double dy = Math.toRadians(lat2 - lat1) * EARTH_RADIUS_M;
-        double currentDistance = Math.hypot(dx, dy);
+        double enuDist = Math.hypot(dx, dy);
+        double currentDistance = (Math.abs(midLatDeg) < 85.0 && enuDist < SHORT_RANGE_ENU_MAX_M)
+                ? enuDist
+                : calculateHaversineDistance(lat1, lon1, lat2, lon2);
+
         double alt1 = resolveDouble(t1.effectiveAltitudeM(), 0.0);
         double alt2 = resolveDouble(t2.effectiveAltitudeM(), 0.0);
-        double currentVertDist = Math.abs(alt2 - alt1);
-
-        if (speed1 < 0.1 && speed2 < 0.1) {
-            return new CpaResult(0.0, currentDistance, currentVertDist);
-        }
+        double rz = alt2 - alt1;
 
         double vx1 = speed1 * Math.sin(Math.toRadians(heading1));
         double vy1 = speed1 * Math.cos(Math.toRadians(heading1));
         double vx2 = speed2 * Math.sin(Math.toRadians(heading2));
         double vy2 = speed2 * Math.cos(Math.toRadians(heading2));
-
         double dvx = vx2 - vx1;
         double dvy = vy2 - vy1;
-        double vrelSq = dvx * dvx + dvy * dvy;
-
-        if (vrelSq < 0.01) {
-            return new CpaResult(0.0, currentDistance, currentVertDist);
-        }
-
-        double tcpa = -(dx * dvx + dy * dvy) / vrelSq;
-        if (tcpa <= 0.0) {
-            return new CpaResult(0.0, currentDistance, currentVertDist);
-        }
-        double dcpa = Math.hypot(dx + dvx * tcpa, dy + dvy * tcpa);
         double vz1 = resolveDouble(t1.verticalSpeed(), 0.0);
         double vz2 = resolveDouble(t2.verticalSpeed(), 0.0);
-        double projectedVertDist = Math.abs((alt2 + vz2 * tcpa) - (alt1 + vz1 * tcpa));
-        return new CpaResult(tcpa, dcpa, projectedVertDist);
+        double dvz = vz2 - vz1;
+
+        double vHorizSq = dvx * dvx + dvy * dvy;
+        double horizTcpa = 0.0;
+        double horizDcpa = currentDistance;
+        if (vHorizSq >= 1e-6) {
+            double rawTcpa = -(dx * dvx + dy * dvy) / vHorizSq;
+            if (rawTcpa > 0.0) {
+                horizTcpa = rawTcpa;
+                horizDcpa = Math.hypot(dx + dvx * horizTcpa, dy + dvy * horizTcpa);
+            }
+        }
+        double horizProjVert = Math.abs(rz + dvz * horizTcpa);
+
+        CylinderOverlap wellClear = solveCylinderOverlap(
+                dx, dy, rz, dvx, dvy, dvz, effHorizThresholdM, effVertThresholdM, predictedTcpaMaxSec);
+        CylinderOverlap acasRa = solveCylinderOverlap(
+                dx, dy, rz, dvx, dvy, dvz, criticalHorizontalM, criticalVerticalM, acasRaTcpaSec);
+
+        double reportedTcpa = horizTcpa;
+        double reportedDcpa = horizDcpa;
+        double reportedVert = horizProjVert;
+        if (wellClear.overlaps()) {
+            double wH = 1.0 / Math.max(1.0, effHorizThresholdM * effHorizThresholdM);
+            double wV = 1.0 / Math.max(1.0, effVertThresholdM * effVertThresholdM);
+            double denom = wH * vHorizSq + wV * dvz * dvz;
+            double tMin;
+            if (denom > 1e-12) {
+                double num = -(wH * (dx * dvx + dy * dvy) + wV * rz * dvz);
+                tMin = Math.max(wellClear.tIn(), Math.min(wellClear.tOut(), num / denom));
+            } else {
+                tMin = wellClear.tIn();
+            }
+            double dH = Math.hypot(dx + dvx * tMin, dy + dvy * tMin);
+            double dV = Math.abs(rz + dvz * tMin);
+            if (tMin > 0.0 && (dH >= effHorizThresholdM || dV >= effVertThresholdM)) {
+                tMin = 0.5 * (wellClear.tIn() + wellClear.tOut());
+                dH = Math.hypot(dx + dvx * tMin, dy + dvy * tMin);
+                dV = Math.abs(rz + dvz * tMin);
+            }
+            reportedTcpa = tMin;
+            reportedDcpa = dH;
+            reportedVert = dV;
+        }
+
+        return new CpaResult(
+                currentDistance,
+                reportedTcpa,
+                reportedDcpa,
+                reportedVert,
+                horizTcpa,
+                horizDcpa,
+                wellClear.overlaps(),
+                wellClear.tIn(),
+                wellClear.tOut(),
+                acasRa.overlaps(),
+                acasRa.tIn(),
+                acasRa.tOut());
+    }
+
+    private static CylinderOverlap solveCylinderOverlap(
+            double rx,
+            double ry,
+            double rz,
+            double vx,
+            double vy,
+            double vz,
+            double horizRadiusM,
+            double vertHalfHeightM,
+            double lookaheadSec) {
+        if (lookaheadSec <= 0.0 || horizRadiusM <= 0.0 || vertHalfHeightM <= 0.0) {
+            return new CylinderOverlap(false, 0.0, 0.0);
+        }
+
+        double tHIn;
+        double tHOut;
+        double a = vx * vx + vy * vy;
+        double c = rx * rx + ry * ry - horizRadiusM * horizRadiusM;
+        if (a < 1e-6) {
+            if (c < 0.0) {
+                tHIn = 0.0;
+                tHOut = Double.POSITIVE_INFINITY;
+            } else {
+                return new CylinderOverlap(false, 0.0, 0.0);
+            }
+        } else {
+            double bHalf = rx * vx + ry * vy;
+            double disc = bHalf * bHalf - a * c;
+            if (disc <= 0.0) {
+                return new CylinderOverlap(false, 0.0, 0.0);
+            }
+            double sqrtDisc = Math.sqrt(disc);
+            tHIn = (-bHalf - sqrtDisc) / a;
+            tHOut = (-bHalf + sqrtDisc) / a;
+        }
+
+        double tVIn;
+        double tVOut;
+        if (Math.abs(vz) < 1e-6) {
+            if (Math.abs(rz) < vertHalfHeightM) {
+                tVIn = 0.0;
+                tVOut = Double.POSITIVE_INFINITY;
+            } else {
+                return new CylinderOverlap(false, 0.0, 0.0);
+            }
+        } else {
+            double t1 = (-vertHalfHeightM - rz) / vz;
+            double t2 = (vertHalfHeightM - rz) / vz;
+            tVIn = Math.min(t1, t2);
+            tVOut = Math.max(t1, t2);
+        }
+
+        double tIn = Math.max(0.0, Math.max(tHIn, tVIn));
+        double tOut = Math.min(lookaheadSec, Math.min(tHOut, tVOut));
+        if (tIn < tOut) {
+            return new CylinderOverlap(true, tIn, tOut);
+        }
+        return new CylinderOverlap(false, 0.0, 0.0);
     }
 
     private static double resolveDouble(Double value, double defaultValue) {
@@ -2399,10 +3342,68 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
     private record CachedTelemetry(TelemetryBriefVm telemetry, Instant cachedAt) {
     }
 
-    private record CachedActiveFlights(List<FlightBriefVm> flights, long fetchedAtMs) {
+    private record CachedActiveFlights(
+            List<FlightBriefVm> flights,
+            Map<String, FlightBriefVm> activeFlightsById,
+            long fetchedAtMs) {
     }
 
-    private record CpaResult(double tcpa, double dcpa, double projectedVertDist) {
+    private record CachedAirspaceCheck(double lat, double lon, double alt, long checkedAtMs, AirspaceCheckResponseVm response) {
+    }
+
+    private record SnapshotThrottleState(long recordedAtMs, ConflictSeverity severity) {
+    }
+
+    private record PrecomputedRoute(List<StrategicTrajectoryPointVm> points, double[] cumulativeDistM, double totalDistM, double minLat, double maxLat, double minLon, double maxLon, double minAlt, double maxAlt) {
+    }
+
+    private record RouteSegment4D(
+            double tStart,
+            double tEnd,
+            double x0,
+            double y0,
+            double z0,
+            double vx,
+            double vy,
+            double vz,
+            double lat0,
+            double lon0,
+            double latRate,
+            double lonRate) {
+    }
+
+    private record SegmentConflictCandidate(
+            double timeSec,
+            double distHoriz,
+            double distVert,
+            double combinedDist,
+            double midLat,
+            double midLon,
+            double midAlt) {
+    }
+
+    private record CylinderOverlap(boolean overlaps, double tIn, double tOut) {
+    }
+
+    private record CpaResult(
+            double currentDistance,
+            double tcpa,
+            double dcpa,
+            double projectedVertDist,
+            double horizTcpa,
+            double horizDcpa,
+            boolean wellClearBreachPredicted,
+            double wellClearEntrySec,
+            double wellClearExitSec,
+            boolean acasRaBreachPredicted,
+            double acasRaEntrySec,
+            double acasRaExitSec) {
+    }
+
+    private record LiveAutoResolveResult(
+            List<ResolvedConflictContext> contexts,
+            boolean flightACleared,
+            boolean flightBCleared) {
     }
 
     private record AcasVerticalPlan(
