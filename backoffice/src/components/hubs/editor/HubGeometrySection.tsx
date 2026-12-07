@@ -3,8 +3,7 @@
 import { useMemo, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Controller, type Control, type FieldErrors, type UseFormRegister } from "react-hook-form";
-import { AlertTriangle, CheckCircle2, ChevronDown } from "lucide-react";
-import { CustomSelect, FormInput, TacticalCallout } from "@/components/ui";
+import { CollapsibleFormSection, CustomSelect, FormInput } from "@/components/ui";
 import { formatStatusFallback, translateStatusLabel, type AppLocale } from "@/i18n";
 import { VERTIPORT_CLASSES, type HubFormPayload } from "@/types";
 import { parseHubGeometryViolations } from "./hubGeometryViolations";
@@ -19,6 +18,22 @@ interface HubGeometrySectionProps {
 
 const NO_CLASS_SENTINEL = "__none__";
 
+const GEOMETRY_FIELDS: readonly (keyof HubFormPayload)[] = [
+    "vertiportClass",
+    "controllingDimensionDM",
+    "propulsionDimensionRdM",
+    "tlofDiameterM",
+    "fatoDiameterM",
+    "safetyAreaWidthM",
+    "dcaRadiusM",
+    "approachBearingDeg",
+    "departureBearingDeg",
+    "surfaceSlopePct",
+    "turbulenceHazardNotes",
+    "windConeInstalled",
+    "emiHazardPresent",
+];
+
 export function HubGeometrySection({
     register,
     control,
@@ -28,7 +43,10 @@ export function HubGeometrySection({
 }: HubGeometrySectionProps) {
     const t = useTranslations("hubs.editor");
     const locale = useLocale() as AppLocale;
-    const [showViolations, setShowViolations] = useState(false);
+    const [expanded, setExpanded] = useState(false);
+
+    const hasGeometryErrors = GEOMETRY_FIELDS.some((field) => Boolean(errors[field]));
+    const isOpen = expanded || hasGeometryErrors;
 
     const parsedViolations = useMemo(
         () => parseHubGeometryViolations(geometryViolations, locale),
@@ -45,6 +63,11 @@ export function HubGeometrySection({
         return map;
     }, [parsedViolations]);
 
+    const unmappedViolations = useMemo(
+        () => parsedViolations.filter((item) => !item.field),
+        [parsedViolations]
+    );
+
     const classOptions = [
         { label: "--", value: NO_CLASS_SENTINEL },
         ...VERTIPORT_CLASSES.map((cls) => ({
@@ -53,81 +76,35 @@ export function HubGeometrySection({
         })),
     ];
 
+    const statusBadge =
+        geometryCompliant === false ? (
+            <span className="text-[11px] font-sans font-semibold text-[var(--color-status-alert-text)] tabular-nums">
+                {parsedViolations.length > 0
+                    ? t("geometryFailBadge", { count: parsedViolations.length })
+                    : t("geometryFailShort")}
+            </span>
+        ) : geometryCompliant === true ? (
+            <span className="text-[11px] font-sans font-semibold text-[#047857]">
+                {t("geometryPassShort")}
+            </span>
+        ) : null;
+
     return (
-        <section className="flex flex-col gap-2.5 pt-3 border-t border-slate-100">
-            <h3 className="text-[11px] font-sans font-bold uppercase tracking-wider text-[var(--color-text-muted)]">
-                {t("geometrySection")}
-            </h3>
-
-            {geometryCompliant === false && (
-                <div className="rounded-md border border-slate-200 bg-white overflow-hidden">
-                    <div className="flex items-center justify-between gap-2 px-3 py-2">
-                        <div className="flex items-center gap-2 min-w-0">
-                            <AlertTriangle
-                                className="w-4 h-4 shrink-0 text-red-600"
-                                aria-hidden="true"
-                            />
-                            <div className="min-w-0">
-                                <p className="text-xs font-sans font-semibold text-slate-900 leading-tight truncate">
-                                    {t("geometryFailHeading")}
-                                </p>
-                                {parsedViolations.length > 0 && (
-                                    <p className="text-[11px] font-sans text-[var(--color-text-muted)] leading-tight mt-0.5">
-                                        {t("geometryFailSummary", {
-                                            count: parsedViolations.length,
-                                        })}
-                                    </p>
-                                )}
-                            </div>
-                        </div>
-                        {parsedViolations.length > 0 && (
-                            <button
-                                type="button"
-                                onClick={() => setShowViolations((prev) => !prev)}
-                                aria-expanded={showViolations}
-                                className="inline-flex items-center gap-1 shrink-0 rounded px-2 py-1 text-[11px] font-sans font-medium text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]"
-                            >
-                                <span>
-                                    {showViolations
-                                        ? t("geometryHideDetails")
-                                        : t("geometryShowDetails")}
-                                </span>
-                                <ChevronDown
-                                    className={`w-3.5 h-3.5 transition-transform motion-reduce:transition-none ${
-                                        showViolations ? "rotate-180" : ""
-                                    }`}
-                                    aria-hidden="true"
-                                />
-                            </button>
-                        )}
-                    </div>
-
-                    {showViolations && parsedViolations.length > 0 && (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 px-3 pb-2.5 pt-2 border-t border-slate-100 bg-slate-50/70">
-                            {parsedViolations.map((item) => (
-                                <div
-                                    key={item.id}
-                                    className="flex items-baseline justify-between gap-2 rounded border border-slate-200/80 bg-white px-2 py-1 text-[11px] font-sans"
-                                >
-                                    <span className="text-[var(--color-text-muted)] truncate">
-                                        {item.label}
-                                    </span>
-                                    <span className="font-medium text-red-600 tabular-nums shrink-0">
-                                        {item.metric}
-                                    </span>
-                                </div>
-                            ))}
-                        </div>
-                    )}
-                </div>
-            )}
-
-            {geometryCompliant === true && (
-                <TacticalCallout
-                    tone="success"
-                    icon={CheckCircle2}
-                    title={t("geometryPassSummary")}
-                />
+        <CollapsibleFormSection
+            title={t("geometrySection")}
+            open={isOpen}
+            onToggle={() => setExpanded((prev) => !prev)}
+            badge={statusBadge}
+            contentClassName="flex flex-col gap-2.5"
+        >
+            {geometryCompliant === false && unmappedViolations.length > 0 && (
+                <ul className="border-l-2 border-[var(--color-status-alert-text)] pl-2.5 space-y-0.5 text-[11px] font-sans text-[var(--color-status-alert-text)]">
+                    {unmappedViolations.map((item) => (
+                        <li key={item.id}>
+                            {item.label}: {item.metric}
+                        </li>
+                    ))}
+                </ul>
             )}
 
             <div className="form-group">
@@ -159,6 +136,7 @@ export function HubGeometrySection({
                     min={0.5}
                     inputMode="decimal"
                     placeholder="14.5"
+                    className="font-mono tabular-nums"
                     error={errors.controllingDimensionDM?.message}
                     {...register("controllingDimensionDM", { valueAsNumber: true })}
                 />
@@ -170,6 +148,7 @@ export function HubGeometrySection({
                     min={0.2}
                     inputMode="decimal"
                     placeholder="3.2"
+                    className="font-mono tabular-nums"
                     error={errors.propulsionDimensionRdM?.message}
                     {...register("propulsionDimensionRdM", { valueAsNumber: true })}
                 />
@@ -184,7 +163,9 @@ export function HubGeometrySection({
                     min={1}
                     inputMode="decimal"
                     placeholder="15.0"
-                    error={errors.tlofDiameterM?.message ?? fieldHints.tlofDiameterM}
+                    className="font-mono tabular-nums"
+                    error={errors.tlofDiameterM?.message}
+                    hint={fieldHints.tlofDiameterM}
                     {...register("tlofDiameterM", { valueAsNumber: true })}
                 />
                 <FormInput
@@ -195,7 +176,9 @@ export function HubGeometrySection({
                     min={1}
                     inputMode="decimal"
                     placeholder="29.0"
-                    error={errors.fatoDiameterM?.message ?? fieldHints.fatoDiameterM}
+                    className="font-mono tabular-nums"
+                    error={errors.fatoDiameterM?.message}
+                    hint={fieldHints.fatoDiameterM}
                     {...register("fatoDiameterM", { valueAsNumber: true })}
                 />
             </div>
@@ -209,7 +192,9 @@ export function HubGeometrySection({
                     min={0.1}
                     inputMode="decimal"
                     placeholder="3.6"
-                    error={errors.safetyAreaWidthM?.message ?? fieldHints.safetyAreaWidthM}
+                    className="font-mono tabular-nums"
+                    error={errors.safetyAreaWidthM?.message}
+                    hint={fieldHints.safetyAreaWidthM}
                     {...register("safetyAreaWidthM", { valueAsNumber: true })}
                 />
                 <FormInput
@@ -220,7 +205,9 @@ export function HubGeometrySection({
                     min={1}
                     inputMode="decimal"
                     placeholder="22.0"
-                    error={errors.dcaRadiusM?.message ?? fieldHints.dcaRadiusM}
+                    className="font-mono tabular-nums"
+                    error={errors.dcaRadiusM?.message}
+                    hint={fieldHints.dcaRadiusM}
                     {...register("dcaRadiusM", { valueAsNumber: true })}
                 />
             </div>
@@ -235,7 +222,9 @@ export function HubGeometrySection({
                     max={359.9}
                     inputMode="decimal"
                     placeholder="90"
-                    error={errors.approachBearingDeg?.message ?? fieldHints.approachBearingDeg}
+                    className="font-mono tabular-nums"
+                    error={errors.approachBearingDeg?.message}
+                    hint={fieldHints.approachBearingDeg}
                     {...register("approachBearingDeg", { valueAsNumber: true })}
                 />
                 <FormInput
@@ -247,6 +236,7 @@ export function HubGeometrySection({
                     max={359.9}
                     inputMode="decimal"
                     placeholder="270"
+                    className="font-mono tabular-nums"
                     error={errors.departureBearingDeg?.message}
                     {...register("departureBearingDeg", { valueAsNumber: true })}
                 />
@@ -261,7 +251,9 @@ export function HubGeometrySection({
                 max={10}
                 inputMode="decimal"
                 placeholder="1.5"
-                error={errors.surfaceSlopePct?.message ?? fieldHints.surfaceSlopePct}
+                className="font-mono tabular-nums"
+                error={errors.surfaceSlopePct?.message}
+                hint={fieldHints.surfaceSlopePct}
                 {...register("surfaceSlopePct", { valueAsNumber: true })}
             />
 
@@ -278,46 +270,46 @@ export function HubGeometrySection({
                 />
             </div>
 
-            <div className="flex flex-col gap-1 pt-0.5">
+            <div className="flex flex-col gap-1.5 pt-0.5">
                 <label
                     htmlFor="windConeInstalled"
-                    className="min-h-11 lg:min-h-0 flex items-center justify-between gap-2 text-xs font-sans text-[var(--color-text-secondary)] cursor-pointer select-none"
+                    className="min-h-11 lg:min-h-0 py-1 flex items-start gap-2.5 text-xs font-sans cursor-pointer select-none"
                 >
-                    <span className="flex items-center gap-2">
-                        <input
-                            id="windConeInstalled"
-                            type="checkbox"
-                            className="w-4 h-4 rounded border-slate-300 accent-[var(--color-accent)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]"
-                            {...register("windConeInstalled")}
-                        />
-                        <span>{t("windConeInstalled")}</span>
-                    </span>
-                    {fieldHints.windConeInstalled && (
-                        <span className="text-[11px] font-medium text-red-600 shrink-0">
-                            {fieldHints.windConeInstalled}
+                    <input
+                        id="windConeInstalled"
+                        type="checkbox"
+                        className="mt-0.5 w-4 h-4 rounded border-slate-300 accent-[var(--color-accent)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] shrink-0"
+                        {...register("windConeInstalled")}
+                    />
+                    <span className="min-w-0 flex-1">
+                        <span className="block font-medium text-[var(--color-text-primary)] leading-snug">
+                            {t("windConeInstalled")}
                         </span>
-                    )}
+                        {fieldHints.windConeInstalled && (
+                            <span className="form-error-msg">{fieldHints.windConeInstalled}</span>
+                        )}
+                    </span>
                 </label>
                 <label
                     htmlFor="emiHazardPresent"
-                    className="min-h-11 lg:min-h-0 flex items-center justify-between gap-2 text-xs font-sans text-[var(--color-text-secondary)] cursor-pointer select-none"
+                    className="min-h-11 lg:min-h-0 py-1 flex items-start gap-2.5 text-xs font-sans cursor-pointer select-none"
                 >
-                    <span className="flex items-center gap-2">
-                        <input
-                            id="emiHazardPresent"
-                            type="checkbox"
-                            className="w-4 h-4 rounded border-slate-300 accent-[var(--color-accent)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]"
-                            {...register("emiHazardPresent")}
-                        />
-                        <span>{t("emiHazardPresent")}</span>
-                    </span>
-                    {fieldHints.emiHazardPresent && (
-                        <span className="text-[11px] font-medium text-red-600 shrink-0">
-                            {fieldHints.emiHazardPresent}
+                    <input
+                        id="emiHazardPresent"
+                        type="checkbox"
+                        className="mt-0.5 w-4 h-4 rounded border-slate-300 accent-[var(--color-accent)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] shrink-0"
+                        {...register("emiHazardPresent")}
+                    />
+                    <span className="min-w-0 flex-1">
+                        <span className="block font-medium text-[var(--color-text-primary)] leading-snug">
+                            {t("emiHazardPresent")}
                         </span>
-                    )}
+                        {fieldHints.emiHazardPresent && (
+                            <span className="form-error-msg">{fieldHints.emiHazardPresent}</span>
+                        )}
+                    </span>
                 </label>
             </div>
-        </section>
+        </CollapsibleFormSection>
     );
 }

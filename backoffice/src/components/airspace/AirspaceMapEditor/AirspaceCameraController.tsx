@@ -10,6 +10,7 @@ interface AirspaceCameraControllerProps {
     center: GeoPoint;
     radiusMeters: number;
     polygonPoints: GeoPoint[];
+    fitTrigger?: number;
 }
 
 export function AirspaceCameraController({
@@ -17,13 +18,20 @@ export function AirspaceCameraController({
     center,
     radiusMeters,
     polygonPoints,
+    fitTrigger,
 }: AirspaceCameraControllerProps) {
     const { viewer, isLoaded } = useCesium();
     const hasInitialFittedRef = useRef(false);
+    const lastFitTriggerRef = useRef(fitTrigger ?? 0);
 
     useEffect(() => {
         if (!viewer || !isLoaded || viewer.isDestroyed()) return;
-        if (hasInitialFittedRef.current) return;
+        const isExplicitFit = fitTrigger !== undefined && fitTrigger !== lastFitTriggerRef.current;
+        if (isExplicitFit) {
+            lastFitTriggerRef.current = fitTrigger;
+        } else if (hasInitialFittedRef.current) {
+            return;
+        }
 
         let pointsToFit: { lat: number; lng: number }[] = [];
         let minHeight = 1500;
@@ -57,7 +65,7 @@ export function AirspaceCameraController({
         }, 50);
 
         return () => clearTimeout(timer);
-    }, [viewer, isLoaded, geometryMode, center, radiusMeters, polygonPoints]);
+    }, [viewer, isLoaded, geometryMode, center, radiusMeters, polygonPoints, fitTrigger]);
 
     return null;
 }

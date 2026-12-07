@@ -41,6 +41,7 @@ import {
     AIRSPACE_ZONE_STATUS,
     FLIGHT_STATUS,
     IN_PROGRESS_COMMAND_STATUSES,
+    type AdsbAircraft,
     type Drone,
     type Flight,
     type Hub,
@@ -54,6 +55,7 @@ interface FlightCockpitWorkspaceProps {
 }
 
 const EMPTY_FLIGHTS: Flight[] = [];
+const EMPTY_AIRCRAFT: AdsbAircraft[] = [];
 
 export function FlightCockpitWorkspace({ flight, hubs, drones }: FlightCockpitWorkspaceProps) {
     const t = useTranslations("flights");
@@ -236,8 +238,8 @@ export function FlightCockpitWorkspace({ flight, hubs, drones }: FlightCockpitWo
     );
 
     const legProgress = useMemo(
-        () => computeLegEtaProgress(flight, departureHub, arrivalHub, activeRecord, drone),
-        [flight, departureHub, arrivalHub, activeRecord, drone]
+        () => computeLegEtaProgress(routeDistanceNodes, activeRecord, drone),
+        [routeDistanceNodes, activeRecord, drone]
     );
 
     const flightLabel = flight.flightNumber || flight.id;
@@ -393,7 +395,7 @@ export function FlightCockpitWorkspace({ flight, hubs, drones }: FlightCockpitWo
                     autoFitInitialBounds={false}
                     showTrail={false}
                 />
-                {filterAdsb && <AdsbLayer aircraft={adsbData?.aircraft ?? []} />}
+                {filterAdsb && <AdsbLayer aircraft={adsbData?.aircraft ?? EMPTY_AIRCRAFT} />}
                 <FlightDeckMapOverlay
                     flightId={flight.id}
                     visibleTrail={visibleTrail}

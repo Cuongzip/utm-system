@@ -1,19 +1,15 @@
 "use client";
 
 import { useState } from "react";
+import dynamic from "next/dynamic";
 import { useTranslations } from "next-intl";
 import { PageHeader, Switch, ChamferButton, ErrorState } from "@/components/ui";
 import { ShieldCheck, Clock, Sliders } from "lucide-react";
 import { toast } from "sonner";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import {
-    EmergencyKpiStrip,
-    ActiveIncidentsList,
-    EmergencyNavTabs,
-    IncidentDetailsModal,
-    ResponseProtocolsModal,
-    EmergencyConfirmationModal,
-} from "@/components/emergency";
+import { EmergencyKpiStrip } from "@/components/emergency/EmergencyKpiStrip";
+import { ActiveIncidentsList } from "@/components/emergency/ActiveIncidentsList";
+import { EmergencyNavTabs } from "@/components/emergency/EmergencyNavTabs";
 import {
     QUERY_KEYS,
     useEmergencyActiveIncidents,
@@ -31,6 +27,28 @@ import {
     type EmergencyIncidentVm,
     type OperationMode,
 } from "@/types";
+
+const IncidentDetailsModal = dynamic(
+    () =>
+        import("@/components/emergency/modals/IncidentDetailsModal").then(
+            (m) => m.IncidentDetailsModal
+        ),
+    { ssr: false }
+);
+const ResponseProtocolsModal = dynamic(
+    () =>
+        import("@/components/emergency/modals/ResponseProtocolsModal").then(
+            (m) => m.ResponseProtocolsModal
+        ),
+    { ssr: false }
+);
+const EmergencyConfirmationModal = dynamic(
+    () =>
+        import("@/components/emergency/modals/EmergencyConfirmationModal").then(
+            (m) => m.EmergencyConfirmationModal
+        ),
+    { ssr: false }
+);
 
 export default function EmergencyResponsePage() {
     const t = useTranslations("emergency");
@@ -207,27 +225,33 @@ export default function EmergencyResponsePage() {
                 />
             )}
 
-            <EmergencyConfirmationModal
-                isOpen={isConfirmationModalOpen}
-                pendingConfirmations={pendingConfirmations}
-                onClose={handleDismissConfirmationModal}
-                onConfirmAction={handleConfirmAction}
-                submitting={confirmMutation.isPending}
-            />
+            {isConfirmationModalOpen && (
+                <EmergencyConfirmationModal
+                    isOpen
+                    pendingConfirmations={pendingConfirmations}
+                    onClose={handleDismissConfirmationModal}
+                    onConfirmAction={handleConfirmAction}
+                    submitting={confirmMutation.isPending}
+                />
+            )}
 
-            <IncidentDetailsModal
-                isOpen={Boolean(selectedIncident)}
-                incident={selectedIncident}
-                onClose={() => setSelectedIncident(null)}
-                onConfirmAction={handleConfirmAction}
-                onResolveIncident={handleResolveIncident}
-            />
+            {selectedIncident && (
+                <IncidentDetailsModal
+                    isOpen
+                    incident={selectedIncident}
+                    onClose={() => setSelectedIncident(null)}
+                    onConfirmAction={handleConfirmAction}
+                    onResolveIncident={handleResolveIncident}
+                />
+            )}
 
-            <ResponseProtocolsModal
-                isOpen={protocolsOpen}
-                onClose={() => setProtocolsOpen(false)}
-                canManageProtocols={canManageEmergencyProtocols}
-            />
+            {protocolsOpen && (
+                <ResponseProtocolsModal
+                    isOpen
+                    onClose={() => setProtocolsOpen(false)}
+                    canManageProtocols={canManageEmergencyProtocols}
+                />
+            )}
         </div>
     );
 }

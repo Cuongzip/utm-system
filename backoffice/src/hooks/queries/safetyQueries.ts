@@ -11,30 +11,50 @@ import type {
     IncidentQueryParams,
 } from "@/types";
 import { QUERY_KEYS } from "../useQueryKeys";
+import { useStomp } from "../useStomp";
 import { useHydratedQuery } from "./useHydratedQuery";
 
-export function useActiveAlerts() {
+const WS_CONNECTED_ALERTS_POLL_MS = 30_000;
+const WS_CONNECTED_EMERGENCY_POLL_MS = 30_000;
+const WS_CONNECTED_CONFLICTS_POLL_MS = 10_000;
+
+export function useActiveAlerts(refetchInterval?: number | false) {
+    const { isConnected: alertConnected } = useStomp({ service: "alert", autoConnect: false });
     return useHydratedQuery({
         queryKey: QUERY_KEYS.alertsActive,
         queryFn: () => alertService.getActiveAlerts(),
-        refetchInterval: 5000,
+        refetchInterval:
+            refetchInterval !== undefined
+                ? refetchInterval
+                : alertConnected
+                  ? WS_CONNECTED_ALERTS_POLL_MS
+                  : 5000,
     });
 }
 
-export function useConflictsActive() {
+export function useConflictsActive(refetchInterval?: number | false) {
+    const { isConnected: alertConnected } = useStomp({ service: "alert", autoConnect: false });
     return useHydratedQuery({
         queryKey: QUERY_KEYS.conflictsActive,
         queryFn: () => conflictService.getActive(),
-        refetchInterval: 3000,
+        refetchInterval:
+            refetchInterval !== undefined
+                ? refetchInterval
+                : alertConnected
+                  ? WS_CONNECTED_CONFLICTS_POLL_MS
+                  : 3000,
     });
 }
 
-export function useConflictsAll(params?: ConflictQueryParams) {
+export function useConflictsAll(
+    params?: ConflictQueryParams,
+    refetchInterval: number | false = 5000
+) {
     return useQuery({
         queryKey: QUERY_KEYS.conflictsList(params),
         queryFn: () => conflictService.getAll(params),
         staleTime: 1000 * 15,
-        refetchInterval: 5000,
+        refetchInterval,
     });
 }
 
@@ -48,11 +68,20 @@ export function useConflictAdvice(conflictId?: string | null, enabled = true) {
     });
 }
 
-export function useEmergencyStats() {
+export function useEmergencyStats(refetchInterval?: number | false) {
+    const { isConnected: emergencyConnected } = useStomp({
+        service: "emergency",
+        autoConnect: false,
+    });
     return useQuery({
         queryKey: QUERY_KEYS.emergencyStats,
         queryFn: () => emergencyService.getStats(),
-        refetchInterval: 5000,
+        refetchInterval:
+            refetchInterval !== undefined
+                ? refetchInterval
+                : emergencyConnected
+                  ? WS_CONNECTED_EMERGENCY_POLL_MS
+                  : 5000,
     });
 }
 
@@ -65,20 +94,38 @@ export function useEmergencyStatsRange(params?: EmergencyStatsQueryParams, enabl
     });
 }
 
-export function useEmergencyActiveIncidents() {
+export function useEmergencyActiveIncidents(refetchInterval?: number | false) {
+    const { isConnected: emergencyConnected } = useStomp({
+        service: "emergency",
+        autoConnect: false,
+    });
     return useHydratedQuery({
         queryKey: QUERY_KEYS.emergencyActive,
         queryFn: () => emergencyService.getActiveIncidents(),
-        refetchInterval: 3000,
+        refetchInterval:
+            refetchInterval !== undefined
+                ? refetchInterval
+                : emergencyConnected
+                  ? WS_CONNECTED_EMERGENCY_POLL_MS
+                  : 3000,
     });
 }
 
-export function useEmergencyPendingConfirmations(enabled = true) {
+export function useEmergencyPendingConfirmations(enabled = true, refetchInterval?: number | false) {
+    const { isConnected: emergencyConnected } = useStomp({
+        service: "emergency",
+        autoConnect: false,
+    });
     return useHydratedQuery({
         queryKey: QUERY_KEYS.emergencyPending,
         queryFn: () => emergencyService.getPendingConfirmations(),
         enabled,
-        refetchInterval: 3000,
+        refetchInterval:
+            refetchInterval !== undefined
+                ? refetchInterval
+                : emergencyConnected
+                  ? WS_CONNECTED_EMERGENCY_POLL_MS
+                  : 3000,
     });
 }
 

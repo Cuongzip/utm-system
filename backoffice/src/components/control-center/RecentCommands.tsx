@@ -1,32 +1,44 @@
 "use client";
 
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import { useTranslations } from "next-intl";
 import { Clock, Terminal } from "lucide-react";
 import { ChamferCard, StatusBadge, EmptyState, Skeleton } from "@/components/ui";
-import { useDroneCommands, useEntityCodeMap } from "@/hooks";
+import { useDroneCommands, useEntityCodeMap, useFlightCommands } from "@/hooks";
 import { useAppLocale } from "@/i18n";
 import { formatTime, localizeResponseAction, localizeServerText } from "@/utils";
 import { COMMAND_TYPE, type DroneCommand, DEFAULT_COMMAND_STATUS } from "@/types";
 
 interface RecentCommandsProps {
     droneId?: string | null;
+    flightId?: string | null;
 }
 
-export function RecentCommands({ droneId }: RecentCommandsProps) {
+export const RecentCommands = memo(function RecentCommands({
+    droneId,
+    flightId,
+}: RecentCommandsProps) {
     const t = useTranslations("controlCenter");
     const locale = useAppLocale();
     const entityMap = useEntityCodeMap();
-    const { data: commandList, isLoading } = useDroneCommands(droneId);
+    const { data: flightCommands, isLoading: isLoadingFlight } = useFlightCommands(
+        flightId,
+        Boolean(flightId)
+    );
+    const { data: droneCommandList, isLoading: isLoadingDrone } = useDroneCommands(
+        flightId ? null : droneId
+    );
+    const isLoading = flightId ? isLoadingFlight : isLoadingDrone;
+    const hasTarget = Boolean(droneId || flightId);
 
     const commands: DroneCommand[] = useMemo(() => {
-        const raw = commandList?.items || [];
+        const raw = flightId ? (flightCommands ?? []) : (droneCommandList?.items ?? []);
         return [...raw].sort((a, b) => {
             const tA = Date.parse(a.issuedAt || a.createdOn || "") || 0;
             const tB = Date.parse(b.issuedAt || b.createdOn || "") || 0;
             return tB - tA;
         });
-    }, [commandList]);
+    }, [flightId, flightCommands, droneCommandList]);
 
     const getCommandDisplayName = (cmdType?: string | null) => {
         switch (cmdType) {
@@ -62,8 +74,8 @@ export function RecentCommands({ droneId }: RecentCommandsProps) {
                 )}
             </div>
 
-            <div className="overflow-y-auto overscroll-contain utm-scroll divide-y divide-[var(--color-border-subtle)] text-[11px] font-mono flex-1 mr-0.5 my-0.5 max-h-[224px]">
-                {!droneId ? (
+            <div className="overflow-y-auto overscroll-contain utm-scroll divide-y divide-[var(--color-border-subtle)] text-[11px] font-sans flex-1 mr-0.5 my-0.5 max-h-[224px]">
+                {!hasTarget ? (
                     <EmptyState
                         compact
                         icon={Terminal}
@@ -117,7 +129,7 @@ export function RecentCommands({ droneId }: RecentCommandsProps) {
                                                 ? formatTime(cmd.issuedAt || cmd.createdOn)
                                                 : "--:--:--"}
                                         </span>
-                                        <span className="font-bold text-[var(--color-text-primary)] uppercase shrink-0 font-mono">
+                                        <span className="font-bold text-[var(--color-text-primary)] uppercase shrink-0 font-sans">
                                             {getCommandDisplayName(cmd.commandType)}
                                         </span>
                                     </div>
@@ -140,4 +152,4 @@ export function RecentCommands({ droneId }: RecentCommandsProps) {
             </div>
         </ChamferCard>
     );
-}
+});

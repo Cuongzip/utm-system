@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import { useTranslations } from "next-intl";
 import {
     Play,
@@ -14,9 +14,22 @@ import {
     MapPin,
 } from "lucide-react";
 import { ChamferCard, ChamferButton, CustomSelect, EmptyState, KpiStrip } from "@/components/ui";
-import { TacticalMapContainer, IncidentReplayLayer, MapTrajectoryLegend } from "@/components/map";
+import {
+    TacticalMapContainer,
+    IncidentReplayLayer,
+    AirspaceLayer,
+    HubsLayer,
+    MapTrajectoryLegend,
+    MapLayerToggle,
+} from "@/components/map";
+import { useAirspaceAll, useHubsAll } from "@/hooks";
 import { formatTime, formatSpeed } from "@/utils";
-import type { BlackboxEntryVm, EmergencyIncidentVm } from "@/types";
+import {
+    AIRSPACE_ZONE_STATUS,
+    HUB_STATUS,
+    type BlackboxEntryVm,
+    type EmergencyIncidentVm,
+} from "@/types";
 
 const PLAYBACK_SPEED_OPTIONS = [
     { value: "0.5", label: "0.5x" },
@@ -45,8 +58,24 @@ export function IncidentBlackboxReplayCard({
     setPlaybackIndex,
 }: IncidentBlackboxReplayCardProps) {
     const t = useTranslations("emergency");
+    const tCtrl = useTranslations("controlCenter");
+    const tMap = useTranslations("map");
     const [playbackSpeed, setPlaybackSpeed] = useState(1);
     const [isMapFullscreen, setIsMapFullscreen] = useState(false);
+    const [showAirspace, setShowAirspace] = useState(true);
+    const [showHubs, setShowHubs] = useState(true);
+    const [fitTrigger, setFitTrigger] = useState(0);
+
+    const { data: airspaceZones = [] } = useAirspaceAll();
+    const { data: hubs = [] } = useHubsAll();
+    const activeZones = useMemo(
+        () => airspaceZones.filter((z) => z.status === AIRSPACE_ZONE_STATUS.ACTIVE),
+        [airspaceZones]
+    );
+    const activeHubs = useMemo(
+        () => hubs.filter((h) => (h.status ?? "").toLowerCase() !== HUB_STATUS.INACTIVE),
+        [hubs]
+    );
 
     const frameCount = blackboxEntries.length;
     const isReplayDisabled = frameCount <= 1;
@@ -102,8 +131,34 @@ export function IncidentBlackboxReplayCard({
                             <TacticalMapContainer
                                 initialLayerType="satellite-hybrid"
                                 onFullscreenChange={setIsMapFullscreen}
+                                onResetView={() => setFitTrigger((n) => n + 1)}
+                                resetViewTitle={tMap("fitIncident")}
                                 legendSlot={<MapTrajectoryLegend items={["actual"]} />}
+                                header={
+                                    <div className="px-4 py-2 border-b border-[var(--color-border-subtle)] flex flex-wrap items-center justify-end gap-1.5 bg-[var(--color-surface-panel)] z-10">
+                                        <MapLayerToggle
+                                            tone="airspace"
+                                            label={tCtrl("layerAirspace")}
+                                            count={activeZones.length}
+                                            active={showAirspace}
+                                            onToggle={() => setShowAirspace((prev) => !prev)}
+                                        />
+                                        <MapLayerToggle
+                                            tone="hubs"
+                                            label={tCtrl("layerHubs")}
+                                            count={activeHubs.length}
+                                            active={showHubs}
+                                            onToggle={() => setShowHubs((prev) => !prev)}
+                                        />
+                                    </div>
+                                }
                             >
+                                {showAirspace && activeZones.length > 0 && (
+                                    <AirspaceLayer zones={activeZones} />
+                                )}
+                                {showHubs && activeHubs.length > 0 && (
+                                    <HubsLayer hubs={activeHubs} autoFitBounds={false} />
+                                )}
                                 <IncidentReplayLayer
                                     incidentLat={incident.latitude}
                                     incidentLng={incident.longitude}
@@ -111,6 +166,7 @@ export function IncidentBlackboxReplayCard({
                                     incidentLabel={incidentCode}
                                     blackboxEntries={blackboxEntries}
                                     playbackIndex={safeIndex}
+                                    fitTrigger={fitTrigger}
                                 />
                             </TacticalMapContainer>
                         </div>

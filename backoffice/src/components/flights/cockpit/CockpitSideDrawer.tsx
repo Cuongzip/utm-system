@@ -18,6 +18,9 @@ import { CockpitSafetyPanel, type OnboardDiagnosticFlag } from "./CockpitSafetyP
 
 type CockpitDrawerTab = "commands" | "safety" | "profile" | null;
 
+const EMPTY_WAYPOINTS: NonNullable<Flight["waypoints"]> = [];
+const NOOP = () => {};
+
 interface CockpitSideDrawerProps {
     flight: Flight;
     hubs: Hub[];
@@ -245,10 +248,10 @@ export const CockpitSideDrawer = memo(function CockpitSideDrawer({
 
                     {openTab === "profile" && (
                         <AltitudeProfile
-                            waypoints={flight.waypoints ?? []}
+                            waypoints={flight.waypoints ?? EMPTY_WAYPOINTS}
                             selectedWaypointId={null}
-                            onWaypointClick={() => {}}
-                            onPointClick={() => {}}
+                            onWaypointClick={NOOP}
+                            onPointClick={NOOP}
                             departureHub={departureHub}
                             arrivalHub={arrivalHub}
                             airspaceZones={airspaceZones}

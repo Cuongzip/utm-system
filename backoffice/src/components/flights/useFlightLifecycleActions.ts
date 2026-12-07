@@ -26,7 +26,6 @@ export function useFlightLifecycleActions(options?: UseFlightLifecycleActionsOpt
         queryClient.invalidateQueries({ queryKey: QUERY_KEYS.flightDetail(flightId) });
         queryClient.invalidateQueries({ queryKey: QUERY_KEYS.flightFeasibility(flightId) });
         queryClient.invalidateQueries({ queryKey: QUERY_KEYS.flights });
-        queryClient.invalidateQueries({ queryKey: QUERY_KEYS.flightsAll });
     };
 
     const getLabel = (flight: FlightTarget, overrideLabel?: string) =>

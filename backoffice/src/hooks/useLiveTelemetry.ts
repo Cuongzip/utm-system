@@ -1,14 +1,42 @@
 "use client";
 
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
-import { useQueries } from "@tanstack/react-query";
+import { useQueries, type UseQueryResult } from "@tanstack/react-query";
 import { telemetryService } from "@/services";
 import { useStomp, useTelemetryStream } from "./useStomp";
 import { QUERY_KEYS } from "./useQueryKeys";
 import { ACTIVE_FLIGHT_STATUSES, type Flight, type TelemetryRecord } from "@/types";
 
-const POLL_INTERVAL_MS = 1000;
+const FALLBACK_POLL_INTERVAL_MS = 2_000;
+const CONNECTED_POLL_INTERVAL_MS = 30_000;
+const STOMP_FLUSH_INTERVAL_MS = 150;
+const HISTORY_STALE_TIME_MS = 60_000;
 const DEFAULT_FRESH_TELEMETRY_MS = 15000;
+const MAX_CONCURRENT_HISTORY_REQUESTS = 4;
+
+let activeHistoryRequests = 0;
+const historyRequestQueue: Array<() => void> = [];
+
+function runWithHistoryConcurrencyLimit<T>(task: () => Promise<T>): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+        const execute = () => {
+            activeHistoryRequests += 1;
+            Promise.resolve()
+                .then(task)
+                .then(resolve, reject)
+                .finally(() => {
+                    activeHistoryRequests -= 1;
+                    const next = historyRequestQueue.shift();
+                    if (next) next();
+                });
+        };
+        if (activeHistoryRequests < MAX_CONCURRENT_HISTORY_REQUESTS) {
+            execute();
+        } else {
+            historyRequestQueue.push(execute);
+        }
+    });
+}
 
 export function isTelemetryFresh(
     record?: TelemetryRecord | null,
@@ -23,34 +51,100 @@ export function isTelemetryFresh(
 export function useLiveTelemetry(flights: Flight[]) {
     const [telemetryMap, setTelemetryMap] = useState<Record<string, TelemetryRecord>>({});
     const isPollingRef = useRef(false);
+    const isMountedRef = useRef(true);
+    const lastPolledIdsKeyRef = useRef("");
+    const pendingUpdatesRef = useRef<Record<string, TelemetryRecord>>({});
+    const flushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     const airborneFlights = useMemo(
         () => flights.filter((f) => f.status && ACTIVE_FLIGHT_STATUSES.includes(f.status)),
         [flights]
     );
-    const airborneFlightIds = useMemo(() => airborneFlights.map((f) => f.id), [airborneFlights]);
-    const hasAirborneFlights = airborneFlights.length > 0;
+    const airborneFlightsRef = useRef<Flight[]>(airborneFlights);
+    useEffect(() => {
+        airborneFlightsRef.current = airborneFlights;
+    }, [airborneFlights]);
+
+    const airborneFlightIdsKey = useMemo(
+        () => airborneFlights.map((f) => f.id).join(","),
+        [airborneFlights]
+    );
+    const airborneFlightIds = useMemo(
+        () => (airborneFlightIdsKey ? airborneFlightIdsKey.split(",") : []),
+        [airborneFlightIdsKey]
+    );
+    const hasAirborneFlights = airborneFlightIds.length > 0;
     const { isConnected: isSocketConnected } = useStomp({ autoConnect: hasAirborneFlights });
 
-    const historyQueries = useQueries({
-        queries: airborneFlightIds.map((flightId) => ({
-            queryKey: QUERY_KEYS.flightTelemetryHistory(flightId),
-            queryFn: () => telemetryService.getHistoryByFlightId(flightId),
-            staleTime: 10_000,
-            refetchOnWindowFocus: false,
-        })),
+    const historyQueriesConfig = useMemo(
+        () =>
+            airborneFlightIds.map((flightId) => ({
+                queryKey: QUERY_KEYS.flightTelemetryHistory(flightId),
+                queryFn: () =>
+                    runWithHistoryConcurrencyLimit(() =>
+                        telemetryService.getHistoryByFlightId(flightId)
+                    ),
+                staleTime: HISTORY_STALE_TIME_MS,
+                refetchOnWindowFocus: false,
+            })),
+        [airborneFlightIds]
+    );
+
+    const combineHistory = useCallback(
+        (results: UseQueryResult<TelemetryRecord[]>[]) => {
+            const map: Record<string, TelemetryRecord[]> = {};
+            for (let idx = 0; idx < airborneFlightIds.length; idx++) {
+                const records = results[idx]?.data;
+                if (records && records.length > 0) {
+                    map[airborneFlightIds[idx]] = records;
+                }
+            }
+            return map;
+        },
+        [airborneFlightIds]
+    );
+
+    const trailHistoryMap = useQueries({
+        queries: historyQueriesConfig,
+        combine: combineHistory,
     });
 
-    const trailHistoryMap = useMemo<Record<string, TelemetryRecord[]>>(() => {
-        const map: Record<string, TelemetryRecord[]> = {};
-        airborneFlightIds.forEach((flightId, idx) => {
-            const records = historyQueries[idx]?.data;
-            if (records && records.length > 0) {
-                map[flightId] = records;
+    const flushPendingUpdates = useCallback(() => {
+        if (flushTimerRef.current !== null) {
+            clearTimeout(flushTimerRef.current);
+            flushTimerRef.current = null;
+        }
+        if (typeof document !== "undefined" && document.hidden) return;
+        const batch = pendingUpdatesRef.current;
+        pendingUpdatesRef.current = {};
+        if (Object.keys(batch).length > 0) {
+            setTelemetryMap((prev) => ({ ...prev, ...batch }));
+        }
+    }, []);
+
+    useEffect(() => {
+        isMountedRef.current = true;
+        const handleVisibilityChange = () => {
+            if (!document.hidden) {
+                flushPendingUpdates();
             }
-        });
-        return map;
-    }, [airborneFlightIds, historyQueries]);
+        };
+        if (typeof document !== "undefined") {
+            document.addEventListener("visibilitychange", handleVisibilityChange);
+        }
+        return () => {
+            isMountedRef.current = false;
+            lastPolledIdsKeyRef.current = "";
+            if (typeof document !== "undefined") {
+                document.removeEventListener("visibilitychange", handleVisibilityChange);
+            }
+            if (flushTimerRef.current !== null) {
+                clearTimeout(flushTimerRef.current);
+                flushTimerRef.current = null;
+            }
+            pendingUpdatesRef.current = {};
+        };
+    }, [flushPendingUpdates]);
 
     const handleIncomingTelemetry = useCallback(
         (record: TelemetryRecord) => {
@@ -58,7 +152,9 @@ export function useLiveTelemetry(flights: Flight[]) {
 
             let targetFlightId = record.flightId;
             if (!targetFlightId && record.droneId) {
-                const matched = airborneFlights.find((f) => f.droneId === record.droneId);
+                const matched = airborneFlightsRef.current.find(
+                    (f) => f.droneId === record.droneId
+                );
                 if (matched) {
                     targetFlightId = matched.id;
                 }
@@ -66,20 +162,24 @@ export function useLiveTelemetry(flights: Flight[]) {
 
             if (!targetFlightId) return;
 
-            setTelemetryMap((prev) => ({
-                ...prev,
-                [targetFlightId!]: record,
-            }));
+            pendingUpdatesRef.current[targetFlightId] = record;
+            if (typeof document !== "undefined" && document.hidden) return;
+            if (flushTimerRef.current === null) {
+                flushTimerRef.current = setTimeout(flushPendingUpdates, STOMP_FLUSH_INTERVAL_MS);
+            }
         },
-        [airborneFlights]
+        [flushPendingUpdates]
     );
 
     useTelemetryStream(handleIncomingTelemetry, undefined, hasAirborneFlights);
 
     useEffect(() => {
-        if (airborneFlights.length === 0) return;
+        if (!airborneFlightIdsKey) {
+            lastPolledIdsKeyRef.current = "";
+            return;
+        }
 
-        let alive = true;
+        const polledKey = airborneFlightIdsKey;
 
         const pollTelemetry = async () => {
             if (isPollingRef.current) return;
@@ -87,7 +187,7 @@ export function useLiveTelemetry(flights: Flight[]) {
 
             try {
                 const activeRecords = await telemetryService.getActive();
-                if (!alive) return;
+                if (!isMountedRef.current) return;
 
                 const byFlightId = new Map<string, TelemetryRecord>();
                 const byDroneId = new Map<string, TelemetryRecord>();
@@ -102,7 +202,7 @@ export function useLiveTelemetry(flights: Flight[]) {
                 }
 
                 const newTelemetryMap: Record<string, TelemetryRecord> = {};
-                for (const flight of airborneFlights) {
+                for (const flight of airborneFlightsRef.current) {
                     const flightLatest = byFlightId.get(flight.id);
                     if (flightLatest) {
                         newTelemetryMap[flight.id] = flightLatest;
@@ -124,22 +224,29 @@ export function useLiveTelemetry(flights: Flight[]) {
                     Object.keys(newTelemetryMap).length > 0 ? { ...prev, ...newTelemetryMap } : prev
                 );
             } catch (err) {
+                if (lastPolledIdsKeyRef.current === polledKey) {
+                    lastPolledIdsKeyRef.current = "";
+                }
                 console.error("Error polling telemetry records:", err);
             } finally {
                 isPollingRef.current = false;
             }
         };
 
-        pollTelemetry();
+        if (lastPolledIdsKeyRef.current !== polledKey) {
+            lastPolledIdsKeyRef.current = polledKey;
+            pollTelemetry();
+        }
 
-        const activeInterval = isSocketConnected ? 5000 : POLL_INTERVAL_MS;
+        const activeInterval = isSocketConnected
+            ? CONNECTED_POLL_INTERVAL_MS
+            : FALLBACK_POLL_INTERVAL_MS;
         const intervalId = setInterval(pollTelemetry, activeInterval);
 
         return () => {
-            alive = false;
             clearInterval(intervalId);
         };
-    }, [airborneFlights, isSocketConnected]);
+    }, [airborneFlightIdsKey, isSocketConnected]);
 
     const activeTelemetryCount = Object.keys(telemetryMap).length;
 

@@ -84,7 +84,8 @@ export function useCockpitHudMetrics({
         return Math.max(0, Math.floor((endMs - startMs) / 1000));
     }, [flight.actualDeparture, flight.actualArrival, nowMs]);
 
-    const { data: devices = [] } = useConnectivityDevices();
+    const needsDeviceLookup = !drone?.deviceRegistration?.id && Boolean(flight.droneId);
+    const { data: devices = [] } = useConnectivityDevices(needsDeviceLookup);
     const { data: arrivalGoNoGo } = useHubWeatherGoNoGo(
         flight.arrivalHubId,
         Boolean(flight.arrivalHubId)

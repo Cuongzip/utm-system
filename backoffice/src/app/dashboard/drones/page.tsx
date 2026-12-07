@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useCallback, useMemo, useDeferredValue } from "react";
+import dynamic from "next/dynamic";
 import { useLocale, useTranslations } from "next-intl";
 import {
     ChamferButton,
@@ -11,7 +12,7 @@ import {
 } from "@/components/ui";
 import { Plus } from "lucide-react";
 import { toast } from "sonner";
-import { DronesTable, AddDroneModal } from "@/components/drones";
+import { DronesTable } from "@/components/drones/DronesTable";
 import { droneService } from "@/services/droneService";
 import { useCrudList, usePermissions, QUERY_KEYS } from "@/hooks";
 import type { AppLocale } from "@/i18n";
@@ -24,12 +25,17 @@ import {
     type UpdateDronePayload,
 } from "@/types";
 
+const AddDroneModal = dynamic(
+    () => import("@/components/drones/AddDroneModal").then((m) => m.AddDroneModal),
+    { ssr: false }
+);
+
 export default function DronesPage() {
     const t = useTranslations("drones");
     const locale = useLocale() as AppLocale;
     const queryClient = useQueryClient();
     const { canCreateDrone, canEditDrone, canDeleteDrone } = usePermissions();
-    const fetchDrones = useCallback(() => droneService.getDrones(), []);
+    const fetchDrones = useCallback(() => droneService.getAll(), []);
     const deleteDrone = useCallback((id: string) => droneService.deleteDrone(id), []);
 
     const statusOptions: SelectOption[] = useMemo(
@@ -49,7 +55,7 @@ export default function DronesPage() {
         closeModal,
         handleDelete: handleDeleteDrone,
     } = useCrudList<Drone>({
-        queryKey: QUERY_KEYS.drones,
+        queryKey: QUERY_KEYS.dronesAll,
         fetchFn: fetchDrones,
         deleteFn: deleteDrone,
         entityName: t("entityName"),
@@ -148,9 +154,9 @@ export default function DronesPage() {
                 />
             )}
 
-            {(canCreateDrone || canEditDrone) && (
+            {(canCreateDrone || canEditDrone) && isRegisterOpen && (
                 <AddDroneModal
-                    isOpen={isRegisterOpen}
+                    isOpen
                     droneToEdit={selectedDrone}
                     onClose={closeModal}
                     onSubmit={(payload, id) => saveDroneMutation.mutateAsync({ payload, id })}

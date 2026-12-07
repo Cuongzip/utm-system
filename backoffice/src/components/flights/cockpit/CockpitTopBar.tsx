@@ -13,7 +13,7 @@ import {
     RefreshCw,
 } from "lucide-react";
 import { StatusBadge } from "@/components/ui";
-import { AlertCenterTrigger } from "@/components/alerts";
+import { AlertCenterTrigger } from "@/components/alerts/AlertCenterTrigger";
 import { cn } from "@/lib";
 import type { LegEtaProgress } from "../routeProgressUtils";
 import {
@@ -233,7 +233,7 @@ export const CockpitTopBar = memo(function CockpitTopBar({
                     <span className="hidden xl:inline">{td("fitRoute")}</span>
                 </button>
 
-                <div className="hidden md:inline-flex items-center gap-0.5 rounded border border-slate-600 bg-[#0F172A] p-0.5">
+                <div className="inline-flex items-center gap-0.5 rounded border border-slate-600 bg-[#0F172A] p-0.5">
                     <button
                         type="button"
                         aria-pressed={filterAirspace}

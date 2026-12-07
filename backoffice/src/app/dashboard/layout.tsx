@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
-import { Sidebar } from "@/components/layout";
-import { AlertCenterDrawer, TopAlertBanner } from "@/components/alerts";
-import { CopilotWidget } from "@/components/copilot";
+import { Sidebar } from "@/components/layout/Sidebar";
+import { TopAlertBanner } from "@/components/alerts/TopAlertBanner";
+import { LazyDashboardOverlays } from "@/components/layout/LazyDashboardOverlays";
 import { LiveAlertsProvider } from "@/providers/LiveAlertsProvider";
 
 export const metadata: Metadata = {
@@ -29,9 +29,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                         {children}
                     </main>
                 </div>
-                <CopilotWidget />
             </div>
-            <AlertCenterDrawer />
+            <LazyDashboardOverlays />
         </LiveAlertsProvider>
     );
 }

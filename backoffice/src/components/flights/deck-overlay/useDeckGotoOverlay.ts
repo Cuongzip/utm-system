@@ -11,6 +11,30 @@ import { setViewerCanvasCursor } from "@/components/map/cesiumUtils";
 import { isValidGeoPoint } from "@/utils";
 import type { TelemetryRecord } from "@/types";
 
+const EMPTY_POSITIONS: Cartesian3[] = [];
+
+interface CachedCorridor {
+    coords: [number, number, number][];
+    cartesians: Cartesian3[];
+    is3D: boolean;
+}
+
+function buildCorridorCartesians(
+    Cesium: typeof import("cesium"),
+    coords: readonly [number, number, number][],
+    is3D: boolean
+): Cartesian3[] {
+    const flat = new Array<number>(coords.length * 3);
+    for (let i = 0; i < coords.length; i++) {
+        const wp = coords[i];
+        const base = i * 3;
+        flat[base] = wp[0];
+        flat[base + 1] = wp[1];
+        flat[base + 2] = is3D ? Math.max(0.5, wp[2]) : 8;
+    }
+    return Cesium.Cartesian3.fromDegreesArrayHeights(flat);
+}
+
 export interface GotoDraftTarget {
     latitude: number;
     longitude: number;
@@ -83,6 +107,8 @@ export function useDeckGotoOverlay({
     const gotoVectorScratchRef = useRef<Cartesian3[]>([]);
     const latestSampleRef = useRef<TelemetryRecord | null>(null);
     const corridorRef = useRef<[number, number, number][] | null>(null);
+    const corridorCacheRef = useRef<CachedCorridor | null>(null);
+    const didSetCursorRef = useRef(false);
     const onPickRef = useRef(onPickGotoCoordinate);
 
     const activeCorridor =
@@ -92,10 +118,21 @@ export function useDeckGotoOverlay({
 
     useEffect(() => {
         corridorRef.current = activeCorridor;
+        const Cesium = cesiumRef.current;
+        if (activeCorridor && Cesium && viewer && !viewer.isDestroyed()) {
+            const is3D = viewer.scene.mode === Cesium.SceneMode.SCENE3D;
+            corridorCacheRef.current = {
+                coords: activeCorridor,
+                cartesians: buildCorridorCartesians(Cesium, activeCorridor, is3D),
+                is3D,
+            };
+        } else {
+            corridorCacheRef.current = null;
+        }
         if (viewer && !viewer.isDestroyed()) {
             viewer.scene.requestRender();
         }
-    }, [activeCorridor, viewer]);
+    }, [activeCorridor, viewer, cesiumRef, sceneRevision]);
 
     useEffect(() => {
         onPickRef.current = onPickGotoCoordinate;
@@ -129,144 +166,8 @@ export function useDeckGotoOverlay({
             cesiumRef.current = Cesium;
             if (!viewer || viewer.isDestroyed() || cancelled) return;
 
-            if (gotoPinEntityRef.current) {
-                viewer.entities.remove(gotoPinEntityRef.current);
-                gotoPinEntityRef.current = null;
-            }
-            if (gotoTetherEntityRef.current) {
-                viewer.entities.remove(gotoTetherEntityRef.current);
-                gotoTetherEntityRef.current = null;
-            }
-            if (gotoVectorEntityRef.current) {
-                viewer.entities.remove(gotoVectorEntityRef.current);
-                gotoVectorEntityRef.current = null;
-            }
-
-            if (!hasValidTargetPin) {
-                viewer.scene.requestRender();
-                return;
-            }
-
-            const is3D = viewer.scene.mode === Cesium.SceneMode.SCENE3D;
-            const alt = is3D ? Math.max(5, targetAltInput) : 8;
-            const targetPos = Cesium.Cartesian3.fromDegrees(targetLng, targetLat, alt);
-
-            if (!gotoStartScratchRef.current) {
-                gotoStartScratchRef.current = new Cesium.Cartesian3();
-            }
-
-            const gotoTokens = ROUTE_STYLE_TOKENS.goto;
-            gotoTetherEntityRef.current = viewer.entities.add({
-                id: `deck-goto-tether-${flightId}`,
-                polyline: {
-                    positions: [Cesium.Cartesian3.fromDegrees(targetLng, targetLat, 0), targetPos],
-                    width: 1.8,
-                    material: new Cesium.PolylineDashMaterialProperty({
-                        color: Cesium.Color.fromCssColorString(gotoTokens.color).withAlpha(0.9),
-                        dashLength: 10,
-                    }),
-                },
-            });
-
-            gotoVectorEntityRef.current = viewer.entities.add({
-                id: `deck-goto-vector-${flightId}`,
-                polyline: {
-                    positions: new Cesium.CallbackProperty(() => {
-                        const live = getLiveInterpolatedPosition(flightId);
-                        let srcLng: number | undefined;
-                        let srcLat: number | undefined;
-                        let srcAlt: number;
-
-                        if (live) {
-                            srcLng = live.lng;
-                            srcLat = live.lat;
-                            srcAlt = is3D ? Math.max(2, live.alt) : 8;
-                        } else {
-                            const fallback = latestSampleRef.current;
-                            if (
-                                fallback &&
-                                typeof fallback.latitude === "number" &&
-                                typeof fallback.longitude === "number" &&
-                                isValidGeoPoint(fallback.latitude, fallback.longitude)
-                            ) {
-                                srcLng = fallback.longitude;
-                                srcLat = fallback.latitude;
-                                srcAlt = is3D
-                                    ? Math.max(2, fallback.altitudeAgl ?? fallback.altitude ?? alt)
-                                    : 8;
-                            } else {
-                                return [];
-                            }
-                        }
-
-                        const start = Cesium.Cartesian3.fromDegrees(
-                            srcLng,
-                            srcLat,
-                            srcAlt,
-                            undefined,
-                            gotoStartScratchRef.current ?? undefined
-                        );
-                        const corridor = corridorRef.current;
-                        if (corridor && corridor.length >= 2) {
-                            const segIdx = findNearestSegmentIndex(corridor, srcLat, srcLng);
-                            const pts: Cartesian3[] = [start];
-                            for (let i = segIdx + 1; i < corridor.length; i++) {
-                                const wp = corridor[i];
-                                const wpAlt = is3D ? Math.max(0.5, wp[2]) : 8;
-                                pts.push(Cesium.Cartesian3.fromDegrees(wp[0], wp[1], wpAlt));
-                            }
-                            if (pts.length >= 2) {
-                                return pts;
-                            }
-                        }
-                        const pair = gotoVectorScratchRef.current;
-                        pair.length = 2;
-                        pair[0] = start;
-                        pair[1] = targetPos;
-                        return pair;
-                    }, false),
-                    width: gotoTokens.width,
-                    arcType: is3D ? Cesium.ArcType.NONE : Cesium.ArcType.GEODESIC,
-                    material: new Cesium.PolylineDashMaterialProperty({
-                        color: Cesium.Color.fromCssColorString(gotoTokens.color).withAlpha(
-                            gotoTokens.alpha
-                        ),
-                        dashLength: gotoTokens.dashLength,
-                        dashPattern: gotoTokens.dashPattern,
-                    }),
-                    clampToGround: false,
-                },
-            });
-
-            gotoPinEntityRef.current = viewer.entities.add({
-                id: `deck-goto-pin-${flightId}`,
-                position: targetPos,
-                billboard: {
-                    image: getTargetPinIconUri(gotoTokens.color),
-                    width: 30,
-                    height: 30,
-                    eyeOffset: new Cesium.Cartesian3(0, 0, -30),
-                    disableDepthTestDistance: Number.POSITIVE_INFINITY,
-                },
-                label: createTacticalLabel(Cesium, {
-                    text: targetPinLabel,
-                    isSelected: true,
-                    variant: "aircraft",
-                    accentColor: gotoTokens.color,
-                    pixelOffset: new Cesium.Cartesian2(0, -22),
-                    eyeOffset: new Cesium.Cartesian3(0, 0, -30),
-                    maxDistance: 250000,
-                }),
-            });
-
-            viewer.scene.requestRender();
-        }
-
-        syncGotoEntities();
-
-        return () => {
-            cancelled = true;
-            if (viewer && !viewer.isDestroyed()) {
+            viewer.entities.suspendEvents();
+            try {
                 if (gotoPinEntityRef.current) {
                     viewer.entities.remove(gotoPinEntityRef.current);
                     gotoPinEntityRef.current = null;
@@ -278,6 +179,172 @@ export function useDeckGotoOverlay({
                 if (gotoVectorEntityRef.current) {
                     viewer.entities.remove(gotoVectorEntityRef.current);
                     gotoVectorEntityRef.current = null;
+                }
+
+                if (!hasValidTargetPin) {
+                    return;
+                }
+
+                const is3D = viewer.scene.mode === Cesium.SceneMode.SCENE3D;
+                const alt = is3D ? Math.max(5, targetAltInput) : 8;
+                const targetPos = Cesium.Cartesian3.fromDegrees(targetLng, targetLat, alt);
+
+                if (!gotoStartScratchRef.current) {
+                    gotoStartScratchRef.current = new Cesium.Cartesian3();
+                }
+
+                const gotoTokens = ROUTE_STYLE_TOKENS.goto;
+                gotoTetherEntityRef.current = viewer.entities.add({
+                    id: `deck-goto-tether-${flightId}`,
+                    polyline: {
+                        positions: [
+                            Cesium.Cartesian3.fromDegrees(targetLng, targetLat, 0),
+                            targetPos,
+                        ],
+                        width: 1.8,
+                        arcType: Cesium.ArcType.NONE,
+                        material: new Cesium.PolylineDashMaterialProperty({
+                            color: Cesium.Color.fromCssColorString(gotoTokens.color).withAlpha(0.9),
+                            dashLength: 10,
+                        }),
+                    },
+                });
+
+                gotoVectorEntityRef.current = viewer.entities.add({
+                    id: `deck-goto-vector-${flightId}`,
+                    polyline: {
+                        positions: new Cesium.CallbackProperty(() => {
+                            const live = getLiveInterpolatedPosition(flightId);
+                            let srcLng: number | undefined;
+                            let srcLat: number | undefined;
+                            let srcAlt: number;
+
+                            if (live) {
+                                srcLng = live.lng;
+                                srcLat = live.lat;
+                                srcAlt = is3D ? Math.max(2, live.alt) : 8;
+                            } else {
+                                const fallback = latestSampleRef.current;
+                                if (
+                                    fallback &&
+                                    typeof fallback.latitude === "number" &&
+                                    typeof fallback.longitude === "number" &&
+                                    isValidGeoPoint(fallback.latitude, fallback.longitude)
+                                ) {
+                                    srcLng = fallback.longitude;
+                                    srcLat = fallback.latitude;
+                                    srcAlt = is3D
+                                        ? Math.max(
+                                              2,
+                                              fallback.altitudeAgl ?? fallback.altitude ?? alt
+                                          )
+                                        : 8;
+                                } else {
+                                    return EMPTY_POSITIONS;
+                                }
+                            }
+
+                            const start = Cesium.Cartesian3.fromDegrees(
+                                srcLng,
+                                srcLat,
+                                srcAlt,
+                                undefined,
+                                gotoStartScratchRef.current ?? undefined
+                            );
+                            const corridor = corridorRef.current;
+                            if (corridor && corridor.length >= 2) {
+                                let cache = corridorCacheRef.current;
+                                if (!cache || cache.coords !== corridor || cache.is3D !== is3D) {
+                                    cache = {
+                                        coords: corridor,
+                                        cartesians: buildCorridorCartesians(Cesium, corridor, is3D),
+                                        is3D,
+                                    };
+                                    corridorCacheRef.current = cache;
+                                }
+                                const segIdx = findNearestSegmentIndex(corridor, srcLat, srcLng);
+                                const remaining = cache.cartesians.length - (segIdx + 1);
+                                if (remaining >= 1) {
+                                    const pts = gotoVectorScratchRef.current;
+                                    pts.length = remaining + 1;
+                                    pts[0] = start;
+                                    for (let k = 0; k < remaining; k++) {
+                                        pts[k + 1] = cache.cartesians[segIdx + 1 + k];
+                                    }
+                                    return pts;
+                                }
+                            }
+                            const pair = gotoVectorScratchRef.current;
+                            pair.length = 2;
+                            pair[0] = start;
+                            pair[1] = targetPos;
+                            return pair;
+                        }, false),
+                        width: gotoTokens.width,
+                        arcType: Cesium.ArcType.NONE,
+                        material: new Cesium.PolylineDashMaterialProperty({
+                            color: Cesium.Color.fromCssColorString(gotoTokens.color).withAlpha(
+                                gotoTokens.alpha
+                            ),
+                            dashLength: gotoTokens.dashLength,
+                            dashPattern: gotoTokens.dashPattern,
+                        }),
+                        clampToGround: false,
+                    },
+                });
+
+                gotoPinEntityRef.current = viewer.entities.add({
+                    id: `deck-goto-pin-${flightId}`,
+                    position: targetPos,
+                    billboard: {
+                        image: getTargetPinIconUri(gotoTokens.color),
+                        width: 30,
+                        height: 30,
+                        eyeOffset: new Cesium.Cartesian3(0, 0, -30),
+                        disableDepthTestDistance: Number.POSITIVE_INFINITY,
+                    },
+                    label: createTacticalLabel(Cesium, {
+                        text: targetPinLabel,
+                        isSelected: true,
+                        variant: "aircraft",
+                        accentColor: gotoTokens.color,
+                        pixelOffset: new Cesium.Cartesian2(0, -22),
+                        eyeOffset: new Cesium.Cartesian3(0, 0, -30),
+                        maxDistance: 250000,
+                    }),
+                });
+            } finally {
+                if (!viewer.isDestroyed()) {
+                    viewer.entities.resumeEvents();
+                }
+            }
+
+            viewer.scene.requestRender();
+        }
+
+        syncGotoEntities();
+
+        return () => {
+            cancelled = true;
+            if (viewer && !viewer.isDestroyed()) {
+                viewer.entities.suspendEvents();
+                try {
+                    if (gotoPinEntityRef.current) {
+                        viewer.entities.remove(gotoPinEntityRef.current);
+                        gotoPinEntityRef.current = null;
+                    }
+                    if (gotoTetherEntityRef.current) {
+                        viewer.entities.remove(gotoTetherEntityRef.current);
+                        gotoTetherEntityRef.current = null;
+                    }
+                    if (gotoVectorEntityRef.current) {
+                        viewer.entities.remove(gotoVectorEntityRef.current);
+                        gotoVectorEntityRef.current = null;
+                    }
+                } finally {
+                    if (!viewer.isDestroyed()) {
+                        viewer.entities.resumeEvents();
+                    }
                 }
                 viewer.scene.requestRender();
             }
@@ -297,12 +364,16 @@ export function useDeckGotoOverlay({
 
     useEffect(() => {
         if (!viewer || !isLoaded || viewer.isDestroyed() || !gotoPickMode) {
-            setViewerCanvasCursor(viewer, "default");
+            if (didSetCursorRef.current) {
+                didSetCursorRef.current = false;
+                setViewerCanvasCursor(viewer, "default");
+            }
             return;
         }
 
         let cancelled = false;
         let handler: ScreenSpaceEventHandler | null = null;
+        didSetCursorRef.current = true;
         setViewerCanvasCursor(viewer, "crosshair");
 
         async function attachPicker() {
@@ -335,7 +406,10 @@ export function useDeckGotoOverlay({
                 handler.destroy();
                 handler = null;
             }
-            setViewerCanvasCursor(viewer, "default");
+            if (didSetCursorRef.current) {
+                didSetCursorRef.current = false;
+                setViewerCanvasCursor(viewer, "default");
+            }
         };
     }, [viewer, isLoaded, cesiumRef, gotoPickMode]);
 }

@@ -24,9 +24,12 @@ export function useHydratedQuery<TData>(
         enabled: isEnabled,
         refetchInterval: isEnabled ? options.refetchInterval : false,
     });
+    if (isHydrated) {
+        return query;
+    }
     return {
         ...query,
-        data: isHydrated ? query.data : undefined,
-        isLoading: !isHydrated || query.isLoading,
+        data: undefined,
+        isLoading: true,
     } as UseQueryResult<TData>;
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
+import dynamic from "next/dynamic";
 import { useTranslations } from "next-intl";
 import {
     ChamferButton,
@@ -11,20 +12,25 @@ import {
 } from "@/components/ui";
 import { Plus } from "lucide-react";
 import { toast } from "sonner";
-import {
-    SimulationTable,
-    AddSimulationModal,
-    DeviceHeartbeatTable,
-    BenchmarkTab,
-} from "@/components/simulation";
+import { SimulationTable } from "@/components/simulation/SimulationTable";
+import { DeviceHeartbeatTable } from "@/components/simulation/DeviceHeartbeatTable";
 import { simulationService } from "@/services/simulationService";
-import { useCrudList, useConnectivityDevices, QUERY_KEYS } from "@/hooks";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useConnectivityDevices, QUERY_KEYS } from "@/hooks";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
     ONLINE_DEVICE_STATUS,
-    type SimulationSession,
+    SIMULATION_STATUS,
     type CreateSimulationSessionPayload,
 } from "@/types";
+
+const AddSimulationModal = dynamic(
+    () => import("@/components/simulation/AddSimulationModal").then((m) => m.AddSimulationModal),
+    { ssr: false }
+);
+const BenchmarkTab = dynamic(
+    () => import("@/components/simulation/benchmark/BenchmarkTab").then((m) => m.BenchmarkTab),
+    { ssr: false }
+);
 
 type SimulationTab = "sessions" | "devices" | "benchmark";
 
@@ -32,32 +38,48 @@ export default function SimulationPage() {
     const t = useTranslations("simulation");
     const queryClient = useQueryClient();
     const [activeTab, setActiveTab] = useState<SimulationTab>("sessions");
-
-    const fetchSessions = useCallback(() => simulationService.getAll(), []);
-    const deleteSession = useCallback((id: string) => simulationService.deleteSession(id), []);
+    const [isLaunchOpen, setIsLaunchOpen] = useState(false);
+    const entityName = t("entityName");
 
     const {
-        items: sessions,
-        loading,
+        data: sessions = [],
+        isLoading: loading,
         isError,
-        refresh: refreshSessions,
-        isModalOpen: isLaunchOpen,
-        openCreateModal: openLaunchModal,
-        closeModal,
-        handleDelete: handleDeleteSession,
-    } = useCrudList<SimulationSession>({
+        refetch: refreshSessions,
+    } = useQuery({
         queryKey: QUERY_KEYS.simulation,
-        fetchFn: fetchSessions,
-        deleteFn: deleteSession,
-        entityName: t("entityName"),
-        refetchInterval: 3000,
+        queryFn: async () => {
+            const res = await simulationService.getAll();
+            return res.items ?? [];
+        },
+        refetchInterval: (query) => {
+            if (activeTab !== "sessions") return false;
+            const items = query.state.data ?? [];
+            const hasRunning = items.some(
+                (s) => String(s.status ?? "").toLowerCase() === SIMULATION_STATUS.RUNNING
+            );
+            return hasRunning ? 3000 : false;
+        },
     });
 
+    const deleteSessionMutation = useMutation({
+        mutationFn: (id: string) => simulationService.deleteSession(id),
+        onSuccess: () => {
+            toast.success(`${entityName} deleted successfully`);
+            queryClient.invalidateQueries({ queryKey: QUERY_KEYS.simulation });
+        },
+        meta: { defaultErrorMessage: `Failed to delete ${entityName.toLowerCase()}` },
+    });
+
+    const openLaunchModal = useCallback(() => setIsLaunchOpen(true), []);
+    const closeModal = useCallback(() => setIsLaunchOpen(false), []);
+
     const {
-        data: devices = [],
+        data: devicesData,
         isLoading: devicesLoading,
         refetch: refetchDevices,
-    } = useConnectivityDevices();
+    } = useConnectivityDevices(activeTab === "devices");
+    const devices = devicesData ?? [];
 
     const createSessionMutation = useMutation({
         mutationFn: (payload: CreateSimulationSessionPayload) =>
@@ -130,7 +152,7 @@ export default function SimulationPage() {
 
     const tabs: readonly UnderlineTabItem<SimulationTab>[] = [
         { id: "sessions", label: t("tabSessions"), count: sessions.length },
-        { id: "devices", label: t("tabDevices"), count: devices.length },
+        { id: "devices", label: t("tabDevices"), count: devicesData?.length },
         { id: "benchmark", label: t("tabBenchmark") },
     ];
 
@@ -163,7 +185,7 @@ export default function SimulationPage() {
                     <ErrorState
                         title={t("loadErrorTitle")}
                         description={t("loadErrorDesc")}
-                        onRetry={refreshSessions}
+                        onRetry={() => refreshSessions()}
                     />
                 ) : (
                     <SimulationTable
@@ -172,7 +194,7 @@ export default function SimulationPage() {
                         onPauseSession={(id) => pauseSessionMutation.mutate(id)}
                         onResumeSession={(id) => resumeSessionMutation.mutate(id)}
                         onStopSession={(id) => stopSessionMutation.mutate(id)}
-                        onDeleteSession={handleDeleteSession}
+                        onDeleteSession={(id) => deleteSessionMutation.mutate(id)}
                         onRefresh={() =>
                             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.simulation })
                         }
@@ -189,14 +211,16 @@ export default function SimulationPage() {
                 <BenchmarkTab />
             )}
 
-            <AddSimulationModal
-                isOpen={isLaunchOpen}
-                onClose={closeModal}
-                activeSessions={sessions}
-                onSubmit={async (payload) => {
-                    await createSessionMutation.mutateAsync(payload);
-                }}
-            />
+            {isLaunchOpen && (
+                <AddSimulationModal
+                    isOpen
+                    onClose={closeModal}
+                    activeSessions={sessions}
+                    onSubmit={async (payload) => {
+                        await createSessionMutation.mutateAsync(payload);
+                    }}
+                />
+            )}
         </div>
     );
 }

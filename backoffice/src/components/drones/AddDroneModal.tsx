@@ -4,10 +4,16 @@ import { useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { useForm, Controller, useWatch, type Resolver, type Path } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { ChevronDown, ChevronRight } from "lucide-react";
-import { Modal, CustomSelect, FormInput, AutoGenInput } from "@/components/ui";
+import {
+    Modal,
+    CollapsibleFormSection,
+    CustomSelect,
+    FormInput,
+    AutoGenInput,
+} from "@/components/ui";
 import { useHubsAll, useOrganizationsAll } from "@/hooks";
 import { parseApiError } from "@/utils";
+import { configureZodErrors } from "@/utils/validation/configureZodErrors";
 import { formatStatusFallback, translateStatusLabel, type AppLocale } from "@/i18n";
 import { createDroneBody, updateDroneBody } from "@/generated/drone";
 import {
@@ -21,6 +27,8 @@ import {
     type UpdateDronePayload,
     type DroneFormPayload,
 } from "@/types";
+
+configureZodErrors();
 
 const AUTO_AUTHORITY_SENTINEL = "__auto__";
 
@@ -107,11 +115,6 @@ export function AddDroneModal({ isOpen, droneToEdit, onClose, onSubmit }: AddDro
             setValue("ownerId", organizations[0].id);
         }
     }, [isOpen, droneToEdit, currentOwnerId, organizations, setValue]);
-
-    const rawCruisePower = useWatch({ control, name: "cruisePowerW" });
-    const rawCruiseSpeed = useWatch({ control, name: "cruiseSpeedMs" });
-    const watchedCruisePower = rawCruisePower ?? DRONE_PHYSICS_DEFAULTS.cruisePowerW;
-    const watchedCruiseSpeed = rawCruiseSpeed ?? DRONE_PHYSICS_DEFAULTS.cruiseSpeedMs;
 
     const hasAdvancedErrors = Boolean(
         errors.hoverPowerW ||
@@ -345,225 +348,186 @@ export function AddDroneModal({ isOpen, droneToEdit, onClose, onSubmit }: AddDro
                 />
             </div>
 
-            <div className="rounded-md border border-[var(--color-border-default)] bg-[var(--color-surface-subtle)]">
-                <button
-                    type="button"
-                    aria-expanded={isAdvancedExpanded}
-                    onClick={() => setShowAdvanced((prev) => !prev)}
-                    className="min-h-11 lg:min-h-0 w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left rounded-md hover:bg-[var(--color-surface-card)]/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] transition-colors cursor-pointer"
-                >
-                    <span className="text-[13px] font-semibold text-[var(--color-text-primary)]">
-                        {t("advancedTitle")}
-                    </span>
-                    <div className="flex items-center gap-2 shrink-0">
-                        <span className="px-2 py-0.5 rounded bg-white border border-[var(--color-border-default)] text-[11px] font-mono text-slate-600">
-                            {watchedCruiseSpeed} m/s · {watchedCruisePower}W
-                        </span>
-                        {isAdvancedExpanded ? (
-                            <ChevronDown className="w-4 h-4 text-slate-500" />
-                        ) : (
-                            <ChevronRight className="w-4 h-4 text-slate-500" />
-                        )}
-                    </div>
-                </button>
+            <CollapsibleFormSection
+                title={t("advancedTitle")}
+                open={isAdvancedExpanded}
+                onToggle={() => setShowAdvanced((prev) => !prev)}
+                contentClassName="flex flex-col gap-3.5"
+            >
+                <div className="form-row-2">
+                    <FormInput
+                        id="hoverPowerW"
+                        label={t("hoverPowerW")}
+                        type="number"
+                        step="any"
+                        min={1}
+                        placeholder="350"
+                        error={errors.hoverPowerW?.message}
+                        {...register("hoverPowerW", { setValueAs: optionalNumberValueAs })}
+                    />
+                    <FormInput
+                        id="cruisePowerW"
+                        label={t("cruisePowerW")}
+                        type="number"
+                        step="any"
+                        min={1}
+                        placeholder="280"
+                        error={errors.cruisePowerW?.message}
+                        {...register("cruisePowerW", { setValueAs: optionalNumberValueAs })}
+                    />
+                </div>
 
-                {isAdvancedExpanded && (
-                    <div className="px-3.5 pb-3.5 pt-3 border-t border-[var(--color-border-default)] flex flex-col gap-3.5 bg-[var(--color-surface-subtle)]">
-                        <div className="form-row-2">
-                            <FormInput
-                                id="hoverPowerW"
-                                label={t("hoverPowerW")}
-                                type="number"
-                                step="any"
-                                min={1}
-                                placeholder="350"
-                                error={errors.hoverPowerW?.message}
-                                {...register("hoverPowerW", { setValueAs: optionalNumberValueAs })}
-                            />
-                            <FormInput
-                                id="cruisePowerW"
-                                label={t("cruisePowerW")}
-                                type="number"
-                                step="any"
-                                min={1}
-                                placeholder="280"
-                                error={errors.cruisePowerW?.message}
-                                {...register("cruisePowerW", { setValueAs: optionalNumberValueAs })}
-                            />
-                        </div>
+                <div className="form-row-2">
+                    <FormInput
+                        id="cruiseSpeedMs"
+                        label={t("cruiseSpeedMs")}
+                        type="number"
+                        step="any"
+                        min={1}
+                        placeholder="15"
+                        error={errors.cruiseSpeedMs?.message}
+                        {...register("cruiseSpeedMs", {
+                            setValueAs: optionalNumberValueAs,
+                        })}
+                    />
+                    <FormInput
+                        id="windToleranceMs"
+                        label={t("windToleranceMs")}
+                        type="number"
+                        step="any"
+                        min={1}
+                        placeholder="12"
+                        error={errors.windToleranceMs?.message}
+                        {...register("windToleranceMs", {
+                            setValueAs: optionalNumberValueAs,
+                        })}
+                    />
+                </div>
 
-                        <div className="form-row-2">
-                            <FormInput
-                                id="cruiseSpeedMs"
-                                label={t("cruiseSpeedMs")}
-                                type="number"
-                                step="any"
-                                min={1}
-                                placeholder="15"
-                                error={errors.cruiseSpeedMs?.message}
-                                {...register("cruiseSpeedMs", {
-                                    setValueAs: optionalNumberValueAs,
-                                })}
-                            />
-                            <FormInput
-                                id="windToleranceMs"
-                                label={t("windToleranceMs")}
-                                type="number"
-                                step="any"
-                                min={1}
-                                placeholder="12"
-                                error={errors.windToleranceMs?.message}
-                                {...register("windToleranceMs", {
-                                    setValueAs: optionalNumberValueAs,
-                                })}
-                            />
-                        </div>
+                <div className="form-row-2">
+                    <FormInput
+                        id="batteryHealthPct"
+                        label={t("batteryHealthPct")}
+                        type="number"
+                        step="any"
+                        min={1}
+                        max={100}
+                        placeholder="100"
+                        error={errors.batteryHealthPct?.message}
+                        {...register("batteryHealthPct", {
+                            setValueAs: optionalNumberValueAs,
+                        })}
+                    />
+                </div>
+            </CollapsibleFormSection>
 
-                        <div className="form-row-2">
-                            <FormInput
-                                id="batteryHealthPct"
-                                label={t("batteryHealthPct")}
-                                type="number"
-                                step="any"
-                                min={1}
-                                max={100}
-                                placeholder="100"
-                                error={errors.batteryHealthPct?.message}
-                                {...register("batteryHealthPct", {
-                                    setValueAs: optionalNumberValueAs,
-                                })}
-                            />
-                        </div>
-                    </div>
-                )}
-            </div>
+            <CollapsibleFormSection
+                title={t("regulatoryTitle")}
+                open={isRegulatoryExpanded}
+                onToggle={() => setShowRegulatory((prev) => !prev)}
+                contentClassName="flex flex-col gap-3.5"
+            >
+                <div className="form-row-2">
+                    <FormInput
+                        id="cta2063SerialNumber"
+                        label={t("cta2063SerialNumber")}
+                        placeholder={t("cta2063Placeholder")}
+                        error={errors.cta2063SerialNumber?.message}
+                        {...register("cta2063SerialNumber", {
+                            setValueAs: optionalStringValueAs,
+                        })}
+                    />
+                    <FormInput
+                        id="vnRegistrationId"
+                        label={t("vnRegistrationId")}
+                        placeholder={t("vnRegPlaceholder")}
+                        error={errors.vnRegistrationId?.message}
+                        {...register("vnRegistrationId", {
+                            setValueAs: optionalStringValueAs,
+                        })}
+                    />
+                </div>
 
-            <div className="rounded-md border border-[var(--color-border-default)] bg-[var(--color-surface-subtle)]">
-                <button
-                    type="button"
-                    aria-expanded={isRegulatoryExpanded}
-                    onClick={() => setShowRegulatory((prev) => !prev)}
-                    className="min-h-11 lg:min-h-0 w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left rounded-md hover:bg-[var(--color-surface-card)]/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] transition-colors cursor-pointer"
-                >
-                    <span className="text-[13px] font-semibold text-[var(--color-text-primary)]">
-                        {t("regulatoryTitle")}
-                    </span>
-                    <div className="flex items-center gap-2 shrink-0">
-                        {isRegulatoryExpanded ? (
-                            <ChevronDown className="w-4 h-4 text-slate-500" aria-hidden="true" />
-                        ) : (
-                            <ChevronRight className="w-4 h-4 text-slate-500" aria-hidden="true" />
-                        )}
-                    </div>
-                </button>
-
-                {isRegulatoryExpanded && (
-                    <div className="px-3.5 pb-3.5 pt-3 border-t border-[var(--color-border-default)] flex flex-col gap-3.5 bg-[var(--color-surface-subtle)]">
-                        <div className="form-row-2">
-                            <FormInput
-                                id="cta2063SerialNumber"
-                                label={t("cta2063SerialNumber")}
-                                placeholder={t("cta2063Placeholder")}
-                                error={errors.cta2063SerialNumber?.message}
-                                {...register("cta2063SerialNumber", {
-                                    setValueAs: optionalStringValueAs,
-                                })}
-                            />
-                            <FormInput
-                                id="vnRegistrationId"
-                                label={t("vnRegistrationId")}
-                                placeholder={t("vnRegPlaceholder")}
-                                error={errors.vnRegistrationId?.message}
-                                {...register("vnRegistrationId", {
-                                    setValueAs: optionalStringValueAs,
-                                })}
-                            />
-                        </div>
-
-                        <div className="form-row-2">
-                            <FormInput
-                                id="mtowKg"
-                                label={t("mtowKg")}
-                                type="number"
-                                step="any"
-                                min={0.01}
-                                placeholder={t("mtowPlaceholder")}
-                                error={errors.mtowKg?.message}
-                                {...register("mtowKg", { setValueAs: optionalNumberValueAs })}
-                            />
-                            <div className="form-group">
-                                <label className="form-label" htmlFor="registrationAuthority">
-                                    {t("registrationAuthority")}
-                                </label>
-                                <Controller
-                                    name="registrationAuthority"
-                                    control={control}
-                                    render={({ field }) => (
-                                        <CustomSelect
-                                            id="registrationAuthority"
-                                            value={field.value ?? AUTO_AUTHORITY_SENTINEL}
-                                            onValueChange={(val: string) =>
-                                                field.onChange(
-                                                    val === AUTO_AUTHORITY_SENTINEL
-                                                        ? undefined
-                                                        : val
-                                                )
-                                            }
-                                            options={[
-                                                {
-                                                    label: t("registrationAuthorityAuto"),
-                                                    value: AUTO_AUTHORITY_SENTINEL,
-                                                },
-                                                ...REGISTRATION_AUTHORITIES.map((auth) => ({
-                                                    value: auth,
-                                                    label:
-                                                        translateStatusLabel(auth, locale) ??
-                                                        formatStatusFallback(auth),
-                                                })),
-                                            ]}
-                                            error={Boolean(errors.registrationAuthority)}
-                                        />
-                                    )}
+                <div className="form-row-2">
+                    <FormInput
+                        id="mtowKg"
+                        label={t("mtowKg")}
+                        type="number"
+                        step="any"
+                        min={0.01}
+                        placeholder={t("mtowPlaceholder")}
+                        error={errors.mtowKg?.message}
+                        {...register("mtowKg", { setValueAs: optionalNumberValueAs })}
+                    />
+                    <div className="form-group">
+                        <label className="form-label" htmlFor="registrationAuthority">
+                            {t("registrationAuthority")}
+                        </label>
+                        <Controller
+                            name="registrationAuthority"
+                            control={control}
+                            render={({ field }) => (
+                                <CustomSelect
+                                    id="registrationAuthority"
+                                    value={field.value ?? AUTO_AUTHORITY_SENTINEL}
+                                    onValueChange={(val: string) =>
+                                        field.onChange(
+                                            val === AUTO_AUTHORITY_SENTINEL ? undefined : val
+                                        )
+                                    }
+                                    options={[
+                                        {
+                                            label: t("registrationAuthorityAuto"),
+                                            value: AUTO_AUTHORITY_SENTINEL,
+                                        },
+                                        ...REGISTRATION_AUTHORITIES.map((auth) => ({
+                                            value: auth,
+                                            label:
+                                                translateStatusLabel(auth, locale) ??
+                                                formatStatusFallback(auth),
+                                        })),
+                                    ]}
+                                    error={Boolean(errors.registrationAuthority)}
                                 />
-                            </div>
-                        </div>
-
-                        <div className="form-row-2">
-                            <FormInput
-                                id="trackingDeviceId"
-                                label={t("trackingDeviceId")}
-                                placeholder={t("trackingDevicePlaceholder")}
-                                error={errors.trackingDeviceId?.message}
-                                {...register("trackingDeviceId", {
-                                    setValueAs: optionalStringValueAs,
-                                })}
-                            />
-                            <FormInput
-                                id="propulsionType"
-                                label={t("propulsionType")}
-                                placeholder={t("propulsionPlaceholder")}
-                                error={errors.propulsionType?.message}
-                                {...register("propulsionType", {
-                                    setValueAs: optionalStringValueAs,
-                                })}
-                            />
-                        </div>
-
-                        <FormInput
-                            id="radioFrequencyMhz"
-                            label={t("radioFrequencyMhz")}
-                            type="number"
-                            step="any"
-                            min={1}
-                            placeholder={t("radioFrequencyPlaceholder")}
-                            error={errors.radioFrequencyMhz?.message}
-                            {...register("radioFrequencyMhz", {
-                                setValueAs: optionalNumberValueAs,
-                            })}
+                            )}
                         />
                     </div>
-                )}
-            </div>
+                </div>
+
+                <div className="form-row-2">
+                    <FormInput
+                        id="trackingDeviceId"
+                        label={t("trackingDeviceId")}
+                        placeholder={t("trackingDevicePlaceholder")}
+                        error={errors.trackingDeviceId?.message}
+                        {...register("trackingDeviceId", {
+                            setValueAs: optionalStringValueAs,
+                        })}
+                    />
+                    <FormInput
+                        id="propulsionType"
+                        label={t("propulsionType")}
+                        placeholder={t("propulsionPlaceholder")}
+                        error={errors.propulsionType?.message}
+                        {...register("propulsionType", {
+                            setValueAs: optionalStringValueAs,
+                        })}
+                    />
+                </div>
+
+                <FormInput
+                    id="radioFrequencyMhz"
+                    label={t("radioFrequencyMhz")}
+                    type="number"
+                    step="any"
+                    min={1}
+                    placeholder={t("radioFrequencyPlaceholder")}
+                    error={errors.radioFrequencyMhz?.message}
+                    {...register("radioFrequencyMhz", {
+                        setValueAs: optionalNumberValueAs,
+                    })}
+                />
+            </CollapsibleFormSection>
         </Modal>
     );
 }

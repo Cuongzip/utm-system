@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useCallback, useMemo, useDeferredValue } from "react";
+import dynamic from "next/dynamic";
 import { useLocale, useTranslations } from "next-intl";
 import { Plus } from "lucide-react";
 import { toast } from "sonner";
@@ -12,7 +13,7 @@ import {
     ErrorState,
     type SelectOption,
 } from "@/components/ui";
-import { OrganizationsTable, OrganizationModal } from "@/components/organizations";
+import { OrganizationsTable } from "@/components/organizations/OrganizationsTable";
 import { organizationService } from "@/services/organizationService";
 import { useCrudList, usePermissions, QUERY_KEYS } from "@/hooks";
 import type { AppLocale } from "@/i18n";
@@ -23,6 +24,11 @@ import {
     type CreateOrganizationPayload,
     type UpdateOrganizationPayload,
 } from "@/types";
+
+const OrganizationModal = dynamic(
+    () => import("@/components/organizations/OrganizationModal").then((m) => m.OrganizationModal),
+    { ssr: false }
+);
 
 export default function OrganizationsPage() {
     const t = useTranslations("organizations");
@@ -157,9 +163,9 @@ export default function OrganizationsPage() {
                 />
             )}
 
-            {canManageOrganizations && (
+            {canManageOrganizations && isModalOpen && (
                 <OrganizationModal
-                    isOpen={isModalOpen}
+                    isOpen
                     organizationToEdit={itemToEdit}
                     onClose={closeModal}
                     onSubmit={(payload, id) => saveMutation.mutateAsync({ payload, id })}

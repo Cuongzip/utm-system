@@ -10,7 +10,6 @@ import {
     FlightsLayer,
     HubsLayer,
     LiveTelemetryLayer,
-    AdsbLayer,
     MapTrajectoryLegend,
 } from "@/components/map";
 import { PreFlightBriefingModal } from "./PreFlightBriefingModal";
@@ -44,15 +43,12 @@ export function FlightReplayDossier({
 
     const [activeTab, setActiveTab] = useState<ReplaySidebarTab>("telemetry");
     const [followUav, setFollowUav] = useState(false);
-    const [isRouteFitted, setIsRouteFitted] = useState(false);
     const [filterAirspace, setFilterAirspace] = useState(true);
     const [filterHubs, setFilterHubs] = useState(true);
-    const [filterAdsb, setFilterAdsb] = useState(false);
     const [fitTrigger, setFitTrigger] = useState(0);
     const [briefingOpen, setBriefingOpen] = useState(false);
 
     const {
-        adsbData,
         conformance,
         activeZones,
         drone,
@@ -87,7 +83,7 @@ export function FlightReplayDossier({
         stepFrame,
         seekToTimestamp,
         togglePlay,
-    } = useFlightReplayDossierData({ flight, hubs, drones, filterAdsb });
+    } = useFlightReplayDossierData({ flight, hubs, drones });
 
     const flightStatus = flight.status ?? DEFAULT_FLIGHT_STATUS;
 
@@ -132,28 +128,19 @@ export function FlightReplayDossier({
                         <TacticalMapContainer
                             initialLayerType="satellite-hybrid"
                             className="w-full flex-1 min-h-0"
+                            onResetView={() => {
+                                setFollowUav(false);
+                                setFitTrigger((n) => n + 1);
+                            }}
+                            resetViewTitle={td("fitRoute")}
                             header={
                                 <ReplayMapToolbar
                                     followUav={followUav}
-                                    isRouteFitted={isRouteFitted}
-                                    onToggleFollowUav={() => {
-                                        setFollowUav((prev) => {
-                                            const next = !prev;
-                                            if (next) setIsRouteFitted(false);
-                                            return next;
-                                        });
-                                    }}
-                                    onFitRoute={() => {
-                                        setFollowUav(false);
-                                        setIsRouteFitted(true);
-                                        setFitTrigger((n) => n + 1);
-                                    }}
+                                    onToggleFollowUav={() => setFollowUav((prev) => !prev)}
                                     filterAirspace={filterAirspace}
                                     onToggleAirspace={() => setFilterAirspace((p) => !p)}
                                     filterHubs={filterHubs}
                                     onToggleHubs={() => setFilterHubs((p) => !p)}
-                                    filterAdsb={filterAdsb}
-                                    onToggleAdsb={() => setFilterAdsb((p) => !p)}
                                 />
                             }
                             legendSlot={
@@ -207,7 +194,6 @@ export function FlightReplayDossier({
                                 interpolate={false}
                                 variant="replay"
                             />
-                            {filterAdsb && <AdsbLayer aircraft={adsbData?.aircraft ?? []} />}
                             <FlightDeckMapOverlay
                                 flightId={flight.id}
                                 visibleTrail={visibleTrail}

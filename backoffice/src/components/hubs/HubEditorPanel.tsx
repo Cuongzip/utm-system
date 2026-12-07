@@ -7,6 +7,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Loader2, X } from "lucide-react";
 import { ChamferCard, ChamferButton } from "@/components/ui";
 import { parseApiError } from "@/utils";
+import { configureZodErrors } from "@/utils/validation/configureZodErrors";
 import {
     ACTIVE_HUB_STATUS,
     HUB_AIRSPACE_DEFAULTS,
@@ -23,6 +24,10 @@ import { HubIdentitySection } from "./editor/HubIdentitySection";
 import { HubLocationSection } from "./editor/HubLocationSection";
 import { HubAirspaceSection } from "./editor/HubAirspaceSection";
 import { HubGeometrySection } from "./editor/HubGeometrySection";
+
+configureZodErrors();
+
+const DRAFT_PREVIEW_DEBOUNCE_MS = 150;
 
 interface HubEditorPanelProps {
     hubToEdit: Hub | null;
@@ -180,7 +185,8 @@ export function HubEditorPanel({
     });
 
     useEffect(() => {
-        if (Number.isFinite(watchedLat) && Number.isFinite(watchedLng)) {
+        if (!Number.isFinite(watchedLat) || !Number.isFinite(watchedLng)) return;
+        const timer = setTimeout(() => {
             onDraftChange({
                 latitude: watchedLat,
                 longitude: watchedLng,
@@ -198,7 +204,8 @@ export function HubEditorPanel({
                 name: watchedName,
                 status: watchedStatus,
             });
-        }
+        }, DRAFT_PREVIEW_DEBOUNCE_MS);
+        return () => clearTimeout(timer);
     }, [
         watchedLat,
         watchedLng,

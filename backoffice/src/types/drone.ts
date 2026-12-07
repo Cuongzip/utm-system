@@ -1,5 +1,5 @@
 import type zod from "zod";
-import {
+import type {
     createDroneBody,
     updateDroneBody,
     getDroneByIdResponse,
@@ -21,8 +21,7 @@ export type CreateDronePayload = zod.infer<typeof createDroneBody>;
 export type UpdateDronePayload = zod.infer<typeof updateDroneBody>;
 export type DroneQueryParams = zod.infer<typeof getDronesQueryParams>;
 
-export const DRONE_STATUSES = updateDroneBody.shape.status.unwrap().options;
-type DroneStatus = (typeof DRONE_STATUSES)[number];
+type DroneStatus = NonNullable<zod.infer<typeof updateDroneBody>["status"]>;
 
 export const DRONE_STATUS = {
     AVAILABLE: "available",
@@ -32,6 +31,8 @@ export const DRONE_STATUS = {
     OFFLINE: "offline",
     RETIRED: "retired",
 } as const satisfies Record<string, DroneStatus>;
+
+export const DRONE_STATUSES = Object.values(DRONE_STATUS) as readonly DroneStatus[];
 
 export const DEFAULT_DRONE_STATUS: DroneStatus = DRONE_STATUS.AVAILABLE;
 

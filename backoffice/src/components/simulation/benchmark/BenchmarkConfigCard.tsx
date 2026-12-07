@@ -13,7 +13,8 @@ import {
 } from "@/components/ui";
 import { startRunBody } from "@/generated/intelligence";
 import { BENCHMARK_MODES, type BenchmarkMode, type BenchmarkRunPayload } from "@/types";
-import { clearFieldError, validateSchema } from "@/utils";
+import { clearFieldError } from "@/utils";
+import { validateSchema } from "@/utils/validation/validateSchema";
 import { getBenchmarkModeLabel } from "./benchmarkHelpers";
 
 const DENSITY_OPTIONS = [10, 25, 50, 100] as const;

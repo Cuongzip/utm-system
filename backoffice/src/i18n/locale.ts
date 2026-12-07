@@ -1,6 +1,6 @@
-import { enUS, vi as viDateFnsLocale, type Locale as DateFnsLocale } from "date-fns/locale";
+import type { Locale as DateFnsLocale } from "date-fns";
+import { enUS } from "date-fns/locale/en-US";
 import { enMessages } from "./messages/en";
-import { viMessages } from "./messages/vi";
 
 export type AppLocale = "en" | "vi";
 
@@ -10,12 +10,47 @@ const LOCALE_COOKIE_NAME = "NEXT_LOCALE";
 export const LOCALE_CHANGE_EVENT = "utm:locale-change";
 let isLocaleHydrated = false;
 
-export const MESSAGES = {
-    en: enMessages,
-    vi: viMessages,
-} as const;
+export type AppMessages = typeof enMessages;
 
-export type AppMessages = (typeof MESSAGES)["en"];
+let viMessagesCache: AppMessages | null = null;
+let viMessagesPromise: Promise<AppMessages> | null = null;
+let viDateFnsLocaleCache: DateFnsLocale | null = null;
+
+export function isLocaleMessagesLoaded(locale: AppLocale): boolean {
+    return locale === "en" || viMessagesCache !== null;
+}
+
+export function getMessages(locale: AppLocale): AppMessages {
+    return locale === "vi" ? (viMessagesCache ?? enMessages) : enMessages;
+}
+
+export function loadLocaleMessages(locale: AppLocale): Promise<AppMessages> {
+    if (locale === "en") return Promise.resolve(enMessages);
+    if (viMessagesCache) return Promise.resolve(viMessagesCache);
+    if (!viMessagesPromise) {
+        viMessagesPromise = Promise.all([import("./messages/vi"), import("date-fns/locale/vi")])
+            .then(([mod, dateFnsMod]) => {
+                viMessagesCache = mod.viMessages;
+                viDateFnsLocaleCache = dateFnsMod.vi;
+                if (typeof window !== "undefined") {
+                    window.dispatchEvent(new Event(LOCALE_CHANGE_EVENT));
+                }
+                return mod.viMessages;
+            })
+            .catch((err) => {
+                viMessagesPromise = null;
+                throw err;
+            });
+    }
+    return viMessagesPromise;
+}
+
+export const MESSAGES: Record<AppLocale, AppMessages> = {
+    en: enMessages,
+    get vi(): AppMessages {
+        return viMessagesCache ?? enMessages;
+    },
+};
 
 function isValidLocale(val: unknown): val is AppLocale {
     return val === "en" || val === "vi";
@@ -41,7 +76,9 @@ export function getStoredLocale(): AppLocale {
 
 export function getCurrentLocale(): AppLocale {
     if (typeof window === "undefined" || !isLocaleHydrated) return DEFAULT_LOCALE;
-    return getStoredLocale();
+    const stored = getStoredLocale();
+    if (stored === "vi" && !viMessagesCache) return DEFAULT_LOCALE;
+    return stored;
 }
 
 export function markLocaleHydrated(): AppLocale {
@@ -55,9 +92,13 @@ export function markLocaleHydrated(): AppLocale {
         } catch {
             // ignore DOM write issues
         }
-        window.dispatchEvent(new Event(LOCALE_CHANGE_EVENT));
+        if (stored === "vi" && !viMessagesCache) {
+            void loadLocaleMessages("vi");
+        } else {
+            window.dispatchEvent(new Event(LOCALE_CHANGE_EVENT));
+        }
     }
-    return stored;
+    return stored === "vi" && !viMessagesCache ? DEFAULT_LOCALE : stored;
 }
 
 export function setCurrentLocale(next: AppLocale): void {
@@ -74,11 +115,15 @@ export function setCurrentLocale(next: AppLocale): void {
     } catch {
         // ignore cookie write issues
     }
+    if (next === "vi" && !viMessagesCache) {
+        void loadLocaleMessages("vi");
+        return;
+    }
     window.dispatchEvent(new Event(LOCALE_CHANGE_EVENT));
 }
 
 export function getDateFnsLocale(locale: AppLocale = getCurrentLocale()): DateFnsLocale {
-    return locale === "vi" ? viDateFnsLocale : enUS;
+    return locale === "vi" ? (viDateFnsLocaleCache ?? enUS) : enUS;
 }
 
 export function translateStatusLabel(

@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -7,9 +8,17 @@ import { toast } from "sonner";
 import { AlertCircle, ArrowLeft } from "lucide-react";
 import { useHubsAll, useDronesAll, useFlightDetail, QUERY_KEYS } from "@/hooks";
 import { flightService } from "@/services/flightService";
-import { FlightEditor, FlightReplayDossier } from "@/components/flights";
 import { EmptyState, PageEditorSkeleton } from "@/components/ui";
 import { FLIGHT_STATUS, type CreateFlightPayload, type UpdateFlightPayload } from "@/types";
+
+const FlightEditor = dynamic(
+    () => import("@/components/flights/FlightEditor").then((m) => m.FlightEditor),
+    { ssr: false, loading: () => <PageEditorSkeleton /> }
+);
+const FlightReplayDossier = dynamic(
+    () => import("@/components/flights/FlightReplayDossier").then((m) => m.FlightReplayDossier),
+    { ssr: false, loading: () => <PageEditorSkeleton /> }
+);
 
 export function FlightDetailClient() {
     const router = useRouter();

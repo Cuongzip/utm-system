@@ -1,17 +1,54 @@
 "use client";
 
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Edit, MapPin } from "lucide-react";
-import { TacticalMapContainer, HubsLayer, MapInspector } from "@/components/map";
+import {
+    TacticalMapContainer,
+    HubsLayer,
+    AirspaceLayer,
+    MapInspector,
+    MapLayerToggle,
+    useCesium,
+    fitCameraToBounds,
+} from "@/components/map";
 import { StatusBadge } from "@/components/ui";
-import { formatDistance, formatAltitude, formatCoordinates } from "@/utils";
+import { useAirspaceAll } from "@/hooks";
+import { formatDistance, formatAltitude, formatCoordinates, isValidGeoPoint } from "@/utils";
 import {
     ACTIVE_HUB_STATUS,
+    AIRSPACE_ZONE_STATUS,
     HUB_AIRSPACE_DEFAULTS,
     type Hub,
     type HubDraftPreview,
     type HubOperationalMetrics,
 } from "@/types";
+
+function HubsCameraResetHandler({ hubs, trigger }: { hubs: Hub[]; trigger: number }) {
+    const { viewer, isLoaded } = useCesium();
+    const lastTriggerRef = useRef(trigger);
+
+    useEffect(() => {
+        if (!viewer || !isLoaded || viewer.isDestroyed()) return;
+        if (trigger === lastTriggerRef.current) return;
+        lastTriggerRef.current = trigger;
+
+        const points = hubs
+            .filter(
+                (h) =>
+                    h.location?.latitude !== undefined &&
+                    h.location?.longitude !== undefined &&
+                    isValidGeoPoint(h.location.latitude, h.location.longitude)
+            )
+            .map((h) => ({ lat: h.location!.latitude, lng: h.location!.longitude }));
+
+        if (points.length > 0) {
+            fitCameraToBounds(viewer, points, { animate: true, duration: 0.8 });
+        }
+    }, [viewer, isLoaded, hubs, trigger]);
+
+    return null;
+}
 
 interface HubsMapProps {
     hubs: Hub[];
@@ -39,6 +76,22 @@ export function HubsMap({
     const t = useTranslations("hubs.map");
     const tTable = useTranslations("hubs.table");
     const tCommon = useTranslations("common");
+    const tMap = useTranslations("map");
+    const tCtrl = useTranslations("controlCenter");
+    const { data: zones = [] } = useAirspaceAll();
+    const [showAirspaceOverride, setShowAirspaceOverride] = useState<boolean | null>(null);
+    const [fitTrigger, setFitTrigger] = useState(0);
+    const showAirspace = showAirspaceOverride ?? pickMode;
+    const activeZones = useMemo(
+        () => zones.filter((z) => z.status === AIRSPACE_ZONE_STATUS.ACTIVE),
+        [zones]
+    );
+    const hasHubCoords = hubs.some(
+        (h) =>
+            h.location?.latitude !== undefined &&
+            h.location?.longitude !== undefined &&
+            isValidGeoPoint(h.location.latitude, h.location.longitude)
+    );
     const selectedHub = hubs.find((h) => h.id === selectedHubId);
     const selectedMetrics = selectedHub
         ? (hubMetricsMap[selectedHub.id] ?? { activeFlights: 0, stationedDrones: 0 })
@@ -52,6 +105,25 @@ export function HubsMap({
 
     return (
         <TacticalMapContainer
+            onResetView={() => setFitTrigger((n) => n + 1)}
+            resetViewTitle={tMap("resetView")}
+            resetViewDisabled={!hasHubCoords}
+            header={
+                <div className="px-4 py-2 border-b border-[var(--color-border-subtle)] flex flex-wrap items-center justify-between gap-2 bg-[var(--color-surface-panel)] z-10">
+                    <h2 className="text-xs font-sans font-bold tracking-wide text-[var(--color-text-primary)] uppercase">
+                        {t("mapTitle")}
+                    </h2>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                        <MapLayerToggle
+                            tone="airspace"
+                            label={tCtrl("layerAirspace")}
+                            count={activeZones.length}
+                            active={showAirspace}
+                            onToggle={() => setShowAirspaceOverride((prev) => !(prev ?? pickMode))}
+                        />
+                    </div>
+                </div>
+            }
             onEntityClick={(entityId) => {
                 if (pickMode) return;
                 const found = hubs.find((h) => h.id === entityId);
@@ -149,6 +221,8 @@ export function HubsMap({
                 draftPreview={draftPreview}
                 editingHubId={editingHubId}
             />
+            {showAirspace && activeZones.length > 0 && <AirspaceLayer zones={activeZones} />}
+            <HubsCameraResetHandler hubs={hubs} trigger={fitTrigger} />
         </TacticalMapContainer>
     );
 }

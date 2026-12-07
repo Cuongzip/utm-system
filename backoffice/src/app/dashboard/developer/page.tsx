@@ -19,7 +19,7 @@ type DeveloperTab = "keys" | "tester" | "docs";
 export default function DeveloperPage() {
     const t = useTranslations("developer");
     const { canManageApiKeys, isLoading: permissionsLoading } = usePermissions();
-    const { data: keys = [] } = useIntegrationApiKeys();
+    const { data: keys = [] } = useIntegrationApiKeys(canManageApiKeys);
     const [activeTab, setActiveTab] = useState<DeveloperTab>("keys");
 
     if (permissionsLoading) {

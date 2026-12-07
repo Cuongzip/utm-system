@@ -9,24 +9,25 @@ interface AirspaceInteractionControllerProps {
     onCenterChange: (lat: number, lng: number) => void;
     onAddPolygonPoint: (lat: number, lng: number) => void;
     onUpdatePolygonPoint: (index: number, lat: number, lng: number) => void;
-    onHoverPointChange?: (point: GeoPoint | null) => void;
+    hoverPointRef: { current: GeoPoint | null };
 }
 
 const VERTEX_PREFIX = "airspace-editor-vertex-";
+const HOVER_PICK_THROTTLE_MS = 80;
 
 export function AirspaceInteractionController({
     geometryMode,
     onCenterChange,
     onAddPolygonPoint,
     onUpdatePolygonPoint,
-    onHoverPointChange,
+    hoverPointRef,
 }: AirspaceInteractionControllerProps) {
     const { viewer, isLoaded } = useCesium();
     const modeRef = useRef(geometryMode);
     const onCenterChangeRef = useRef(onCenterChange);
     const onAddPolygonPointRef = useRef(onAddPolygonPoint);
     const onUpdatePolygonPointRef = useRef(onUpdatePolygonPoint);
-    const onHoverPointChangeRef = useRef(onHoverPointChange);
+    const hoverPointTargetRef = useRef(hoverPointRef);
 
     const hasMovedRef = useRef(false);
     const startPosRef = useRef<{ x: number; y: number } | null>(null);
@@ -37,12 +38,22 @@ export function AirspaceInteractionController({
         onCenterChangeRef.current = onCenterChange;
         onAddPolygonPointRef.current = onAddPolygonPoint;
         onUpdatePolygonPointRef.current = onUpdatePolygonPoint;
-        onHoverPointChangeRef.current = onHoverPointChange;
+        hoverPointTargetRef.current = hoverPointRef;
 
-        if (geometryMode !== "polygon") {
-            onHoverPointChange?.(null);
+        if (geometryMode !== "polygon" && hoverPointRef.current !== null) {
+            hoverPointRef.current = null;
+            if (viewer && !viewer.isDestroyed()) {
+                viewer.scene.requestRender();
+            }
         }
-    }, [geometryMode, onCenterChange, onAddPolygonPoint, onUpdatePolygonPoint, onHoverPointChange]);
+    }, [
+        geometryMode,
+        onCenterChange,
+        onAddPolygonPoint,
+        onUpdatePolygonPoint,
+        hoverPointRef,
+        viewer,
+    ]);
 
     useEffect(() => {
         if (!viewer || !isLoaded || viewer.isDestroyed()) return;
@@ -50,6 +61,20 @@ export function AirspaceInteractionController({
         let cancelled = false;
         let handler: import("cesium").ScreenSpaceEventHandler | null = null;
         let lastHoverTs = 0;
+        let dragRafId: number | null = null;
+        let pendingDragPos: { x: number; y: number } | null = null;
+
+        const setHoverPoint = (next: GeoPoint | null) => {
+            const target = hoverPointTargetRef.current;
+            const prev = target.current;
+            if (prev === next || (prev && next && prev.lat === next.lat && prev.lng === next.lng)) {
+                return;
+            }
+            target.current = next;
+            if (viewer && !viewer.isDestroyed()) {
+                viewer.scene.requestRender();
+            }
+        };
 
         async function setupHandler() {
             const Cesium = await getCesium();
@@ -57,6 +82,7 @@ export function AirspaceInteractionController({
 
             const eventHandler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
             handler = eventHandler;
+            const scratchDragScreen = new Cesium.Cartesian2();
 
             const pickGroundLatLng = (screenPos: import("cesium").Cartesian2): GeoPoint | null => {
                 const ray = viewer.camera.getPickRay(screenPos);
@@ -111,19 +137,30 @@ export function AirspaceInteractionController({
                     }
 
                     if (draggedVertexIdxRef.current !== null) {
-                        const pt = pickGroundLatLng(movement.endPosition);
-                        if (pt) {
-                            onUpdatePolygonPointRef.current(
-                                draggedVertexIdxRef.current,
-                                pt.lat,
-                                pt.lng
-                            );
-                            viewer.scene.requestRender();
+                        pendingDragPos = { x: movement.endPosition.x, y: movement.endPosition.y };
+                        if (dragRafId === null) {
+                            dragRafId = requestAnimationFrame(() => {
+                                dragRafId = null;
+                                const pos = pendingDragPos;
+                                const idx = draggedVertexIdxRef.current;
+                                pendingDragPos = null;
+                                if (!pos || idx === null || !viewer || viewer.isDestroyed()) return;
+                                scratchDragScreen.x = pos.x;
+                                scratchDragScreen.y = pos.y;
+                                const pt = pickGroundLatLng(scratchDragScreen);
+                                if (pt) {
+                                    onUpdatePolygonPointRef.current(idx, pt.lat, pt.lng);
+                                    viewer.scene.requestRender();
+                                }
+                            });
                         }
                         return;
                     }
 
                     if (modeRef.current === "polygon") {
+                        const now = performance.now();
+                        if (now - lastHoverTs < HOVER_PICK_THROTTLE_MS) return;
+                        lastHoverTs = now;
                         const picked = viewer.scene.pick(movement.endPosition);
                         const isOverVertex =
                             Cesium.defined(picked) &&
@@ -131,18 +168,7 @@ export function AirspaceInteractionController({
                             picked.id.id &&
                             String(picked.id.id).startsWith(VERTEX_PREFIX);
                         viewer.scene.canvas.style.cursor = isOverVertex ? "grab" : "crosshair";
-
-                        if (isOverVertex) {
-                            onHoverPointChangeRef.current?.(null);
-                        } else {
-                            const now = performance.now();
-                            if (now - lastHoverTs >= 45) {
-                                lastHoverTs = now;
-                                onHoverPointChangeRef.current?.(
-                                    pickGroundLatLng(movement.endPosition)
-                                );
-                            }
-                        }
+                        setHoverPoint(isOverVertex ? null : pickGroundLatLng(movement.endPosition));
                     } else {
                         viewer.scene.canvas.style.cursor = "crosshair";
                     }
@@ -154,6 +180,23 @@ export function AirspaceInteractionController({
                 startPosRef.current = null;
                 if (!viewer || viewer.isDestroyed()) return;
                 if (draggedVertexIdxRef.current !== null) {
+                    if (dragRafId !== null) {
+                        cancelAnimationFrame(dragRafId);
+                        dragRafId = null;
+                    }
+                    if (pendingDragPos) {
+                        scratchDragScreen.x = pendingDragPos.x;
+                        scratchDragScreen.y = pendingDragPos.y;
+                        pendingDragPos = null;
+                        const pt = pickGroundLatLng(scratchDragScreen);
+                        if (pt) {
+                            onUpdatePolygonPointRef.current(
+                                draggedVertexIdxRef.current,
+                                pt.lat,
+                                pt.lng
+                            );
+                        }
+                    }
                     draggedVertexIdxRef.current = null;
                     viewer.scene.screenSpaceCameraController.enableRotate = true;
                     viewer.scene.screenSpaceCameraController.enableTranslate = true;
@@ -199,7 +242,7 @@ export function AirspaceInteractionController({
 
         const canvasEl = viewer.scene.canvas;
         const handleMouseLeave = () => {
-            onHoverPointChangeRef.current?.(null);
+            setHoverPoint(null);
         };
         canvasEl.addEventListener("mouseleave", handleMouseLeave);
 
@@ -207,8 +250,13 @@ export function AirspaceInteractionController({
 
         return () => {
             cancelled = true;
+            if (dragRafId !== null) {
+                cancelAnimationFrame(dragRafId);
+                dragRafId = null;
+            }
+            pendingDragPos = null;
             canvasEl.removeEventListener("mouseleave", handleMouseLeave);
-            onHoverPointChangeRef.current?.(null);
+            setHoverPoint(null);
             if (handler && !handler.isDestroyed()) {
                 handler.destroy();
             }

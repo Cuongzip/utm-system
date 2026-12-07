@@ -20,7 +20,8 @@ import {
 import { extractIntermediateWaypoints } from "@/components/waypoints";
 import { QUERY_KEYS } from "@/hooks";
 import { missionService } from "@/services/missionService";
-import { clearFieldError, validateSchema, parseApiError } from "@/utils";
+import { clearFieldError, parseApiError } from "@/utils";
+import { validateSchema } from "@/utils/validation/validateSchema";
 import { createMissionBody, updateMissionBody } from "@/generated/mission";
 import type {
     Hub,

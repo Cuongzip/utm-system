@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useCallback, useMemo, useDeferredValue } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Plus, RotateCw } from "lucide-react";
@@ -11,17 +12,26 @@ import {
     ErrorState,
     type SelectOption,
 } from "@/components/ui";
-import {
-    FeasibilityOverrideModal,
-    FlightsTable,
-    PreFlightBriefingModal,
-} from "@/components/flights";
+import { FlightsTable } from "@/components/flights/FlightsTable";
 import { useFlightLifecycleActions } from "@/components/flights/useFlightLifecycleActions";
 import { flightService } from "@/services/flightService";
 import { useCrudList, useHubsAll, useDronesAll, usePermissions, QUERY_KEYS } from "@/hooks";
 import { useAppLocale } from "@/i18n";
 import { createStatusOptions, compareCreatedDesc } from "@/utils";
 import { ACTIVE_FLIGHT_STATUSES, FEASIBILITY_VERDICT, FLIGHT_STATUSES, type Flight } from "@/types";
+
+const PreFlightBriefingModal = dynamic(
+    () =>
+        import("@/components/flights/PreFlightBriefingModal").then((m) => m.PreFlightBriefingModal),
+    { ssr: false }
+);
+const FeasibilityOverrideModal = dynamic(
+    () =>
+        import("@/components/flights/FeasibilityOverrideModal").then(
+            (m) => m.FeasibilityOverrideModal
+        ),
+    { ssr: false }
+);
 
 export default function FlightsPage() {
     const router = useRouter();
@@ -38,7 +48,7 @@ export default function FlightsPage() {
     const [briefingFlight, setBriefingFlight] = useState<Flight | null>(null);
     const [overrideFlight, setOverrideFlight] = useState<Flight | null>(null);
 
-    const fetchFlights = useCallback(() => flightService.getFlights({ limit: 0 }), []);
+    const fetchFlights = useCallback(() => flightService.getAll(), []);
 
     const {
         items: flights,
@@ -47,7 +57,7 @@ export default function FlightsPage() {
         refresh: fetchData,
         highlightedId: highlightedFlightId,
     } = useCrudList<Flight>({
-        queryKey: QUERY_KEYS.flights,
+        queryKey: QUERY_KEYS.flightsAll,
         fetchFn: fetchFlights,
         entityName: "Flight",
     });
@@ -192,21 +202,25 @@ export default function FlightsPage() {
                 />
             )}
 
-            <PreFlightBriefingModal
-                isOpen={Boolean(briefingFlight)}
-                flightId={briefingFlight?.id}
-                flightNumber={briefingFlight?.flightNumber}
-                flight={briefingFlight}
-                onClose={() => setBriefingFlight(null)}
-            />
+            {briefingFlight && (
+                <PreFlightBriefingModal
+                    isOpen
+                    flightId={briefingFlight.id}
+                    flightNumber={briefingFlight.flightNumber}
+                    flight={briefingFlight}
+                    onClose={() => setBriefingFlight(null)}
+                />
+            )}
 
-            <FeasibilityOverrideModal
-                isOpen={Boolean(overrideFlight)}
-                flightId={overrideFlight?.id}
-                flightLabel={overrideFlight?.flightNumber || overrideFlight?.id || ""}
-                verdict={overrideFlight?.feasibilityVerdict}
-                onClose={() => setOverrideFlight(null)}
-            />
+            {overrideFlight && (
+                <FeasibilityOverrideModal
+                    isOpen
+                    flightId={overrideFlight.id}
+                    flightLabel={overrideFlight.flightNumber || overrideFlight.id || ""}
+                    verdict={overrideFlight.feasibilityVerdict}
+                    onClose={() => setOverrideFlight(null)}
+                />
+            )}
         </div>
     );
 }

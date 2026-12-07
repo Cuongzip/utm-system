@@ -6,6 +6,7 @@ import { useForm, Controller, type Resolver, type Path } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Modal, CustomSelect, FormInput, AutoGenInput } from "@/components/ui";
 import { parseApiError } from "@/utils";
+import { configureZodErrors } from "@/utils/validation/configureZodErrors";
 import { formatStatusFallback, translateStatusLabel, type AppLocale } from "@/i18n";
 import { createOrganizationBody, updateOrganizationBody } from "@/generated/organization";
 import {
@@ -19,6 +20,8 @@ import {
     type UpdateOrganizationPayload,
     type OrganizationFormPayload,
 } from "@/types";
+
+configureZodErrors();
 
 function buildOrganizationFormValues(org?: Organization | null): OrganizationFormPayload {
     return {

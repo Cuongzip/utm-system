@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { useTranslations } from "next-intl";
 import { useQueryClient, useMutation } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -10,38 +11,80 @@ import {
     TacticalMapContainer,
     FlightsLayer,
     AirspaceLayer,
+    HubsLayer,
     ConflictsLayer,
     MapTrajectoryLegend,
+    MapLayerToggle,
+    useCesium,
+    fitCameraToBounds,
 } from "@/components/map";
-import {
-    ActiveConflictsList,
-    ResolvedConflictsTable,
-    ResolveConflictModal,
-    ConflictDetailModal,
-} from "@/components/conflicts";
+import { ActiveConflictsList } from "@/components/conflicts/ActiveConflictsList";
+import { ResolvedConflictsTable } from "@/components/conflicts/ResolvedConflictsTable";
+
+const ResolveConflictModal = dynamic(
+    () => import("@/components/conflicts/ResolveConflictModal").then((m) => m.ResolveConflictModal),
+    { ssr: false }
+);
+const ConflictDetailModal = dynamic(
+    () => import("@/components/conflicts/ConflictDetailModal").then((m) => m.ConflictDetailModal),
+    { ssr: false }
+);
 import { conflictService } from "@/services/conflictService";
 import {
     useConflictsActive,
     useConflictsAll,
     useFlightsAll,
+    useHubsAll,
     useAirspaceAll,
     usePermissions,
     QUERY_KEYS,
 } from "@/hooks";
+import { isValidGeoPoint } from "@/utils";
 import {
     AIRSPACE_ZONE_STATUS,
     CONFLICT_STATUS,
+    HUB_STATUS,
     type Conflict,
     type ResolveConflictPayload,
 } from "@/types";
 
+function ConflictsCameraResetHandler({
+    points,
+    trigger,
+}: {
+    points: { lat: number; lng: number }[];
+    trigger: number;
+}) {
+    const { viewer, isLoaded } = useCesium();
+    const lastTriggerRef = useRef(trigger);
+
+    useEffect(() => {
+        if (!viewer || !isLoaded || viewer.isDestroyed()) return;
+        if (trigger === lastTriggerRef.current) return;
+        lastTriggerRef.current = trigger;
+        if (points.length === 0) return;
+
+        fitCameraToBounds(viewer, points, {
+            animate: true,
+            duration: 0.8,
+            minHeight: 2000,
+        });
+    }, [viewer, isLoaded, points, trigger]);
+
+    return null;
+}
+
 export function ConflictsClient() {
     const t = useTranslations("conflicts");
+    const tCtrl = useTranslations("controlCenter");
+    const tMap = useTranslations("map");
     const queryClient = useQueryClient();
     const { canResolveConflict } = usePermissions();
 
     const [showLiveTraffic, setShowLiveTraffic] = useState(true);
     const [showAirspace, setShowAirspace] = useState(true);
+    const [showHubs, setShowHubs] = useState(true);
+    const [resetTrigger, setResetTrigger] = useState(0);
     const [selectedConflictId, setSelectedConflictId] = useState<string | null>(null);
     const [resolvingConflict, setResolvingConflict] = useState<Conflict | null>(null);
     const [inspectingConflict, setInspectingConflict] = useState<Conflict | null>(null);
@@ -56,15 +99,23 @@ export function ConflictsClient() {
         isLoading: isLoadingResolved,
         isError: isResolvedError,
         refetch: refetchResolved,
-    } = useConflictsAll({
-        status: CONFLICT_STATUS.RESOLVED,
-    });
+    } = useConflictsAll(
+        {
+            status: CONFLICT_STATUS.RESOLVED,
+        },
+        false
+    );
     const { data: flights = [] } = useFlightsAll();
+    const { data: hubs = [] } = useHubsAll();
     const { data: airspaces = [] } = useAirspaceAll();
 
     const activeAirspaces = useMemo(
         () => airspaces.filter((z) => z.status === AIRSPACE_ZONE_STATUS.ACTIVE),
         [airspaces]
+    );
+    const activeHubs = useMemo(
+        () => hubs.filter((h) => (h.status ?? "").toLowerCase() !== HUB_STATUS.INACTIVE),
+        [hubs]
     );
 
     const conflictingFlightIds = useMemo(() => {
@@ -75,6 +126,50 @@ export function ConflictsClient() {
         }
         return ids;
     }, [activeConflicts]);
+
+    const focusPoints = useMemo(() => {
+        const pts: { lat: number; lng: number }[] = [];
+        for (const c of activeConflicts) {
+            if (
+                typeof c.location?.latitude === "number" &&
+                typeof c.location?.longitude === "number" &&
+                isValidGeoPoint(c.location.latitude, c.location.longitude)
+            ) {
+                pts.push({ lat: c.location.latitude, lng: c.location.longitude });
+            }
+        }
+        if (pts.length > 0) return pts;
+
+        for (const f of flights) {
+            if (!conflictingFlightIds.has(f.id)) continue;
+            const route = f.plannedRoute;
+            const coords =
+                route && typeof route === "object" && "coordinates" in route
+                    ? (route as { coordinates?: unknown }).coordinates
+                    : null;
+            if (Array.isArray(coords)) {
+                for (const pt of coords) {
+                    if (
+                        Array.isArray(pt) &&
+                        pt.length >= 2 &&
+                        isValidGeoPoint(Number(pt[1]), Number(pt[0]))
+                    ) {
+                        pts.push({ lat: Number(pt[1]), lng: Number(pt[0]) });
+                    }
+                }
+            }
+        }
+        if (pts.length > 0) return pts;
+
+        return activeHubs
+            .filter(
+                (h) =>
+                    h.location?.latitude !== undefined &&
+                    h.location?.longitude !== undefined &&
+                    isValidGeoPoint(h.location.latitude, h.location.longitude)
+            )
+            .map((h) => ({ lat: h.location!.latitude, lng: h.location!.longitude }));
+    }, [activeConflicts, flights, conflictingFlightIds, activeHubs]);
 
     const acknowledgeMutation = useMutation({
         mutationFn: (id: string) => conflictService.acknowledge(id),
@@ -137,6 +232,9 @@ export function ConflictsClient() {
                 <TacticalMapContainer
                     initialLayerType="satellite-hybrid"
                     className="w-full"
+                    onResetView={() => setResetTrigger((n) => n + 1)}
+                    resetViewTitle={tMap("resetView")}
+                    resetViewDisabled={focusPoints.length === 0}
                     legendSlot={<MapTrajectoryLegend items={["plan", "cpa"]} />}
                     onEntityClick={(entityId) => {
                         if (entityId.startsWith("conflict-marker-")) {
@@ -151,48 +249,25 @@ export function ConflictsClient() {
                                 {t("radarHeader")}
                             </span>
 
-                            <div className="flex items-center gap-1.5">
-                                <button
-                                    type="button"
-                                    aria-pressed={showLiveTraffic}
-                                    onClick={() => setShowLiveTraffic((prev) => !prev)}
-                                    className={`inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-sans font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)] ${
-                                        showLiveTraffic
-                                            ? "chamfer-xs bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] text-white"
-                                            : "chamfer-border-xs [--chamfer-bg:#ffffff] hover:[--chamfer-bg:var(--color-surface-card)] hover:[--chamfer-border:var(--color-border-dark)] text-[var(--color-text-secondary)]"
-                                    }`}
-                                >
-                                    <span
-                                        aria-hidden="true"
-                                        className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                                            showLiveTraffic
-                                                ? "bg-emerald-300"
-                                                : "bg-[var(--color-status-online-text)]"
-                                        }`}
-                                    />
-                                    <span>{t("liveTraffic")}</span>
-                                </button>
-
-                                <button
-                                    type="button"
-                                    aria-pressed={showAirspace}
-                                    onClick={() => setShowAirspace((prev) => !prev)}
-                                    className={`inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-sans font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)] ${
-                                        showAirspace
-                                            ? "chamfer-xs bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] text-white"
-                                            : "chamfer-border-xs [--chamfer-bg:#ffffff] hover:[--chamfer-bg:var(--color-surface-card)] hover:[--chamfer-border:var(--color-border-dark)] text-[var(--color-text-secondary)]"
-                                    }`}
-                                >
-                                    <span
-                                        aria-hidden="true"
-                                        className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                                            showAirspace
-                                                ? "bg-rose-300"
-                                                : "bg-[var(--color-status-alert-text)]"
-                                        }`}
-                                    />
-                                    <span>{t("airspaceLayer")}</span>
-                                </button>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                                <MapLayerToggle
+                                    tone="traffic"
+                                    label={t("liveTraffic")}
+                                    active={showLiveTraffic}
+                                    onToggle={() => setShowLiveTraffic((prev) => !prev)}
+                                />
+                                <MapLayerToggle
+                                    tone="airspace"
+                                    label={t("airspaceLayer")}
+                                    active={showAirspace}
+                                    onToggle={() => setShowAirspace((prev) => !prev)}
+                                />
+                                <MapLayerToggle
+                                    tone="hubs"
+                                    label={tCtrl("layerHubs")}
+                                    active={showHubs}
+                                    onToggle={() => setShowHubs((prev) => !prev)}
+                                />
                             </div>
                         </div>
                     }
@@ -212,6 +287,10 @@ export function ConflictsClient() {
                         selectedConflictId={selectedConflictId}
                     />
                     {showAirspace && <AirspaceLayer zones={activeAirspaces} />}
+                    {showHubs && activeHubs.length > 0 && (
+                        <HubsLayer hubs={activeHubs} autoFitBounds={false} />
+                    )}
+                    <ConflictsCameraResetHandler points={focusPoints} trigger={resetTrigger} />
                 </TacticalMapContainer>
             </div>
 
@@ -275,26 +354,30 @@ export function ConflictsClient() {
                 )}
             </div>
 
-            <ConflictDetailModal
-                isOpen={Boolean(inspectingConflict)}
-                conflict={inspectingConflict}
-                flights={flights}
-                airspaces={airspaces}
-                canResolve={canResolveConflict}
-                onClose={() => setInspectingConflict(null)}
-                onResolve={(conflict) => {
-                    setInspectingConflict(null);
-                    setResolvingConflict(conflict);
-                }}
-            />
+            {inspectingConflict && (
+                <ConflictDetailModal
+                    isOpen
+                    conflict={inspectingConflict}
+                    flights={flights}
+                    airspaces={airspaces}
+                    canResolve={canResolveConflict}
+                    onClose={() => setInspectingConflict(null)}
+                    onResolve={(conflict) => {
+                        setInspectingConflict(null);
+                        setResolvingConflict(conflict);
+                    }}
+                />
+            )}
 
-            <ResolveConflictModal
-                isOpen={Boolean(resolvingConflict)}
-                conflict={resolvingConflict}
-                onClose={() => setResolvingConflict(null)}
-                onResolve={(id, payload) => resolveMutation.mutate({ id, payload })}
-                isSubmitting={resolveMutation.isPending}
-            />
+            {resolvingConflict && (
+                <ResolveConflictModal
+                    isOpen
+                    conflict={resolvingConflict}
+                    onClose={() => setResolvingConflict(null)}
+                    onResolve={(id, payload) => resolveMutation.mutate({ id, payload })}
+                    isSubmitting={resolveMutation.isPending}
+                />
+            )}
         </div>
     );
 }

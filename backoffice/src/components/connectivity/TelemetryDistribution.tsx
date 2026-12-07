@@ -12,7 +12,7 @@ interface TelemetryDistributionProps {
 
 const FALLBACK_RATES: Record<TelemetryMode, string> = {
     idle: "0.033 Hz",
-    normal: "0.5 Hz",
+    normal: "1 Hz",
     enhanced: "2 Hz",
     emergency: "10 Hz",
 };

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { memo, useEffect, useRef } from "react";
 import type { Entity } from "cesium";
 import { useCesium } from "../CesiumContext";
 import { getCesium } from "../cesiumLoader";
@@ -31,20 +31,23 @@ interface IncidentReplayLayerProps {
     incidentLabel?: string;
     blackboxEntries: BlackboxEntryVm[];
     playbackIndex: number;
+    fitTrigger?: number;
 }
 
-export function IncidentReplayLayer({
+export const IncidentReplayLayer = memo(function IncidentReplayLayer({
     incidentLat,
     incidentLng,
     incidentAlt,
     incidentLabel = "INCIDENT",
     blackboxEntries,
     playbackIndex,
+    fitTrigger,
 }: IncidentReplayLayerProps) {
     const { viewer, isLoaded } = useCesium();
     const staticIdsRef = useRef<string[]>([]);
     const cursorEntityRef = useRef<Entity | null>(null);
     const hasFittedRef = useRef(false);
+    const lastFitTriggerRef = useRef(fitTrigger ?? 0);
     const sceneRevision = useSceneMorphRevision(viewer, isLoaded);
 
     useEffect(() => {
@@ -56,105 +59,112 @@ export function IncidentReplayLayer({
             const Cesium = await getCesium();
             if (!viewer || viewer.isDestroyed() || cancelled) return;
 
-            for (const id of staticIdsRef.current) {
-                const entity = viewer.entities.getById(id);
-                if (entity) viewer.entities.remove(entity);
-            }
-            staticIdsRef.current = [];
-
-            const nextIds: string[] = [];
+            viewer.entities.suspendEvents();
             const boundsPoints: { lat: number; lng: number }[] = [];
+            try {
+                for (const id of staticIdsRef.current) {
+                    const entity = viewer.entities.getById(id);
+                    if (entity) viewer.entities.remove(entity);
+                }
+                staticIdsRef.current = [];
 
-            const validFrames = blackboxEntries.filter(
-                (f) =>
-                    typeof f.latitude === "number" &&
-                    typeof f.longitude === "number" &&
-                    !Number.isNaN(f.latitude) &&
-                    !Number.isNaN(f.longitude)
-            );
+                const nextIds: string[] = [];
 
-            if (validFrames.length >= 2) {
-                const is3D = viewer.scene.mode === Cesium.SceneMode.SCENE3D;
-                const arcType = is3D ? Cesium.ArcType.NONE : Cesium.ArcType.GEODESIC;
-                const actualTokens = ROUTE_STYLE_TOKENS.actual;
-                const routePts: Array<{ lng: number; lat: number; alt: number }> = [];
-                const positions = validFrames.map((f) => {
-                    const alt = Math.max(f.altitudeMsl ?? 30, 5);
-                    boundsPoints.push({ lat: f.latitude!, lng: f.longitude! });
-                    routePts.push({ lng: f.longitude!, lat: f.latitude!, alt });
-                    return Cesium.Cartesian3.fromDegrees(
-                        f.longitude!,
-                        f.latitude!,
-                        is3D ? alt : 6.5
-                    );
-                });
+                const validFrames = blackboxEntries.filter(
+                    (f) =>
+                        typeof f.latitude === "number" &&
+                        typeof f.longitude === "number" &&
+                        !Number.isNaN(f.latitude) &&
+                        !Number.isNaN(f.longitude)
+                );
 
-                const pathId = "incident-replay-track";
-                viewer.entities.add({
-                    id: pathId,
-                    name: "Blackbox Flight Path",
-                    polyline: {
-                        positions,
-                        arcType,
-                        width: actualTokens.width.replay,
-                        material: new Cesium.PolylineOutlineMaterialProperty({
-                            color: Cesium.Color.fromCssColorString(
-                                actualTokens.replayColor
-                            ).withAlpha(actualTokens.alpha.replay),
-                            outlineColor: Cesium.Color.fromCssColorString(
-                                actualTokens.replayOutlineColor
-                            ).withAlpha(actualTokens.outlineAlpha),
-                            outlineWidth: actualTokens.outlineWidth,
+                if (validFrames.length >= 2) {
+                    const is3D = viewer.scene.mode === Cesium.SceneMode.SCENE3D;
+                    const arcType = is3D ? Cesium.ArcType.NONE : Cesium.ArcType.GEODESIC;
+                    const actualTokens = ROUTE_STYLE_TOKENS.actual;
+                    const routePts: Array<{ lng: number; lat: number; alt: number }> = [];
+                    const positions = validFrames.map((f) => {
+                        const alt = Math.max(f.altitudeMsl ?? 30, 5);
+                        boundsPoints.push({ lat: f.latitude!, lng: f.longitude! });
+                        routePts.push({ lng: f.longitude!, lat: f.latitude!, alt });
+                        return Cesium.Cartesian3.fromDegrees(
+                            f.longitude!,
+                            f.latitude!,
+                            is3D ? alt : 6.5
+                        );
+                    });
+
+                    const pathId = "incident-replay-track";
+                    viewer.entities.add({
+                        id: pathId,
+                        name: "Blackbox Flight Path",
+                        polyline: {
+                            positions,
+                            arcType,
+                            width: actualTokens.width.replay,
+                            material: new Cesium.PolylineOutlineMaterialProperty({
+                                color: Cesium.Color.fromCssColorString(
+                                    actualTokens.replayColor
+                                ).withAlpha(actualTokens.alpha.replay),
+                                outlineColor: Cesium.Color.fromCssColorString(
+                                    actualTokens.replayOutlineColor
+                                ).withAlpha(actualTokens.outlineAlpha),
+                                outlineWidth: actualTokens.outlineWidth,
+                            }),
+                        },
+                    });
+                    nextIds.push(pathId);
+
+                    const curtainId = addRouteCurtainWall(Cesium, viewer, {
+                        id: "incident-replay-curtain",
+                        points: routePts,
+                        colorCss: actualTokens.replayColor,
+                        alpha: 0.1,
+                    });
+                    if (curtainId) nextIds.push(curtainId);
+                }
+
+                if (
+                    typeof incidentLat === "number" &&
+                    typeof incidentLng === "number" &&
+                    !Number.isNaN(incidentLat) &&
+                    !Number.isNaN(incidentLng)
+                ) {
+                    boundsPoints.push({ lat: incidentLat, lng: incidentLng });
+                    const originId = "incident-replay-origin";
+                    viewer.entities.add({
+                        id: originId,
+                        name: incidentLabel,
+                        position: Cesium.Cartesian3.fromDegrees(
+                            incidentLng,
+                            incidentLat,
+                            Math.max(incidentAlt ?? 20, 5)
+                        ),
+                        billboard: {
+                            image: getIncidentOriginIconUri(),
+                            width: 34,
+                            height: 34,
+                            eyeOffset: new Cesium.Cartesian3(0, 0, -20),
+                            disableDepthTestDistance: Number.POSITIVE_INFINITY,
+                        },
+                        label: createTacticalLabel(Cesium, {
+                            text: incidentLabel,
+                            isSelected: false,
+                            variant: "alert",
+                            accentColor: "#fca5a5",
+                            pixelOffset: new Cesium.Cartesian2(0, 24),
+                            eyeOffset: new Cesium.Cartesian3(0, 0, -20),
                         }),
-                    },
-                });
-                nextIds.push(pathId);
+                    });
+                    nextIds.push(originId);
+                }
 
-                const curtainId = addRouteCurtainWall(Cesium, viewer, {
-                    id: "incident-replay-curtain",
-                    points: routePts,
-                    colorCss: actualTokens.replayColor,
-                    alpha: 0.1,
-                });
-                if (curtainId) nextIds.push(curtainId);
+                staticIdsRef.current = nextIds;
+            } finally {
+                if (!viewer.isDestroyed()) {
+                    viewer.entities.resumeEvents();
+                }
             }
-
-            if (
-                typeof incidentLat === "number" &&
-                typeof incidentLng === "number" &&
-                !Number.isNaN(incidentLat) &&
-                !Number.isNaN(incidentLng)
-            ) {
-                boundsPoints.push({ lat: incidentLat, lng: incidentLng });
-                const originId = "incident-replay-origin";
-                viewer.entities.add({
-                    id: originId,
-                    name: incidentLabel,
-                    position: Cesium.Cartesian3.fromDegrees(
-                        incidentLng,
-                        incidentLat,
-                        Math.max(incidentAlt ?? 20, 5)
-                    ),
-                    billboard: {
-                        image: getIncidentOriginIconUri(),
-                        width: 34,
-                        height: 34,
-                        eyeOffset: new Cesium.Cartesian3(0, 0, -20),
-                        disableDepthTestDistance: Number.POSITIVE_INFINITY,
-                    },
-                    label: createTacticalLabel(Cesium, {
-                        text: incidentLabel,
-                        isSelected: false,
-                        variant: "alert",
-                        accentColor: "#fca5a5",
-                        pixelOffset: new Cesium.Cartesian2(0, 24),
-                        eyeOffset: new Cesium.Cartesian3(0, 0, -20),
-                    }),
-                });
-                nextIds.push(originId);
-            }
-
-            staticIdsRef.current = nextIds;
 
             if (!hasFittedRef.current && boundsPoints.length > 0) {
                 hasFittedRef.current = true;
@@ -174,9 +184,16 @@ export function IncidentReplayLayer({
         return () => {
             cancelled = true;
             if (viewer && !viewer.isDestroyed()) {
-                for (const id of staticIdsRef.current) {
-                    const entity = viewer.entities.getById(id);
-                    if (entity) viewer.entities.remove(entity);
+                viewer.entities.suspendEvents();
+                try {
+                    for (const id of staticIdsRef.current) {
+                        const entity = viewer.entities.getById(id);
+                        if (entity) viewer.entities.remove(entity);
+                    }
+                } finally {
+                    if (!viewer.isDestroyed()) {
+                        viewer.entities.resumeEvents();
+                    }
                 }
                 viewer.scene.requestRender();
             }
@@ -192,6 +209,40 @@ export function IncidentReplayLayer({
         blackboxEntries,
         sceneRevision,
     ]);
+
+    useEffect(() => {
+        if (!viewer || !isLoaded || viewer.isDestroyed()) return;
+        if (fitTrigger === undefined || fitTrigger === lastFitTriggerRef.current) return;
+        lastFitTriggerRef.current = fitTrigger;
+
+        const boundsPoints: { lat: number; lng: number }[] = [];
+        for (const f of blackboxEntries) {
+            if (
+                typeof f.latitude === "number" &&
+                typeof f.longitude === "number" &&
+                !Number.isNaN(f.latitude) &&
+                !Number.isNaN(f.longitude)
+            ) {
+                boundsPoints.push({ lat: f.latitude, lng: f.longitude });
+            }
+        }
+        if (
+            typeof incidentLat === "number" &&
+            typeof incidentLng === "number" &&
+            !Number.isNaN(incidentLat) &&
+            !Number.isNaN(incidentLng)
+        ) {
+            boundsPoints.push({ lat: incidentLat, lng: incidentLng });
+        }
+        if (boundsPoints.length === 0) return;
+
+        fitCameraToBounds(viewer, boundsPoints, {
+            animate: true,
+            duration: 0.8,
+            minHeight: 800,
+            paddingMultiplier: 1.5,
+        });
+    }, [viewer, isLoaded, fitTrigger, incidentLat, incidentLng, blackboxEntries]);
 
     useEffect(() => {
         if (!viewer || !isLoaded || viewer.isDestroyed()) return;
@@ -264,14 +315,26 @@ export function IncidentReplayLayer({
             }
 
             if (cursorEntityRef.current) {
-                cursorEntityRef.current.position = new Cesium.ConstantPositionProperty(nextPos);
-                if (cursorEntityRef.current.billboard) {
-                    cursorEntityRef.current.billboard.rotation = new Cesium.ConstantProperty(
-                        -Cesium.Math.toRadians(headingDeg)
-                    );
+                const cur = cursorEntityRef.current;
+                if (cur.position instanceof Cesium.ConstantPositionProperty) {
+                    cur.position.setValue(nextPos);
+                } else {
+                    cur.position = new Cesium.ConstantPositionProperty(nextPos);
                 }
-                if (cursorEntityRef.current.label) {
-                    cursorEntityRef.current.label.text = new Cesium.ConstantProperty(labelText);
+                const nextRot = -Cesium.Math.toRadians(headingDeg);
+                if (cur.billboard) {
+                    if (cur.billboard.rotation instanceof Cesium.ConstantProperty) {
+                        cur.billboard.rotation.setValue(nextRot);
+                    } else {
+                        cur.billboard.rotation = new Cesium.ConstantProperty(nextRot);
+                    }
+                }
+                if (cur.label) {
+                    if (cur.label.text instanceof Cesium.ConstantProperty) {
+                        cur.label.text.setValue(labelText);
+                    } else {
+                        cur.label.text = new Cesium.ConstantProperty(labelText);
+                    }
                 }
             } else {
                 cursorEntityRef.current = viewer.entities.add({
@@ -318,4 +381,4 @@ export function IncidentReplayLayer({
     }, [viewer]);
 
     return null;
-}
+});

@@ -3,7 +3,7 @@
 import React, { useEffect, useRef } from "react";
 import { NextIntlClientProvider } from "next-intl";
 import { useQueryClient } from "@tanstack/react-query";
-import { markLocaleHydrated, MESSAGES, useAppLocale } from "@/i18n";
+import { getMessages, markLocaleHydrated, useAppLocale } from "@/i18n";
 
 export function LocaleProvider({ children }: { children: React.ReactNode }) {
     const locale = useAppLocale();
@@ -27,7 +27,7 @@ export function LocaleProvider({ children }: { children: React.ReactNode }) {
     return (
         <NextIntlClientProvider
             locale={locale}
-            messages={MESSAGES[locale]}
+            messages={getMessages(locale)}
             timeZone="Asia/Ho_Chi_Minh"
         >
             {children}

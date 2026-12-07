@@ -14,8 +14,8 @@ export function HubAirspaceSection({ register, errors }: HubAirspaceSectionProps
     const t = useTranslations("hubs.editor");
 
     return (
-        <section className="flex flex-col gap-2.5 pt-3 border-t border-slate-100">
-            <h3 className="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-500">
+        <section className="flex flex-col gap-2.5 pt-3 border-t border-[var(--color-border-default)]">
+            <h3 className="text-xs font-sans font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">
                 {t("airspaceSection")}
             </h3>
 

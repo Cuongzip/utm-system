@@ -1,16 +1,28 @@
 "use client";
 
 import { useState, useCallback } from "react";
+import dynamic from "next/dynamic";
 import { useTranslations } from "next-intl";
 import { Columns2, Plus, Table2 } from "lucide-react";
-import { ChamferButton, ErrorState, PageHeader, TableFilterBar } from "@/components/ui";
+import { ChamferButton, ErrorState, PageHeader, Skeleton, TableFilterBar } from "@/components/ui";
 import { HubsKpiStrip } from "./HubsKpiStrip";
 import { HubsTable } from "./HubsTable";
-import { HubEditorPanel } from "./HubEditorPanel";
 import { HubsMap } from "./HubsMap";
 import { useHubsWorkspaceData } from "./useHubsWorkspaceData";
 import type { Hub, HubDraftPreview } from "@/types";
 import { cn } from "@/lib";
+
+const HubEditorPanel = dynamic(() => import("./HubEditorPanel").then((m) => m.HubEditorPanel), {
+    ssr: false,
+    loading: () => (
+        <div className="flex-1 rounded-md border border-[var(--color-border-default)] bg-[var(--color-surface-panel)] p-5 space-y-4">
+            <Skeleton className="h-6 w-40" />
+            <Skeleton className="h-9 w-full" />
+            <Skeleton className="h-9 w-full" />
+            <Skeleton className="h-24 w-full" />
+        </div>
+    ),
+});
 
 type HubsViewMode = "split" | "table";
 

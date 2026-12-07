@@ -3,6 +3,7 @@
 import { useEffect, useState, useMemo, useRef } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
+import { Radio } from "lucide-react";
 import { PageHeader } from "@/components/ui";
 import {
     LiveTelemetry,
@@ -17,20 +18,23 @@ import {
     FlightsLayer,
     AdsbLayer,
     MapTrajectoryLegend,
+    MapLayerToggle,
+    MapCameraButton,
     TacticalMapContainer,
     useCesium,
     fitCameraToBounds,
+    syncViewerTrackedEntity,
 } from "@/components/map";
 import {
     isTelemetryFresh,
     useLiveTelemetry,
-    useFlightsAll,
+    useFlightsByStatuses,
+    useStomp,
     useHubsAll,
     useDronesAll,
     useAirspaceAll,
     useAdsbAircraft,
 } from "@/hooks";
-import { cn } from "@/lib";
 import { compareCreatedDesc } from "@/utils";
 import {
     type AdsbAircraft,
@@ -42,13 +46,26 @@ import {
 } from "@/types";
 
 const EMPTY_AIRCRAFT: AdsbAircraft[] = [];
+const EMPTY_HUBS: Hub[] = [];
 
-function PerspectiveResetHandler({ hubs, flights }: { hubs: Hub[]; flights: Flight[] }) {
+function PerspectiveResetHandler({
+    hubs,
+    flights,
+    trigger,
+}: {
+    hubs: Hub[];
+    flights: Flight[];
+    trigger: number;
+}) {
     const { viewer, isLoaded } = useCesium();
     const hasInitialFitRef = useRef(false);
+    const lastTriggerRef = useRef(trigger);
 
     useEffect(() => {
-        if (!viewer || !isLoaded || hasInitialFitRef.current) return;
+        if (!viewer || !isLoaded) return;
+        const isExplicitReset = trigger !== lastTriggerRef.current;
+        if (!isExplicitReset && hasInitialFitRef.current) return;
+        lastTriggerRef.current = trigger;
 
         const hubPoints = hubs
             .filter(
@@ -79,22 +96,54 @@ function PerspectiveResetHandler({ hubs, flights }: { hubs: Hub[]; flights: Flig
         if (points.length > 0) {
             hasInitialFitRef.current = true;
             fitCameraToBounds(viewer, points, {
-                animate: false,
-                duration: 1.0,
+                animate: isExplicitReset,
+                duration: isExplicitReset ? 0.8 : 1.0,
                 minHeight: 2500,
                 paddingMultiplier: 1.4,
             });
         }
-    }, [viewer, isLoaded, hubs, flights]);
+    }, [viewer, isLoaded, hubs, flights, trigger]);
+
+    return null;
+}
+
+function ControlCenterFollowHandler({
+    flightId,
+    enabled,
+}: {
+    flightId: string | null;
+    enabled: boolean;
+}) {
+    const { viewer, isLoaded } = useCesium();
+
+    useEffect(() => {
+        if (!viewer || !isLoaded || viewer.isDestroyed()) return;
+        const targetEntityId = flightId ? `drone-live-${flightId}` : "";
+        syncViewerTrackedEntity(viewer, targetEntityId, enabled && Boolean(flightId));
+        return () => {
+            if (targetEntityId) {
+                syncViewerTrackedEntity(viewer, targetEntityId, false);
+            }
+        };
+    }, [viewer, isLoaded, flightId, enabled]);
 
     return null;
 }
 
 export function ControlCenterClient() {
     const t = useTranslations("controlCenter");
+    const tDeck = useTranslations("flights.deck");
+    const tMap = useTranslations("map");
     const searchParams = useSearchParams();
     const queryFlightId = searchParams.get("flightId");
-    const { data: allFlights = [] } = useFlightsAll(3000);
+    const { isConnected: isTelemetryConnected } = useStomp({
+        service: "telemetry",
+        autoConnect: false,
+    });
+    const { data: allFlights = [] } = useFlightsByStatuses(
+        CONTROLLABLE_FLIGHT_STATUSES,
+        isTelemetryConnected ? 10_000 : 5_000
+    );
     const { data: hubs = [] } = useHubsAll();
     const { data: drones = [] } = useDronesAll();
     const { data: airspaceZones = [] } = useAirspaceAll();
@@ -102,6 +151,8 @@ export function ControlCenterClient() {
     const [filterAirspace, setFilterAirspace] = useState(true);
     const [filterHubs, setFilterHubs] = useState(true);
     const [filterAdsb, setFilterAdsb] = useState(false);
+    const [followUav, setFollowUav] = useState(false);
+    const [resetTrigger, setResetTrigger] = useState(0);
 
     const { data: adsbData } = useAdsbAircraft(filterAdsb, 15000);
 
@@ -121,15 +172,21 @@ export function ControlCenterClient() {
             });
     }, [allFlights]);
 
-    const relevantHubs = useMemo(() => {
-        if (flights.length === 0) return [];
+    const relevantHubIdsKey = useMemo(() => {
+        if (flights.length === 0) return "";
         const activeHubIds = new Set<string>();
         for (const f of flights) {
             if (f.departureHubId) activeHubIds.add(f.departureHubId);
             if (f.arrivalHubId) activeHubIds.add(f.arrivalHubId);
         }
+        return Array.from(activeHubIds).sort().join(",");
+    }, [flights]);
+
+    const relevantHubs = useMemo(() => {
+        if (!relevantHubIdsKey) return EMPTY_HUBS;
+        const activeHubIds = new Set(relevantHubIdsKey.split(","));
         return hubs.filter((h) => activeHubIds.has(h.id));
-    }, [flights, hubs]);
+    }, [relevantHubIdsKey, hubs]);
 
     const selectedFlightId = useMemo(() => {
         if (flights.length === 0) return null;
@@ -183,6 +240,12 @@ export function ControlCenterClient() {
                     <TacticalMapContainer
                         initialLayerType="satellite-hybrid"
                         className="w-full"
+                        onResetView={() => {
+                            setFollowUav(false);
+                            setResetTrigger((n) => n + 1);
+                        }}
+                        resetViewTitle={tMap("resetView")}
+                        resetViewDisabled={flights.length === 0 && relevantHubs.length === 0}
                         legendSlot={<MapTrajectoryLegend items={["plan", "live"]} />}
                         header={
                             <div className="px-4 py-2 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--color-border-subtle)] bg-[var(--color-surface-panel)] z-10">
@@ -190,73 +253,40 @@ export function ControlCenterClient() {
                                     {t("operationsRadar")}
                                 </h2>
                                 <div className="flex items-center gap-1.5 overflow-x-auto max-w-full flex-nowrap utm-scroll pb-0.5">
-                                    <button
-                                        type="button"
-                                        aria-pressed={filterAirspace}
-                                        onClick={() => setFilterAirspace((prev) => !prev)}
-                                        className={cn(
-                                            "inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-sans font-semibold transition-colors shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]",
-                                            filterAirspace
-                                                ? "chamfer-xs bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] text-white"
-                                                : "chamfer-border-xs [--chamfer-bg:#ffffff] hover:[--chamfer-bg:var(--color-surface-card)] hover:[--chamfer-border:var(--color-border-dark)] text-[var(--color-text-secondary)]"
-                                        )}
-                                    >
-                                        <span
-                                            aria-hidden="true"
-                                            className={cn(
-                                                "w-2 h-2 rounded-full shrink-0",
-                                                filterAirspace ? "bg-rose-300" : "bg-[#B91C1C]"
-                                            )}
-                                        />
-                                        <span>{t("layerAirspace")}</span>
-                                    </button>
-                                    <button
-                                        type="button"
-                                        aria-pressed={filterHubs}
-                                        onClick={() => setFilterHubs((prev) => !prev)}
-                                        className={cn(
-                                            "inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-sans font-semibold transition-colors shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]",
-                                            filterHubs
-                                                ? "chamfer-xs bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] text-white"
-                                                : "chamfer-border-xs [--chamfer-bg:#ffffff] hover:[--chamfer-bg:var(--color-surface-card)] hover:[--chamfer-border:var(--color-border-dark)] text-[var(--color-text-secondary)]"
-                                        )}
-                                    >
-                                        <span
-                                            aria-hidden="true"
-                                            className={cn(
-                                                "w-2 h-2 rounded-full shrink-0",
-                                                filterHubs
-                                                    ? "bg-sky-300"
-                                                    : "bg-[var(--color-accent)]"
-                                            )}
-                                        />
-                                        <span>{t("layerHubs")}</span>
-                                    </button>
-                                    <button
-                                        type="button"
-                                        aria-pressed={filterAdsb}
-                                        onClick={() => setFilterAdsb((prev) => !prev)}
-                                        className={cn(
-                                            "inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-sans font-semibold transition-colors shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]",
-                                            filterAdsb
-                                                ? "chamfer-xs bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] text-white"
-                                                : "chamfer-border-xs [--chamfer-bg:#ffffff] hover:[--chamfer-bg:var(--color-surface-card)] hover:[--chamfer-border:var(--color-border-dark)] text-[var(--color-text-secondary)]"
-                                        )}
-                                    >
-                                        <span
-                                            aria-hidden="true"
-                                            className={cn(
-                                                "w-2 h-2 rounded-full shrink-0",
-                                                filterAdsb ? "bg-amber-300" : "bg-[#B45309]"
-                                            )}
-                                        />
-                                        <span>
-                                            {t("layerAdsb")}
-                                            {filterAdsb && adsbData?.aircraft
-                                                ? ` (${adsbData.aircraft.length})`
-                                                : ""}
-                                        </span>
-                                    </button>
+                                    <MapCameraButton
+                                        icon={Radio}
+                                        label={tDeck("followUav")}
+                                        active={followUav && isSelectedAirborne}
+                                        disabled={!selectedFlightId || !isSelectedAirborne}
+                                        onClick={() => setFollowUav((prev) => !prev)}
+                                    />
+                                    <span
+                                        className="h-4 w-px bg-[var(--color-border-default)] shrink-0"
+                                        aria-hidden="true"
+                                    />
+                                    <MapLayerToggle
+                                        tone="airspace"
+                                        label={t("layerAirspace")}
+                                        active={filterAirspace}
+                                        onToggle={() => setFilterAirspace((prev) => !prev)}
+                                    />
+                                    <MapLayerToggle
+                                        tone="hubs"
+                                        label={t("layerHubs")}
+                                        active={filterHubs}
+                                        onToggle={() => setFilterHubs((prev) => !prev)}
+                                    />
+                                    <MapLayerToggle
+                                        tone="adsb"
+                                        label={t("layerAdsb")}
+                                        count={
+                                            filterAdsb && adsbData?.aircraft
+                                                ? adsbData.aircraft.length
+                                                : undefined
+                                        }
+                                        active={filterAdsb}
+                                        onToggle={() => setFilterAdsb((prev) => !prev)}
+                                    />
                                 </div>
                             </div>
                         }
@@ -296,7 +326,15 @@ export function ControlCenterClient() {
                         {filterAdsb && (
                             <AdsbLayer aircraft={adsbData?.aircraft ?? EMPTY_AIRCRAFT} />
                         )}
-                        <PerspectiveResetHandler hubs={relevantHubs} flights={flights} />
+                        <PerspectiveResetHandler
+                            hubs={relevantHubs}
+                            flights={flights}
+                            trigger={resetTrigger}
+                        />
+                        <ControlCenterFollowHandler
+                            flightId={selectedFlightId}
+                            enabled={followUav && isSelectedAirborne}
+                        />
                     </TacticalMapContainer>
                 </div>
 
@@ -324,7 +362,7 @@ export function ControlCenterClient() {
                     hasLiveLink={hasFreshLink}
                     rtlParameters={rtlParameters}
                 />
-                <RecentCommands droneId={selectedFlight?.droneId} />
+                <RecentCommands droneId={selectedFlight?.droneId} flightId={selectedFlight?.id} />
                 <ActiveAlerts />
             </div>
         </div>

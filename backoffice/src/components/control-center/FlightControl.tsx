@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { memo, useState, useMemo } from "react";
 import { useTranslations } from "next-intl";
 import {
     PlaneTakeoff,
@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { ChamferCard, ConfirmDialog } from "@/components/ui";
 import { droneService, flightService } from "@/services";
-import { QUERY_KEYS, useDroneCommands } from "@/hooks";
+import { QUERY_KEYS, useDroneCommands, useFlightCommands } from "@/hooks";
 import { useAppLocale } from "@/i18n";
 import { cn } from "@/lib";
 import { formatLocalizedMessage, localizeResponseAction } from "@/utils";
@@ -26,9 +26,20 @@ import {
     FLIGHT_STATUS,
     IN_PROGRESS_COMMAND_STATUSES,
     type CommandType,
+    type DroneCommand,
     type FlightContingencyActionResult,
     type FlightStatus,
 } from "@/types";
+
+const FLIGHT_CONTROL_COMMAND_TYPES = new Set<string>([
+    COMMAND_TYPE.TAKEOFF,
+    COMMAND_TYPE.LAND,
+    COMMAND_TYPE.RTL,
+    COMMAND_TYPE.PAUSE,
+    COMMAND_TYPE.HOVER,
+    COMMAND_TYPE.RESUME,
+    COMMAND_TYPE.EMERGENCY_STOP,
+]);
 
 interface FlightControlProps {
     droneId?: string | null;
@@ -49,7 +60,7 @@ interface CommandActionConfig {
     confirmText?: string;
 }
 
-export function FlightControl({
+export const FlightControl = memo(function FlightControl({
     droneId,
     flightId,
     flightStatus,
@@ -62,17 +73,35 @@ export function FlightControl({
     const locale = useAppLocale();
     const queryClient = useQueryClient();
     const [pendingConfirm, setPendingConfirm] = useState<CommandActionConfig | null>(null);
-    const { data: commandList } = useDroneCommands(droneId);
+    const { data: flightCommands } = useFlightCommands(flightId, Boolean(flightId));
+    const { data: droneCommandList } = useDroneCommands(flightId ? null : droneId);
 
     const activeCommandType = useMemo(() => {
-        const items = commandList?.items ?? [];
-        const running = items.find(
+        const items: DroneCommand[] = flightId
+            ? (flightCommands ?? [])
+            : (droneCommandList?.items ?? []);
+        if (items.length === 0) return null;
+
+        const sorted = [...items].sort((a, b) => {
+            const tA = Date.parse(a.issuedAt || a.createdOn || "") || 0;
+            const tB = Date.parse(b.issuedAt || b.createdOn || "") || 0;
+            return tB - tA;
+        });
+
+        const latestControlCmd = sorted.find(
             (cmd) =>
-                cmd.status != null &&
-                IN_PROGRESS_COMMAND_STATUSES.includes(cmd.status.toLowerCase())
+                cmd.commandType != null &&
+                FLIGHT_CONTROL_COMMAND_TYPES.has(cmd.commandType.toLowerCase())
         );
-        return running?.commandType ? running.commandType.toLowerCase() : null;
-    }, [commandList]);
+
+        if (
+            !latestControlCmd?.status ||
+            !IN_PROGRESS_COMMAND_STATUSES.includes(latestControlCmd.status.toLowerCase())
+        ) {
+            return null;
+        }
+        return latestControlCmd.commandType ? latestControlCmd.commandType.toLowerCase() : null;
+    }, [flightId, flightCommands, droneCommandList]);
 
     const gridCommands: CommandActionConfig[] = useMemo(
         () => [
@@ -173,9 +202,10 @@ export function FlightControl({
                 queryClient.invalidateQueries({ queryKey: QUERY_KEYS.droneCommands(droneId) });
             }
             if (flightId) {
+                queryClient.invalidateQueries({ queryKey: QUERY_KEYS.flightCommands(flightId) });
                 queryClient.invalidateQueries({ queryKey: QUERY_KEYS.flightDetail(flightId) });
             }
-            queryClient.invalidateQueries({ queryKey: QUERY_KEYS.flightsAll });
+            queryClient.invalidateQueries({ queryKey: QUERY_KEYS.flights });
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.dronesAll });
         },
         meta: { defaultErrorMessage: t("confirmDialogs.failedToast") },
@@ -330,4 +360,4 @@ export function FlightControl({
             />
         </>
     );
-}
+});

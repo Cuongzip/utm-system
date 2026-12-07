@@ -216,10 +216,7 @@ interface HeadingScratchBuffers {
     up: Cesium.Cartesian3;
     east: Cesium.Cartesian3;
     north: Cesium.Cartesian3;
-    offset: Cesium.Cartesian3;
-    ahead: Cesium.Cartesian3;
-    win0: Cesium.Cartesian2;
-    win1: Cesium.Cartesian2;
+    heading: Cesium.Cartesian3;
 }
 
 let headingScratch: HeadingScratchBuffers | null = null;
@@ -238,10 +235,7 @@ export function computeScreenHeadingRotation(
                 up: new CesiumMod.Cartesian3(),
                 east: new CesiumMod.Cartesian3(),
                 north: new CesiumMod.Cartesian3(),
-                offset: new CesiumMod.Cartesian3(),
-                ahead: new CesiumMod.Cartesian3(),
-                win0: new CesiumMod.Cartesian2(),
-                win1: new CesiumMod.Cartesian2(),
+                heading: new CesiumMod.Cartesian3(),
             };
         }
         const s = headingScratch;
@@ -253,26 +247,13 @@ export function computeScreenHeadingRotation(
             CesiumMod.Cartesian3.normalize(north, north);
             const sinH = Math.sin(hdgRad);
             const cosH = Math.cos(hdgRad);
-            s.offset.x = (east.x * sinH + north.x * cosH) * 50.0;
-            s.offset.y = (east.y * sinH + north.y * cosH) * 50.0;
-            s.offset.z = (east.z * sinH + north.z * cosH) * 50.0;
-            const ahead = CesiumMod.Cartesian3.add(worldPosition, s.offset, s.ahead);
-            const p0 = CesiumMod.SceneTransforms.worldToWindowCoordinates(
-                viewer.scene,
-                worldPosition,
-                s.win0
-            );
-            const p1 = CesiumMod.SceneTransforms.worldToWindowCoordinates(
-                viewer.scene,
-                ahead,
-                s.win1
-            );
-            if (p0 && p1) {
-                const dx = p1.x - p0.x;
-                const dy = p1.y - p0.y;
-                if (dx * dx + dy * dy > 1e-6) {
-                    return -Math.atan2(dx, -dy);
-                }
+            s.heading.x = east.x * sinH + north.x * cosH;
+            s.heading.y = east.y * sinH + north.y * cosH;
+            s.heading.z = east.z * sinH + north.z * cosH;
+            const projRight = CesiumMod.Cartesian3.dot(s.heading, viewer.camera.rightWC);
+            const projUp = CesiumMod.Cartesian3.dot(s.heading, viewer.camera.upWC);
+            if (projRight * projRight + projUp * projUp > 1e-8) {
+                return -Math.atan2(projRight, projUp);
             }
         }
     }

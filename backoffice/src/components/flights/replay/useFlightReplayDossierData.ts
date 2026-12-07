@@ -2,16 +2,15 @@
 
 import { useMemo, useCallback } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import type { LiveAltitudeTracePoint } from "@/components/map";
+import type { LiveAltitudeProgress, LiveAltitudeTracePoint } from "@/components/map";
 import {
     buildFlightFitBoundsPoints,
     buildRouteDistanceNodes,
-    computeLiveAltitudeProgress,
-    projectAlongRouteDistanceM,
+    projectOntoRouteSegment,
+    type RouteDistanceNode,
 } from "../routeProgressUtils";
 import {
     getRecordTimestampMs,
-    useAdsbAircraft,
     useAirspaceAll,
     useConflictsAll,
     useEmergencyIncidents,
@@ -29,6 +28,7 @@ import {
 import {
     AIRSPACE_ZONE_STATUS,
     EMERGENCY_TYPES,
+    FLIGHT_STATUS,
     type Drone,
     type EmergencyType,
     type Flight,
@@ -61,24 +61,30 @@ interface UseFlightReplayDossierDataParams {
     flight: Flight;
     hubs: Hub[];
     drones: Drone[];
-    filterAdsb: boolean;
 }
 
 export function useFlightReplayDossierData({
     flight,
     hubs,
     drones,
-    filterAdsb,
 }: UseFlightReplayDossierDataParams) {
     const tEmergency = useTranslations("emergency");
     const tConflicts = useTranslations("conflicts");
     const locale = useLocale() as AppLocale;
 
     const { data: airspaceZones = [] } = useAirspaceAll();
-    const { data: adsbData } = useAdsbAircraft(filterAdsb, 15000);
-    const { data: conformance } = useFlightConformance(flight.id, Boolean(flight.id));
-    const { data: flightCommands = [] } = useFlightCommands(flight.id, Boolean(flight.id));
-    const { data: conflictsData } = useConflictsAll({ flightId: flight.id });
+    const isTerminal =
+        flight.status === FLIGHT_STATUS.COMPLETED ||
+        flight.status === FLIGHT_STATUS.EMERGENCY_LANDING ||
+        flight.status === FLIGHT_STATUS.CANCELLED;
+    const pollOverride = isTerminal ? false : undefined;
+    const { data: conformance } = useFlightConformance(flight.id, Boolean(flight.id), pollOverride);
+    const { data: flightCommands = [] } = useFlightCommands(
+        flight.id,
+        Boolean(flight.id),
+        pollOverride
+    );
+    const { data: conflictsData } = useConflictsAll({ flightId: flight.id }, pollOverride);
     const { data: incidentsData } = useEmergencyIncidents(
         { droneId: flight.droneId ?? undefined, limit: 200 },
         Boolean(flight.id)
@@ -174,51 +180,146 @@ export function useFlightReplayDossierData({
         [flight, departureHub, arrivalHub]
     );
 
-    const fullAltitudeTrace = useMemo<LiveAltitudeTracePoint[]>(() => {
-        if (timeline.length < 2 || routeDistanceNodes.length === 0) return [];
-        return timeline
-            .filter(
-                (s) =>
-                    s.latitude != null &&
-                    s.longitude != null &&
-                    (s.altitudeAgl ?? s.altitude) != null
-            )
-            .map((s) => ({
-                distanceM: projectAlongRouteDistanceM(
-                    s.latitude!,
-                    s.longitude!,
-                    routeDistanceNodes
-                ),
-                altitudeM: (s.altitudeAgl ?? s.altitude)!,
-            }));
+    const projectedTimeline = useMemo(() => {
+        const empty = {
+            trace: [] as LiveAltitudeTracePoint[],
+            traceTimelineIndices: [] as number[],
+            traceCountUpTo: [] as number[],
+            distanceByIndex: [] as number[],
+            isMonotonic: true,
+        };
+        if (timeline.length === 0) return empty;
+
+        const fallbackNodes: RouteDistanceNode[] =
+            routeDistanceNodes.length > 0
+                ? routeDistanceNodes
+                : timeline[0]?.latitude != null && timeline[0]?.longitude != null
+                  ? [
+                        {
+                            lat: timeline[0].latitude,
+                            lng: timeline[0].longitude,
+                            cumDistM: 0,
+                            label: "",
+                            cosLat: 1,
+                            bx: 0,
+                            by: 0,
+                            invDenom: 0,
+                            segLenM: 0,
+                        },
+                    ]
+                  : [];
+        if (fallbackNodes.length === 0) return empty;
+
+        const trace: LiveAltitudeTracePoint[] = [];
+        const traceTimelineIndices: number[] = [];
+        const traceCountUpTo: number[] = new Array(timeline.length);
+        const distanceByIndex: number[] = new Array(timeline.length);
+        let segCursor: number | undefined;
+        let isMonotonic = true;
+        let prevTraceDist = Number.NEGATIVE_INFINITY;
+
+        for (let i = 0; i < timeline.length; i++) {
+            const s = timeline[i];
+            if (s.latitude != null && s.longitude != null) {
+                const proj = projectOntoRouteSegment(
+                    s.latitude,
+                    s.longitude,
+                    fallbackNodes,
+                    segCursor
+                );
+                segCursor = proj.segIdx;
+                distanceByIndex[i] = proj.alongM;
+                const alt = s.altitudeAgl ?? s.altitude;
+                if (alt != null) {
+                    if (proj.alongM < prevTraceDist) {
+                        isMonotonic = false;
+                    }
+                    prevTraceDist = proj.alongM;
+                    trace.push({ distanceM: proj.alongM, altitudeM: alt });
+                    traceTimelineIndices.push(i);
+                }
+            } else {
+                distanceByIndex[i] = i > 0 ? distanceByIndex[i - 1] : 0;
+            }
+            traceCountUpTo[i] = trace.length;
+        }
+
+        return { trace, traceTimelineIndices, traceCountUpTo, distanceByIndex, isMonotonic };
     }, [timeline, routeDistanceNodes]);
 
-    const liveAltitudeProgress = useMemo(
-        () =>
-            computeLiveAltitudeProgress(
-                activeRecord,
-                timeline,
-                visibleTrail,
-                routeDistanceNodes,
-                true
-            ),
-        [activeRecord, timeline, visibleTrail, routeDistanceNodes]
-    );
+    const fullAltitudeTrace = useMemo<LiveAltitudeTracePoint[]>(() => {
+        if (timeline.length < 2 || routeDistanceNodes.length === 0) return [];
+        return projectedTimeline.trace;
+    }, [timeline.length, routeDistanceNodes.length, projectedTimeline.trace]);
+
+    const liveAltitudeProgress = useMemo<LiveAltitudeProgress | null>(() => {
+        if (
+            !activeRecord ||
+            activeRecord.latitude == null ||
+            activeRecord.longitude == null ||
+            projectedTimeline.distanceByIndex.length === 0
+        ) {
+            return null;
+        }
+        const safeIdx = Math.min(
+            projectedTimeline.distanceByIndex.length - 1,
+            Math.max(0, cursorIndex)
+        );
+        const count = projectedTimeline.traceCountUpTo[safeIdx] ?? 0;
+        return {
+            distanceM: projectedTimeline.distanceByIndex[safeIdx] ?? 0,
+            altitudeM: activeRecord.altitudeAgl ?? activeRecord.altitude ?? 0,
+            isReplay: true,
+            trace: projectedTimeline.trace.slice(0, count),
+        };
+    }, [activeRecord, cursorIndex, projectedTimeline]);
 
     const handleSeekByDistance = useCallback(
         (targetDistanceM: number) => {
             if (timeline.length === 0 || routeDistanceNodes.length === 0) return;
+            const { trace, traceTimelineIndices, distanceByIndex, isMonotonic } = projectedTimeline;
+
+            if (trace.length > 0) {
+                if (isMonotonic) {
+                    let lo = 0;
+                    let hi = trace.length - 1;
+                    while (lo < hi) {
+                        const mid = (lo + hi) >>> 1;
+                        if (trace[mid].distanceM < targetDistanceM) {
+                            lo = mid + 1;
+                        } else {
+                            hi = mid;
+                        }
+                    }
+                    let bestTraceIdx = lo;
+                    if (
+                        lo > 0 &&
+                        Math.abs(trace[lo - 1].distanceM - targetDistanceM) <
+                            Math.abs(trace[lo].distanceM - targetDistanceM)
+                    ) {
+                        bestTraceIdx = lo - 1;
+                    }
+                    seekTo(traceTimelineIndices[bestTraceIdx]);
+                    return;
+                }
+
+                let bestTraceIdx = 0;
+                let bestDiff = Number.POSITIVE_INFINITY;
+                for (let i = 0; i < trace.length; i++) {
+                    const diff = Math.abs(trace[i].distanceM - targetDistanceM);
+                    if (diff < bestDiff) {
+                        bestDiff = diff;
+                        bestTraceIdx = i;
+                    }
+                }
+                seekTo(traceTimelineIndices[bestTraceIdx]);
+                return;
+            }
+
             let bestIdx = 0;
             let bestDiff = Number.POSITIVE_INFINITY;
-            for (let i = 0; i < timeline.length; i++) {
-                const rec = timeline[i];
-                if (rec.latitude == null || rec.longitude == null) continue;
-                const d = projectAlongRouteDistanceM(
-                    rec.latitude,
-                    rec.longitude,
-                    routeDistanceNodes
-                );
-                const diff = Math.abs(d - targetDistanceM);
+            for (let i = 0; i < distanceByIndex.length; i++) {
+                const diff = Math.abs(distanceByIndex[i] - targetDistanceM);
                 if (diff < bestDiff) {
                     bestDiff = diff;
                     bestIdx = i;
@@ -226,10 +327,10 @@ export function useFlightReplayDossierData({
             }
             seekTo(bestIdx);
         },
-        [timeline, routeDistanceNodes, seekTo]
+        [timeline.length, routeDistanceNodes.length, projectedTimeline, seekTo]
     );
 
-    const debriefMetrics = useMemo<ReplayDebriefMetrics>(() => {
+    const staticDebriefMetrics = useMemo<Omit<ReplayDebriefMetrics, "elapsedSec">>(() => {
         let trackDistM = 0;
         let peakAltM: number | null = null;
         let maxSpeedMs: number | null = null;
@@ -280,21 +381,26 @@ export function useFlightReplayDossierData({
             durationSec = (arrTs - depTs) / 1000;
         }
 
-        const currentTs = activeRecord ? getRecordTimestampMs(activeRecord) : 0;
-        const elapsedSec = firstTs > 0 && currentTs >= firstTs ? (currentTs - firstTs) / 1000 : 0;
-
         return {
             firstTs,
             lastTs,
             durationSec,
-            elapsedSec,
             trackDistM: trackDistM > 1 ? trackDistM : null,
             peakAltM,
             maxSpeedKmh: maxSpeedMs != null ? Math.round(maxSpeedMs * 3.6) : null,
             startSoc,
             endSoc,
         };
-    }, [timeline, activeRecord, flight.actualDeparture, flight.actualArrival]);
+    }, [timeline, flight.actualDeparture, flight.actualArrival]);
+
+    const debriefMetrics = useMemo<ReplayDebriefMetrics>(() => {
+        const currentTs = activeRecord ? getRecordTimestampMs(activeRecord) : 0;
+        const elapsedSec =
+            staticDebriefMetrics.firstTs > 0 && currentTs >= staticDebriefMetrics.firstTs
+                ? (currentTs - staticDebriefMetrics.firstTs) / 1000
+                : 0;
+        return { ...staticDebriefMetrics, elapsedSec };
+    }, [staticDebriefMetrics, activeRecord]);
 
     const sortedCommands = useMemo(() => {
         return [...flightCommands].sort((a, b) => {
@@ -320,22 +426,22 @@ export function useFlightReplayDossierData({
         (iso?: string | null): ReplayEventWindowStatus => {
             if (
                 !iso ||
-                debriefMetrics.firstTs <= 0 ||
-                debriefMetrics.lastTs < debriefMetrics.firstTs
+                staticDebriefMetrics.firstTs <= 0 ||
+                staticDebriefMetrics.lastTs < staticDebriefMetrics.firstTs
             ) {
                 return "unknown";
             }
             const ts = Date.parse(iso);
             if (Number.isNaN(ts)) return "unknown";
-            if (ts < debriefMetrics.firstTs - 5_000) return "pre_flight";
-            if (ts > debriefMetrics.lastTs + 5_000) return "post_flight";
+            if (ts < staticDebriefMetrics.firstTs - 5_000) return "pre_flight";
+            if (ts > staticDebriefMetrics.lastTs + 5_000) return "post_flight";
             return "in_window";
         },
-        [debriefMetrics.firstTs, debriefMetrics.lastTs]
+        [staticDebriefMetrics.firstTs, staticDebriefMetrics.lastTs]
     );
 
     const timelineMarkers = useMemo<ReplayTimelineMarker[]>(() => {
-        const { firstTs, lastTs } = debriefMetrics;
+        const { firstTs, lastTs } = staticDebriefMetrics;
         if (firstTs <= 0 || lastTs <= firstTs || timeline.length < 2) return [];
         const span = lastTs - firstTs;
         const markers: ReplayTimelineMarker[] = [];
@@ -384,7 +490,7 @@ export function useFlightReplayDossierData({
         }
         return markers;
     }, [
-        debriefMetrics,
+        staticDebriefMetrics,
         timeline.length,
         sortedCommands,
         recordedIncidents,
@@ -397,7 +503,6 @@ export function useFlightReplayDossierData({
     const auditBadgeCount = recordedConflicts.length + recordedIncidents.length;
 
     return {
-        adsbData,
         conformance,
         activeZones,
         drone,

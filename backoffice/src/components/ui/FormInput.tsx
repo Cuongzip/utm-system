@@ -8,11 +8,12 @@ export interface FormInputProps extends React.InputHTMLAttributes<HTMLInputEleme
     label?: string;
     labelRight?: React.ReactNode;
     error?: string;
+    hint?: string;
     required?: boolean;
 }
 
 export const FormInput = forwardRef<HTMLInputElement, FormInputProps>(
-    ({ id, label, labelRight, error, required = false, className, ...props }, ref) => {
+    ({ id, label, labelRight, error, hint, required = false, className, ...props }, ref) => {
         return (
             <div className="form-group">
                 {label && (
@@ -31,6 +32,7 @@ export const FormInput = forwardRef<HTMLInputElement, FormInputProps>(
                     {...props}
                 />
                 {error && <span className="form-error-msg">{error}</span>}
+                {!error && hint && <span className="form-error-msg tabular-nums">{hint}</span>}
             </div>
         );
     }

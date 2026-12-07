@@ -7,15 +7,34 @@ import { flightService } from "@/services/flightService";
 import { intelligenceService } from "@/services/intelligenceService";
 import { missionService } from "@/services/missionService";
 import { simulationService } from "@/services/simulationService";
-import { FLIGHT_STATUS, SIMULATION_STATUS } from "@/types";
+import { FLIGHT_STATUS, SIMULATION_STATUS, type FlightStatus } from "@/types";
 import { QUERY_KEYS } from "../useQueryKeys";
 
-export function useFlightsAll(refetchIntervalMs?: number | false) {
+export function useFlightsAll(refetchIntervalMs?: number | false, enabled = true) {
     return useQuery({
         queryKey: QUERY_KEYS.flightsAll,
         queryFn: () => flightService.getAll(),
+        enabled,
         staleTime: refetchIntervalMs ? 0 : 1000 * 15,
-        refetchInterval: refetchIntervalMs,
+        refetchInterval: enabled ? refetchIntervalMs : false,
+    });
+}
+
+export function useFlightsByStatuses(
+    statuses: readonly FlightStatus[],
+    refetchIntervalMs?: number | false,
+    enabled = true
+) {
+    const statusParam = statuses.join(",");
+    return useQuery({
+        queryKey: QUERY_KEYS.flightsByStatus(statusParam),
+        queryFn: async () => {
+            const res = await flightService.getFlights({ status: statusParam, limit: 0 });
+            return res.items ?? [];
+        },
+        enabled: enabled && statuses.length > 0,
+        staleTime: refetchIntervalMs ? 0 : 1000 * 15,
+        refetchInterval: enabled ? refetchIntervalMs : false,
     });
 }
 
@@ -51,12 +70,16 @@ export function useFlightFeasibility(flightId?: string | null, enabled = true) {
     });
 }
 
-export function useFlightConformance(flightId?: string | null, enabled = true) {
+export function useFlightConformance(
+    flightId?: string | null,
+    enabled = true,
+    refetchInterval: number | false = 5000
+) {
     return useQuery({
         queryKey: QUERY_KEYS.flightConformance(flightId ?? ""),
         queryFn: () => flightService.getConformance(flightId!),
         enabled: Boolean(flightId) && enabled,
-        refetchInterval: enabled ? 5000 : false,
+        refetchInterval: enabled ? refetchInterval : false,
         retry: false,
     });
 }

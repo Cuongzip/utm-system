@@ -1,13 +1,11 @@
 import type zod from "zod";
 import type { LocalizedMessageLike } from "@/utils";
 import { toLocalDateTimeInputValue } from "@/utils/format/toLocalDateTimeInputValue";
-import {
+import type {
     getMissionByIdResponse,
     createMissionBody,
     addWaypointBody,
     executeMissionBody,
-} from "@/generated/mission";
-import type {
     updateMissionBody,
     getMissionsResponse,
     getMissionsQueryParams,
@@ -52,8 +50,7 @@ export const DEFAULT_MISSION_SCHEDULE_TYPE: MissionScheduleType = MISSION_SCHEDU
 
 export type MissionQueryParams = zod.infer<typeof getMissionsQueryParams>;
 
-export const MISSION_STATUSES = getMissionByIdResponse.shape.status.unwrap().options;
-type MissionStatus = (typeof MISSION_STATUSES)[number];
+type MissionStatus = NonNullable<zod.infer<typeof getMissionByIdResponse>["status"]>;
 
 export const MISSION_STATUS = {
     DRAFT: "draft",
@@ -66,6 +63,8 @@ export const MISSION_STATUS = {
     CANCELLED: "cancelled",
     FAILED: "failed",
 } as const satisfies Record<string, MissionStatus>;
+
+export const MISSION_STATUSES = Object.values(MISSION_STATUS) as readonly MissionStatus[];
 
 export const DEFAULT_MISSION_STATUS: MissionStatus = MISSION_STATUS.DRAFT;
 
@@ -137,13 +136,14 @@ export const STOPOVER_DEFAULT_GROUND_TIME: Record<StopoverType, number> = {
     payload_pickup: 5,
 };
 
-export const EXECUTION_MODES = executeMissionBody.shape.executionMode.unwrap().options;
-export type ExecutionMode = (typeof EXECUTION_MODES)[number];
+export type ExecutionMode = NonNullable<zod.infer<typeof executeMissionBody>["executionMode"]>;
 
 export const EXECUTION_MODE = {
     SAME_DRONE_SEQUENTIAL: "same_drone_sequential",
     MULTI_DRONE_RELAY: "multi_drone_relay",
 } as const satisfies Record<string, ExecutionMode>;
+
+export const EXECUTION_MODES = Object.values(EXECUTION_MODE) as readonly ExecutionMode[];
 
 export const MISSION_EXECUTION_STATUS = {
     PENDING: "pending",

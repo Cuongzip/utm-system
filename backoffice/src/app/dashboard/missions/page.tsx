@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useCallback, useMemo, useDeferredValue } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { Plus, RotateCw } from "lucide-react";
@@ -12,13 +13,18 @@ import {
     ErrorState,
     type SelectOption,
 } from "@/components/ui";
-import { MissionsTable, ExecuteMissionModal } from "@/components/missions";
+import { MissionsTable } from "@/components/missions/MissionsTable";
 import type { AppLocale } from "@/i18n";
 import { missionService } from "@/services/missionService";
 import { useCrudList, useHubsAll, QUERY_KEYS } from "@/hooks";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { createStatusOptions, compareCreatedDesc } from "@/utils";
 import { MISSION_STATUSES, type Mission } from "@/types";
+
+const ExecuteMissionModal = dynamic(
+    () => import("@/components/missions/ExecuteMissionModal").then((m) => m.ExecuteMissionModal),
+    { ssr: false }
+);
 
 export default function MissionsPage() {
     const router = useRouter();
@@ -178,11 +184,13 @@ export default function MissionsPage() {
                 />
             )}
 
-            <ExecuteMissionModal
-                isOpen={Boolean(missionToExecute)}
-                mission={missionToExecute}
-                onClose={() => setMissionToExecute(null)}
-            />
+            {missionToExecute && (
+                <ExecuteMissionModal
+                    isOpen
+                    mission={missionToExecute}
+                    onClose={() => setMissionToExecute(null)}
+                />
+            )}
         </div>
     );
 }

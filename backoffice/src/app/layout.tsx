@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { IBM_Plex_Mono, IBM_Plex_Sans } from "next/font/google";
-import { Toaster } from "@/components/ui";
+import { Toaster } from "@/components/ui/Toaster";
 import { QueryProvider } from "@/providers/QueryProvider";
 import { LocaleProvider } from "@/providers/LocaleProvider";
 import "./globals.css";

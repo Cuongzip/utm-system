@@ -1,32 +1,40 @@
 import type zod from "zod";
-import {
+import type {
     getDevicesQueryParams,
     setDeviceTelemetryModeBody,
-    type registerDeviceBody,
-    type getDeviceByIdResponse,
-    type getDevicesResponse,
-    type getTelemetryModesResponseItem,
-    type setDeviceTelemetryModeResponse,
-    type getConnectivityStatusResponse,
-    type getCaCertificateResponse,
-    type getDeviceCertificateResponse,
-    type issueCertificateResponse,
-    type listApiKeysResponseItem,
-    type createApiKeyBody,
-    type createApiKeyResponse,
+    registerDeviceBody,
+    getDeviceByIdResponse,
+    getDevicesResponse,
+    getTelemetryModesResponseItem,
+    setDeviceTelemetryModeResponse,
+    getConnectivityStatusResponse,
+    getCaCertificateResponse,
+    getDeviceCertificateResponse,
+    issueCertificateResponse,
+    listApiKeysResponseItem,
+    createApiKeyBody,
+    createApiKeyResponse,
 } from "@/generated/connectivity";
 
 export type DeviceConnectionStatus = NonNullable<
     zod.infer<typeof getDevicesQueryParams>["connectionStatus"]
 >;
 
-export const DEVICE_CONNECTION_STATUSES =
-    getDevicesQueryParams.shape.connectionStatus.unwrap().options;
+export const DEVICE_CONNECTION_STATUSES = [
+    "offline",
+    "online",
+    "connecting",
+] as const satisfies readonly DeviceConnectionStatus[];
 export const ONLINE_DEVICE_STATUS: DeviceConnectionStatus = "online";
 export const OFFLINE_DEVICE_STATUS: DeviceConnectionStatus = "offline";
 
-export const TELEMETRY_MODES = setDeviceTelemetryModeBody.shape.mode.options;
 export type TelemetryMode = zod.infer<typeof setDeviceTelemetryModeBody>["mode"];
+export const TELEMETRY_MODES = [
+    "idle",
+    "normal",
+    "enhanced",
+    "emergency",
+] as const satisfies readonly TelemetryMode[];
 
 export const OEM_API_KEY_SCOPES = ["telemetry:write", "drone:register", "status:read"] as const;
 export type OemApiKeyScope = (typeof OEM_API_KEY_SCOPES)[number];

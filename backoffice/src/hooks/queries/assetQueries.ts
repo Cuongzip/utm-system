@@ -18,19 +18,21 @@ export function useOrganizationsAll(enabled = true) {
     });
 }
 
-export function useHubsAll() {
+export function useHubsAll(enabled = true) {
     return useQuery({
         queryKey: QUERY_KEYS.hubsAll,
         queryFn: () => hubService.getAll(),
         staleTime: 1000 * 60,
+        enabled,
     });
 }
 
-export function useDronesAll() {
+export function useDronesAll(enabled = true) {
     return useQuery({
         queryKey: QUERY_KEYS.dronesAll,
         queryFn: () => droneService.getAll(),
         staleTime: 1000 * 60,
+        enabled,
     });
 }
 
@@ -51,13 +53,18 @@ export function useDroneCommands(droneId?: string | null) {
     });
 }
 
-export function useFlightCommands(flightId?: string | null, enabled = true) {
+export function useFlightCommands(
+    flightId?: string | null,
+    enabled = true,
+    refetchInterval?: number | false
+) {
     return useQuery({
         queryKey: QUERY_KEYS.flightCommands(flightId ?? ""),
         queryFn: () => droneService.getCommandsByFlightId(flightId!),
         enabled: Boolean(flightId) && enabled,
         refetchInterval: (query) => {
             if (!enabled) return false;
+            if (refetchInterval !== undefined) return refetchInterval;
             const items = query.state.data ?? [];
             const hasActive = items.some(
                 (cmd) =>

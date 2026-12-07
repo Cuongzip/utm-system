@@ -44,7 +44,7 @@ export function EmergencyConfirmationModal({
 
     useEffect(() => {
         if (!isOpen || !current) return;
-        const timer = setInterval(() => setNowMs(Date.now()), 500);
+        const timer = setInterval(() => setNowMs(Date.now()), 1000);
         return () => clearInterval(timer);
     }, [isOpen, current]);
 

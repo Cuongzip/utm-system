@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Check, ShieldCheck } from "lucide-react";
 import { ChamferCard, ChamferButton, StatusBadge, EmptyState, Skeleton } from "@/components/ui";
@@ -18,7 +18,10 @@ interface ActiveAlertsProps {
     className?: string;
 }
 
-export function ActiveAlerts({ fixedHeight = true, className }: ActiveAlertsProps) {
+export const ActiveAlerts = memo(function ActiveAlerts({
+    fixedHeight = true,
+    className,
+}: ActiveAlertsProps) {
     const t = useTranslations("controlCenter");
     const ta = useTranslations("alerts");
     const tc = useTranslations("common");
@@ -180,4 +183,4 @@ export function ActiveAlerts({ fixedHeight = true, className }: ActiveAlertsProp
             </div>
         </ChamferCard>
     );
-}
+});

@@ -6,6 +6,9 @@ import { applyConfiguredImageryLayers, createImageryLayersForType } from "../bas
 import { getCesium } from "../cesiumLoader";
 import type { ImageryType, MapMode } from "../types";
 
+const DEFAULT_BUILDINGS_CACHE_BYTES = 512 * 1024 * 1024;
+const HIDDEN_2D_BUILDINGS_CACHE_BYTES = 32 * 1024 * 1024;
+
 interface CesiumEnvironmentSyncParams {
     viewerRef: { current: Viewer | null };
     appliedLayerTypeRef: { current: ImageryType | null };
@@ -105,10 +108,12 @@ export function useCesiumEnvironmentSync({
 
             const shouldShowBuildings = mode === "3d" && enable3DBuildings && hasIonToken;
             if (shouldShowBuildings) {
-                if (osmBuildingsRef.current) {
+                if (osmBuildingsRef.current && !osmBuildingsRef.current.isDestroyed()) {
+                    osmBuildingsRef.current.cacheBytes = DEFAULT_BUILDINGS_CACHE_BYTES;
                     osmBuildingsRef.current.show = true;
                     currentViewer.scene.requestRender();
                 } else {
+                    osmBuildingsRef.current = null;
                     try {
                         const tileset = await Cesium.createOsmBuildingsAsync({
                             style: new Cesium.Cesium3DTileStyle({
@@ -127,7 +132,23 @@ export function useCesiumEnvironmentSync({
                     }
                 }
             } else if (osmBuildingsRef.current) {
-                osmBuildingsRef.current.show = false;
+                const tileset = osmBuildingsRef.current;
+                if (!enable3DBuildings || !hasIonToken) {
+                    osmBuildingsRef.current = null;
+                    if (!tileset.isDestroyed()) {
+                        if (currentViewer.scene.primitives.contains(tileset)) {
+                            currentViewer.scene.primitives.remove(tileset);
+                        }
+                        if (!tileset.isDestroyed()) {
+                            tileset.destroy();
+                        }
+                    }
+                } else if (!tileset.isDestroyed()) {
+                    tileset.show = false;
+                    tileset.cacheBytes = HIDDEN_2D_BUILDINGS_CACHE_BYTES;
+                } else {
+                    osmBuildingsRef.current = null;
+                }
                 currentViewer.scene.requestRender();
             }
         }

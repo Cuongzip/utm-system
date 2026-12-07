@@ -1,5 +1,5 @@
 import type zod from "zod";
-import {
+import type {
     createOrganizationBody,
     updateOrganizationBody,
     getOrganizationByIdResponse,
@@ -11,8 +11,7 @@ export type CreateOrganizationPayload = zod.infer<typeof createOrganizationBody>
 export type UpdateOrganizationPayload = zod.infer<typeof updateOrganizationBody>;
 export type OrganizationQueryParams = zod.infer<typeof getOrganizationsQueryParams>;
 
-export const ORGANIZATION_TYPES = createOrganizationBody.shape.type.options;
-type OrganizationType = (typeof ORGANIZATION_TYPES)[number];
+type OrganizationType = zod.infer<typeof createOrganizationBody>["type"];
 
 const ORGANIZATION_TYPE = {
     OPERATOR: "operator",
@@ -23,10 +22,11 @@ const ORGANIZATION_TYPE = {
     ENTERPRISE: "enterprise",
 } as const satisfies Record<string, OrganizationType>;
 
+export const ORGANIZATION_TYPES = Object.values(ORGANIZATION_TYPE) as readonly OrganizationType[];
+
 export const DEFAULT_ORGANIZATION_TYPE: OrganizationType = ORGANIZATION_TYPE.OPERATOR;
 
-export const ORGANIZATION_STATUSES = updateOrganizationBody.shape.status.unwrap().options;
-type OrganizationStatus = (typeof ORGANIZATION_STATUSES)[number];
+type OrganizationStatus = NonNullable<zod.infer<typeof updateOrganizationBody>["status"]>;
 
 export const ORGANIZATION_STATUS = {
     ACTIVE: "active",
@@ -35,6 +35,10 @@ export const ORGANIZATION_STATUS = {
     PENDING: "pending",
     PENDING_VERIFICATION: "pending_verification",
 } as const satisfies Record<string, OrganizationStatus>;
+
+export const ORGANIZATION_STATUSES = Object.values(
+    ORGANIZATION_STATUS
+) as readonly OrganizationStatus[];
 
 export const DEFAULT_ORGANIZATION_STATUS: OrganizationStatus = ORGANIZATION_STATUS.ACTIVE;
 

@@ -1,5 +1,11 @@
 import { createTranslator } from "next-intl";
-import { getCurrentLocale, MESSAGES, translateStatusLabel, type AppLocale } from "@/i18n/locale";
+import {
+    getCurrentLocale,
+    isLocaleMessagesLoaded,
+    MESSAGES,
+    translateStatusLabel,
+    type AppLocale,
+} from "@/i18n/locale";
 import { localizeServerText } from "./localizeServerText";
 import { resolveEntityReferences, type EntityLookupSource } from "./resolveEntityReferences";
 
@@ -21,16 +27,24 @@ type ServerEventsMessages = {
 
 type ServerEventKey = `serverEvents.${keyof ServerEventsMessages["serverEvents"]}`;
 
-const translators: Record<AppLocale, ReturnType<typeof createTranslator<ServerEventsMessages>>> = {
-    en: createTranslator({
-        locale: "en",
-        messages: { serverEvents: MESSAGES.en.serverEvents },
-    }),
-    vi: createTranslator({
-        locale: "vi",
-        messages: { serverEvents: MESSAGES.vi.serverEvents },
-    }),
-};
+const enTranslator = createTranslator<ServerEventsMessages>({
+    locale: "en",
+    messages: { serverEvents: MESSAGES.en.serverEvents },
+});
+let viTranslator: ReturnType<typeof createTranslator<ServerEventsMessages>> | null = null;
+
+function getTranslator(locale: AppLocale) {
+    if (locale === "vi" && isLocaleMessagesLoaded("vi")) {
+        if (!viTranslator) {
+            viTranslator = createTranslator<ServerEventsMessages>({
+                locale: "vi",
+                messages: { serverEvents: MESSAGES.vi.serverEvents },
+            });
+        }
+        return viTranslator;
+    }
+    return enTranslator;
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -129,7 +143,7 @@ export function formatLocalizedMessage(
     const key =
         `serverEvents.${code as keyof ServerEventsMessages["serverEvents"]}` as ServerEventKey;
     try {
-        const formatted = translators[locale](key, params);
+        const formatted = getTranslator(locale)(key, params);
         if (formatted) {
             return formatted;
         }

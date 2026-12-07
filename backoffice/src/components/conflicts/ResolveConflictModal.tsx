@@ -14,7 +14,8 @@ import {
 import { isSeraRuleKey } from "@/types/conflict";
 import { useConflictAdvice, useEntityCodeMap } from "@/hooks";
 import { formatStatusFallback, type AppLocale } from "@/i18n";
-import { formatLocalizedMessage, localizeServerText, validateSchema } from "@/utils";
+import { formatLocalizedMessage, localizeServerText } from "@/utils";
+import { validateSchema } from "@/utils/validation/validateSchema";
 import { resolveConflictBody } from "@/generated/conflict";
 import {
     RESOLUTION_STRATEGIES,

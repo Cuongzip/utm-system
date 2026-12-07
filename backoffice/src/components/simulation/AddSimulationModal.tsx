@@ -7,8 +7,9 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Modal, CustomSelect, FormInput, type SelectOption } from "@/components/ui";
 import { useFlightsAll, useDronesAll } from "@/hooks";
 import { parseApiError } from "@/utils";
+import { configureZodErrors } from "@/utils/validation/configureZodErrors";
 import { translateStatusLabel, type AppLocale } from "@/i18n";
-import { createSessionBody } from "@/generated";
+import { createSessionBody } from "@/generated/simulation";
 import {
     DRONE_STATUS,
     FLIGHT_STATUS,
@@ -16,6 +17,8 @@ import {
     type CreateSimulationSessionPayload,
     type SimulationSession,
 } from "@/types";
+
+configureZodErrors();
 
 interface AddSimulationModalProps {
     isOpen: boolean;

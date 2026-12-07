@@ -1,6 +1,6 @@
 import type zod from "zod";
 import { toLocalDateTimeInputValue } from "@/utils/format/toLocalDateTimeInputValue";
-import {
+import type {
     createZoneBody,
     updateZoneBody,
     getZoneByIdResponse,
@@ -23,15 +23,6 @@ export type VerticalReferenceType = NonNullable<
 export type AirspaceZoneAuthority = NonNullable<zod.infer<typeof updateZoneBody>["authority"]>;
 export type AirspaceAuthorityPurpose = NonNullable<AirspaceZoneAuthority["purpose"]>;
 
-export const AIRSPACE_ZONE_TYPES = updateZoneBody.shape.zoneType.unwrap().options;
-export const AIRSPACE_ZONE_STATUSES = updateZoneBody.shape.status.unwrap().options;
-export const AIRSPACE_RESTRICTIONS = updateZoneBody.shape.restriction.unwrap().options;
-export const AIRSPACE_REASONS = updateZoneBody.shape.reason.unwrap().options;
-export const VERTICAL_REFERENCE_TYPES = updateZoneBody.shape.verticalReference.unwrap().options;
-export const AIRSPACE_AUTHORITY_PURPOSES = updateZoneBody.shape.authority
-    .unwrap()
-    .shape.purpose.unwrap().options;
-
 export const AIRSPACE_ZONE_TYPE = {
     NO_FLY_ZONE: "no_fly_zone",
     PROHIBITED: "prohibited",
@@ -44,12 +35,18 @@ export const AIRSPACE_ZONE_TYPE = {
     EMERGENCY_EXCLUSION: "emergency_exclusion",
 } as const satisfies Record<string, AirspaceZoneType>;
 
+export const AIRSPACE_ZONE_TYPES = Object.values(AIRSPACE_ZONE_TYPE) as readonly AirspaceZoneType[];
+
 export const DEFAULT_AIRSPACE_ZONE_TYPE: AirspaceZoneType = AIRSPACE_ZONE_TYPE.NO_FLY_ZONE;
 
 export const AIRSPACE_ZONE_STATUS = {
     ACTIVE: "active",
     INACTIVE: "inactive",
 } as const satisfies Record<string, AirspaceZoneStatus>;
+
+export const AIRSPACE_ZONE_STATUSES = Object.values(
+    AIRSPACE_ZONE_STATUS
+) as readonly AirspaceZoneStatus[];
 
 export const DEFAULT_AIRSPACE_ZONE_STATUS: AirspaceZoneStatus = AIRSPACE_ZONE_STATUS.ACTIVE;
 
@@ -59,6 +56,10 @@ export const AIRSPACE_RESTRICTION = {
     CONDITIONAL: "conditional",
     NO_RESTRICTION: "no_restriction",
 } as const satisfies Record<string, AirspaceRestriction>;
+
+export const AIRSPACE_RESTRICTIONS = Object.values(
+    AIRSPACE_RESTRICTION
+) as readonly AirspaceRestriction[];
 
 export const AIRSPACE_REASON = {
     AIR_TRAFFIC: "air_traffic",
@@ -72,10 +73,16 @@ export const AIRSPACE_REASON = {
     OTHER: "other",
 } as const satisfies Record<string, AirspaceReason>;
 
+export const AIRSPACE_REASONS = Object.values(AIRSPACE_REASON) as readonly AirspaceReason[];
+
 export const VERTICAL_REFERENCE_TYPE = {
     AGL: "AGL",
     AMSL: "AMSL",
 } as const satisfies Record<string, VerticalReferenceType>;
+
+export const VERTICAL_REFERENCE_TYPES = Object.values(
+    VERTICAL_REFERENCE_TYPE
+) as readonly VerticalReferenceType[];
 
 export const DEFAULT_VERTICAL_REFERENCE: VerticalReferenceType = VERTICAL_REFERENCE_TYPE.AGL;
 
@@ -84,6 +91,10 @@ export const AIRSPACE_AUTHORITY_PURPOSE = {
     NOTIFICATION: "notification",
     INFORMATION: "information",
 } as const satisfies Record<string, AirspaceAuthorityPurpose>;
+
+export const AIRSPACE_AUTHORITY_PURPOSES = Object.values(
+    AIRSPACE_AUTHORITY_PURPOSE
+) as readonly AirspaceAuthorityPurpose[];
 
 const DEFAULT_ED269_BY_ZONE_TYPE: Record<
     AirspaceZoneType,

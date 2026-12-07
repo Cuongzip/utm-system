@@ -1,7 +1,7 @@
 "use client";
 
 import { memo, useEffect, useRef } from "react";
-import type { CustomDataSource } from "cesium";
+import type { CustomDataSource, PolylineCollection } from "cesium";
 import type { Flight, TelemetryRecord } from "@/types";
 import { useCesium } from "../CesiumContext";
 import { getCesium } from "../cesiumLoader";
@@ -45,6 +45,8 @@ export const LiveTelemetryLayer = memo(function LiveTelemetryLayer({
     const { viewer, isLoaded } = useCesium();
     const tracksRef = useRef<Map<string, DroneTrackState>>(new Map());
     const dataSourceRef = useRef<CustomDataSource | null>(null);
+    const trailCollectionRef = useRef<PolylineCollection | null>(null);
+    const dynamicLineCollectionRef = useRef<PolylineCollection | null>(null);
     const cesiumRef = useRef<typeof import("cesium") | null>(null);
     const anyInterpolatingRef = useRef(false);
     const lastCameraFocusRef = useRef<string | null>(null);
@@ -72,6 +74,8 @@ export const LiveTelemetryLayer = memo(function LiveTelemetryLayer({
             cancelled = true;
             unbindInterpolation();
             const ds = dataSourceRef.current;
+            const trailCollection = trailCollectionRef.current;
+            const dynamicLineCollection = dynamicLineCollectionRef.current;
             for (const flightId of tracksMap.keys()) {
                 deleteLiveInterpolatedPosition(flightId);
             }
@@ -81,13 +85,27 @@ export const LiveTelemetryLayer = memo(function LiveTelemetryLayer({
                 } else {
                     for (const state of tracksMap.values()) {
                         viewer.entities.remove(state.droneEntity);
-                        if (state.trailEntity) viewer.entities.remove(state.trailEntity);
-                        viewer.entities.remove(state.tetherEntity);
                     }
+                }
+                if (
+                    trailCollection &&
+                    !trailCollection.isDestroyed() &&
+                    viewer.scene.primitives.contains(trailCollection)
+                ) {
+                    viewer.scene.primitives.remove(trailCollection);
+                }
+                if (
+                    dynamicLineCollection &&
+                    !dynamicLineCollection.isDestroyed() &&
+                    viewer.scene.primitives.contains(dynamicLineCollection)
+                ) {
+                    viewer.scene.primitives.remove(dynamicLineCollection);
                 }
                 viewer.scene.requestRender();
             }
             dataSourceRef.current = null;
+            trailCollectionRef.current = null;
+            dynamicLineCollectionRef.current = null;
             tracksMap.clear();
         };
     }, [viewer, isLoaded]);
@@ -122,10 +140,25 @@ export const LiveTelemetryLayer = memo(function LiveTelemetryLayer({
                 viewer.dataSources.raiseToTop(ds);
             }
 
+            let trailCollection = trailCollectionRef.current;
+            if (!trailCollection || trailCollection.isDestroyed()) {
+                trailCollection = new Cesium.PolylineCollection();
+                viewer.scene.primitives.add(trailCollection);
+                trailCollectionRef.current = trailCollection;
+            }
+            let dynamicLineCollection = dynamicLineCollectionRef.current;
+            if (!dynamicLineCollection || dynamicLineCollection.isDestroyed()) {
+                dynamicLineCollection = new Cesium.PolylineCollection();
+                viewer.scene.primitives.add(dynamicLineCollection);
+                dynamicLineCollectionRef.current = dynamicLineCollection;
+            }
+
             const { allPoints, focusedDronePos } = reconcileDroneTracks({
                 Cesium,
                 viewer,
                 entities: ds.entities,
+                trailCollection,
+                dynamicLineCollection,
                 tracksMap: tracksRef.current,
                 flights,
                 telemetryMap,

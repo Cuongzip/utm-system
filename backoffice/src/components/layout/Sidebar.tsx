@@ -34,7 +34,7 @@ import {
     type Permissions,
 } from "@/hooks";
 import { CLOSED_INCIDENT_STATUSES } from "@/types";
-import { AlertCenterTrigger } from "@/components/alerts";
+import { AlertCenterTrigger } from "@/components/alerts/AlertCenterTrigger";
 import { AuthenticationInfo } from "./AuthenticationInfo";
 
 const COPILOT_TOGGLE_EVENT = "utm:copilot-toggle";
@@ -125,8 +125,15 @@ function formatNavCount(count: number): string {
 }
 
 export function Sidebar() {
-    const t = useTranslations("nav");
     const pathname = usePathname();
+    if (/^\/dashboard\/flights\/[^/]+\/cockpit(?:\/|$)/.test(pathname)) {
+        return null;
+    }
+    return <SidebarContent pathname={pathname} />;
+}
+
+function SidebarContent({ pathname }: { pathname: string }) {
+    const t = useTranslations("nav");
     const permissions = usePermissions();
     const { data: activeConflicts = [] } = useConflictsActive();
     const { data: activeIncidents = [] } = useEmergencyActiveIncidents();
@@ -146,8 +153,6 @@ export function Sidebar() {
         ...section,
         items: section.items.filter((item) => !item.isVisible || item.isVisible(permissions)),
     })).filter((section) => section.items.length > 0);
-
-    const isImmersiveCockpit = /^\/dashboard\/flights\/[^/]+\/cockpit(?:\/|$)/.test(pathname);
 
     const closeMobileMenu = useCallback((restoreFocus = false) => {
         setMobileOpen(false);
@@ -170,10 +175,6 @@ export function Sidebar() {
         document.addEventListener("keydown", handleKeyDown);
         return () => document.removeEventListener("keydown", handleKeyDown);
     }, [mobileOpen, closeMobileMenu]);
-
-    if (isImmersiveCockpit) {
-        return null;
-    }
 
     return (
         <>

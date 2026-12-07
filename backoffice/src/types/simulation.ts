@@ -1,5 +1,5 @@
 import type zod from "zod";
-import {
+import type {
     getSessionsQueryParams,
     getSessionsResponse,
     getSessionByIdResponse,
@@ -19,8 +19,7 @@ export type SimulationSession = SimulationSessionGenerated & {
     id: string;
 };
 
-export const SIMULATION_SESSION_STATUSES = getSessionsQueryParams.shape.status.unwrap().options;
-type SimulationStatus = (typeof SIMULATION_SESSION_STATUSES)[number];
+type SimulationStatus = NonNullable<zod.infer<typeof getSessionsQueryParams>["status"]>;
 
 export const SIMULATION_STATUS = {
     RUNNING: "running",
@@ -28,6 +27,10 @@ export const SIMULATION_STATUS = {
     STOPPED: "stopped",
     COMPLETED: "completed",
 } as const satisfies Record<string, SimulationStatus>;
+
+export const SIMULATION_SESSION_STATUSES = Object.values(
+    SIMULATION_STATUS
+) as readonly SimulationStatus[];
 
 export const DEFAULT_SIMULATION_STATUS: SimulationStatus = SIMULATION_STATUS.RUNNING;
 

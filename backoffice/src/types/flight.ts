@@ -1,7 +1,7 @@
 import type zod from "zod";
 import type { LocalizedMessageLike } from "@/utils";
 import { toLocalDateTimeInputValue } from "@/utils/format/toLocalDateTimeInputValue";
-import {
+import type {
     createFlightBody,
     updateFlightBody,
     getFlightByIdResponse,
@@ -38,8 +38,6 @@ export type FlightAuthorizationStatus = NonNullable<
     zod.infer<typeof getFlightByIdResponse>["authorizationStatus"]
 >;
 
-export const FLIGHT_STATUSES = getFlightByIdResponse.shape.status.unwrap().options;
-
 export const FLIGHT_STATUS = {
     PLANNED: "planned",
     SCHEDULED: "scheduled",
@@ -50,6 +48,8 @@ export const FLIGHT_STATUS = {
     EMERGENCY_LANDING: "emergency_landing",
     CANCELLED: "cancelled",
 } as const satisfies Record<string, FlightStatus>;
+
+export const FLIGHT_STATUSES = Object.values(FLIGHT_STATUS) as readonly FlightStatus[];
 
 export const FLIGHT_AUTHORIZATION_STATUS = {
     PENDING: "pending",

@@ -73,7 +73,6 @@ export function FeasibilityOverrideModal({
                 queryClient.invalidateQueries({ queryKey: QUERY_KEYS.flightFeasibility(flightId) });
             }
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.flights });
-            queryClient.invalidateQueries({ queryKey: QUERY_KEYS.flightsAll });
             handleClose();
         },
         onError: (err) => {

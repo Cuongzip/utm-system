@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { ChamferCard, StatusBadge, EmptyState, Skeleton } from "@/components/ui";
@@ -21,7 +21,7 @@ interface DashboardFlightLogProps {
     className?: string;
 }
 
-export function DashboardFlightLog({
+export const DashboardFlightLog = memo(function DashboardFlightLog({
     flights = [],
     hubs = [],
     isLoading = false,
@@ -155,4 +155,4 @@ export function DashboardFlightLog({
             )}
         </ChamferCard>
     );
-}
+});

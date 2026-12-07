@@ -97,12 +97,48 @@ export async function createImageryLayersForType(
         return [{ provider: streetProvider }];
     }
 
+    if (layerType === "satellite-hybrid") {
+        const [satelliteBase, roadsResult, placesResult] = await Promise.all([
+            Cesium.ArcGisMapServerImageryProvider.fromUrl(ARCGIS_WORLD_IMAGERY_URL, {
+                enablePickFeatures: false,
+            }),
+            Cesium.ArcGisMapServerImageryProvider.fromUrl(ARCGIS_TRANSPORT_REF_URL, {
+                enablePickFeatures: false,
+            }).then(
+                (provider) => ({ ok: true as const, provider }),
+                () => ({ ok: false as const })
+            ),
+            Cesium.ArcGisMapServerImageryProvider.fromUrl(ARCGIS_PLACES_REF_URL, {
+                enablePickFeatures: false,
+            }).then(
+                (provider) => ({ ok: true as const, provider }),
+                () => ({ ok: false as const })
+            ),
+        ]);
+
+        const layers: ConfiguredImageryLayer[] = [
+            {
+                provider: satelliteBase,
+                contrast: 1.06,
+                saturation: 0.95,
+                gamma: 0.98,
+            },
+        ];
+        if (roadsResult.ok) {
+            layers.push({ provider: roadsResult.provider, alpha: 0.72 });
+        }
+        if (placesResult.ok) {
+            layers.push({ provider: placesResult.provider, alpha: 0.9 });
+        }
+        return layers;
+    }
+
     const satelliteBase = await Cesium.ArcGisMapServerImageryProvider.fromUrl(
         ARCGIS_WORLD_IMAGERY_URL,
         { enablePickFeatures: false }
     );
 
-    const layers: ConfiguredImageryLayer[] = [
+    return [
         {
             provider: satelliteBase,
             contrast: 1.06,
@@ -110,32 +146,6 @@ export async function createImageryLayersForType(
             gamma: 0.98,
         },
     ];
-
-    if (layerType === "satellite-hybrid") {
-        const [roadsResult, placesResult] = await Promise.allSettled([
-            Cesium.ArcGisMapServerImageryProvider.fromUrl(ARCGIS_TRANSPORT_REF_URL, {
-                enablePickFeatures: false,
-            }),
-            Cesium.ArcGisMapServerImageryProvider.fromUrl(ARCGIS_PLACES_REF_URL, {
-                enablePickFeatures: false,
-            }),
-        ]);
-
-        if (roadsResult.status === "fulfilled") {
-            layers.push({
-                provider: roadsResult.value,
-                alpha: 0.72,
-            });
-        }
-        if (placesResult.status === "fulfilled") {
-            layers.push({
-                provider: placesResult.value,
-                alpha: 0.9,
-            });
-        }
-    }
-
-    return layers;
 }
 
 export function applyConfiguredImageryLayers(

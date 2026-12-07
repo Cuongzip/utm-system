@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import { memo, useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { useTranslations } from "next-intl";
 import type { AirspaceZone, Hub, ProfilePoint } from "@/types";
 import { computeAirspaceCrossings } from "@/utils/geo";
@@ -14,7 +14,7 @@ import {
     buildTracePath,
     CHART_HEIGHT,
     CHART_PADDING,
-    computeProfileGeometry,
+    computeBaseProfileSegments,
     type LiveAltitudeProgress,
     type LiveAltitudeTracePoint,
     projectAltitudeY,
@@ -41,7 +41,7 @@ interface AltitudeProfileProps<T extends BaseAltitudeWaypoint = BaseAltitudeWayp
 
 const EMPTY_ZONES: AirspaceZone[] = [];
 
-export function AltitudeProfile<T extends BaseAltitudeWaypoint = BaseAltitudeWaypoint>({
+function AltitudeProfileInner<T extends BaseAltitudeWaypoint = BaseAltitudeWaypoint>({
     waypoints,
     selectedWaypointId,
     onWaypointClick,
@@ -80,18 +80,45 @@ export function AltitudeProfile<T extends BaseAltitudeWaypoint = BaseAltitudeWay
         return () => observer.disconnect();
     }, []);
 
-    const { minAlt, maxAlt, totalDistance, segments } = useMemo(
+    const { baseMinAlt, baseMaxAlt, totalDistance, segments } = useMemo(
         () =>
-            computeProfileGeometry({
+            computeBaseProfileSegments({
                 waypoints,
                 departureHub,
                 arrivalHub,
                 cruisingAltitudeM,
-                liveProgress,
-                fullTrace,
             }),
-        [waypoints, departureHub, arrivalHub, cruisingAltitudeM, liveProgress, fullTrace]
+        [waypoints, departureHub, arrivalHub, cruisingAltitudeM]
     );
+
+    const fullTraceBounds = useMemo(() => {
+        let min = 0;
+        let max = 120;
+        if (fullTrace) {
+            for (const tp of fullTrace) {
+                if (tp.altitudeM < min) min = tp.altitudeM;
+                if (tp.altitudeM > max) max = tp.altitudeM;
+            }
+        }
+        return { min, max };
+    }, [fullTrace]);
+
+    const { minAlt, maxAlt } = useMemo(() => {
+        if (segments.length === 0) return { minAlt: 0, maxAlt: 100 };
+        let minA = Math.min(baseMinAlt, fullTraceBounds.min);
+        let maxA = Math.max(baseMaxAlt, fullTraceBounds.max);
+        if (liveProgress) {
+            if (liveProgress.altitudeM < minA) minA = liveProgress.altitudeM;
+            if (liveProgress.altitudeM > maxA) maxA = liveProgress.altitudeM;
+            if (liveProgress.trace && (!fullTrace || fullTrace.length === 0)) {
+                for (const tp of liveProgress.trace) {
+                    if (tp.altitudeM < minA) minA = tp.altitudeM;
+                    if (tp.altitudeM > maxA) maxA = tp.altitudeM;
+                }
+            }
+        }
+        return { minAlt: minA, maxAlt: Math.ceil(maxA / 20) * 20 };
+    }, [segments.length, baseMinAlt, baseMaxAlt, fullTraceBounds, fullTrace, liveProgress]);
 
     const crossingBands = useMemo(
         () => computeAirspaceCrossings(segments, airspaceZones),
@@ -210,3 +237,5 @@ export function AltitudeProfile<T extends BaseAltitudeWaypoint = BaseAltitudeWay
         </div>
     );
 }
+
+export const AltitudeProfile = memo(AltitudeProfileInner) as typeof AltitudeProfileInner;

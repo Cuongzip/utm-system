@@ -45,20 +45,25 @@ export function useFleetActiveConfig(enabled = true) {
     });
 }
 
-export function useFleetRebalancingPending(enabled = true) {
+export function useFleetRebalancingPending(
+    enabled = true,
+    refetchInterval: number | false = 10000
+) {
     return useQuery({
         queryKey: QUERY_KEYS.fleetRebalancingPending,
         queryFn: () => fleetService.getPendingRebalancing(),
-        refetchInterval: 10000,
+        staleTime: refetchInterval === false ? 1000 * 15 : 0,
+        refetchInterval: enabled ? refetchInterval : false,
         enabled,
     });
 }
 
-export function useFleetRebalancingActive(enabled = true) {
+export function useFleetRebalancingActive(enabled = true, refetchInterval: number | false = 10000) {
     return useQuery({
         queryKey: QUERY_KEYS.fleetRebalancingActive,
         queryFn: () => fleetService.getActiveRebalancing(),
-        refetchInterval: 10000,
+        staleTime: refetchInterval === false ? 1000 * 15 : 0,
+        refetchInterval: enabled ? refetchInterval : false,
         enabled,
     });
 }
@@ -72,25 +77,30 @@ export function useFleetRebalancingHistory(enabled = true) {
     });
 }
 
-export function useConnectivityDevices() {
+export function useConnectivityDevices(enabled = true, refetchInterval: number | false = 3000) {
     return useQuery({
         queryKey: QUERY_KEYS.connectivityDevices,
         queryFn: async () => {
             const res = await connectivityService.getDevices({ limit: 0 });
             return res.items ?? [];
         },
-        refetchInterval: 3000,
+        refetchInterval: enabled ? refetchInterval : false,
+        enabled,
     });
 }
 
-export function useConnectivityOnlineDevices() {
+export function useConnectivityOnlineDevices(
+    enabled = true,
+    refetchInterval: number | false = 10000
+) {
     return useQuery({
         queryKey: QUERY_KEYS.connectivityOnline,
         queryFn: async () => {
             const res = await connectivityService.getOnlineDevices();
             return res ?? [];
         },
-        refetchInterval: 10000,
+        refetchInterval: enabled ? refetchInterval : false,
+        enabled,
     });
 }
 

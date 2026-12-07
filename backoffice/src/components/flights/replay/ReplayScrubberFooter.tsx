@@ -1,5 +1,6 @@
 "use client";
 
+import { memo } from "react";
 import { useTranslations } from "next-intl";
 import { Pause, Play, SkipBack, SkipForward } from "lucide-react";
 import {
@@ -14,6 +15,8 @@ import type { AirspaceZone, Flight, Hub, TelemetryRecord } from "@/types";
 import type { ReplayDebriefMetrics, ReplayTimelineMarker } from "./useFlightReplayDossierData";
 
 const PLAYBACK_SPEEDS: readonly PlaybackSpeed[] = [0.5, 1, 2, 4, 8];
+const EMPTY_WAYPOINTS: NonNullable<Flight["waypoints"]> = [];
+const NOOP = () => {};
 
 function formatClockOffset(sec: number): string {
     const total = Math.max(0, Math.floor(sec));
@@ -43,7 +46,7 @@ interface ReplayScrubberFooterProps {
     onSetPlaybackRate: (rate: PlaybackSpeed) => void;
 }
 
-export function ReplayScrubberFooter({
+export const ReplayScrubberFooter = memo(function ReplayScrubberFooter({
     flight,
     departureHub,
     arrivalHub,
@@ -68,10 +71,10 @@ export function ReplayScrubberFooter({
     return (
         <div className="flex flex-col w-full shrink-0">
             <AltitudeProfile
-                waypoints={flight.waypoints ?? []}
+                waypoints={flight.waypoints ?? EMPTY_WAYPOINTS}
                 selectedWaypointId={null}
-                onWaypointClick={() => {}}
-                onPointClick={() => {}}
+                onWaypointClick={NOOP}
+                onPointClick={NOOP}
                 departureHub={departureHub}
                 arrivalHub={arrivalHub}
                 airspaceZones={activeZones}
@@ -178,4 +181,4 @@ export function ReplayScrubberFooter({
             )}
         </div>
     );
-}
+});

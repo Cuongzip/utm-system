@@ -196,7 +196,6 @@ export function useCockpitCommands({
         }
         queryClient.invalidateQueries({ queryKey: QUERY_KEYS.flightDetail(flight.id) });
         queryClient.invalidateQueries({ queryKey: QUERY_KEYS.flights });
-        queryClient.invalidateQueries({ queryKey: QUERY_KEYS.flightsAll });
         queryClient.invalidateQueries({ queryKey: QUERY_KEYS.flightConformance(flight.id) });
 
         if (delayedRefreshTimerRef.current) {

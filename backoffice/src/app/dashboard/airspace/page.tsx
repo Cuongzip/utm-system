@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useCallback, useMemo, useDeferredValue } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import type { AppLocale } from "@/i18n";
@@ -13,11 +14,17 @@ import {
     ErrorState,
     type SelectOption,
 } from "@/components/ui";
-import { AirspaceTable, AirspaceBriefingModal } from "@/components/airspace";
+import { AirspaceTable } from "@/components/airspace/AirspaceTable";
 import { airspaceService } from "@/services/airspaceService";
 import { useCrudList, useHubsAll, usePermissions, QUERY_KEYS } from "@/hooks";
 import { createStatusOptions, compareCreatedDesc } from "@/utils";
 import { AIRSPACE_RESTRICTIONS, AIRSPACE_ZONE_STATUSES, type AirspaceZone } from "@/types";
+
+const AirspaceBriefingModal = dynamic(
+    () =>
+        import("@/components/airspace/AirspaceBriefingModal").then((m) => m.AirspaceBriefingModal),
+    { ssr: false }
+);
 
 export default function AirspacePage() {
     const router = useRouter();
@@ -196,10 +203,9 @@ export default function AirspacePage() {
                 />
             )}
 
-            <AirspaceBriefingModal
-                isOpen={isBriefingOpen}
-                onClose={() => setIsBriefingOpen(false)}
-            />
+            {isBriefingOpen && (
+                <AirspaceBriefingModal isOpen onClose={() => setIsBriefingOpen(false)} />
+            )}
         </div>
     );
 }

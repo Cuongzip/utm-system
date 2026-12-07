@@ -1,3 +1,4 @@
+import { configureZodErrors } from "./configureZodErrors";
 import { humanizeValidationMessage } from "./humanizeValidationMessage";
 
 type ValidationResult<T = unknown> =
@@ -20,6 +21,7 @@ export function validateSchema<T = unknown>(
     schema: SafeParseSchema,
     data: unknown
 ): ValidationResult<T> {
+    configureZodErrors();
     const result = schema.safeParse(data);
     if (result.success) {
         return { success: true, data: result.data as T };

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, useMemo } from "react";
+import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { useTranslations } from "next-intl";
 import { ChamferCard, UnderlineTabs, type UnderlineTabItem } from "@/components/ui";
 import { useTelemetryStream } from "@/hooks/useStomp";
@@ -20,23 +20,69 @@ interface SessionLiveFeedProps {
 }
 
 type TabType = "telemetry" | "events" | "specs";
+const STOMP_FLUSH_INTERVAL_MS = 150;
+const MAX_WS_RECORDS = 50;
 
 export function SessionLiveFeed({ session }: SessionLiveFeedProps) {
     const t = useTranslations("simulation.liveFeed");
     const [activeTab, setActiveTab] = useState<TabType>("telemetry");
     const [wsRecords, setWsRecords] = useState<TelemetryRecord[]>([]);
+    const pendingRecordsRef = useRef<TelemetryRecord[]>([]);
+    const flushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     const normStatus = String(session.status || "").toLowerCase();
     const isRunning = normStatus === SIMULATION_STATUS.RUNNING;
     const isC2Lost =
         String(session.activeScenario || "").toLowerCase() === SIMULATION_SCENARIO.C2_LOST;
 
+    const flushPendingRecords = useCallback(() => {
+        if (flushTimerRef.current !== null) {
+            clearTimeout(flushTimerRef.current);
+            flushTimerRef.current = null;
+        }
+        if (typeof document !== "undefined" && document.hidden) return;
+        const batch = pendingRecordsRef.current;
+        if (batch.length === 0) return;
+        pendingRecordsRef.current = [];
+        const newestFirst = batch.slice(-MAX_WS_RECORDS).reverse();
+        setWsRecords((prev) => [...newestFirst, ...prev].slice(0, MAX_WS_RECORDS));
+    }, []);
+
+    useEffect(() => {
+        const handleVisibilityChange = () => {
+            if (!document.hidden) {
+                flushPendingRecords();
+            }
+        };
+        if (typeof document !== "undefined") {
+            document.addEventListener("visibilitychange", handleVisibilityChange);
+        }
+        return () => {
+            if (typeof document !== "undefined") {
+                document.removeEventListener("visibilitychange", handleVisibilityChange);
+            }
+            if (flushTimerRef.current !== null) {
+                clearTimeout(flushTimerRef.current);
+                flushTimerRef.current = null;
+            }
+            pendingRecordsRef.current = [];
+        };
+    }, [flushPendingRecords, session.flightId, isC2Lost]);
+
     const handleIncomingRecord = useCallback(
         (rec: TelemetryRecord) => {
             if (!rec || isC2Lost) return;
-            setWsRecords((prev) => [rec, ...prev.slice(0, 49)]);
+            const queue = pendingRecordsRef.current;
+            queue.push(rec);
+            if (queue.length > MAX_WS_RECORDS) {
+                queue.splice(0, queue.length - MAX_WS_RECORDS);
+            }
+            if (typeof document !== "undefined" && document.hidden) return;
+            if (flushTimerRef.current === null) {
+                flushTimerRef.current = setTimeout(flushPendingRecords, STOMP_FLUSH_INTERVAL_MS);
+            }
         },
-        [isC2Lost]
+        [isC2Lost, flushPendingRecords]
     );
 
     useTelemetryStream(handleIncomingRecord, session.flightId, isRunning && !isC2Lost);

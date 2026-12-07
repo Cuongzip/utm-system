@@ -2,14 +2,14 @@
 
 import { useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
-import { ChevronDown, ChevronRight } from "lucide-react";
 import {
+    CollapsibleFormSection,
     CustomSelect,
     FormInput,
     AutoGenInput,
-    DateTimePicker,
     type SelectOption,
 } from "@/components/ui";
+import { DateTimePicker } from "@/components/ui/DateTimePicker";
 import { cn } from "@/lib";
 import {
     AIRSPACE_AUTHORITY_PURPOSES,
@@ -203,47 +203,44 @@ export function AirspaceDetailsTab({
                 />
             </div>
 
-            <div className="pt-2 border-t border-[var(--color-border-default)] space-y-4">
+            <div className="pt-2 border-t border-[var(--color-border-default)] space-y-3">
                 <span className="block text-[11px] font-sans font-bold uppercase tracking-wider text-[var(--color-text-muted)]">
                     {t("editor.ed269Section")}
                 </span>
 
-                <div className="form-row-2">
-                    <div className="form-group">
-                        <label className="form-label" htmlFor="airspaceRestriction">
-                            {t("editor.restrictionLabel")}
-                        </label>
-                        <CustomSelect
-                            id="airspaceRestriction"
-                            value={
-                                formData.restriction ??
-                                getDefaultEd269ForZoneType(formData.zoneType).restriction
-                            }
-                            onValueChange={(val: string) => {
-                                onFormChange("restriction", val as AirspaceRestriction);
-                                onClearFieldError("restriction");
-                            }}
-                            options={restrictionOptions}
-                        />
-                    </div>
+                <div className="form-group">
+                    <label className="form-label" htmlFor="airspaceRestriction">
+                        {t("editor.restrictionLabel")}
+                    </label>
+                    <CustomSelect
+                        id="airspaceRestriction"
+                        value={
+                            formData.restriction ??
+                            getDefaultEd269ForZoneType(formData.zoneType).restriction
+                        }
+                        onValueChange={(val: string) => {
+                            onFormChange("restriction", val as AirspaceRestriction);
+                            onClearFieldError("restriction");
+                        }}
+                        options={restrictionOptions}
+                    />
+                </div>
 
-                    <div className="form-group">
-                        <label className="form-label" htmlFor="airspaceReason">
-                            {t("editor.reasonLabel")}
-                        </label>
-                        <CustomSelect
-                            id="airspaceReason"
-                            value={
-                                formData.reason ??
-                                getDefaultEd269ForZoneType(formData.zoneType).reason
-                            }
-                            onValueChange={(val: string) => {
-                                onFormChange("reason", val as AirspaceReason);
-                                onClearFieldError("reason");
-                            }}
-                            options={reasonOptions}
-                        />
-                    </div>
+                <div className="form-group">
+                    <label className="form-label" htmlFor="airspaceReason">
+                        {t("editor.reasonLabel")}
+                    </label>
+                    <CustomSelect
+                        id="airspaceReason"
+                        value={
+                            formData.reason ?? getDefaultEd269ForZoneType(formData.zoneType).reason
+                        }
+                        onValueChange={(val: string) => {
+                            onFormChange("reason", val as AirspaceReason);
+                            onClearFieldError("reason");
+                        }}
+                        options={reasonOptions}
+                    />
                 </div>
 
                 {formData.restriction === AIRSPACE_RESTRICTION.CONDITIONAL && (
@@ -384,112 +381,97 @@ export function AirspaceDetailsTab({
                 )}
             </div>
 
-            <div className="pt-2 border-t border-[var(--color-border-default)]">
-                <button
-                    type="button"
-                    aria-expanded={showAuthority}
-                    onClick={() => setAuthorityExpanded((prev) => !(prev ?? hasAuthorityData))}
-                    className="w-full min-h-11 lg:min-h-0 py-1.5 flex items-center justify-between text-left text-xs font-sans font-bold uppercase tracking-wider text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] rounded"
-                >
-                    <span>{t("editor.authoritySection")}</span>
-                    {showAuthority ? (
-                        <ChevronDown className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    ) : (
-                        <ChevronRight className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    )}
-                </button>
+            <CollapsibleFormSection
+                title={t("editor.authoritySection")}
+                open={showAuthority}
+                onToggle={() => setAuthorityExpanded((prev) => !(prev ?? hasAuthorityData))}
+            >
+                <FormInput
+                    id="authorityName"
+                    label={t("editor.authorityNameLabel")}
+                    placeholder={t("editor.authorityNamePlaceholder")}
+                    value={formData.authority?.name ?? ""}
+                    onChange={(e) => updateAuthority("name", e.target.value)}
+                    error={fieldErrors["authority.name"]}
+                />
 
-                {showAuthority && (
-                    <div className="mt-3 space-y-3">
-                        <FormInput
-                            id="authorityName"
-                            label={t("editor.authorityNameLabel")}
-                            placeholder={t("editor.authorityNamePlaceholder")}
-                            value={formData.authority?.name ?? ""}
-                            onChange={(e) => updateAuthority("name", e.target.value)}
-                            error={fieldErrors["authority.name"]}
+                <FormInput
+                    id="authorityService"
+                    label={t("editor.authorityServiceLabel")}
+                    placeholder={t("editor.authorityServicePlaceholder")}
+                    value={formData.authority?.service ?? ""}
+                    onChange={(e) => updateAuthority("service", e.target.value)}
+                    error={fieldErrors["authority.service"]}
+                />
+
+                <div className="form-row-2">
+                    <div className="form-group">
+                        <label className="form-label" htmlFor="authorityPurpose">
+                            {t("editor.authorityPurposeLabel")}
+                        </label>
+                        <CustomSelect
+                            id="authorityPurpose"
+                            value={formData.authority?.purpose ?? ""}
+                            onValueChange={(val: string) =>
+                                updateAuthority(
+                                    "purpose",
+                                    (val || undefined) as AirspaceAuthorityPurpose | undefined
+                                )
+                            }
+                            options={authorityPurposeOptions}
                         />
-
-                        <FormInput
-                            id="authorityService"
-                            label={t("editor.authorityServiceLabel")}
-                            placeholder={t("editor.authorityServicePlaceholder")}
-                            value={formData.authority?.service ?? ""}
-                            onChange={(e) => updateAuthority("service", e.target.value)}
-                            error={fieldErrors["authority.service"]}
-                        />
-
-                        <div className="form-row-2">
-                            <div className="form-group">
-                                <label className="form-label" htmlFor="authorityPurpose">
-                                    {t("editor.authorityPurposeLabel")}
-                                </label>
-                                <CustomSelect
-                                    id="authorityPurpose"
-                                    value={formData.authority?.purpose ?? ""}
-                                    onValueChange={(val: string) =>
-                                        updateAuthority(
-                                            "purpose",
-                                            (val || undefined) as
-                                                AirspaceAuthorityPurpose | undefined
-                                        )
-                                    }
-                                    options={authorityPurposeOptions}
-                                />
-                            </div>
-
-                            <FormInput
-                                id="authorityIntervalBefore"
-                                label={t("editor.authorityIntervalLabel")}
-                                placeholder={t("editor.authorityIntervalPlaceholder")}
-                                className="font-mono"
-                                value={formData.authority?.intervalBefore ?? ""}
-                                onChange={(e) => updateAuthority("intervalBefore", e.target.value)}
-                                error={fieldErrors["authority.intervalBefore"]}
-                            />
-                        </div>
-
-                        <div className="form-row-2">
-                            <FormInput
-                                id="authorityContactName"
-                                label={t("editor.authorityContactLabel")}
-                                value={formData.authority?.contactName ?? ""}
-                                onChange={(e) => updateAuthority("contactName", e.target.value)}
-                                error={fieldErrors["authority.contactName"]}
-                            />
-
-                            <FormInput
-                                id="authorityPhone"
-                                label={t("editor.authorityPhoneLabel")}
-                                className="font-mono"
-                                value={formData.authority?.phone ?? ""}
-                                onChange={(e) => updateAuthority("phone", e.target.value)}
-                                error={fieldErrors["authority.phone"]}
-                            />
-                        </div>
-
-                        <div className="form-row-2">
-                            <FormInput
-                                id="authorityEmail"
-                                label={t("editor.authorityEmailLabel")}
-                                type="email"
-                                value={formData.authority?.email ?? ""}
-                                onChange={(e) => updateAuthority("email", e.target.value)}
-                                error={fieldErrors["authority.email"]}
-                            />
-
-                            <FormInput
-                                id="authoritySiteUrl"
-                                label={t("editor.authoritySiteUrlLabel")}
-                                type="url"
-                                value={formData.authority?.siteUrl ?? ""}
-                                onChange={(e) => updateAuthority("siteUrl", e.target.value)}
-                                error={fieldErrors["authority.siteUrl"]}
-                            />
-                        </div>
                     </div>
-                )}
-            </div>
+
+                    <FormInput
+                        id="authorityIntervalBefore"
+                        label={t("editor.authorityIntervalLabel")}
+                        placeholder={t("editor.authorityIntervalPlaceholder")}
+                        className="font-mono"
+                        value={formData.authority?.intervalBefore ?? ""}
+                        onChange={(e) => updateAuthority("intervalBefore", e.target.value)}
+                        error={fieldErrors["authority.intervalBefore"]}
+                    />
+                </div>
+
+                <div className="form-row-2">
+                    <FormInput
+                        id="authorityContactName"
+                        label={t("editor.authorityContactLabel")}
+                        value={formData.authority?.contactName ?? ""}
+                        onChange={(e) => updateAuthority("contactName", e.target.value)}
+                        error={fieldErrors["authority.contactName"]}
+                    />
+
+                    <FormInput
+                        id="authorityPhone"
+                        label={t("editor.authorityPhoneLabel")}
+                        className="font-mono"
+                        value={formData.authority?.phone ?? ""}
+                        onChange={(e) => updateAuthority("phone", e.target.value)}
+                        error={fieldErrors["authority.phone"]}
+                    />
+                </div>
+
+                <div className="form-row-2">
+                    <FormInput
+                        id="authorityEmail"
+                        label={t("editor.authorityEmailLabel")}
+                        type="email"
+                        value={formData.authority?.email ?? ""}
+                        onChange={(e) => updateAuthority("email", e.target.value)}
+                        error={fieldErrors["authority.email"]}
+                    />
+
+                    <FormInput
+                        id="authoritySiteUrl"
+                        label={t("editor.authoritySiteUrlLabel")}
+                        type="url"
+                        value={formData.authority?.siteUrl ?? ""}
+                        onChange={(e) => updateAuthority("siteUrl", e.target.value)}
+                        error={fieldErrors["authority.siteUrl"]}
+                    />
+                </div>
+            </CollapsibleFormSection>
 
             <div className="form-group">
                 <label className="form-label" htmlFor="zoneDesc">

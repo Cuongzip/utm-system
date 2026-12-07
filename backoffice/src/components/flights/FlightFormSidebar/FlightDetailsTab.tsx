@@ -2,8 +2,9 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { Check, ChevronDown } from "lucide-react";
+import { Check } from "lucide-react";
 import {
+    CollapsibleFormSection,
     CustomSelect,
     FormInput,
     AutoGenInput,
@@ -207,14 +208,6 @@ export function FlightDetailsTab({
     const selectedCategoryVal = formData.operationCategory || OPERATION_CATEGORY.SPECIFIC;
     const selectedVlosVal = formData.vlosMode || VLOS_MODE.BVLOS;
     const effectivePriority = formData.specialOperation ? 100 : (formData.priority ?? 0);
-    const profileSummary = [
-        flightTypeOptions.find((o) => o.value === selectedFlightTypeVal)?.label ??
-            selectedFlightTypeVal,
-        operationCategoryOptions.find((o) => o.value === selectedCategoryVal)?.label ??
-            selectedCategoryVal,
-        selectedVlosVal.toUpperCase(),
-        t("details.priorityShort", { value: effectivePriority }),
-    ].join(" · ");
 
     return (
         <div className="space-y-4">
@@ -409,473 +402,421 @@ export function FlightDetailsTab({
                 </div>
             </div>
 
-            <div className="rounded-md border border-[var(--color-border-default)] bg-white overflow-hidden">
-                <button
-                    type="button"
-                    aria-expanded={isProfileOpen}
-                    onClick={() => setProfileExpanded((prev) => !prev)}
-                    className="w-full min-h-11 lg:min-h-0 px-3 py-2.5 bg-[var(--color-surface-subtle)] hover:bg-[var(--color-surface-card)] flex items-center justify-between gap-2 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]"
-                >
-                    <div className="min-w-0 flex-1">
-                        <span className="text-[11px] font-sans font-bold uppercase tracking-wider text-[var(--color-text-primary)] block">
-                            {t("details.annexSectionTitle")}
-                        </span>
-                        <span className="text-[11px] font-sans text-[var(--color-text-muted)] block truncate mt-0.5">
-                            {profileSummary}
-                        </span>
-                    </div>
-                    <ChevronDown
-                        aria-hidden="true"
-                        className={cn(
-                            "w-4 h-4 text-[var(--color-text-muted)] shrink-0 transition-transform duration-150",
-                            isProfileOpen && "rotate-180"
-                        )}
+            <CollapsibleFormSection
+                title={t("details.annexSectionTitle")}
+                open={isProfileOpen}
+                onToggle={() => setProfileExpanded((prev) => !prev)}
+            >
+                <div className="form-group">
+                    <label className="form-label" htmlFor="flightType">
+                        {t("details.flightType")}
+                    </label>
+                    <CustomSelect
+                        id="flightType"
+                        value={selectedFlightTypeVal}
+                        disabled={isReadOnly}
+                        onValueChange={(val) => {
+                            onFormChange("flightType", val as FlightFormPayload["flightType"]);
+                            if (val === FLIGHT_TYPE.EMERGENCY) {
+                                onFormChange("specialOperation", true);
+                                onFormChange("priority", 100);
+                            }
+                        }}
+                        options={flightTypeOptions}
                     />
-                </button>
+                </div>
 
-                {isProfileOpen && (
-                    <div className="p-3 border-t border-[var(--color-border-subtle)] space-y-3 bg-white">
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
-                            <div className="form-group">
-                                <label className="form-label" htmlFor="flightType">
-                                    {t("details.flightType")}
-                                </label>
-                                <CustomSelect
-                                    id="flightType"
-                                    value={selectedFlightTypeVal}
-                                    disabled={isReadOnly}
-                                    onValueChange={(val) => {
-                                        onFormChange(
-                                            "flightType",
-                                            val as FlightFormPayload["flightType"]
-                                        );
-                                        if (val === FLIGHT_TYPE.EMERGENCY) {
-                                            onFormChange("specialOperation", true);
-                                            onFormChange("priority", 100);
-                                        }
-                                    }}
-                                    options={flightTypeOptions}
-                                />
-                            </div>
+                <div className="form-group">
+                    <label className="form-label" htmlFor="operationCategory">
+                        {t("details.operationCategory")}
+                    </label>
+                    <CustomSelect
+                        id="operationCategory"
+                        value={selectedCategoryVal}
+                        disabled={isReadOnly}
+                        onValueChange={(val) =>
+                            onFormChange(
+                                "operationCategory",
+                                val as FlightFormPayload["operationCategory"]
+                            )
+                        }
+                        options={operationCategoryOptions}
+                    />
+                </div>
 
-                            <div className="form-group">
-                                <label className="form-label" htmlFor="operationCategory">
-                                    {t("details.operationCategory")}
-                                </label>
-                                <CustomSelect
-                                    id="operationCategory"
-                                    value={selectedCategoryVal}
-                                    disabled={isReadOnly}
-                                    onValueChange={(val) =>
-                                        onFormChange(
-                                            "operationCategory",
-                                            val as FlightFormPayload["operationCategory"]
-                                        )
-                                    }
-                                    options={operationCategoryOptions}
-                                />
-                            </div>
+                <div className="form-group">
+                    <label className="form-label" htmlFor="vlosMode">
+                        {t("details.vlosMode")}
+                    </label>
+                    <CustomSelect
+                        id="vlosMode"
+                        value={selectedVlosVal}
+                        disabled={isReadOnly}
+                        onValueChange={(val) =>
+                            onFormChange("vlosMode", val as FlightFormPayload["vlosMode"])
+                        }
+                        options={vlosModeOptions}
+                    />
+                </div>
 
-                            <div className="form-group">
-                                <label className="form-label" htmlFor="vlosMode">
-                                    {t("details.vlosMode")}
-                                </label>
-                                <CustomSelect
-                                    id="vlosMode"
-                                    value={selectedVlosVal}
-                                    disabled={isReadOnly}
-                                    onValueChange={(val) =>
-                                        onFormChange(
-                                            "vlosMode",
-                                            val as FlightFormPayload["vlosMode"]
-                                        )
-                                    }
-                                    options={vlosModeOptions}
-                                />
-                            </div>
+                <div className="form-group">
+                    <label className="form-label" htmlFor="lostC2LinkProcedure">
+                        {t("details.lostC2LinkProcedure")}
+                    </label>
+                    <CustomSelect
+                        id="lostC2LinkProcedure"
+                        value={
+                            formData.lostC2LinkProcedure || LOST_C2_LINK_PROCEDURE.RETURN_TO_HOME
+                        }
+                        disabled={isReadOnly}
+                        onValueChange={(val) =>
+                            onFormChange(
+                                "lostC2LinkProcedure",
+                                val as FlightFormPayload["lostC2LinkProcedure"]
+                            )
+                        }
+                        options={[
+                            {
+                                value: LOST_C2_LINK_PROCEDURE.RETURN_TO_HOME,
+                                label: t("details.c2ReturnToHome"),
+                            },
+                            {
+                                value: LOST_C2_LINK_PROCEDURE.HOVER_AND_WAIT,
+                                label: t("details.c2HoverAndWait"),
+                            },
+                            {
+                                value: LOST_C2_LINK_PROCEDURE.LAND_IMMEDIATELY,
+                                label: t("details.c2LandImmediately"),
+                            },
+                            {
+                                value: LOST_C2_LINK_PROCEDURE.CONTINUE_MISSION,
+                                label: t("details.c2ContinueMission"),
+                            },
+                            {
+                                value: LOST_C2_LINK_PROCEDURE.DIVERT_TO_ALTERNATE,
+                                label: t("details.c2DivertToAlternate"),
+                            },
+                        ]}
+                    />
+                </div>
 
-                            <div className="form-group">
-                                <label className="form-label" htmlFor="lostC2LinkProcedure">
-                                    {t("details.lostC2LinkProcedure")}
-                                </label>
-                                <CustomSelect
-                                    id="lostC2LinkProcedure"
-                                    value={
-                                        formData.lostC2LinkProcedure ||
-                                        LOST_C2_LINK_PROCEDURE.RETURN_TO_HOME
-                                    }
-                                    disabled={isReadOnly}
-                                    onValueChange={(val) =>
-                                        onFormChange(
-                                            "lostC2LinkProcedure",
-                                            val as FlightFormPayload["lostC2LinkProcedure"]
-                                        )
-                                    }
-                                    options={[
-                                        {
-                                            value: LOST_C2_LINK_PROCEDURE.RETURN_TO_HOME,
-                                            label: t("details.c2ReturnToHome"),
-                                        },
-                                        {
-                                            value: LOST_C2_LINK_PROCEDURE.HOVER_AND_WAIT,
-                                            label: t("details.c2HoverAndWait"),
-                                        },
-                                        {
-                                            value: LOST_C2_LINK_PROCEDURE.LAND_IMMEDIATELY,
-                                            label: t("details.c2LandImmediately"),
-                                        },
-                                        {
-                                            value: LOST_C2_LINK_PROCEDURE.CONTINUE_MISSION,
-                                            label: t("details.c2ContinueMission"),
-                                        },
-                                        {
-                                            value: LOST_C2_LINK_PROCEDURE.DIVERT_TO_ALTERNATE,
-                                            label: t("details.c2DivertToAlternate"),
-                                        },
-                                    ]}
-                                />
-                            </div>
+                <div className="form-group">
+                    <label className="form-label" htmlFor="identificationTechnology">
+                        {t("details.identificationTechnology")}
+                    </label>
+                    <CustomSelect
+                        id="identificationTechnology"
+                        value={
+                            formData.identificationTechnology ||
+                            IDENTIFICATION_TECHNOLOGY.NETWORK_REMOTE_ID
+                        }
+                        disabled={isReadOnly}
+                        onValueChange={(val) =>
+                            onFormChange(
+                                "identificationTechnology",
+                                val as FlightFormPayload["identificationTechnology"]
+                            )
+                        }
+                        options={[
+                            {
+                                value: IDENTIFICATION_TECHNOLOGY.NETWORK_REMOTE_ID,
+                                label: t("details.idNetworkRemoteId"),
+                            },
+                            {
+                                value: IDENTIFICATION_TECHNOLOGY.DIRECT_REMOTE_ID,
+                                label: t("details.idDirectRemoteId"),
+                            },
+                            {
+                                value: IDENTIFICATION_TECHNOLOGY.DUAL_REMOTE_ID,
+                                label: t("details.idDualRemoteId"),
+                            },
+                            {
+                                value: IDENTIFICATION_TECHNOLOGY.NONE,
+                                label: t("details.idNone"),
+                            },
+                        ]}
+                    />
+                </div>
 
-                            <div className="form-group">
-                                <label className="form-label" htmlFor="identificationTechnology">
-                                    {t("details.identificationTechnology")}
-                                </label>
-                                <CustomSelect
-                                    id="identificationTechnology"
-                                    value={
-                                        formData.identificationTechnology ||
-                                        IDENTIFICATION_TECHNOLOGY.NETWORK_REMOTE_ID
-                                    }
-                                    disabled={isReadOnly}
-                                    onValueChange={(val) =>
-                                        onFormChange(
-                                            "identificationTechnology",
-                                            val as FlightFormPayload["identificationTechnology"]
-                                        )
-                                    }
-                                    options={[
-                                        {
-                                            value: IDENTIFICATION_TECHNOLOGY.NETWORK_REMOTE_ID,
-                                            label: t("details.idNetworkRemoteId"),
-                                        },
-                                        {
-                                            value: IDENTIFICATION_TECHNOLOGY.DIRECT_REMOTE_ID,
-                                            label: t("details.idDirectRemoteId"),
-                                        },
-                                        {
-                                            value: IDENTIFICATION_TECHNOLOGY.DUAL_REMOTE_ID,
-                                            label: t("details.idDualRemoteId"),
-                                        },
-                                        {
-                                            value: IDENTIFICATION_TECHNOLOGY.NONE,
-                                            label: t("details.idNone"),
-                                        },
-                                    ]}
-                                />
-                            </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                    <FormInput
+                        id="priority"
+                        label={t("details.priority")}
+                        type="number"
+                        min={0}
+                        max={100}
+                        value={effectivePriority}
+                        disabled={isReadOnly || Boolean(formData.specialOperation)}
+                        onChange={(e) => {
+                            const val = e.target.value;
+                            onFormChange("priority", val === "" ? 0 : Number(val));
+                        }}
+                        error={fieldErrors.priority}
+                    />
 
-                            <div className="form-group">
-                                <FormInput
-                                    id="priority"
-                                    label={t("details.priority")}
-                                    type="number"
-                                    min={0}
-                                    max={100}
-                                    value={effectivePriority}
-                                    disabled={isReadOnly || Boolean(formData.specialOperation)}
-                                    onChange={(e) => {
-                                        const val = e.target.value;
-                                        onFormChange("priority", val === "" ? 0 : Number(val));
-                                    }}
-                                    error={fieldErrors.priority}
-                                />
-                            </div>
+                    <FormInput
+                        id="enduranceMinutes"
+                        label={t("details.enduranceMinutes")}
+                        type="number"
+                        min={1}
+                        value={formData.enduranceMinutes ?? ""}
+                        disabled={isReadOnly}
+                        onChange={(e) => {
+                            const val = e.target.value;
+                            onFormChange("enduranceMinutes", val === "" ? undefined : Number(val));
+                        }}
+                        placeholder="45"
+                        error={fieldErrors.enduranceMinutes}
+                    />
+                </div>
 
-                            <div className="form-group">
-                                <FormInput
-                                    id="enduranceMinutes"
-                                    label={t("details.enduranceMinutes")}
-                                    type="number"
-                                    min={1}
-                                    value={formData.enduranceMinutes ?? ""}
-                                    disabled={isReadOnly}
-                                    onChange={(e) => {
-                                        const val = e.target.value;
-                                        onFormChange(
-                                            "enduranceMinutes",
-                                            val === "" ? undefined : Number(val)
-                                        );
-                                    }}
-                                    placeholder="45"
-                                    error={fieldErrors.enduranceMinutes}
-                                />
-                            </div>
+                <FormInput
+                    id="operatorRegistrationNumber"
+                    label={t("details.operatorRegistrationNumber")}
+                    value={formData.operatorRegistrationNumber || ""}
+                    disabled={isReadOnly}
+                    onChange={(e) => onFormChange("operatorRegistrationNumber", e.target.value)}
+                    placeholder="VN-OP-001"
+                    error={fieldErrors.operatorRegistrationNumber}
+                />
 
-                            <div className="form-group">
-                                <FormInput
-                                    id="operatorRegistrationNumber"
-                                    label={t("details.operatorRegistrationNumber")}
-                                    value={formData.operatorRegistrationNumber || ""}
-                                    disabled={isReadOnly}
-                                    onChange={(e) =>
-                                        onFormChange("operatorRegistrationNumber", e.target.value)
-                                    }
-                                    placeholder="VN-OP-001"
-                                    error={fieldErrors.operatorRegistrationNumber}
-                                />
-                            </div>
+                <FormInput
+                    id="aircraftSerialNumber"
+                    label={t("details.aircraftSerialNumber")}
+                    value={formData.aircraftSerialNumber || ""}
+                    disabled={isReadOnly}
+                    onChange={(e) => onFormChange("aircraftSerialNumber", e.target.value)}
+                    placeholder="SN-UAS-001"
+                    error={fieldErrors.aircraftSerialNumber}
+                />
 
-                            <div className="form-group sm:col-span-2">
-                                <FormInput
-                                    id="aircraftSerialNumber"
-                                    label={t("details.aircraftSerialNumber")}
-                                    value={formData.aircraftSerialNumber || ""}
-                                    disabled={isReadOnly}
-                                    onChange={(e) =>
-                                        onFormChange("aircraftSerialNumber", e.target.value)
-                                    }
-                                    placeholder="SN-UAS-001"
-                                    error={fieldErrors.aircraftSerialNumber}
-                                />
-                            </div>
+                <label
+                    htmlFor="flightSpecialOperation"
+                    className={cn(
+                        "flex items-center gap-2 min-h-11 lg:min-h-0 py-1 text-xs font-sans text-[var(--color-text-primary)] select-none",
+                        isReadOnly ? "cursor-not-allowed opacity-65" : "cursor-pointer"
+                    )}
+                >
+                    <input
+                        id="flightSpecialOperation"
+                        type="checkbox"
+                        checked={Boolean(formData.specialOperation)}
+                        disabled={isReadOnly}
+                        onChange={(e) => {
+                            const checked = e.target.checked;
+                            onFormChange("specialOperation", checked);
+                            if (checked) {
+                                onFormChange("priority", 100);
+                            }
+                        }}
+                        className="h-4 w-4 rounded border-[var(--color-border-control)] accent-[var(--color-accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] focus-visible:ring-offset-1 disabled:cursor-not-allowed"
+                    />
+                    <span>{t("details.specialOperation")}</span>
+                </label>
+
+                <div className="pt-2 border-t border-[var(--color-border-subtle)] space-y-2">
+                    <div className="text-[11px] font-sans font-bold uppercase tracking-wider text-[var(--color-text-primary)]">
+                        {t("details.soraSectionTitle")}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
+                        <div className="form-group sm:col-span-2">
+                            <label className="form-label" htmlFor="populationDensityClass">
+                                {t("details.populationDensityClass")}
+                            </label>
+                            <CustomSelect
+                                id="populationDensityClass"
+                                value={
+                                    formData.populationDensityClass ||
+                                    POPULATION_DENSITY_CLASS.SUBURBAN_UNDER_500
+                                }
+                                disabled={isReadOnly}
+                                onValueChange={(val) =>
+                                    onFormChange(
+                                        "populationDensityClass",
+                                        val as FlightFormPayload["populationDensityClass"]
+                                    )
+                                }
+                                options={[
+                                    {
+                                        value: POPULATION_DENSITY_CLASS.CONTROLLED_GROUND_AREA,
+                                        label: t("details.popControlledGroundArea"),
+                                    },
+                                    {
+                                        value: POPULATION_DENSITY_CLASS.SPARSE_UNDER_5,
+                                        label: t("details.popSparseUnder5"),
+                                    },
+                                    {
+                                        value: POPULATION_DENSITY_CLASS.RURAL_UNDER_50,
+                                        label: t("details.popRuralUnder50"),
+                                    },
+                                    {
+                                        value: POPULATION_DENSITY_CLASS.SUBURBAN_UNDER_500,
+                                        label: t("details.popSuburbanUnder500"),
+                                    },
+                                    {
+                                        value: POPULATION_DENSITY_CLASS.URBAN_UNDER_5000,
+                                        label: t("details.popUrbanUnder5000"),
+                                    },
+                                    {
+                                        value: POPULATION_DENSITY_CLASS.DENSE_URBAN_UNDER_50000,
+                                        label: t("details.popDenseUrbanUnder50000"),
+                                    },
+                                    {
+                                        value: POPULATION_DENSITY_CLASS.GATHERING_OVER_50000,
+                                        label: t("details.popGatheringOver50000"),
+                                    },
+                                ]}
+                            />
                         </div>
 
-                        <label
-                            htmlFor="flightSpecialOperation"
-                            className={cn(
-                                "flex items-center gap-2 min-h-11 lg:min-h-0 py-1 text-xs font-sans text-[var(--color-text-primary)] select-none",
-                                isReadOnly ? "cursor-not-allowed opacity-65" : "cursor-pointer"
-                            )}
-                        >
-                            <input
-                                id="flightSpecialOperation"
-                                type="checkbox"
-                                checked={Boolean(formData.specialOperation)}
+                        <div className="form-group sm:col-span-2">
+                            <label className="form-label" htmlFor="airspaceEncounterCategory">
+                                {t("details.airspaceEncounterCategory")}
+                            </label>
+                            <CustomSelect
+                                id="airspaceEncounterCategory"
+                                value={
+                                    formData.airspaceEncounterCategory ||
+                                    AIRSPACE_ENCOUNTER_CATEGORY.AEC_10
+                                }
+                                disabled={isReadOnly}
+                                onValueChange={(val) =>
+                                    onFormChange(
+                                        "airspaceEncounterCategory",
+                                        val as FlightFormPayload["airspaceEncounterCategory"]
+                                    )
+                                }
+                                options={[
+                                    {
+                                        value: AIRSPACE_ENCOUNTER_CATEGORY.AEC_1,
+                                        label: t("details.aecLabel", {
+                                            code: "AEC-1",
+                                            arc: "ARC-d",
+                                        }),
+                                    },
+                                    {
+                                        value: AIRSPACE_ENCOUNTER_CATEGORY.AEC_2,
+                                        label: t("details.aecLabel", {
+                                            code: "AEC-2",
+                                            arc: "ARC-d",
+                                        }),
+                                    },
+                                    {
+                                        value: AIRSPACE_ENCOUNTER_CATEGORY.AEC_3,
+                                        label: t("details.aecLabel", {
+                                            code: "AEC-3",
+                                            arc: "ARC-d",
+                                        }),
+                                    },
+                                    {
+                                        value: AIRSPACE_ENCOUNTER_CATEGORY.AEC_4,
+                                        label: t("details.aecLabel", {
+                                            code: "AEC-4",
+                                            arc: "ARC-c",
+                                        }),
+                                    },
+                                    {
+                                        value: AIRSPACE_ENCOUNTER_CATEGORY.AEC_5,
+                                        label: t("details.aecLabel", {
+                                            code: "AEC-5",
+                                            arc: "ARC-c",
+                                        }),
+                                    },
+                                    {
+                                        value: AIRSPACE_ENCOUNTER_CATEGORY.AEC_6,
+                                        label: t("details.aecLabel", {
+                                            code: "AEC-6",
+                                            arc: "ARC-c",
+                                        }),
+                                    },
+                                    {
+                                        value: AIRSPACE_ENCOUNTER_CATEGORY.AEC_7,
+                                        label: t("details.aecLabel", {
+                                            code: "AEC-7",
+                                            arc: "ARC-c VLL",
+                                        }),
+                                    },
+                                    {
+                                        value: AIRSPACE_ENCOUNTER_CATEGORY.AEC_8,
+                                        label: t("details.aecLabel", {
+                                            code: "AEC-8",
+                                            arc: "ARC-c VLL",
+                                        }),
+                                    },
+                                    {
+                                        value: AIRSPACE_ENCOUNTER_CATEGORY.AEC_9,
+                                        label: t("details.aecLabel", {
+                                            code: "AEC-9",
+                                            arc: "ARC-c VLL",
+                                        }),
+                                    },
+                                    {
+                                        value: AIRSPACE_ENCOUNTER_CATEGORY.AEC_10,
+                                        label: t("details.aecLabel", {
+                                            code: "AEC-10",
+                                            arc: "ARC-b",
+                                        }),
+                                    },
+                                    {
+                                        value: AIRSPACE_ENCOUNTER_CATEGORY.AEC_11,
+                                        label: t("details.aecLabel", {
+                                            code: "AEC-11",
+                                            arc: "ARC-b",
+                                        }),
+                                    },
+                                    {
+                                        value: AIRSPACE_ENCOUNTER_CATEGORY.AEC_12,
+                                        label: t("details.aecLabel", {
+                                            code: "AEC-12",
+                                            arc: "ARC-a",
+                                        }),
+                                    },
+                                ]}
+                            />
+                        </div>
+
+                        <div className="form-group">
+                            <FormInput
+                                id="groundMitigationScore"
+                                label={t("details.groundMitigationScore")}
+                                type="number"
+                                min={0}
+                                max={4}
+                                value={formData.groundMitigationScore ?? 0}
                                 disabled={isReadOnly}
                                 onChange={(e) => {
-                                    const checked = e.target.checked;
-                                    onFormChange("specialOperation", checked);
-                                    if (checked) {
-                                        onFormChange("priority", 100);
-                                    }
+                                    const val = e.target.value;
+                                    onFormChange(
+                                        "groundMitigationScore",
+                                        val === "" ? 0 : Math.max(0, Math.min(4, Number(val)))
+                                    );
                                 }}
-                                className="h-4 w-4 rounded border-[var(--color-border-control)] accent-[var(--color-accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] focus-visible:ring-offset-1 disabled:cursor-not-allowed"
+                                error={fieldErrors.groundMitigationScore}
                             />
-                            <span>{t("details.specialOperation")}</span>
-                        </label>
+                        </div>
 
-                        <div className="pt-2 border-t border-[var(--color-border-subtle)] space-y-2">
-                            <div className="text-[11px] font-sans font-bold uppercase tracking-wider text-[var(--color-text-primary)]">
-                                {t("details.soraSectionTitle")}
-                            </div>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
-                                <div className="form-group sm:col-span-2">
-                                    <label className="form-label" htmlFor="populationDensityClass">
-                                        {t("details.populationDensityClass")}
-                                    </label>
-                                    <CustomSelect
-                                        id="populationDensityClass"
-                                        value={
-                                            formData.populationDensityClass ||
-                                            POPULATION_DENSITY_CLASS.SUBURBAN_UNDER_500
-                                        }
-                                        disabled={isReadOnly}
-                                        onValueChange={(val) =>
-                                            onFormChange(
-                                                "populationDensityClass",
-                                                val as FlightFormPayload["populationDensityClass"]
-                                            )
-                                        }
-                                        options={[
-                                            {
-                                                value: POPULATION_DENSITY_CLASS.CONTROLLED_GROUND_AREA,
-                                                label: t("details.popControlledGroundArea"),
-                                            },
-                                            {
-                                                value: POPULATION_DENSITY_CLASS.SPARSE_UNDER_5,
-                                                label: t("details.popSparseUnder5"),
-                                            },
-                                            {
-                                                value: POPULATION_DENSITY_CLASS.RURAL_UNDER_50,
-                                                label: t("details.popRuralUnder50"),
-                                            },
-                                            {
-                                                value: POPULATION_DENSITY_CLASS.SUBURBAN_UNDER_500,
-                                                label: t("details.popSuburbanUnder500"),
-                                            },
-                                            {
-                                                value: POPULATION_DENSITY_CLASS.URBAN_UNDER_5000,
-                                                label: t("details.popUrbanUnder5000"),
-                                            },
-                                            {
-                                                value: POPULATION_DENSITY_CLASS.DENSE_URBAN_UNDER_50000,
-                                                label: t("details.popDenseUrbanUnder50000"),
-                                            },
-                                            {
-                                                value: POPULATION_DENSITY_CLASS.GATHERING_OVER_50000,
-                                                label: t("details.popGatheringOver50000"),
-                                            },
-                                        ]}
-                                    />
-                                </div>
-
-                                <div className="form-group sm:col-span-2">
-                                    <label
-                                        className="form-label"
-                                        htmlFor="airspaceEncounterCategory"
-                                    >
-                                        {t("details.airspaceEncounterCategory")}
-                                    </label>
-                                    <CustomSelect
-                                        id="airspaceEncounterCategory"
-                                        value={
-                                            formData.airspaceEncounterCategory ||
-                                            AIRSPACE_ENCOUNTER_CATEGORY.AEC_10
-                                        }
-                                        disabled={isReadOnly}
-                                        onValueChange={(val) =>
-                                            onFormChange(
-                                                "airspaceEncounterCategory",
-                                                val as FlightFormPayload["airspaceEncounterCategory"]
-                                            )
-                                        }
-                                        options={[
-                                            {
-                                                value: AIRSPACE_ENCOUNTER_CATEGORY.AEC_1,
-                                                label: t("details.aecLabel", {
-                                                    code: "AEC-1",
-                                                    arc: "ARC-d",
-                                                }),
-                                            },
-                                            {
-                                                value: AIRSPACE_ENCOUNTER_CATEGORY.AEC_2,
-                                                label: t("details.aecLabel", {
-                                                    code: "AEC-2",
-                                                    arc: "ARC-d",
-                                                }),
-                                            },
-                                            {
-                                                value: AIRSPACE_ENCOUNTER_CATEGORY.AEC_3,
-                                                label: t("details.aecLabel", {
-                                                    code: "AEC-3",
-                                                    arc: "ARC-d",
-                                                }),
-                                            },
-                                            {
-                                                value: AIRSPACE_ENCOUNTER_CATEGORY.AEC_4,
-                                                label: t("details.aecLabel", {
-                                                    code: "AEC-4",
-                                                    arc: "ARC-c",
-                                                }),
-                                            },
-                                            {
-                                                value: AIRSPACE_ENCOUNTER_CATEGORY.AEC_5,
-                                                label: t("details.aecLabel", {
-                                                    code: "AEC-5",
-                                                    arc: "ARC-c",
-                                                }),
-                                            },
-                                            {
-                                                value: AIRSPACE_ENCOUNTER_CATEGORY.AEC_6,
-                                                label: t("details.aecLabel", {
-                                                    code: "AEC-6",
-                                                    arc: "ARC-c",
-                                                }),
-                                            },
-                                            {
-                                                value: AIRSPACE_ENCOUNTER_CATEGORY.AEC_7,
-                                                label: t("details.aecLabel", {
-                                                    code: "AEC-7",
-                                                    arc: "ARC-c VLL",
-                                                }),
-                                            },
-                                            {
-                                                value: AIRSPACE_ENCOUNTER_CATEGORY.AEC_8,
-                                                label: t("details.aecLabel", {
-                                                    code: "AEC-8",
-                                                    arc: "ARC-c VLL",
-                                                }),
-                                            },
-                                            {
-                                                value: AIRSPACE_ENCOUNTER_CATEGORY.AEC_9,
-                                                label: t("details.aecLabel", {
-                                                    code: "AEC-9",
-                                                    arc: "ARC-c VLL",
-                                                }),
-                                            },
-                                            {
-                                                value: AIRSPACE_ENCOUNTER_CATEGORY.AEC_10,
-                                                label: t("details.aecLabel", {
-                                                    code: "AEC-10",
-                                                    arc: "ARC-b",
-                                                }),
-                                            },
-                                            {
-                                                value: AIRSPACE_ENCOUNTER_CATEGORY.AEC_11,
-                                                label: t("details.aecLabel", {
-                                                    code: "AEC-11",
-                                                    arc: "ARC-b",
-                                                }),
-                                            },
-                                            {
-                                                value: AIRSPACE_ENCOUNTER_CATEGORY.AEC_12,
-                                                label: t("details.aecLabel", {
-                                                    code: "AEC-12",
-                                                    arc: "ARC-a",
-                                                }),
-                                            },
-                                        ]}
-                                    />
-                                </div>
-
-                                <div className="form-group">
-                                    <FormInput
-                                        id="groundMitigationScore"
-                                        label={t("details.groundMitigationScore")}
-                                        type="number"
-                                        min={0}
-                                        max={4}
-                                        value={formData.groundMitigationScore ?? 0}
-                                        disabled={isReadOnly}
-                                        onChange={(e) => {
-                                            const val = e.target.value;
-                                            onFormChange(
-                                                "groundMitigationScore",
-                                                val === ""
-                                                    ? 0
-                                                    : Math.max(0, Math.min(4, Number(val)))
-                                            );
-                                        }}
-                                        error={fieldErrors.groundMitigationScore}
-                                    />
-                                </div>
-
-                                <div className="form-group">
-                                    <FormInput
-                                        id="arcStrategicMitigation"
-                                        label={t("details.arcStrategicMitigation")}
-                                        type="number"
-                                        min={0}
-                                        max={1}
-                                        value={formData.arcStrategicMitigation ?? 0}
-                                        disabled={isReadOnly}
-                                        onChange={(e) => {
-                                            const val = e.target.value;
-                                            onFormChange(
-                                                "arcStrategicMitigation",
-                                                val === ""
-                                                    ? 0
-                                                    : Math.max(0, Math.min(1, Number(val)))
-                                            );
-                                        }}
-                                        error={fieldErrors.arcStrategicMitigation}
-                                    />
-                                </div>
-                            </div>
+                        <div className="form-group">
+                            <FormInput
+                                id="arcStrategicMitigation"
+                                label={t("details.arcStrategicMitigation")}
+                                type="number"
+                                min={0}
+                                max={1}
+                                value={formData.arcStrategicMitigation ?? 0}
+                                disabled={isReadOnly}
+                                onChange={(e) => {
+                                    const val = e.target.value;
+                                    onFormChange(
+                                        "arcStrategicMitigation",
+                                        val === "" ? 0 : Math.max(0, Math.min(1, Number(val)))
+                                    );
+                                }}
+                                error={fieldErrors.arcStrategicMitigation}
+                            />
                         </div>
                     </div>
-                )}
-            </div>
+                </div>
+            </CollapsibleFormSection>
 
             {mode === "edit" && (flight?.authorizationUuid || flight?.activationDeadline) && (
                 <div className="rounded-md border border-[var(--color-border-default)] bg-white px-3 py-2 text-[11px] font-sans text-slate-700 space-y-1">

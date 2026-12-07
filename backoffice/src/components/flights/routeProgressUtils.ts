@@ -13,6 +13,18 @@ export interface RouteDistanceNode {
     lat: number;
     lng: number;
     cumDistM: number;
+    label: string;
+    cosLat: number;
+    bx: number;
+    by: number;
+    invDenom: number;
+    segLenM: number;
+}
+
+export interface RouteProjection {
+    segIdx: number;
+    alongM: number;
+    crossTrackSq: number;
 }
 
 export interface LegEtaProgress {
@@ -23,12 +35,14 @@ export interface LegEtaProgress {
     etaMinutes: number | null;
 }
 
+const LOCAL_CURSOR_MAX_CROSS_TRACK_SQ = 100 * 100;
+
 export function buildRouteDistanceNodes(
     flight: Flight,
     departureHub: Hub | null,
     arrivalHub: Hub | null
 ): RouteDistanceNode[] {
-    const rawPts: Array<{ latitude: number; longitude: number }> = [];
+    const rawPts: Array<{ latitude: number; longitude: number; label: string }> = [];
     if (
         departureHub?.location?.latitude !== undefined &&
         departureHub?.location?.longitude !== undefined
@@ -36,16 +50,22 @@ export function buildRouteDistanceNodes(
         rawPts.push({
             latitude: departureHub.location.latitude,
             longitude: departureHub.location.longitude,
+            label: departureHub.code || departureHub.name || "DEP",
         });
     }
     const sortedWps = [...(flight.waypoints ?? [])].sort(
         (a, b) => (a.sequence ?? 0) - (b.sequence ?? 0)
     );
-    for (const wp of sortedWps) {
+    for (let idx = 0; idx < sortedWps.length; idx++) {
+        const wp = sortedWps[idx];
         if (wp.latitude === undefined || wp.longitude === undefined) continue;
         const prev = rawPts[rawPts.length - 1];
         if (!prev || !isDuplicateCoord(prev, { latitude: wp.latitude, longitude: wp.longitude })) {
-            rawPts.push({ latitude: wp.latitude, longitude: wp.longitude });
+            rawPts.push({
+                latitude: wp.latitude,
+                longitude: wp.longitude,
+                label: wp.name || `WP ${wp.sequence ?? idx + 1}`,
+            });
         }
     }
     if (
@@ -63,12 +83,13 @@ export function buildRouteDistanceNodes(
             rawPts.push({
                 latitude: arrivalHub.location.latitude,
                 longitude: arrivalHub.location.longitude,
+                label: arrivalHub.code || arrivalHub.name || "ARR",
             });
         }
     }
 
     let cumDistM = 0;
-    return rawPts.map((pt, idx) => {
+    const nodes: RouteDistanceNode[] = rawPts.map((pt, idx) => {
         if (idx > 0) {
             cumDistM += calculateDistance(
                 rawPts[idx - 1].latitude,
@@ -77,45 +98,103 @@ export function buildRouteDistanceNodes(
                 pt.longitude
             );
         }
-        return { lat: pt.latitude, lng: pt.longitude, cumDistM };
+        return {
+            lat: pt.latitude,
+            lng: pt.longitude,
+            cumDistM,
+            label: pt.label,
+            cosLat: 1,
+            bx: 0,
+            by: 0,
+            invDenom: 0,
+            segLenM: 0,
+        };
     });
+
+    for (let i = 0; i < nodes.length - 1; i++) {
+        const a = nodes[i];
+        const b = nodes[i + 1];
+        const segLenM = b.cumDistM - a.cumDistM;
+        const cosLat = Math.cos(((a.lat + b.lat) * 0.5 * Math.PI) / 180);
+        const bx = (b.lng - a.lng) * 111320 * cosLat;
+        const by = (b.lat - a.lat) * 111320;
+        const denom = bx * bx + by * by;
+        a.cosLat = cosLat;
+        a.bx = bx;
+        a.by = by;
+        a.invDenom = denom > 0.01 ? 1 / denom : 0;
+        a.segLenM = segLenM;
+    }
+
+    return nodes;
+}
+
+function scanRouteSegmentRange(
+    lat: number,
+    lng: number,
+    nodes: readonly RouteDistanceNode[],
+    startSeg: number,
+    endSeg: number
+): RouteProjection {
+    let bestCrossSq = Number.POSITIVE_INFINITY;
+    let bestAlongM = 0;
+    let bestSegIdx = startSeg;
+
+    for (let i = startSeg; i <= endSeg; i++) {
+        const a = nodes[i];
+        const px = (lng - a.lng) * 111320 * a.cosLat;
+        const py = (lat - a.lat) * 111320;
+        const t =
+            a.invDenom > 0 ? Math.min(1, Math.max(0, (px * a.bx + py * a.by) * a.invDenom)) : 0;
+        const dx = px - t * a.bx;
+        const dy = py - t * a.by;
+        const crossSq = dx * dx + dy * dy;
+
+        if (crossSq < bestCrossSq) {
+            bestCrossSq = crossSq;
+            bestSegIdx = i;
+            bestAlongM = a.cumDistM + t * a.segLenM;
+        }
+    }
+
+    return { segIdx: bestSegIdx, alongM: bestAlongM, crossTrackSq: bestCrossSq };
+}
+
+export function projectOntoRouteSegment(
+    lat: number,
+    lng: number,
+    nodes: readonly RouteDistanceNode[],
+    segCursor?: number
+): RouteProjection {
+    if (nodes.length === 0) {
+        return { segIdx: 0, alongM: 0, crossTrackSq: 0 };
+    }
+    if (nodes.length === 1) {
+        const dist = calculateDistance(nodes[0].lat, nodes[0].lng, lat, lng);
+        return { segIdx: 0, alongM: dist, crossTrackSq: dist * dist };
+    }
+
+    const maxSeg = nodes.length - 2;
+    if (segCursor !== undefined) {
+        const clamped = Math.min(maxSeg, Math.max(0, segCursor));
+        const winStart = Math.max(0, clamped - 1);
+        const winEnd = Math.min(maxSeg, clamped + 2);
+        const local = scanRouteSegmentRange(lat, lng, nodes, winStart, winEnd);
+        if (local.crossTrackSq <= LOCAL_CURSOR_MAX_CROSS_TRACK_SQ) {
+            return local;
+        }
+    }
+
+    return scanRouteSegmentRange(lat, lng, nodes, 0, maxSeg);
 }
 
 export function projectAlongRouteDistanceM(
     lat: number,
     lng: number,
-    nodes: RouteDistanceNode[]
+    nodes: readonly RouteDistanceNode[],
+    segCursor?: number
 ): number {
-    if (nodes.length === 0) return 0;
-    if (nodes.length === 1) {
-        return calculateDistance(nodes[0].lat, nodes[0].lng, lat, lng);
-    }
-
-    let bestCrossSq = Number.POSITIVE_INFINITY;
-    let bestAlongM = 0;
-
-    for (let i = 1; i < nodes.length; i++) {
-        const a = nodes[i - 1];
-        const b = nodes[i];
-        const segLenM = b.cumDistM - a.cumDistM;
-        const cosLat = Math.cos(((a.lat + b.lat) * 0.5 * Math.PI) / 180);
-        const bx = (b.lng - a.lng) * 111320 * cosLat;
-        const by = (b.lat - a.lat) * 111320;
-        const px = (lng - a.lng) * 111320 * cosLat;
-        const py = (lat - a.lat) * 111320;
-        const denom = bx * bx + by * by;
-        const t = denom > 0.01 ? Math.min(1, Math.max(0, (px * bx + py * by) / denom)) : 0;
-        const projX = t * bx;
-        const projY = t * by;
-        const crossSq = (px - projX) * (px - projX) + (py - projY) * (py - projY);
-
-        if (crossSq < bestCrossSq) {
-            bestCrossSq = crossSq;
-            bestAlongM = a.cumDistM + t * segLenM;
-        }
-    }
-
-    return bestAlongM;
+    return projectOntoRouteSegment(lat, lng, nodes, segCursor).alongM;
 }
 
 export function computeLiveAltitudeProgress(
@@ -132,26 +211,42 @@ export function computeLiveAltitudeProgress(
         routeDistanceNodes.length > 0
             ? routeDistanceNodes
             : timeline[0]?.latitude != null && timeline[0]?.longitude != null
-              ? [{ lat: timeline[0].latitude, lng: timeline[0].longitude, cumDistM: 0 }]
+              ? [
+                    {
+                        lat: timeline[0].latitude,
+                        lng: timeline[0].longitude,
+                        cumDistM: 0,
+                        label: "",
+                        cosLat: 1,
+                        bx: 0,
+                        by: 0,
+                        invDenom: 0,
+                        segLenM: 0,
+                    },
+                ]
               : [];
     if (fallbackNodes.length === 0) return null;
 
-    const trace = visibleTrail
-        .filter(
-            (s) =>
-                s.latitude != null && s.longitude != null && (s.altitudeAgl ?? s.altitude) != null
-        )
-        .map((s) => ({
-            distanceM: projectAlongRouteDistanceM(s.latitude!, s.longitude!, fallbackNodes),
-            altitudeM: (s.altitudeAgl ?? s.altitude)!,
-        }));
+    const trace: Array<{ distanceM: number; altitudeM: number }> = [];
+    let segCursor: number | undefined;
+    for (let i = 0; i < visibleTrail.length; i++) {
+        const s = visibleTrail[i];
+        const alt = s.altitudeAgl ?? s.altitude;
+        if (s.latitude == null || s.longitude == null || alt == null) continue;
+        const proj = projectOntoRouteSegment(s.latitude, s.longitude, fallbackNodes, segCursor);
+        segCursor = proj.segIdx;
+        trace.push({ distanceM: proj.alongM, altitudeM: alt });
+    }
+
+    const activeProj = projectOntoRouteSegment(
+        activeRecord.latitude,
+        activeRecord.longitude,
+        fallbackNodes,
+        segCursor
+    );
 
     return {
-        distanceM: projectAlongRouteDistanceM(
-            activeRecord.latitude,
-            activeRecord.longitude,
-            fallbackNodes
-        ),
+        distanceM: activeProj.alongM,
         altitudeM: activeRecord.altitudeAgl ?? activeRecord.altitude ?? 0,
         isReplay,
         trace,
@@ -199,126 +294,49 @@ export function buildFlightFitBoundsPoints(
 }
 
 export function computeLegEtaProgress(
-    flight: Flight,
-    departureHub: Hub | null,
-    arrivalHub: Hub | null,
+    routeDistanceNodes: readonly RouteDistanceNode[],
     telemetry: TelemetryRecord | null,
     drone: Drone | null
 ): LegEtaProgress | null {
-    const wps = [...(flight.waypoints ?? [])].sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0));
-    const routePts: Array<{ label: string; lat: number; lng: number }> = [];
-    if (
-        departureHub?.location?.latitude !== undefined &&
-        departureHub?.location?.longitude !== undefined
-    ) {
-        routePts.push({
-            label: departureHub.code || departureHub.name || "DEP",
-            lat: departureHub.location.latitude,
-            lng: departureHub.location.longitude,
-        });
-    }
-    for (const wp of wps) {
-        if (wp.latitude !== undefined && wp.longitude !== undefined) {
-            routePts.push({
-                label: wp.name || `WP ${wp.sequence}`,
-                lat: wp.latitude,
-                lng: wp.longitude,
-            });
-        }
-    }
-    if (
-        arrivalHub?.location?.latitude !== undefined &&
-        arrivalHub?.location?.longitude !== undefined
-    ) {
-        const last = routePts[routePts.length - 1];
-        const distLast = last
-            ? calculateDistance(
-                  last.lat,
-                  last.lng,
-                  arrivalHub.location.latitude,
-                  arrivalHub.location.longitude
-              )
-            : 999;
-        if (distLast > 15) {
-            routePts.push({
-                label: arrivalHub.code || arrivalHub.name || "ARR",
-                lat: arrivalHub.location.latitude,
-                lng: arrivalHub.location.longitude,
-            });
-        }
-    }
+    if (routeDistanceNodes.length < 2) return null;
 
-    if (routePts.length < 2) return null;
-
-    let totalM = 0;
-    for (let i = 1; i < routePts.length; i++) {
-        totalM += calculateDistance(
-            routePts[i - 1].lat,
-            routePts[i - 1].lng,
-            routePts[i].lat,
-            routePts[i].lng
-        );
-    }
+    const totalM = routeDistanceNodes[routeDistanceNodes.length - 1].cumDistM;
 
     if (telemetry?.latitude == null || telemetry?.longitude == null) {
         return {
-            nextLabel: routePts[1].label,
-            distToNextM: calculateDistance(
-                routePts[0].lat,
-                routePts[0].lng,
-                routePts[1].lat,
-                routePts[1].lng
-            ),
+            nextLabel: routeDistanceNodes[1].label,
+            distToNextM: routeDistanceNodes[0].segLenM,
             remainingM: totalM,
             progressPct: 0,
             etaMinutes: null,
         };
     }
 
-    let nearestIdx = 0;
-    let minDist = Number.POSITIVE_INFINITY;
-    for (let i = 0; i < routePts.length; i++) {
-        const d = calculateDistance(
-            telemetry.latitude,
-            telemetry.longitude,
-            routePts[i].lat,
-            routePts[i].lng
-        );
-        if (d < minDist) {
-            minDist = d;
-            nearestIdx = i;
-        }
-    }
-    const nextIdx = Math.min(routePts.length - 1, Math.max(1, nearestIdx + (minDist < 45 ? 1 : 0)));
-    const distToNextM = calculateDistance(
+    const { segIdx, alongM } = projectOntoRouteSegment(
         telemetry.latitude,
         telemetry.longitude,
-        routePts[nextIdx].lat,
-        routePts[nextIdx].lng
+        routeDistanceNodes
     );
-    let tailM = distToNextM;
-    for (let i = nextIdx + 1; i < routePts.length; i++) {
-        tailM += calculateDistance(
-            routePts[i - 1].lat,
-            routePts[i - 1].lng,
-            routePts[i].lat,
-            routePts[i].lng
-        );
-    }
+    const nextIdx = Math.min(routeDistanceNodes.length - 1, segIdx + 1);
+    const distToNextM = Math.max(0, routeDistanceNodes[nextIdx].cumDistM - alongM);
+    const remainingM = Math.max(0, totalM - alongM);
 
     const speedMs = telemetry.speed;
     const effectiveSpd =
         speedMs != null && speedMs > 1.0
             ? speedMs
             : (drone?.cruiseSpeedMs ?? DRONE_PHYSICS_DEFAULTS.cruiseSpeedMs);
-    const etaMinutes = effectiveSpd > 0 ? Math.max(1, Math.round(tailM / effectiveSpd / 60)) : null;
+    const etaMinutes =
+        effectiveSpd > 0 ? Math.max(1, Math.round(remainingM / effectiveSpd / 60)) : null;
     const progressPct =
-        totalM > 0 ? Math.min(100, Math.max(0, Math.round(((totalM - tailM) / totalM) * 100))) : 0;
+        totalM > 0
+            ? Math.min(100, Math.max(0, Math.round(((totalM - remainingM) / totalM) * 100)))
+            : 0;
 
     return {
-        nextLabel: routePts[nextIdx].label,
+        nextLabel: routeDistanceNodes[nextIdx].label,
         distToNextM,
-        remainingM: tailM,
+        remainingM,
         progressPct,
         etaMinutes,
     };

@@ -2,7 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { Clock, Play } from "lucide-react";
-import { DateTimePicker } from "@/components/ui";
+import { DateTimePicker } from "@/components/ui/DateTimePicker";
 import { cn } from "@/lib";
 import {
     type MissionFormPayload,

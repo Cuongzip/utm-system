@@ -7,9 +7,12 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Modal, CustomSelect, FormInput, AutoGenInput, type SelectOption } from "@/components/ui";
 import { useDronesAll } from "@/hooks";
 import { parseApiError } from "@/utils";
+import { configureZodErrors } from "@/utils/validation/configureZodErrors";
 import { formatStatusFallback, translateStatusLabel, type AppLocale } from "@/i18n";
-import { registerDeviceBody } from "@/generated";
+import { registerDeviceBody } from "@/generated/connectivity";
 import type { DeviceRegistrationPayload } from "@/types";
+
+configureZodErrors();
 
 function buildDeviceFormValues(): DeviceRegistrationPayload {
     return {

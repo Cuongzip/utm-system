@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, type MutableRefObject } from "react";
+import { useCallback, useEffect, useRef, type MutableRefObject } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { QUERY_KEYS, useStomp, useStompSubscription } from "@/hooks";
 import {
@@ -13,6 +13,8 @@ import {
     type PendingConfirmationVm,
 } from "@/types";
 import { normalizeAlertItem, normalizeIncidentItem, normalizePendingItem } from "./normalizers";
+
+const INVALIDATE_DEBOUNCE_MS = 1_000;
 
 interface UseLiveAlertsRealtimeOptions {
     dismissedIdsRef: MutableRefObject<Set<string>>;
@@ -30,11 +32,35 @@ export function useLiveAlertsRealtime({
     const queryClient = useQueryClient();
     const { isConnected: alertConnected } = useStomp({ service: "alert" });
     const { isConnected: emergencyConnected } = useStomp({ service: "emergency" });
+    const pendingTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+
+    useEffect(() => {
+        const timers = pendingTimersRef.current;
+        return () => {
+            for (const timer of timers.values()) {
+                clearTimeout(timer);
+            }
+            timers.clear();
+        };
+    }, []);
+
+    const scheduleInvalidate = useCallback(
+        (keyId: string, queryKey: readonly unknown[]) => {
+            const timers = pendingTimersRef.current;
+            if (timers.has(keyId)) return;
+            const timer = setTimeout(() => {
+                timers.delete(keyId);
+                queryClient.invalidateQueries({ queryKey });
+            }, INVALIDATE_DEBOUNCE_MS);
+            timers.set(keyId, timer);
+        },
+        [queryClient]
+    );
 
     const handleAlertMessage = useCallback(
         (incoming: AlertVm) => {
             if (!incoming || !incoming.id) return;
-            queryClient.invalidateQueries({ queryKey: QUERY_KEYS.alertsActive });
+            scheduleInvalidate("alertsActive", QUERY_KEYS.alertsActive);
 
             if (
                 incoming.status === ALERT_STATUS.RESOLVED ||
@@ -48,15 +74,15 @@ export function useLiveAlertsRealtime({
             if (dismissedIdsRef.current.has(incoming.id)) return;
             onUpsertRealtime(normalizeAlertItem(incoming, flightStatusMapRef.current));
         },
-        [queryClient, dismissedIdsRef, flightStatusMapRef, onMarkRemoved, onUpsertRealtime]
+        [scheduleInvalidate, dismissedIdsRef, flightStatusMapRef, onMarkRemoved, onUpsertRealtime]
     );
 
     const handleEmergencyIncident = useCallback(
         (incoming: EmergencyIncidentVm) => {
             if (!incoming || !incoming.id) return;
-            queryClient.invalidateQueries({ queryKey: QUERY_KEYS.emergencyActive });
-            queryClient.invalidateQueries({ queryKey: QUERY_KEYS.emergencyStats });
-            queryClient.invalidateQueries({ queryKey: QUERY_KEYS.emergencyIncidents() });
+            scheduleInvalidate("emergencyActive", QUERY_KEYS.emergencyActive);
+            scheduleInvalidate("emergencyStats", QUERY_KEYS.emergencyStats);
+            scheduleInvalidate("emergencyIncidents", QUERY_KEYS.emergencyIncidents());
 
             if (CLOSED_INCIDENT_STATUSES.includes(incoming.status)) {
                 onMarkRemoved(incoming.id);
@@ -66,20 +92,20 @@ export function useLiveAlertsRealtime({
             if (dismissedIdsRef.current.has(incoming.id)) return;
             onUpsertRealtime(normalizeIncidentItem(incoming));
         },
-        [queryClient, dismissedIdsRef, onMarkRemoved, onUpsertRealtime]
+        [scheduleInvalidate, dismissedIdsRef, onMarkRemoved, onUpsertRealtime]
     );
 
     const handleEmergencyPending = useCallback(
         (incoming: PendingConfirmationVm) => {
             if (!incoming) return;
-            queryClient.invalidateQueries({ queryKey: QUERY_KEYS.emergencyActive });
-            queryClient.invalidateQueries({ queryKey: QUERY_KEYS.emergencyPending });
+            scheduleInvalidate("emergencyActive", QUERY_KEYS.emergencyActive);
+            scheduleInvalidate("emergencyPending", QUERY_KEYS.emergencyPending);
 
             const normalized = normalizePendingItem(incoming);
             if (dismissedIdsRef.current.has(normalized.id)) return;
             onUpsertRealtime(normalized);
         },
-        [queryClient, dismissedIdsRef, onUpsertRealtime]
+        [scheduleInvalidate, dismissedIdsRef, onUpsertRealtime]
     );
 
     useStompSubscription<AlertVm>("/topic/alerts/live", handleAlertMessage, true, "alert");

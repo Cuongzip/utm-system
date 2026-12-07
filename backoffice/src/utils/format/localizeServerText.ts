@@ -1,5 +1,5 @@
 import { createTranslator } from "next-intl";
-import { getCurrentLocale, MESSAGES, type AppLocale } from "@/i18n/locale";
+import { getCurrentLocale, isLocaleMessagesLoaded, MESSAGES, type AppLocale } from "@/i18n/locale";
 import { resolveEntityReferences, type EntityLookupSource } from "./resolveEntityReferences";
 import { getViServerTextRules } from "./serverText";
 
@@ -9,19 +9,25 @@ type ServerEventsMessages = {
 
 type ServerEventKey = `serverEvents.${keyof ServerEventsMessages["serverEvents"]}`;
 
-const serverEventTranslators: Record<
-    AppLocale,
-    ReturnType<typeof createTranslator<ServerEventsMessages>>
-> = {
-    en: createTranslator({
-        locale: "en",
-        messages: { serverEvents: MESSAGES.en.serverEvents },
-    }),
-    vi: createTranslator({
-        locale: "vi",
-        messages: { serverEvents: MESSAGES.vi.serverEvents },
-    }),
-};
+const enServerEventTranslator = createTranslator<ServerEventsMessages>({
+    locale: "en",
+    messages: { serverEvents: MESSAGES.en.serverEvents },
+});
+let viServerEventTranslator: ReturnType<typeof createTranslator<ServerEventsMessages>> | null =
+    null;
+
+function getServerEventTranslator(locale: AppLocale) {
+    if (locale === "vi" && isLocaleMessagesLoaded("vi")) {
+        if (!viServerEventTranslator) {
+            viServerEventTranslator = createTranslator<ServerEventsMessages>({
+                locale: "vi",
+                messages: { serverEvents: MESSAGES.vi.serverEvents },
+            });
+        }
+        return viServerEventTranslator;
+    }
+    return enServerEventTranslator;
+}
 
 export interface LocalizeServerTextOptions {
     entityMap?: EntityLookupSource;
@@ -95,7 +101,7 @@ function tryFormatStructuredServerEvent(
     const key =
         `serverEvents.${messageKey as keyof ServerEventsMessages["serverEvents"]}` as ServerEventKey;
     try {
-        const formatted = serverEventTranslators[locale](key, params);
+        const formatted = getServerEventTranslator(locale)(key, params);
         return formatted || undefined;
     } catch {
         return undefined;

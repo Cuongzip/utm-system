@@ -51,6 +51,7 @@ export function FlightSelectorPopover({
     const activeId = flight?.id || selectedFlightId;
 
     const enrichedFlights = useMemo(() => {
+        if (!isOpen) return [];
         return flights.map((item) => {
             const reg = item.droneId
                 ? droneRegMap?.get(item.droneId) || t("assignedUav")
@@ -61,7 +62,7 @@ export function FlightSelectorPopover({
                 ACTIVE_FLIGHT_STATUSES.includes(status) && isTelemetryFresh(telemetryMap[item.id]);
             return { item, reg, status, code, hasLive };
         });
-    }, [flights, droneRegMap, telemetryMap, t]);
+    }, [isOpen, flights, droneRegMap, telemetryMap, t]);
 
     const filteredFlights = useMemo(() => {
         const q = query.trim().toLowerCase();
@@ -82,7 +83,7 @@ export function FlightSelectorPopover({
     const handleOpenChange = (nextOpen: boolean) => {
         if (nextOpen) {
             setQuery("");
-            const idx = enrichedFlights.findIndex((f) => f.item.id === activeId);
+            const idx = flights.findIndex((f) => f.id === activeId);
             setHighlightedIndex(idx >= 0 ? idx : 0);
         }
         onOpenChange(nextOpen);

@@ -31,13 +31,8 @@ import {
     type CreateApiKeyPayload,
     type OemApiKeyScope,
 } from "@/types";
-import {
-    formatDate,
-    formatDateTime,
-    validateSchema,
-    clearFieldError,
-    compareCreatedDesc,
-} from "@/utils";
+import { formatDate, formatDateTime, clearFieldError, compareCreatedDesc } from "@/utils";
+import { validateSchema } from "@/utils/validation/validateSchema";
 
 const SCOPE_DESC_KEY: Record<OemApiKeyScope, "telemetryWrite" | "droneRegister" | "statusRead"> = {
     "telemetry:write": "telemetryWrite",

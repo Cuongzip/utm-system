@@ -1,22 +1,32 @@
 import { createTranslator } from "next-intl";
 import { enErrors } from "@/i18n/messages/en/errors";
-import { viErrors } from "@/i18n/messages/vi/errors";
-import { getCurrentLocale, type AppLocale } from "@/i18n";
+import { getCurrentLocale, isLocaleMessagesLoaded, MESSAGES, type AppLocale } from "@/i18n";
 
 type ErrorMessages = {
     errors: typeof enErrors.errors;
 };
 
-const translators: Record<AppLocale, ReturnType<typeof createTranslator<ErrorMessages>>> = {
-    en: createTranslator({
-        locale: "en",
-        messages: { errors: enErrors.errors },
-    }),
-    vi: createTranslator({
-        locale: "vi",
-        messages: { errors: viErrors.errors },
-    }),
-};
+type ErrorTranslator = ReturnType<typeof createTranslator<ErrorMessages>>;
+
+const enTranslator: ErrorTranslator = createTranslator({
+    locale: "en",
+    messages: { errors: enErrors.errors },
+});
+
+let viTranslator: ErrorTranslator | null = null;
+
+function getErrorTranslator(locale: AppLocale): ErrorTranslator {
+    if (locale === "vi" && isLocaleMessagesLoaded("vi")) {
+        if (!viTranslator) {
+            viTranslator = createTranslator({
+                locale: "vi",
+                messages: { errors: MESSAGES.vi.errors },
+            });
+        }
+        return viTranslator;
+    }
+    return enTranslator;
+}
 
 type ErrorKey = `errors.${keyof ErrorMessages["errors"]}`;
 
@@ -40,7 +50,7 @@ export function translateError(
     }
 
     try {
-        return translators[locale](key, sanitizedParams);
+        return getErrorTranslator(locale)(key, sanitizedParams);
     } catch {
         return undefined;
     }

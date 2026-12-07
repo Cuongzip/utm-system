@@ -340,14 +340,19 @@ export function buildTwoPhaseHubRouteEntries({
     return entries;
 }
 
-export function computeProfileGeometry({
+export interface BaseProfileSegments {
+    baseMinAlt: number;
+    baseMaxAlt: number;
+    totalDistance: number;
+    segments: ProfileSegment[];
+}
+
+export function computeBaseProfileSegments({
     waypoints,
     departureHub,
     arrivalHub,
     cruisingAltitudeM,
-    liveProgress,
-    fullTrace,
-}: ComputeProfileGeometryInput): ProfileGeometry {
+}: Omit<ComputeProfileGeometryInput, "liveProgress" | "fullTrace">): BaseProfileSegments {
     const rawEntries = buildTwoPhaseHubRouteEntries({
         waypoints,
         departureHub,
@@ -356,19 +361,22 @@ export function computeProfileGeometry({
     });
 
     if (rawEntries.length === 0) {
-        return { minAlt: 0, maxAlt: 100, totalDistance: 0, segments: [] };
+        return { baseMinAlt: 0, baseMaxAlt: 100, totalDistance: 0, segments: [] };
     }
 
     let cumDistance = 0;
+    let baseMinAlt = 0;
+    let baseMaxAlt = 120;
     const segs: ProfileSegment[] = rawEntries.map((entry, i) => {
         if (i > 0) {
             const prev = rawEntries[i - 1].point;
-            const dist = calculateDistance(
+            cumDistance += calculateDistance(
                 { lat: prev.latitude, lng: prev.longitude },
                 { lat: entry.point.latitude, lng: entry.point.longitude }
             );
-            cumDistance += dist;
         }
+        if (entry.point.altitude < baseMinAlt) baseMinAlt = entry.point.altitude;
+        if (entry.point.altitude > baseMaxAlt) baseMaxAlt = entry.point.altitude;
         return {
             point: entry.point,
             distance: cumDistance,
@@ -377,28 +385,49 @@ export function computeProfileGeometry({
         };
     });
 
-    const altitudes = segs.map((s) => s.point.altitude);
+    return { baseMinAlt, baseMaxAlt, totalDistance: cumDistance, segments: segs };
+}
+
+export function computeProfileGeometry({
+    waypoints,
+    departureHub,
+    arrivalHub,
+    cruisingAltitudeM,
+    liveProgress,
+    fullTrace,
+}: ComputeProfileGeometryInput): ProfileGeometry {
+    const base = computeBaseProfileSegments({
+        waypoints,
+        departureHub,
+        arrivalHub,
+        cruisingAltitudeM,
+    });
+    if (base.segments.length === 0) {
+        return { minAlt: 0, maxAlt: 100, totalDistance: 0, segments: [] };
+    }
+    let minA = base.baseMinAlt;
+    let maxA = base.baseMaxAlt;
     if (liveProgress) {
-        altitudes.push(liveProgress.altitudeM);
+        if (liveProgress.altitudeM < minA) minA = liveProgress.altitudeM;
+        if (liveProgress.altitudeM > maxA) maxA = liveProgress.altitudeM;
         if (liveProgress.trace) {
             for (const tp of liveProgress.trace) {
-                altitudes.push(tp.altitudeM);
+                if (tp.altitudeM < minA) minA = tp.altitudeM;
+                if (tp.altitudeM > maxA) maxA = tp.altitudeM;
             }
         }
     }
     if (fullTrace) {
         for (const tp of fullTrace) {
-            altitudes.push(tp.altitudeM);
+            if (tp.altitudeM < minA) minA = tp.altitudeM;
+            if (tp.altitudeM > maxA) maxA = tp.altitudeM;
         }
     }
-    const minA = Math.min(0, ...altitudes);
-    const maxA = Math.max(120, ...altitudes);
-
     return {
         minAlt: minA,
         maxAlt: Math.ceil(maxA / 20) * 20,
-        totalDistance: cumDistance,
-        segments: segs,
+        totalDistance: base.totalDistance,
+        segments: base.segments,
     };
 }
 

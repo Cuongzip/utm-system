@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Save, Trash2, Loader2 } from "lucide-react";
 import { SplitMapLayout, ChamferButton, StatusBadge, ConfirmDialog } from "@/components/ui";
-import { validateSchema, clearFieldError as clearFields, parseApiError } from "@/utils";
+import { clearFieldError as clearFields, parseApiError } from "@/utils";
+import { validateSchema } from "@/utils/validation/validateSchema";
 import { createZoneBody, updateZoneBody } from "@/generated/airspace";
 import {
     AIRSPACE_RESTRICTION,

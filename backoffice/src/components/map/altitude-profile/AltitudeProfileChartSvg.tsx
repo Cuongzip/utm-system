@@ -220,12 +220,22 @@ export function AltitudeProfileChartSvg<T extends BaseAltitudeWaypoint = BaseAlt
                     const isTransition = Boolean(seg.isTransitionPoint);
 
                     if (isTransition) {
-                        const prevNamed = [...segments.slice(0, idx)]
-                            .reverse()
-                            .find((s) => !s.isSyntheticShaftCorner && !s.isTransitionPoint);
-                        const nextNamed = segments
-                            .slice(idx + 1)
-                            .find((s) => !s.isSyntheticShaftCorner && !s.isTransitionPoint);
+                        let prevNamed: ProfileSegment | undefined;
+                        for (let j = idx - 1; j >= 0; j--) {
+                            const candidate = segments[j];
+                            if (!candidate.isSyntheticShaftCorner && !candidate.isTransitionPoint) {
+                                prevNamed = candidate;
+                                break;
+                            }
+                        }
+                        let nextNamed: ProfileSegment | undefined;
+                        for (let j = idx + 1; j < segments.length; j++) {
+                            const candidate = segments[j];
+                            if (!candidate.isSyntheticShaftCorner && !candidate.isTransitionPoint) {
+                                nextNamed = candidate;
+                                break;
+                            }
+                        }
                         const closeToNeighbor =
                             (prevNamed && Math.abs(x - getX(prevNamed.distance)) < 26) ||
                             (nextNamed && Math.abs(x - getX(nextNamed.distance)) < 26);

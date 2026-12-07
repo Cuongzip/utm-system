@@ -12,8 +12,8 @@ import {
     getServerMapModeSnapshot,
     subscribeMapLayer,
     subscribeMapMode,
-    type ImageryType,
-} from "@/components/map";
+} from "@/components/map/useTacticalMapSettings";
+import type { ImageryType } from "@/components/map/types";
 import { useCurrentUser, usePermissions } from "@/hooks";
 import { getPrimaryDisplayRole } from "@/utils";
 import { setCurrentLocale, translateRoleLabel, useAppLocale, type AppLocale } from "@/i18n";

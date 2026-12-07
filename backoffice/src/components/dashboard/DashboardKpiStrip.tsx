@@ -1,5 +1,6 @@
 "use client";
 
+import { memo } from "react";
 import { useTranslations } from "next-intl";
 import { Plane, Building2, Drone, AlertTriangle } from "lucide-react";
 import { KpiStrip, type KpiItem } from "@/components/ui";
@@ -14,7 +15,7 @@ interface DashboardKpiStripProps {
     isLoading: boolean;
 }
 
-export function DashboardKpiStrip({
+export const DashboardKpiStrip = memo(function DashboardKpiStrip({
     activeFlightsCount,
     hubsCount,
     totalHubsCount,
@@ -68,4 +69,4 @@ export function DashboardKpiStrip({
     ];
 
     return <KpiStrip items={items} loading={isLoading} columns={4} />;
-}
+});

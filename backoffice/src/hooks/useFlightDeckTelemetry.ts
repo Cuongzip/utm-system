@@ -12,6 +12,7 @@ type FlightDeckStreamMode = "live" | "replay";
 export type PlaybackSpeed = 0.5 | 1 | 2 | 4 | 8;
 
 const MAX_LIVE_FRAMES = 800;
+const STOMP_FLUSH_INTERVAL_MS = 150;
 
 interface SortedTelemetryBucket {
     records: TelemetryRecord[];
@@ -71,6 +72,11 @@ export function useFlightDeckTelemetry(flight: Flight | null, enabled = true) {
     const [isPlaying, setIsPlaying] = useState(false);
     const [playbackRate, setPlaybackRate] = useState<PlaybackSpeed>(1);
     const pollingRef = useRef(false);
+    const isMountedRef = useRef(true);
+    const activeFlightIdRef = useRef(flightId);
+    const lastPolledFlightIdRef = useRef("");
+    const pendingRecordsRef = useRef<TelemetryRecord[]>([]);
+    const flushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const liveKeySetRef = useRef<Set<string>>(new Set());
 
     if (flightId !== prevFlightId) {
@@ -82,14 +88,21 @@ export function useFlightDeckTelemetry(flight: Flight | null, enabled = true) {
     }
 
     useEffect(() => {
+        activeFlightIdRef.current = flightId;
         liveKeySetRef.current = new Set();
+        pendingRecordsRef.current = [];
+        if (flushTimerRef.current !== null) {
+            clearTimeout(flushTimerRef.current);
+            flushTimerRef.current = null;
+        }
     }, [flightId]);
 
     const historyQuery = useQuery({
         queryKey: QUERY_KEYS.flightTelemetryHistory(flightId),
         queryFn: () => telemetryService.getHistoryByFlightId(flightId),
         enabled: Boolean(flightId) && enabled,
-        staleTime: isAirborne ? 4000 : 60_000,
+        staleTime: isAirborne ? 30_000 : 60_000,
+        refetchOnWindowFocus: false,
     });
 
     const historyBucket = useMemo<SortedTelemetryBucket>(() => {
@@ -167,44 +180,99 @@ export function useFlightDeckTelemetry(flight: Flight | null, enabled = true) {
         });
     }, []);
 
-    const appendSingleRecord = useCallback(
+    const flushPendingRecords = useCallback(() => {
+        if (flushTimerRef.current !== null) {
+            clearTimeout(flushTimerRef.current);
+            flushTimerRef.current = null;
+        }
+        if (typeof document !== "undefined" && document.hidden) return;
+        const batch = pendingRecordsRef.current;
+        if (batch.length === 0) return;
+        pendingRecordsRef.current = [];
+        appendRecords(batch);
+    }, [appendRecords]);
+
+    useEffect(() => {
+        isMountedRef.current = true;
+        const handleVisibilityChange = () => {
+            if (!document.hidden) {
+                flushPendingRecords();
+            }
+        };
+        if (typeof document !== "undefined") {
+            document.addEventListener("visibilitychange", handleVisibilityChange);
+        }
+        return () => {
+            isMountedRef.current = false;
+            lastPolledFlightIdRef.current = "";
+            if (typeof document !== "undefined") {
+                document.removeEventListener("visibilitychange", handleVisibilityChange);
+            }
+            if (flushTimerRef.current !== null) {
+                clearTimeout(flushTimerRef.current);
+                flushTimerRef.current = null;
+            }
+            pendingRecordsRef.current = [];
+        };
+    }, [flushPendingRecords]);
+
+    const queueIncomingRecord = useCallback(
         (record: TelemetryRecord | null) => {
             if (!record) return;
-            appendRecords([record]);
+            const queue = pendingRecordsRef.current;
+            queue.push(record);
+            if (queue.length > MAX_LIVE_FRAMES) {
+                queue.splice(0, queue.length - MAX_LIVE_FRAMES);
+            }
+            if (typeof document !== "undefined" && document.hidden) return;
+            if (flushTimerRef.current === null) {
+                flushTimerRef.current = setTimeout(flushPendingRecords, STOMP_FLUSH_INTERVAL_MS);
+            }
         },
-        [appendRecords]
+        [flushPendingRecords]
     );
 
     useTelemetryStream(
-        appendSingleRecord,
+        queueIncomingRecord,
         flightId || null,
         Boolean(flightId) && enabled && isAirborne
     );
 
     useEffect(() => {
-        if (!flightId || !enabled || !isAirborne) return;
-        let alive = true;
+        if (!flightId || !enabled || !isAirborne) {
+            lastPolledFlightIdRef.current = "";
+            return;
+        }
+        const targetFlightId = flightId;
 
         const pollOnce = async () => {
             if (pollingRef.current) return;
             pollingRef.current = true;
             try {
-                const items = await telemetryService.getHistoryByFlightId(flightId);
-                if (alive && items.length > 0) {
-                    appendRecords(items.slice(-5));
+                const latest = await telemetryService.getLatestByFlightId(targetFlightId);
+                if (
+                    isMountedRef.current &&
+                    activeFlightIdRef.current === targetFlightId &&
+                    latest
+                ) {
+                    appendRecords([latest]);
                 }
             } catch {
-                // ignore transient network poll errors; STOMP or next poll recovers
+                if (lastPolledFlightIdRef.current === targetFlightId) {
+                    lastPolledFlightIdRef.current = "";
+                }
             } finally {
                 pollingRef.current = false;
             }
         };
 
-        pollOnce();
-        const intervalMs = isSocketConnected ? 6000 : 1500;
+        if (lastPolledFlightIdRef.current !== targetFlightId) {
+            lastPolledFlightIdRef.current = targetFlightId;
+            pollOnce();
+        }
+        const intervalMs = isSocketConnected ? 15_000 : 2_500;
         const timer = setInterval(pollOnce, intervalMs);
         return () => {
-            alive = false;
             clearInterval(timer);
         };
     }, [flightId, enabled, isAirborne, isSocketConnected, appendRecords]);
@@ -271,12 +339,17 @@ export function useFlightDeckTelemetry(flight: Flight | null, enabled = true) {
             ? lastIdx
             : Math.min(lastIdx, Math.max(0, cursorIndex));
 
+    const effectiveIndexRef = useRef(effectiveIndex);
+    useEffect(() => {
+        effectiveIndexRef.current = effectiveIndex;
+    }, [effectiveIndex]);
+
     useEffect(() => {
         if (!isPlaying || timeline.length <= 1) return;
         const stepMs = Math.max(80, Math.round(640 / playbackRate));
         const timer = setInterval(() => {
             setCursorIndex((prev) => {
-                const cur = prev ?? effectiveIndex;
+                const cur = prev ?? effectiveIndexRef.current;
                 if (cur >= timeline.length - 1) {
                     setIsPlaying(false);
                     return timeline.length - 1;
@@ -285,7 +358,7 @@ export function useFlightDeckTelemetry(flight: Flight | null, enabled = true) {
             });
         }, stepMs);
         return () => clearInterval(timer);
-    }, [isPlaying, playbackRate, timeline.length, effectiveIndex]);
+    }, [isPlaying, playbackRate, timeline.length]);
 
     const activeRecord: TelemetryRecord | null =
         timeline.length > 0 ? (timeline[effectiveIndex] ?? null) : null;

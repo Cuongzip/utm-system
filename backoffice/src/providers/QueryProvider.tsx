@@ -2,9 +2,7 @@
 
 import { useState } from "react";
 import { QueryClient, QueryClientProvider, MutationCache } from "@tanstack/react-query";
-import { configureZodErrors, showApiError } from "@/utils";
-
-configureZodErrors();
+import { showApiError } from "@/utils/error/showApiError";
 
 declare module "@tanstack/react-query" {
     interface Register {

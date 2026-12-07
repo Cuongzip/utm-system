@@ -25,7 +25,7 @@ import {
 import { useLiveAlerts } from "@/hooks";
 import { formatRelativeTime } from "@/utils";
 import type { AppLocale } from "@/i18n";
-import { INCIDENT_STATUS } from "@/types";
+import { INCIDENT_STATUS, type LiveAlertItem } from "@/types";
 import {
     formatAlertTypeLabel,
     getAlertSeverityStatus,
@@ -35,6 +35,7 @@ import {
 } from "./alertUtils";
 
 type FilterKey = "all" | AlertSeverityTier;
+const EMPTY_ALERTS: LiveAlertItem[] = [];
 
 export function AlertCenterDrawer() {
     const t = useTranslations("alerts");
@@ -75,6 +76,7 @@ export function AlertCenterDrawer() {
     const normalizedQuery = searchQuery.trim().toLowerCase();
 
     const filteredAlerts = useMemo(() => {
+        if (!isDrawerOpen) return EMPTY_ALERTS;
         return alerts.filter((item) => {
             if (activeFilter !== "all" && getAlertSeverityTier(item) !== activeFilter) {
                 return false;
@@ -90,7 +92,11 @@ export function AlertCenterDrawer() {
                 (droneCode?.toLowerCase().includes(normalizedQuery) ?? false)
             );
         });
-    }, [alerts, activeFilter, normalizedQuery, entityMap, locale]);
+    }, [isDrawerOpen, alerts, activeFilter, normalizedQuery, entityMap, locale]);
+
+    if (!isDrawerOpen) {
+        return null;
+    }
 
     const actionLabelMap: Record<string, string> = {
         "View Flight": t("viewFlight"),

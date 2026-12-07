@@ -8,7 +8,7 @@ import { simulationService } from "@/services/simulationService";
 import { CHAOS_SCENARIOS } from "./SessionChaosPanel";
 import { QUERY_KEYS } from "@/hooks";
 import { toast } from "sonner";
-import { validateSchema } from "@/utils";
+import { validateSchema } from "@/utils/validation/validateSchema";
 import { injectScenarioBody } from "@/generated/simulation";
 import { SIMULATION_SCENARIO, type InjectScenarioPayload, type InjectScenarioType } from "@/types";
 

@@ -1,6 +1,15 @@
 "use client";
 
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+    memo,
+    type ReactNode,
+    useCallback,
+    useEffect,
+    useLayoutEffect,
+    useMemo,
+    useRef,
+    useState,
+} from "react";
 import type { Viewer } from "cesium";
 import { CesiumContext } from "./CesiumContext";
 import { getCesium } from "./cesiumLoader";
@@ -37,7 +46,7 @@ const HIDE_TOOLBAR = true;
 const ION_TOKEN = (process.env.NEXT_PUBLIC_CESIUM_ION_TOKEN ?? "").trim();
 const HAS_ION_TOKEN = ION_TOKEN.length > 0;
 
-export function BaseCesiumMap({
+export const BaseCesiumMap = memo(function BaseCesiumMap({
     mode = "2d",
     layerType = "satellite-hybrid",
     enable3DTerrain = true,
@@ -158,6 +167,7 @@ export function BaseCesiumMap({
                     resizeObserver = new ResizeObserver(() => {
                         if (activeViewer && !activeViewer.isDestroyed()) {
                             activeViewer.resize();
+                            activeViewer.scene.requestRender();
                         }
                     });
                     resizeObserver.observe(containerRef.current);
@@ -211,8 +221,13 @@ export function BaseCesiumMap({
         setInitAttempt((n) => n + 1);
     }, []);
 
+    const contextValue = useMemo(
+        () => ({ viewer, isLoaded, hasIonToken: HAS_ION_TOKEN }),
+        [viewer, isLoaded]
+    );
+
     return (
-        <CesiumContext.Provider value={{ viewer, isLoaded, hasIonToken: HAS_ION_TOKEN }}>
+        <CesiumContext.Provider value={contextValue}>
             <div className="relative w-full overflow-hidden select-none" style={{ height: "100%" }}>
                 <div
                     ref={containerRef}
@@ -225,4 +240,4 @@ export function BaseCesiumMap({
             </div>
         </CesiumContext.Provider>
     );
-}
+});

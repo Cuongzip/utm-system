@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { useCesium, getCesium } from "@/components/map";
 
 const DRAG_THRESHOLD_PX = 5;
+const HOVER_PICK_THROTTLE_MS = 80;
 
 interface RouteWaypointInteractionControllerProps<T extends { id?: string; tempId?: string }> {
     entityPrefix: string;
@@ -65,6 +66,9 @@ export function RouteWaypointInteractionController<T extends { id?: string; temp
 
         let cancelled = false;
         let handler: import("cesium").ScreenSpaceEventHandler | null = null;
+        let lastHoverPickTs = 0;
+        let dragRafId: number | null = null;
+        let pendingDragPos: { x: number; y: number } | null = null;
 
         async function setupHandler() {
             const Cesium = await getCesium();
@@ -72,6 +76,28 @@ export function RouteWaypointInteractionController<T extends { id?: string; temp
 
             const eventHandler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
             handler = eventHandler;
+            const scratchDragScreen = new Cesium.Cartesian2();
+
+            const flushPendingDrag = () => {
+                const pos = pendingDragPos;
+                const wpId = draggedWpIdRef.current;
+                pendingDragPos = null;
+                if (!pos || !wpId || !isDraggingRef.current || !viewer || viewer.isDestroyed())
+                    return;
+                scratchDragScreen.x = pos.x;
+                scratchDragScreen.y = pos.y;
+                const ray = viewer.camera.getPickRay(scratchDragScreen);
+                const cartesian =
+                    (ray ? viewer.scene.globe.pick(ray, viewer.scene) : undefined) ??
+                    viewer.camera.pickEllipsoid(scratchDragScreen, viewer.scene.globe.ellipsoid);
+                if (cartesian) {
+                    const carto = Cesium.Cartographic.fromCartesian(cartesian);
+                    const lat = Number(Cesium.Math.toDegrees(carto.latitude).toFixed(6));
+                    const lng = Number(Cesium.Math.toDegrees(carto.longitude).toFixed(6));
+                    onMoveWaypointRef.current(wpId, lat, lng);
+                    viewer.scene.requestRender();
+                }
+            };
 
             eventHandler.setInputAction((event: { position: import("cesium").Cartesian2 }) => {
                 if (!viewer || viewer.isDestroyed()) return;
@@ -111,6 +137,9 @@ export function RouteWaypointInteractionController<T extends { id?: string; temp
                     if (!viewer || viewer.isDestroyed()) return;
 
                     if (isReadOnlyRef.current) {
+                        const now = performance.now();
+                        if (now - lastHoverPickTs < HOVER_PICK_THROTTLE_MS) return;
+                        lastHoverPickTs = now;
                         const picked = viewer.scene.pick(movement.endPosition);
                         if (
                             Cesium.defined(picked) &&
@@ -136,23 +165,19 @@ export function RouteWaypointInteractionController<T extends { id?: string; temp
                             }
                             hasMovedRef.current = true;
                         }
-                        const ray = viewer.camera.getPickRay(movement.endPosition);
-                        const cartesian =
-                            (ray ? viewer.scene.globe.pick(ray, viewer.scene) : undefined) ??
-                            viewer.camera.pickEllipsoid(
-                                movement.endPosition,
-                                viewer.scene.globe.ellipsoid
-                            );
-                        if (cartesian) {
-                            const carto = Cesium.Cartographic.fromCartesian(cartesian);
-                            const lat = Number(Cesium.Math.toDegrees(carto.latitude).toFixed(6));
-                            const lng = Number(Cesium.Math.toDegrees(carto.longitude).toFixed(6));
-                            onMoveWaypointRef.current(draggedWpIdRef.current, lat, lng);
-                            viewer.scene.requestRender();
+                        pendingDragPos = { x: movement.endPosition.x, y: movement.endPosition.y };
+                        if (dragRafId === null) {
+                            dragRafId = requestAnimationFrame(() => {
+                                dragRafId = null;
+                                flushPendingDrag();
+                            });
                         }
                         return;
                     }
 
+                    const now = performance.now();
+                    if (now - lastHoverPickTs < HOVER_PICK_THROTTLE_MS) return;
+                    lastHoverPickTs = now;
                     const picked = viewer.scene.pick(movement.endPosition);
                     if (
                         Cesium.defined(picked) &&
@@ -173,6 +198,11 @@ export function RouteWaypointInteractionController<T extends { id?: string; temp
             eventHandler.setInputAction((event: { position?: import("cesium").Cartesian2 }) => {
                 if (!viewer || viewer.isDestroyed()) return;
                 if (isDraggingRef.current) {
+                    if (dragRafId !== null) {
+                        cancelAnimationFrame(dragRafId);
+                        dragRafId = null;
+                    }
+                    flushPendingDrag();
                     isDraggingRef.current = false;
                     draggedWpIdRef.current = null;
                     dragStartPosRef.current = null;
@@ -250,6 +280,11 @@ export function RouteWaypointInteractionController<T extends { id?: string; temp
 
         return () => {
             cancelled = true;
+            if (dragRafId !== null) {
+                cancelAnimationFrame(dragRafId);
+                dragRafId = null;
+            }
+            pendingDragPos = null;
             isDraggingRef.current = false;
             draggedWpIdRef.current = null;
             dragStartPosRef.current = null;

@@ -3,12 +3,10 @@
 import { useMemo } from "react";
 import { useTranslations } from "next-intl";
 import { PageHeader, StatusBadge } from "@/components/ui";
-import {
-    DashboardKpiStrip,
-    DashboardTacticalMap,
-    DashboardFlightLog,
-} from "@/components/dashboard";
-import { ActiveAlerts } from "@/components/control-center";
+import { DashboardKpiStrip } from "@/components/dashboard/DashboardKpiStrip";
+import { DashboardTacticalMap } from "@/components/dashboard/DashboardTacticalMap";
+import { DashboardFlightLog } from "@/components/dashboard/DashboardFlightLog";
+import { ActiveAlerts } from "@/components/control-center/ActiveAlerts";
 import {
     useFlightsAll,
     useHubsAll,

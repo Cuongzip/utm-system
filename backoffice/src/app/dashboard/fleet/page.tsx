@@ -49,11 +49,19 @@ export default function FleetPage() {
     } = useFleetOverview(canManageFleet);
     const { data: configs = [], isLoading: configsLoading } = useFleetConfigs(canManageFleet);
     const { data: activeConfig } = useFleetActiveConfig(canManageFleet);
-    const { data: pendingTasks = [], isLoading: pendingLoading } =
-        useFleetRebalancingPending(canManageFleet);
-    const { data: activeTasks = [], isLoading: activeLoading } =
-        useFleetRebalancingActive(canManageFleet);
-    const { data: historyTasks = [] } = useFleetRebalancingHistory(canManageFleet);
+    const isRebalancingTab = activeTab === "rebalancing";
+    const rebalancingPollMs = isRebalancingTab ? 10000 : false;
+    const { data: pendingTasks = [], isLoading: pendingLoading } = useFleetRebalancingPending(
+        canManageFleet,
+        rebalancingPollMs
+    );
+    const { data: activeTasks = [], isLoading: activeLoading } = useFleetRebalancingActive(
+        canManageFleet,
+        rebalancingPollMs
+    );
+    const { data: historyTasks = [] } = useFleetRebalancingHistory(
+        canManageFleet && isRebalancingTab
+    );
 
     const activateConfigMutation = useMutation({
         mutationFn: (id: string) => fleetService.activateConfig(id),

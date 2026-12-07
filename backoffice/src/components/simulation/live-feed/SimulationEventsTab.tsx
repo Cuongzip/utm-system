@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo } from "react";
 import { useTranslations } from "next-intl";
 import { ScrollText } from "lucide-react";
 import { StatusBadge, EmptyState } from "@/components/ui";
@@ -16,6 +17,7 @@ export function SimulationEventsTab({ events }: SimulationEventsTabProps) {
     const t = useTranslations("simulation.liveFeed");
     const locale = useAppLocale();
     const entityMap = useEntityCodeMap();
+    const reversedEvents = useMemo(() => [...events].reverse(), [events]);
 
     return (
         <div className="p-4">
@@ -28,7 +30,7 @@ export function SimulationEventsTab({ events }: SimulationEventsTabProps) {
                 />
             ) : (
                 <div className="flex flex-col divide-y divide-slate-100 max-h-[380px] overflow-y-auto utm-scroll">
-                    {[...events].reverse().map((evt, idx) => {
+                    {reversedEvents.map((evt, idx) => {
                         const timeStr = formatTime(evt.createdOn);
                         return (
                             <div

@@ -330,6 +330,7 @@ export const enAssets = {
                 "? The hub record and existing drone home assignments remain preserved, new departures and arrivals will be blocked, and deactivation is prevented if any flights are currently active at this hub.",
         },
         map: {
+            mapTitle: "Vertiport map",
             legendActive: "HUB ACTIVE",
             legendMaint: "MAINT",
             legendInactive: "INACTIVE",
@@ -375,6 +376,11 @@ export const enAssets = {
             emiHazardPresent: "EMI interference hazard present",
             windConeInstalled: "Visual wind cone installed",
             geometryPassSummary: "FAA AC 150/5390-2D & EB 105A geometry verified",
+            geometryPassShort: "Compliant",
+            geometryFailShort: "Non-compliant",
+            geometryFailBadge: "{count} unmet",
+            geometryAdvisoryNote:
+                "Highlighted fields are below FAA AC 150/5390-2D & EB 105A thresholds.",
             geometryFailHeading: "Vertiport Geometry Non-Compliant",
             geometryFailSummary: "{count} geometry criteria not met",
             geometryShowDetails: "Details",
@@ -478,7 +484,7 @@ export const enAssets = {
             enhanced: "Enhanced",
             emergency: "Emergency",
             idleFull: "Idle (0.033 Hz · 30s)",
-            normalFull: "Normal (0.5 Hz · 2s)",
+            normalFull: "Normal (1 Hz · 1s)",
             enhancedFull: "Enhanced (2 Hz · 500ms)",
             emergencyFull: "Emergency (10 Hz · 100ms)",
         },

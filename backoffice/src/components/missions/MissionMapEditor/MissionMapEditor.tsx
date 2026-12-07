@@ -7,13 +7,21 @@ import {
     TacticalMapContainer,
     MissionLayer,
     AirspaceLayer,
+    HubsLayer,
     AltitudeProfile,
     MapUndoClear,
-    MapZoneAction,
+    MapLayerToggle,
 } from "@/components/map";
-import { useAirspaceAll } from "@/hooks";
+import { useAirspaceAll, useHubsAll } from "@/hooks";
 import { cn } from "@/lib";
-import { AIRSPACE_ZONE_STATUS, type Waypoint, type Hub, type ProfilePoint } from "@/types";
+import { isValidGeoPoint } from "@/utils";
+import {
+    AIRSPACE_ZONE_STATUS,
+    HUB_STATUS,
+    type Waypoint,
+    type Hub,
+    type ProfilePoint,
+} from "@/types";
 import { MissionInteractionController, type EditorMode } from "./MissionInteractionController";
 import { MissionCameraController } from "./MissionCameraController";
 
@@ -51,10 +59,15 @@ export function MissionMapEditor({
     className = "",
 }: MissionMapEditorProps) {
     const t = useTranslations("missions");
+    const tDeck = useTranslations("flights.deck");
+    const tCtrl = useTranslations("controlCenter");
     const [mode, setMode] = useState<EditorMode>(isReadOnly ? "select" : "add");
     const [altDraft, setAltDraft] = useState<string | null>(null);
-    const [showZones, setShowZones] = useState(false);
+    const [showZones, setShowZones] = useState(true);
+    const [showHubs, setShowHubs] = useState(true);
+    const [fitTrigger, setFitTrigger] = useState(0);
     const { data: zones = [] } = useAirspaceAll();
+    const { data: hubs = [] } = useHubsAll();
     const [flyToTarget, setFlyToTarget] = useState<{
         lat: number;
         lng: number;
@@ -65,6 +78,28 @@ export function MissionMapEditor({
     const activeZones = useMemo(
         () => zones.filter((z) => z.status === AIRSPACE_ZONE_STATUS.ACTIVE),
         [zones]
+    );
+
+    const visibleHubs = useMemo(() => {
+        const selectedIds = new Set(
+            [departureHub?.id, arrivalHub?.id].filter((id): id is string => Boolean(id))
+        );
+        return hubs.filter(
+            (h) => (h.status ?? "").toLowerCase() !== HUB_STATUS.INACTIVE || selectedIds.has(h.id)
+        );
+    }, [hubs, departureHub?.id, arrivalHub?.id]);
+
+    const fallbackHubPoints = useMemo(
+        () =>
+            visibleHubs
+                .filter(
+                    (h) =>
+                        h.location?.latitude !== undefined &&
+                        h.location?.longitude !== undefined &&
+                        isValidGeoPoint(h.location.latitude, h.location.longitude)
+                )
+                .map((h) => ({ lat: h.location!.latitude, lng: h.location!.longitude })),
+        [visibleHubs]
     );
 
     const allMissionPoints = useMemo(() => {
@@ -115,6 +150,9 @@ export function MissionMapEditor({
     return (
         <TacticalMapContainer
             className={className}
+            onResetView={() => setFitTrigger((n) => n + 1)}
+            resetViewTitle={tDeck("fitRoute")}
+            resetViewDisabled={allMissionPoints.length === 0 && fallbackHubPoints.length === 0}
             header={
                 <div className="px-4 py-2 border-b border-[var(--color-border-subtle)] flex flex-wrap items-center justify-between gap-2 bg-[var(--color-surface-panel)] z-10">
                     {isReadOnly ? (
@@ -214,10 +252,20 @@ export function MissionMapEditor({
                             </>
                         )}
 
-                        <MapZoneAction
+                        <MapLayerToggle
+                            tone="airspace"
+                            label={tCtrl("layerAirspace")}
+                            count={activeZones.length}
                             active={showZones}
                             onToggle={() => setShowZones((prev) => !prev)}
-                            count={activeZones.length}
+                        />
+
+                        <MapLayerToggle
+                            tone="hubs"
+                            label={tCtrl("layerHubs")}
+                            count={visibleHubs.length}
+                            active={showHubs}
+                            onToggle={() => setShowHubs((prev) => !prev)}
                         />
                     </div>
                 </div>
@@ -264,9 +312,14 @@ export function MissionMapEditor({
             <MissionCameraController
                 targetLocation={flyToTarget}
                 missionPoints={allMissionPoints}
+                fallbackPoints={fallbackHubPoints}
+                fitTrigger={fitTrigger}
             />
 
             {showZones && activeZones.length > 0 && <AirspaceLayer zones={activeZones} />}
+            {showHubs && visibleHubs.length > 0 && (
+                <HubsLayer hubs={visibleHubs} autoFitBounds={false} />
+            )}
         </TacticalMapContainer>
     );
 }

@@ -1,9 +1,9 @@
 "use client";
 
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { memo, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import type { Viewer } from "cesium";
-import { Globe, Map as MapIcon, Maximize2, Minimize2 } from "lucide-react";
+import { Globe, Map as MapIcon, Maximize2, Minimize2, RotateCcw } from "lucide-react";
 import { ChamferCard } from "@/components/ui";
 import { cn } from "@/lib";
 import { BaseCesiumMap } from "./BaseCesiumMap";
@@ -45,9 +45,12 @@ interface TacticalMapContainerProps {
     frameless?: boolean;
     className?: string;
     onFullscreenChange?: (isFullscreen: boolean) => void;
+    onResetView?: () => void;
+    resetViewTitle?: string;
+    resetViewDisabled?: boolean;
 }
 
-export function TacticalMapContainer({
+export const TacticalMapContainer = memo(function TacticalMapContainer({
     initialLayerType = "satellite-hybrid",
     onEntityClick,
     onMapClick,
@@ -63,6 +66,9 @@ export function TacticalMapContainer({
     frameless = false,
     className,
     onFullscreenChange,
+    onResetView,
+    resetViewTitle,
+    resetViewDisabled = false,
 }: TacticalMapContainerProps) {
     const t = useTranslations("map");
     const {
@@ -121,25 +127,19 @@ export function TacticalMapContainer({
             }
         };
 
+        let innerRafId: number | null = null;
         const rafId = requestAnimationFrame(() => {
             syncViewerSize();
-            requestAnimationFrame(syncViewerSize);
+            innerRafId = requestAnimationFrame(syncViewerSize);
         });
         const timeoutId = window.setTimeout(syncViewerSize, 120);
 
-        const containerEl = containerRef.current;
-        let observer: ResizeObserver | null = null;
-        if (containerEl && typeof ResizeObserver !== "undefined") {
-            observer = new ResizeObserver(() => {
-                syncViewerSize();
-            });
-            observer.observe(containerEl);
-        }
-
         return () => {
             cancelAnimationFrame(rafId);
+            if (innerRafId !== null) {
+                cancelAnimationFrame(innerRafId);
+            }
             window.clearTimeout(timeoutId);
-            observer?.disconnect();
         };
     }, [activeViewer, isFullscreen]);
 
@@ -210,6 +210,21 @@ export function TacticalMapContainer({
             {header && <div className="shrink-0 z-10">{header}</div>}
 
             <div className="@container relative flex-1 w-full min-h-0 overflow-hidden">
+                {onResetView && (
+                    <div className="absolute top-3.5 left-3.5 z-30 pointer-events-auto">
+                        <button
+                            type="button"
+                            disabled={resetViewDisabled}
+                            onClick={onResetView}
+                            aria-label={resetViewTitle ?? t("resetView")}
+                            title={resetViewTitle ?? t("resetView")}
+                            className="min-h-11 min-w-11 lg:min-h-0 lg:min-w-0 lg:h-8 lg:w-8 inline-flex items-center justify-center rounded-md bg-[#1E293B]/95 border border-slate-500/75 text-slate-200 hover:text-white hover:bg-[#334155] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300 transition-colors shadow-sm cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:bg-[#1E293B]/95 disabled:hover:text-slate-200"
+                        >
+                            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                    </div>
+                )}
+
                 <div
                     className={cn(
                         "absolute top-3.5 right-3.5 flex flex-wrap items-center justify-end gap-1.5 pointer-events-none max-w-[calc(100%-2rem)]",
@@ -351,4 +366,4 @@ export function TacticalMapContainer({
             {mapContentBody}
         </ChamferCard>
     );
-}
+});

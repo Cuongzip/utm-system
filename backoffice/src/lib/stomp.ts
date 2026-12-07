@@ -2,8 +2,17 @@ import { Client, type IMessage, type StompSubscription } from "@stomp/stompjs";
 
 export type StompServiceName = "telemetry" | "alert" | "emergency";
 
+type StompMessageListener = (data: unknown, message: IMessage) => void;
+
+interface SharedStompSubscription {
+    stompSub: StompSubscription | null;
+    listeners: Set<StompMessageListener>;
+    connectionListener: (connected: boolean) => void;
+}
+
 const serviceClients = new Map<StompServiceName, Client>();
 const serviceConnectionListeners = new Map<StompServiceName, Set<(connected: boolean) => void>>();
+const serviceSubscriptions = new Map<StompServiceName, Map<string, SharedStompSubscription>>();
 
 function getServiceBrokerUrl(service: StompServiceName): string {
     if (process.env.NEXT_PUBLIC_WS_URL) {
@@ -74,47 +83,71 @@ export function connectServiceStomp(service: StompServiceName, token?: string): 
     }
 }
 
+function getServiceDestinationMap(service: StompServiceName): Map<string, SharedStompSubscription> {
+    let destMap = serviceSubscriptions.get(service);
+    if (!destMap) {
+        destMap = new Map();
+        serviceSubscriptions.set(service, destMap);
+    }
+    return destMap;
+}
+
 export function subscribeServiceStomp<T = unknown>(
     service: StompServiceName,
     destination: string,
     callback: (data: T, message: IMessage) => void
 ): () => void {
     const client = getServiceClient(service);
-    let subscription: StompSubscription | null = null;
-    const listeners = getServiceListeners(service);
+    const connectionListeners = getServiceListeners(service);
+    const destMap = getServiceDestinationMap(service);
+    const typedListener = callback as StompMessageListener;
 
-    const doSubscribe = () => {
-        if (client.connected && !subscription) {
-            subscription = client.subscribe(destination, (message: IMessage) => {
-                try {
-                    const parsed = JSON.parse(message.body) as T;
-                    callback(parsed, message);
-                } catch {
-                    callback(message.body as unknown as T, message);
+    let entry = destMap.get(destination);
+    if (!entry) {
+        const shared: SharedStompSubscription = {
+            stompSub: null,
+            listeners: new Set(),
+            connectionListener: (connected: boolean) => {
+                if (connected) {
+                    if (client.connected && !shared.stompSub && shared.listeners.size > 0) {
+                        shared.stompSub = client.subscribe(destination, (message: IMessage) => {
+                            let parsed: unknown;
+                            try {
+                                parsed = JSON.parse(message.body);
+                            } catch {
+                                parsed = message.body;
+                            }
+                            for (const listener of Array.from(shared.listeners)) {
+                                listener(parsed, message);
+                            }
+                        });
+                    }
+                } else {
+                    shared.stompSub = null;
                 }
-            });
-        }
-    };
-
-    if (client.connected) {
-        doSubscribe();
+            },
+        };
+        entry = shared;
+        destMap.set(destination, entry);
+        connectionListeners.add(entry.connectionListener);
     }
 
-    const listener = (connected: boolean) => {
-        if (connected) {
-            doSubscribe();
-        } else {
-            subscription = null;
-        }
-    };
-
-    listeners.add(listener);
+    entry.listeners.add(typedListener);
+    if (client.connected && !entry.stompSub) {
+        entry.connectionListener(true);
+    }
 
     return () => {
-        listeners.delete(listener);
-        if (subscription) {
-            subscription.unsubscribe();
-            subscription = null;
+        const current = destMap.get(destination);
+        if (!current) return;
+        current.listeners.delete(typedListener);
+        if (current.listeners.size === 0) {
+            connectionListeners.delete(current.connectionListener);
+            if (current.stompSub) {
+                current.stompSub.unsubscribe();
+                current.stompSub = null;
+            }
+            destMap.delete(destination);
         }
     };
 }

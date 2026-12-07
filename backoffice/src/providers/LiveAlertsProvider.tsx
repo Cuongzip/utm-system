@@ -49,6 +49,7 @@ import { useDismissedAlerts } from "./liveAlerts/useDismissedAlerts";
 import { useLiveAlertsRealtime } from "./liveAlerts/useLiveAlertsRealtime";
 
 const TRANSIENT_OVERLAY_MS = 8000;
+const EMPTY_FLIGHT_STATUS_MAP = new Map<string, FlightStatus | undefined>();
 
 interface LiveAlertsContextValue {
     alerts: LiveAlertItem[];
@@ -83,7 +84,6 @@ export function LiveAlertsProvider({ children }: { children: ReactNode }) {
     const t = useTranslations("alerts");
     const pathname = usePathname();
     const locale = useAppLocale();
-    const entityMap = useEntityCodeMap();
     const queryClient = useQueryClient();
 
     const [realtimeMap, setRealtimeMap] = useState<Map<string, LiveAlertItem>>(() => new Map());
@@ -120,15 +120,32 @@ export function LiveAlertsProvider({ children }: { children: ReactNode }) {
 
     const { data: initialAlerts = [] } = useActiveAlerts();
     const { data: initialIncidents = [] } = useEmergencyActiveIncidents();
-    const { data: allFlights = [] } = useFlightsAll();
+    const hasAlertsOrIncidents =
+        initialAlerts.length > 0 || initialIncidents.length > 0 || realtimeMap.size > 0;
+    const entityMap = useEntityCodeMap(hasAlertsOrIncidents);
+    const { data: allFlights } = useFlightsAll(undefined, hasAlertsOrIncidents);
+
+    const flightStatusSignature = useMemo(() => {
+        if (!allFlights || allFlights.length === 0) return "";
+        const parts: string[] = [];
+        for (const f of allFlights) {
+            if (f.id) parts.push(`${f.id}\u001f${f.status ?? ""}`);
+        }
+        parts.sort();
+        return parts.join("\u001e");
+    }, [allFlights]);
 
     const flightStatusMap = useMemo(() => {
+        if (!flightStatusSignature) return EMPTY_FLIGHT_STATUS_MAP;
         const m = new Map<string, FlightStatus | undefined>();
-        for (const f of allFlights) {
-            if (f.id) m.set(f.id, f.status);
+        for (const entry of flightStatusSignature.split("\u001e")) {
+            const sep = entry.indexOf("\u001f");
+            const id = entry.slice(0, sep);
+            const status = entry.slice(sep + 1);
+            m.set(id, (status || undefined) as FlightStatus | undefined);
         }
         return m;
-    }, [allFlights]);
+    }, [flightStatusSignature]);
 
     const flightStatusMapRef = useRef(flightStatusMap);
     useEffect(() => {

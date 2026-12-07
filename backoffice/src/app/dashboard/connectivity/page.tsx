@@ -1,18 +1,15 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import { useTranslations } from "next-intl";
 import { PageHeader, ChamferButton, ErrorState } from "@/components/ui";
 import { RotateCw, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import {
-    ConnectivityMetrics,
-    TelemetryDistribution,
-    RegisteredDevicesTable,
-    AddDeviceModal,
-    DeviceCertificateModal,
-} from "@/components/connectivity";
+import { ConnectivityMetrics } from "@/components/connectivity/ConnectivityMetrics";
+import { TelemetryDistribution } from "@/components/connectivity/TelemetryDistribution";
+import { RegisteredDevicesTable } from "@/components/connectivity/RegisteredDevicesTable";
 import { connectivityService } from "@/services/connectivityService";
 import {
     useConnectivityDevices,
@@ -27,6 +24,18 @@ import {
     type DeviceRegistrationPayload,
     type TelemetryMode,
 } from "@/types";
+
+const AddDeviceModal = dynamic(
+    () => import("@/components/connectivity/AddDeviceModal").then((m) => m.AddDeviceModal),
+    { ssr: false }
+);
+const DeviceCertificateModal = dynamic(
+    () =>
+        import("@/components/connectivity/DeviceCertificateModal").then(
+            (m) => m.DeviceCertificateModal
+        ),
+    { ssr: false }
+);
 
 export default function ConnectivityPage() {
     const t = useTranslations("connectivity");
@@ -43,25 +52,29 @@ export default function ConnectivityPage() {
     } = useConnectivityDevices();
 
     const {
-        data: onlineDevices = [],
-        isLoading: onlineLoading,
-        refetch: refetchOnline,
-    } = useConnectivityOnlineDevices();
-
-    const {
         data: gatewayStatus,
+        isLoading: statusLoading,
         isError: statusError,
         refetch: refetchStatus,
     } = useConnectivityStatus();
+    const needsOnlineFallback =
+        !statusLoading && (statusError || gatewayStatus?.onlineDevices == null);
+    const {
+        data: onlineDevices = [],
+        isLoading: onlineLoading,
+        refetch: refetchOnline,
+    } = useConnectivityOnlineDevices(needsOnlineFallback);
     const { data: telemetryModeConfigs = [] } = useConnectivityTelemetryModes();
 
-    const loading = devicesLoading || onlineLoading;
+    const loading = devicesLoading || (needsOnlineFallback && onlineLoading);
     const hasError = devicesError && statusError && devices.length === 0;
 
     const refreshAll = () => {
         refetchDevices();
-        refetchOnline();
         refetchStatus();
+        if (needsOnlineFallback) {
+            refetchOnline();
+        }
     };
 
     const registerDeviceMutation = useMutation({
@@ -204,17 +217,21 @@ export default function ConnectivityPage() {
                 </>
             )}
 
-            <AddDeviceModal
-                isOpen={isRegisterOpen}
-                onClose={() => setIsRegisterOpen(false)}
-                onSubmit={registerDeviceMutation.mutateAsync}
-            />
+            {isRegisterOpen && (
+                <AddDeviceModal
+                    isOpen
+                    onClose={() => setIsRegisterOpen(false)}
+                    onSubmit={registerDeviceMutation.mutateAsync}
+                />
+            )}
 
-            <DeviceCertificateModal
-                isOpen={Boolean(certDevice)}
-                device={certDevice}
-                onClose={() => setCertDevice(null)}
-            />
+            {certDevice && (
+                <DeviceCertificateModal
+                    isOpen
+                    device={certDevice}
+                    onClose={() => setCertDevice(null)}
+                />
+            )}
         </div>
     );
 }

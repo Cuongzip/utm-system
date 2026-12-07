@@ -2,7 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { Clock, AlertCircle } from "lucide-react";
-import { DateTimePicker } from "@/components/ui";
+import { DateTimePicker } from "@/components/ui/DateTimePicker";
 
 interface FlightScheduleTabProps {
     scheduledDeparture: string;

@@ -1,10 +1,10 @@
 import type zod from "zod";
-import {
+import type {
     updateHubBody,
-    type createHubBody,
-    type getHubByIdResponse,
-    type getHubsResponse,
-    type getHubsQueryParams,
+    createHubBody,
+    getHubByIdResponse,
+    getHubsResponse,
+    getHubsQueryParams,
 } from "@/generated/hub";
 
 export const HUB_AIRSPACE_DEFAULTS = {
@@ -19,13 +19,14 @@ export type CreateHubPayload = zod.infer<typeof createHubBody>;
 export type UpdateHubPayload = zod.infer<typeof updateHubBody>;
 export type HubQueryParams = zod.infer<typeof getHubsQueryParams>;
 export type HubStatus = NonNullable<zod.infer<typeof getHubByIdResponse>["status"]>;
-export const HUB_STATUSES = updateHubBody.shape.status.unwrap().options;
 
 export const HUB_STATUS = {
     ACTIVE: "active",
     MAINTENANCE: "maintenance",
     INACTIVE: "inactive",
 } as const satisfies Record<string, HubStatus>;
+
+export const HUB_STATUSES = Object.values(HUB_STATUS) as readonly HubStatus[];
 
 export const ACTIVE_HUB_STATUS: HubStatus = HUB_STATUS.ACTIVE;
 

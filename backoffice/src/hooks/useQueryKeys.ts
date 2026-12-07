@@ -16,6 +16,7 @@ export const QUERY_KEYS = {
     flightCommands: (flightId: string) => ["commands", "flight", flightId] as const,
     flights: ["flights"] as const,
     flightsAll: ["flights", "all"] as const,
+    flightsByStatus: (status: string) => ["flights", "status", status] as const,
     flightDetail: (id: string) => ["flights", "detail", id] as const,
     flightFeasibility: (id: string, locale?: string) =>
         locale

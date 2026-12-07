@@ -162,7 +162,6 @@ function ExecuteMissionModalBody({
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.missionDetail(mission.id) });
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.missionExecutions(mission.id) });
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.flights });
-            queryClient.invalidateQueries({ queryKey: QUERY_KEYS.flightsAll });
             onClose();
         },
         meta: { defaultErrorMessage: t("toasts.launchFailed") },

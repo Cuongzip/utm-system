@@ -1,12 +1,24 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Circle, Pentagon } from "lucide-react";
-import { TacticalMapContainer, MapUndoClear, MapZoneAction, AirspaceLayer } from "@/components/map";
+import {
+    TacticalMapContainer,
+    MapUndoClear,
+    MapLayerToggle,
+    AirspaceLayer,
+    HubsLayer,
+} from "@/components/map";
+import { useHubsAll } from "@/hooks";
 import { cn } from "@/lib";
 import { calculatePolygonArea, formatArea, formatCoordinates } from "@/utils";
-import type { AirspaceRestriction, AirspaceZone, AirspaceZoneType } from "@/types";
+import {
+    HUB_STATUS,
+    type AirspaceRestriction,
+    type AirspaceZone,
+    type AirspaceZoneType,
+} from "@/types";
 import type { GeometryMode, GeoPoint } from "../useAirspaceGeometry";
 import { AirspaceCameraController } from "./AirspaceCameraController";
 import { AirspaceInteractionController } from "./AirspaceInteractionController";
@@ -52,9 +64,27 @@ export function AirspaceMapEditor({
     className,
 }: AirspaceMapEditorProps) {
     const t = useTranslations("airspace");
-    const [showContextZones, setShowContextZones] = useState(false);
-    const [hoverPoint, setHoverPoint] = useState<GeoPoint | null>(null);
-    const backgroundZones = existingZones.filter((z) => z.id !== currentZoneId);
+    const tMap = useTranslations("map");
+    const tCtrl = useTranslations("controlCenter");
+    const [showContextZones, setShowContextZones] = useState(true);
+    const [showHubs, setShowHubs] = useState(true);
+    const [fitTrigger, setFitTrigger] = useState(0);
+    const hoverPointRef = useRef<GeoPoint | null>(null);
+    const { data: hubs = [] } = useHubsAll();
+    const backgroundZones = useMemo(
+        () => existingZones.filter((z) => z.id !== currentZoneId),
+        [existingZones, currentZoneId]
+    );
+    const activeHubs = useMemo(
+        () => hubs.filter((h) => (h.status ?? "").toLowerCase() !== HUB_STATUS.INACTIVE),
+        [hubs]
+    );
+    const hasZoneBounds =
+        geometryMode === "radius"
+            ? Number.isFinite(center?.lat) &&
+              Number.isFinite(center?.lng) &&
+              (center.lat !== 0 || center.lng !== 0)
+            : polygonPoints.length > 0;
 
     const computedAreaSqM = useMemo(() => {
         if (geometryMode === "radius") {
@@ -66,6 +96,9 @@ export function AirspaceMapEditor({
     return (
         <TacticalMapContainer
             className={className}
+            onResetView={() => setFitTrigger((n) => n + 1)}
+            resetViewTitle={tMap("fitZone")}
+            resetViewDisabled={!hasZoneBounds}
             header={
                 <div className="px-[18px] py-2.5 border-b border-[var(--color-border-subtle)] flex flex-wrap items-center justify-between gap-3 bg-[var(--color-surface-panel)] z-10">
                     <div className="flex items-center h-[34px] gap-1 chamfer-border-xs [--chamfer-bg:var(--color-surface-card)] p-0.5">
@@ -100,7 +133,7 @@ export function AirspaceMapEditor({
                         </button>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                         {geometryMode === "polygon" && (
                             <MapUndoClear
                                 onUndo={onUndoPolygonPoint}
@@ -109,10 +142,20 @@ export function AirspaceMapEditor({
                             />
                         )}
 
-                        <MapZoneAction
+                        <MapLayerToggle
+                            tone="airspace"
+                            label={tCtrl("layerAirspace")}
+                            count={backgroundZones.length}
                             active={showContextZones}
                             onToggle={() => setShowContextZones((prev) => !prev)}
-                            count={backgroundZones.length}
+                        />
+
+                        <MapLayerToggle
+                            tone="hubs"
+                            label={tCtrl("layerHubs")}
+                            count={activeHubs.length}
+                            active={showHubs}
+                            onToggle={() => setShowHubs((prev) => !prev)}
                         />
                     </div>
                 </div>
@@ -170,6 +213,7 @@ export function AirspaceMapEditor({
                 center={center}
                 radiusMeters={radiusMeters}
                 polygonPoints={polygonPoints}
+                fitTrigger={fitTrigger}
             />
 
             <AirspaceInteractionController
@@ -177,7 +221,7 @@ export function AirspaceMapEditor({
                 onCenterChange={onCenterChange}
                 onAddPolygonPoint={onAddPolygonPoint}
                 onUpdatePolygonPoint={onUpdatePolygonPoint}
-                onHoverPointChange={setHoverPoint}
+                hoverPointRef={hoverPointRef}
             />
 
             <ActiveAirspaceGraphic
@@ -185,7 +229,7 @@ export function AirspaceMapEditor({
                 center={center}
                 radiusMeters={radiusMeters}
                 polygonPoints={polygonPoints}
-                hoverPoint={geometryMode === "polygon" ? hoverPoint : null}
+                hoverPointRef={hoverPointRef}
                 zoneType={zoneType}
                 restriction={restriction}
                 altitudeFloor={altitudeFloor}
@@ -194,6 +238,9 @@ export function AirspaceMapEditor({
 
             {showContextZones && backgroundZones.length > 0 && (
                 <AirspaceLayer zones={backgroundZones} labelFilter="all" />
+            )}
+            {showHubs && activeHubs.length > 0 && (
+                <HubsLayer hubs={activeHubs} autoFitBounds={false} />
             )}
         </TacticalMapContainer>
     );

@@ -1,9 +1,8 @@
 "use client";
 
-import { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import { memo, useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { useTranslations } from "next-intl";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { RotateCcw } from "lucide-react";
 import {
     TacticalMapContainer,
     FlightsLayer,
@@ -13,6 +12,7 @@ import {
     AdsbLayer,
     ForesightLayer,
     MapTrajectoryLegend,
+    MapLayerToggle,
     buildFlightColorMap,
     useCesium,
     getCesium,
@@ -23,11 +23,11 @@ import { ForesightControls, AirTrafficDirectorPanel } from "@/components/foresig
 import { useAdsbAircraft, useForesightPrediction } from "@/hooks";
 import { QUERY_KEYS } from "@/hooks/useQueryKeys";
 import { intelligenceService } from "@/services";
-import { cn } from "@/lib";
 import {
     AIRSPACE_ZONE_STATUS,
     HUB_STATUS,
     SCHEDULED_MANEUVER_STATUS,
+    type AdsbAircraft,
     type Flight,
     type Hub,
     type AirspaceZone,
@@ -208,10 +208,11 @@ function ForesightCameraFocusHandler({ request }: { request: CameraFocusRequest 
 const EMPTY_FLIGHTS: Flight[] = [];
 const EMPTY_HUBS: Hub[] = [];
 const EMPTY_ZONES: AirspaceZone[] = [];
+const EMPTY_AIRCRAFT: AdsbAircraft[] = [];
 const EMPTY_TELEMETRY_MAP: Record<string, TelemetryRecord> = {};
 const EMPTY_TRAIL_HISTORY_MAP: Record<string, TelemetryRecord[]> = {};
 
-export function DashboardTacticalMap({
+export const DashboardTacticalMap = memo(function DashboardTacticalMap({
     activeFlights = EMPTY_FLIGHTS,
     hubs = EMPTY_HUBS,
     airspaceZones = EMPTY_ZONES,
@@ -525,6 +526,8 @@ export function DashboardTacticalMap({
             initialLayerType="satellite-hybrid"
             className="w-full h-[520px] sm:h-[580px]"
             hideBottomHud={foresightOpen}
+            onResetView={handleReset}
+            resetViewTitle={t("resetMap")}
             legendSlot={
                 filterTraffic ? <MapTrajectoryLegend items={["plan", "flown"]} /> : undefined
             }
@@ -536,217 +539,138 @@ export function DashboardTacticalMap({
                     </h2>
 
                     <div className="flex items-center gap-1.5 overflow-x-auto max-w-full flex-nowrap utm-scroll pb-0.5">
-                        <button
-                            type="button"
-                            aria-pressed={filterTraffic}
-                            onClick={() => setFilterTraffic((prev) => !prev)}
-                            className={cn(
-                                "inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-sans font-semibold transition-colors shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]",
-                                filterTraffic
-                                    ? "chamfer-xs bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] text-white"
-                                    : "chamfer-border-xs [--chamfer-bg:#ffffff] hover:[--chamfer-bg:var(--color-surface-card)] hover:[--chamfer-border:var(--color-border-dark)] text-[var(--color-text-secondary)]"
-                            )}
-                        >
-                            <span
-                                aria-hidden="true"
-                                className={cn(
-                                    "w-2 h-2 rounded-full shrink-0",
-                                    filterTraffic ? "bg-emerald-300" : "bg-[#047857]"
-                                )}
-                            />
-                            <span>{t("liveTrafficCount", { count: activeFlights.length })}</span>
-                        </button>
-                        <button
-                            type="button"
-                            aria-pressed={filterAirspace}
-                            onClick={() => setFilterAirspace((prev) => !prev)}
-                            className={cn(
-                                "inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-sans font-semibold transition-colors shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]",
-                                filterAirspace
-                                    ? "chamfer-xs bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] text-white"
-                                    : "chamfer-border-xs [--chamfer-bg:#ffffff] hover:[--chamfer-bg:var(--color-surface-card)] hover:[--chamfer-border:var(--color-border-dark)] text-[var(--color-text-secondary)]"
-                            )}
-                        >
-                            <span
-                                aria-hidden="true"
-                                className={cn(
-                                    "w-2 h-2 rounded-full shrink-0",
-                                    filterAirspace ? "bg-rose-300" : "bg-[#B91C1C]"
-                                )}
-                            />
-                            <span>{tc("layerAirspace")}</span>
-                        </button>
-                        <button
-                            type="button"
-                            aria-pressed={filterHubs}
-                            onClick={() => setFilterHubs((prev) => !prev)}
-                            className={cn(
-                                "inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-sans font-semibold transition-colors shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]",
-                                filterHubs
-                                    ? "chamfer-xs bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] text-white"
-                                    : "chamfer-border-xs [--chamfer-bg:#ffffff] hover:[--chamfer-bg:var(--color-surface-card)] hover:[--chamfer-border:var(--color-border-dark)] text-[var(--color-text-secondary)]"
-                            )}
-                        >
-                            <span
-                                aria-hidden="true"
-                                className={cn(
-                                    "w-2 h-2 rounded-full shrink-0",
-                                    filterHubs ? "bg-sky-300" : "bg-[var(--color-accent)]"
-                                )}
-                            />
-                            <span>{tc("layerHubs")}</span>
-                        </button>
-                        <button
-                            type="button"
-                            aria-pressed={filterAdsb}
-                            onClick={() => setFilterAdsb((prev) => !prev)}
-                            className={cn(
-                                "inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-sans font-semibold transition-colors shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]",
-                                filterAdsb
-                                    ? "chamfer-xs bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] text-white"
-                                    : "chamfer-border-xs [--chamfer-bg:#ffffff] hover:[--chamfer-bg:var(--color-surface-card)] hover:[--chamfer-border:var(--color-border-dark)] text-[var(--color-text-secondary)]"
-                            )}
-                        >
-                            <span
-                                aria-hidden="true"
-                                className={cn(
-                                    "w-2 h-2 rounded-full shrink-0",
-                                    filterAdsb ? "bg-amber-300" : "bg-[#B45309]"
-                                )}
-                            />
-                            <span>
-                                {tc("layerAdsb")}
-                                {filterAdsb && adsbData?.aircraft
-                                    ? ` (${adsbData.aircraft.length})`
-                                    : ""}
-                            </span>
-                        </button>
-                        <button
-                            type="button"
-                            aria-pressed={foresightOpen}
-                            onClick={handleToggleForesight}
-                            className={cn(
-                                "inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-sans font-semibold transition-colors shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]",
-                                foresightOpen
-                                    ? "chamfer-xs bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] text-white"
-                                    : "chamfer-border-xs [--chamfer-bg:#ffffff] hover:[--chamfer-bg:var(--color-surface-card)] hover:[--chamfer-border:var(--color-border-dark)] text-[var(--color-text-secondary)]"
-                            )}
-                        >
-                            <span
-                                aria-hidden="true"
-                                className={cn(
-                                    "w-2 h-2 rounded-full shrink-0",
-                                    foresightOpen ? "bg-sky-200" : "bg-[var(--color-accent)]"
-                                )}
-                            />
-                            <span>{t("foresightBtn")}</span>
-                        </button>
+                        <MapLayerToggle
+                            tone="traffic"
+                            label={t("liveTrafficCount", { count: activeFlights.length })}
+                            active={filterTraffic}
+                            onToggle={() => setFilterTraffic((prev) => !prev)}
+                        />
+                        <MapLayerToggle
+                            tone="airspace"
+                            label={tc("layerAirspace")}
+                            active={filterAirspace}
+                            onToggle={() => setFilterAirspace((prev) => !prev)}
+                        />
+                        <MapLayerToggle
+                            tone="hubs"
+                            label={tc("layerHubs")}
+                            active={filterHubs}
+                            onToggle={() => setFilterHubs((prev) => !prev)}
+                        />
+                        <MapLayerToggle
+                            tone="adsb"
+                            label={tc("layerAdsb")}
+                            count={
+                                filterAdsb && adsbData?.aircraft
+                                    ? adsbData.aircraft.length
+                                    : undefined
+                            }
+                            active={filterAdsb}
+                            onToggle={() => setFilterAdsb((prev) => !prev)}
+                        />
+                        <MapLayerToggle
+                            tone="foresight"
+                            label={t("foresightBtn")}
+                            active={foresightOpen}
+                            onToggle={handleToggleForesight}
+                        />
                     </div>
                 </div>
             }
             overlay={
-                <>
-                    <div className="absolute top-3.5 left-3.5 z-30 pointer-events-auto">
-                        <button
-                            type="button"
-                            onClick={handleReset}
-                            aria-label={t("resetMap")}
-                            title={t("resetMap")}
-                            className="min-h-11 min-w-11 sm:min-w-0 lg:min-h-0 lg:h-8 px-2.5 inline-flex items-center justify-center gap-1.5 rounded-md bg-[#1E293B]/95 border border-slate-500/75 shadow-sm text-[11px] font-mono font-semibold text-slate-200 hover:text-white hover:bg-[#334155] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300"
-                        >
-                            <RotateCcw className="w-3.5 h-3.5 text-slate-300" aria-hidden="true" />
-                            <span className="sr-only sm:not-sr-only">{t("resetMap")}</span>
-                        </button>
-                    </div>
-
-                    {foresightOpen && selectedConflict && (
-                        <AirTrafficDirectorPanel
-                            conflict={selectedConflict}
-                            horizonSec={horizonSec}
-                            autoResolveEnabled={foresightData?.autoResolveEnabled ?? true}
-                            isUpdatingAutoResolve={autoResolveMutation.isPending}
-                            onToggleAutoResolve={() =>
-                                autoResolveMutation.mutate(
-                                    !(foresightData?.autoResolveEnabled ?? true)
-                                )
-                            }
-                            simulatedPrediction={simulatedPrediction}
-                            activePreviewIndex={activePreviewIndex}
-                            onPreviewSimulated={(sim, optionIdx, targetObjectId) => {
-                                setRawSimulatedPrediction(sim);
-                                setRawPreviewIndex(optionIdx);
-                                setRawPreviewTargetObjectId(targetObjectId);
-                                setPreviewOriginAutoId(currentAutoEventId);
-                                toast.success(
-                                    t("resolutionPreviewToast", {
-                                        count: sim.predictedConflicts?.length ?? 0,
-                                    })
-                                );
-                            }}
-                            onClearPreview={clearPreviewSimulation}
-                            onAppliedResolution={(updated) => {
-                                clearPreviewSimulation();
-                                setFrameIndex(0);
-                                queryClient.setQueryData(
-                                    QUERY_KEYS.foresightPredict(horizonSec, 10),
-                                    updated
-                                );
-                                const cleared = (updated.predictedConflicts?.length ?? 0) === 0;
-                                setRawIsResolved(cleared);
-                                if (cleared) {
-                                    setSelectedConflictId(null);
-                                    const scheduled = updated.scheduledManeuvers?.[0];
-                                    if (scheduled?.status === SCHEDULED_MANEUVER_STATUS.ARMED) {
-                                        toast.success(
-                                            tf("director.appliedArmedToast", {
-                                                flight:
-                                                    scheduled.objectLabel ??
-                                                    scheduled.objectId ??
-                                                    "UAV",
-                                                alt: Math.round(scheduled.targetAltitudeM ?? 0),
-                                                sec: Math.max(
-                                                    0,
-                                                    Math.round(scheduled.activatesInSec ?? 0)
-                                                ),
-                                            })
-                                        );
-                                    } else if ((scheduled?.kind ?? "").toLowerCase() === "speed") {
-                                        toast.success(
-                                            tf("director.appliedSpeedToast", {
-                                                flight:
-                                                    scheduled?.objectLabel ??
-                                                    scheduled?.objectId ??
-                                                    "UAV",
-                                                speed: Math.round(scheduled?.targetSpeedMps ?? 0),
-                                                cruise: Math.round(
-                                                    scheduled?.returnCruiseSpeedMps ??
-                                                        scheduled?.targetSpeedMps ??
-                                                        0
-                                                ),
-                                            })
-                                        );
-                                    } else {
-                                        toast.success(tf("director.appliedResolvedToast"));
-                                    }
-                                } else {
-                                    setSelectedConflictId(
-                                        updated.predictedConflicts?.[0]?.id ?? null
+                foresightOpen ? (
+                    <>
+                        {selectedConflict && (
+                            <AirTrafficDirectorPanel
+                                conflict={selectedConflict}
+                                horizonSec={horizonSec}
+                                autoResolveEnabled={foresightData?.autoResolveEnabled ?? true}
+                                isUpdatingAutoResolve={autoResolveMutation.isPending}
+                                onToggleAutoResolve={() =>
+                                    autoResolveMutation.mutate(
+                                        !(foresightData?.autoResolveEnabled ?? true)
+                                    )
+                                }
+                                simulatedPrediction={simulatedPrediction}
+                                activePreviewIndex={activePreviewIndex}
+                                onPreviewSimulated={(sim, optionIdx, targetObjectId) => {
+                                    setRawSimulatedPrediction(sim);
+                                    setRawPreviewIndex(optionIdx);
+                                    setRawPreviewTargetObjectId(targetObjectId);
+                                    setPreviewOriginAutoId(currentAutoEventId);
+                                    toast.success(
+                                        t("resolutionPreviewToast", {
+                                            count: sim.predictedConflicts?.length ?? 0,
+                                        })
                                     );
-                                }
-                                void refreshLiveOperationalState();
-                            }}
-                            onFocusCpa={() => jumpTimelineAndFocusCpa(selectedConflict)}
-                            onClose={() => {
-                                clearPreviewSimulation();
-                                if (selectedConflict.id) {
-                                    setDismissedConflictId(selectedConflict.id);
-                                }
-                                setSelectedConflictId(null);
-                            }}
-                        />
-                    )}
+                                }}
+                                onClearPreview={clearPreviewSimulation}
+                                onAppliedResolution={(updated) => {
+                                    clearPreviewSimulation();
+                                    setFrameIndex(0);
+                                    queryClient.setQueryData(
+                                        QUERY_KEYS.foresightPredict(horizonSec, 10),
+                                        updated
+                                    );
+                                    const cleared = (updated.predictedConflicts?.length ?? 0) === 0;
+                                    setRawIsResolved(cleared);
+                                    if (cleared) {
+                                        setSelectedConflictId(null);
+                                        const scheduled = updated.scheduledManeuvers?.[0];
+                                        if (scheduled?.status === SCHEDULED_MANEUVER_STATUS.ARMED) {
+                                            toast.success(
+                                                tf("director.appliedArmedToast", {
+                                                    flight:
+                                                        scheduled.objectLabel ??
+                                                        scheduled.objectId ??
+                                                        "UAV",
+                                                    alt: Math.round(scheduled.targetAltitudeM ?? 0),
+                                                    sec: Math.max(
+                                                        0,
+                                                        Math.round(scheduled.activatesInSec ?? 0)
+                                                    ),
+                                                })
+                                            );
+                                        } else if (
+                                            (scheduled?.kind ?? "").toLowerCase() === "speed"
+                                        ) {
+                                            toast.success(
+                                                tf("director.appliedSpeedToast", {
+                                                    flight:
+                                                        scheduled?.objectLabel ??
+                                                        scheduled?.objectId ??
+                                                        "UAV",
+                                                    speed: Math.round(
+                                                        scheduled?.targetSpeedMps ?? 0
+                                                    ),
+                                                    cruise: Math.round(
+                                                        scheduled?.returnCruiseSpeedMps ??
+                                                            scheduled?.targetSpeedMps ??
+                                                            0
+                                                    ),
+                                                })
+                                            );
+                                        } else {
+                                            toast.success(tf("director.appliedResolvedToast"));
+                                        }
+                                    } else {
+                                        setSelectedConflictId(
+                                            updated.predictedConflicts?.[0]?.id ?? null
+                                        );
+                                    }
+                                    void refreshLiveOperationalState();
+                                }}
+                                onFocusCpa={() => jumpTimelineAndFocusCpa(selectedConflict)}
+                                onClose={() => {
+                                    clearPreviewSimulation();
+                                    if (selectedConflict.id) {
+                                        setDismissedConflictId(selectedConflict.id);
+                                    }
+                                    setSelectedConflictId(null);
+                                }}
+                            />
+                        )}
 
-                    {foresightOpen && (
                         <ForesightControls
                             prediction={foresightData ?? null}
                             simulatedPrediction={simulatedPrediction}
@@ -786,8 +710,8 @@ export function DashboardTacticalMap({
                             }}
                             onClose={handleToggleForesight}
                         />
-                    )}
-                </>
+                    </>
+                ) : undefined
             }
         >
             {filterTraffic && (
@@ -809,7 +733,7 @@ export function DashboardTacticalMap({
             )}
             {filterHubs && <HubsLayer hubs={activeHubs} autoFitBounds={false} />}
             {filterAirspace && <AirspaceLayer zones={activeZones} />}
-            {filterAdsb && <AdsbLayer aircraft={adsbData?.aircraft ?? []} />}
+            {filterAdsb && <AdsbLayer aircraft={adsbData?.aircraft ?? EMPTY_AIRCRAFT} />}
             {foresightOpen && (
                 <ForesightLayer
                     prediction={foresightData ?? null}
@@ -829,4 +753,4 @@ export function DashboardTacticalMap({
             <ForesightCameraFocusHandler request={focusRequest} />
         </TacticalMapContainer>
     );
-}
+});

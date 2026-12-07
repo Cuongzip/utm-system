@@ -1,5 +1,5 @@
 import { createFlightBody, updateFlightBody } from "@/generated/flight";
-import { validateSchema } from "@/utils";
+import { validateSchema } from "@/utils/validation/validateSchema";
 import { calculatePathDistance } from "@/utils/geo";
 import {
     FEASIBILITY_VERDICT,

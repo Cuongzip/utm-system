@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 import {
     PlaneTakeoff,
@@ -64,8 +64,12 @@ interface FlightsTableProps {
     droneMap: Map<string, string>;
 }
 
+const EMPTY_FLIGHTS: Flight[] = [];
+const EMPTY_STRING_MAP = new Map<string, string>();
+const EMPTY_ACTIONS: ActionMenuItem[] = [];
+
 export function FlightsTable({
-    flights = [],
+    flights = EMPTY_FLIGHTS,
     loading = false,
     canAuthorize,
     selectedFlightId,
@@ -80,108 +84,123 @@ export function FlightsTable({
     onCompleteFlight,
     onAbortFlight,
     onNewFlight,
-    hubMap = new Map(),
-    droneMap = new Map(),
+    hubMap = EMPTY_STRING_MAP,
+    droneMap = EMPTY_STRING_MAP,
 }: FlightsTableProps) {
     const t = useTranslations("flights");
     const [flightToAbort, setFlightToAbort] = useState<Flight | null>(null);
     const { currentPage, totalPages, totalItems, paginatedItems, setCurrentPage } =
         usePagination(flights);
 
-    const getActions = (flight: Flight): ActionMenuItem[] => {
-        const status: FlightStatus = flight.status ?? DEFAULT_FLIGHT_STATUS;
-        const authStatus: FlightAuthorizationStatus =
-            flight.authorizationStatus ?? FLIGHT_AUTHORIZATION_STATUS.PENDING;
-        const isEditable = EDITABLE_FLIGHT_STATUSES.includes(status);
-        const isAirborne = ACTIVE_FLIGHT_STATUSES.includes(status);
-        const isPostFlight =
-            status === FLIGHT_STATUS.COMPLETED ||
-            status === FLIGHT_STATUS.EMERGENCY_LANDING ||
-            status === FLIGHT_STATUS.CANCELLED;
+    const actionsByFlightId = useMemo(() => {
+        const map = new Map<string, ActionMenuItem[]>();
+        for (const flight of paginatedItems) {
+            const status: FlightStatus = flight.status ?? DEFAULT_FLIGHT_STATUS;
+            const authStatus: FlightAuthorizationStatus =
+                flight.authorizationStatus ?? FLIGHT_AUTHORIZATION_STATUS.PENDING;
+            const isEditable = EDITABLE_FLIGHT_STATUSES.includes(status);
+            const isAirborne = ACTIVE_FLIGHT_STATUSES.includes(status);
+            const isPostFlight =
+                status === FLIGHT_STATUS.COMPLETED ||
+                status === FLIGHT_STATUS.EMERGENCY_LANDING ||
+                status === FLIGHT_STATUS.CANCELLED;
 
-        const primaryLabel = isAirborne
-            ? t("actions.openDeck")
-            : isPostFlight
-              ? t("actions.replayFlight")
-              : isEditable
-                ? t("actions.editPlan")
-                : t("actions.viewDetails");
+            const primaryLabel = isAirborne
+                ? t("actions.openDeck")
+                : isPostFlight
+                  ? t("actions.replayFlight")
+                  : isEditable
+                    ? t("actions.editPlan")
+                    : t("actions.viewDetails");
 
-        const primaryIcon = isAirborne ? (
-            <Radio className="w-3.5 h-3.5 text-emerald-600" />
-        ) : isPostFlight ? (
-            <RotateCcw className="w-3.5 h-3.5 text-slate-500" />
-        ) : isEditable ? (
-            <Pencil className="w-3.5 h-3.5 text-slate-500" />
-        ) : (
-            <Eye className="w-3.5 h-3.5 text-slate-500" />
-        );
+            const primaryIcon = isAirborne ? (
+                <Radio className="w-3.5 h-3.5 text-emerald-600" />
+            ) : isPostFlight ? (
+                <RotateCcw className="w-3.5 h-3.5 text-slate-500" />
+            ) : isEditable ? (
+                <Pencil className="w-3.5 h-3.5 text-slate-500" />
+            ) : (
+                <Eye className="w-3.5 h-3.5 text-slate-500" />
+            );
 
-        const items: ActionMenuItem[] = [
-            {
-                label: primaryLabel,
-                icon: primaryIcon,
-                onClick: () => onSelectFlight(flight),
-            },
-            {
-                label: t("actions.briefing"),
-                icon: <FileSearch className="w-3.5 h-3.5 text-slate-500" />,
-                onClick: () => onOpenBriefing(flight),
-            },
-        ];
+            const items: ActionMenuItem[] = [
+                {
+                    label: primaryLabel,
+                    icon: primaryIcon,
+                    onClick: () => onSelectFlight(flight),
+                },
+                {
+                    label: t("actions.briefing"),
+                    icon: <FileSearch className="w-3.5 h-3.5 text-slate-500" />,
+                    onClick: () => onOpenBriefing(flight),
+                },
+            ];
 
-        if (isAirborne && onViewDossier) {
-            items.push({
-                label: t("actions.viewDossier"),
-                icon: <Eye className="w-3.5 h-3.5 text-slate-500" />,
-                onClick: () => onViewDossier(flight),
-            });
+            if (isAirborne && onViewDossier) {
+                items.push({
+                    label: t("actions.viewDossier"),
+                    icon: <Eye className="w-3.5 h-3.5 text-slate-500" />,
+                    onClick: () => onViewDossier(flight),
+                });
+            }
+
+            if (status === FLIGHT_STATUS.AUTHORIZED && onOpenDeck) {
+                items.push({
+                    label: t("actions.openDeck"),
+                    icon: <Radio className="w-3.5 h-3.5 text-slate-500" />,
+                    onClick: () => onOpenDeck(flight),
+                });
+            }
+
+            if (
+                canAuthorize &&
+                (status === FLIGHT_STATUS.PLANNED || status === FLIGHT_STATUS.SCHEDULED) &&
+                authStatus === FLIGHT_AUTHORIZATION_STATUS.PENDING
+            ) {
+                items.push({
+                    label: t("actions.authorize"),
+                    icon: <ShieldCheck className="w-3.5 h-3.5 text-slate-500" />,
+                    onClick: () => onAuthorizeFlight(flight),
+                });
+            }
+
+            if (status === FLIGHT_STATUS.AUTHORIZED) {
+                items.push({
+                    label: t("actions.start"),
+                    icon: <Play className="w-3.5 h-3.5 text-slate-500" />,
+                    onClick: () => onStartFlight(flight),
+                });
+            }
+
+            if (isAirborne) {
+                items.push({
+                    label: t("actions.complete"),
+                    icon: <CheckCircle2 className="w-3.5 h-3.5 text-slate-500" />,
+                    onClick: () => onCompleteFlight(flight),
+                });
+                items.push({
+                    label: t("actions.abort"),
+                    icon: <AlertTriangle className="w-3.5 h-3.5" />,
+                    danger: true,
+                    onClick: () => setFlightToAbort(flight),
+                });
+            }
+
+            map.set(flight.id, items);
         }
-
-        if (status === FLIGHT_STATUS.AUTHORIZED && onOpenDeck) {
-            items.push({
-                label: t("actions.openDeck"),
-                icon: <Radio className="w-3.5 h-3.5 text-slate-500" />,
-                onClick: () => onOpenDeck(flight),
-            });
-        }
-
-        if (
-            canAuthorize &&
-            (status === FLIGHT_STATUS.PLANNED || status === FLIGHT_STATUS.SCHEDULED) &&
-            authStatus === FLIGHT_AUTHORIZATION_STATUS.PENDING
-        ) {
-            items.push({
-                label: t("actions.authorize"),
-                icon: <ShieldCheck className="w-3.5 h-3.5 text-slate-500" />,
-                onClick: () => onAuthorizeFlight(flight),
-            });
-        }
-
-        if (status === FLIGHT_STATUS.AUTHORIZED) {
-            items.push({
-                label: t("actions.start"),
-                icon: <Play className="w-3.5 h-3.5 text-slate-500" />,
-                onClick: () => onStartFlight(flight),
-            });
-        }
-
-        if (isAirborne) {
-            items.push({
-                label: t("actions.complete"),
-                icon: <CheckCircle2 className="w-3.5 h-3.5 text-slate-500" />,
-                onClick: () => onCompleteFlight(flight),
-            });
-            items.push({
-                label: t("actions.abort"),
-                icon: <AlertTriangle className="w-3.5 h-3.5" />,
-                danger: true,
-                onClick: () => setFlightToAbort(flight),
-            });
-        }
-
-        return items;
-    };
+        return map;
+    }, [
+        paginatedItems,
+        t,
+        canAuthorize,
+        onSelectFlight,
+        onOpenBriefing,
+        onViewDossier,
+        onOpenDeck,
+        onAuthorizeFlight,
+        onStartFlight,
+        onCompleteFlight,
+    ]);
 
     return (
         <div className="flex flex-col gap-4 w-full">
@@ -324,7 +343,12 @@ export function FlightsTable({
                                                 align="right"
                                                 onClick={(e) => e.stopPropagation()}
                                             >
-                                                <ActionMenu items={getActions(flight)} />
+                                                <ActionMenu
+                                                    items={
+                                                        actionsByFlightId.get(flight.id) ??
+                                                        EMPTY_ACTIONS
+                                                    }
+                                                />
                                             </TableCell>
                                         </TableRow>
                                     );
@@ -413,7 +437,12 @@ export function FlightsTable({
                                             </div>
                                         </button>
                                         <div className="shrink-0">
-                                            <ActionMenu items={getActions(flight)} />
+                                            <ActionMenu
+                                                items={
+                                                    actionsByFlightId.get(flight.id) ??
+                                                    EMPTY_ACTIONS
+                                                }
+                                            />
                                         </div>
                                     </div>
                                 );

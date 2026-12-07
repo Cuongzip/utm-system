@@ -1,5 +1,5 @@
 import type zod from "zod";
-import {
+import type {
     getIncidentResponse,
     getIncidentsResponse,
     getIncidentsQueryParams,
@@ -17,18 +17,32 @@ import {
     getIncidentBlackboxResponseItem,
 } from "@/generated/emergency";
 
-export const RESPONSE_ACTIONS = getIncidentResponse.shape.responseAction.unwrap().options;
-export const ROOT_CAUSES = updateRootCauseBody.shape.rootCause.options;
-export const EMERGENCY_TYPES = getIncidentResponse.shape.emergencyType.unwrap().options;
-export const EMERGENCY_SEVERITIES = getIncidentResponse.shape.severity.unwrap().options;
-export const INCIDENT_STATUSES = getIncidentResponse.shape.status.unwrap().options;
-
 export type EmergencySeverity = NonNullable<zod.infer<typeof getIncidentResponse>["severity"]>;
 export type EmergencyType = NonNullable<zod.infer<typeof getIncidentResponse>["emergencyType"]>;
 export type IncidentStatus = NonNullable<zod.infer<typeof getIncidentResponse>["status"]>;
 export type ResponseAction = NonNullable<zod.infer<typeof getIncidentResponse>["responseAction"]>;
 export type OperationMode = NonNullable<zod.infer<typeof setModeBody>["mode"]>;
-export type RootCause = (typeof ROOT_CAUSES)[number];
+export type RootCause = zod.infer<typeof updateRootCauseBody>["rootCause"];
+
+export const EMERGENCY_TYPES = [
+    "battery_low",
+    "battery_critical",
+    "battery_rapid_discharge",
+    "signal_weak",
+    "signal_lost",
+    "geofence_warning",
+    "geofence_breach",
+    "collision_aircraft",
+    "collision_obstacle",
+    "weather_wind",
+    "weather_visibility",
+    "motor_anomaly",
+    "motor_failure",
+    "gps_degraded",
+    "gps_lost",
+    "rid_emergency",
+    "conformance_timeout",
+] as const satisfies readonly EmergencyType[];
 
 export const INCIDENT_STATUS = {
     ACTIVE: "active",
@@ -38,6 +52,8 @@ export const INCIDENT_STATUS = {
     REJECTED: "rejected",
     ESCALATED: "escalated",
 } as const satisfies Record<string, IncidentStatus>;
+
+export const INCIDENT_STATUSES = Object.values(INCIDENT_STATUS) as readonly IncidentStatus[];
 
 export const CLOSED_INCIDENT_STATUSES: readonly IncidentStatus[] = [
     INCIDENT_STATUS.RESOLVED,
@@ -51,6 +67,10 @@ export const EMERGENCY_SEVERITY = {
     CRITICAL: "critical",
     EMERGENCY: "emergency",
 } as const satisfies Record<string, EmergencySeverity>;
+
+export const EMERGENCY_SEVERITIES = Object.values(
+    EMERGENCY_SEVERITY
+) as readonly EmergencySeverity[];
 
 export const OPERATION_MODE = {
     AUTO: "auto",
@@ -69,6 +89,8 @@ export const RESPONSE_ACTION = {
     ESTOP: "ESTOP",
     NONE: "NONE",
 } as const satisfies Record<string, ResponseAction>;
+
+export const RESPONSE_ACTIONS = Object.values(RESPONSE_ACTION) as readonly ResponseAction[];
 
 export type ConfirmIncidentPayload = zod.infer<typeof confirmIncidentBody>;
 export type ResolveIncidentPayload = zod.infer<typeof resolveIncidentBody>;
@@ -154,6 +176,8 @@ export const ROOT_CAUSE = {
     EXTERNAL: "external",
     UNKNOWN: "unknown",
 } as const satisfies Record<string, RootCause>;
+
+export const ROOT_CAUSES = Object.values(ROOT_CAUSE) as readonly RootCause[];
 
 export type BlackboxEntryVm = NonNullable<zod.infer<typeof getIncidentBlackboxResponseItem>> & {
     id: string;

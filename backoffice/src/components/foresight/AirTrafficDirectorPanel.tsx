@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 import { useMutation } from "@tanstack/react-query";
 import { X, Loader2, AlertTriangle, Eye, RefreshCw } from "lucide-react";
@@ -113,7 +113,7 @@ function extractEstimatedSepM(opt: ForesightResolutionOption): number | null {
     return null;
 }
 
-export function AirTrafficDirectorPanel({
+export const AirTrafficDirectorPanel = memo(function AirTrafficDirectorPanel({
     conflict,
     horizonSec,
     autoResolveEnabled = true,
@@ -234,34 +234,55 @@ export function AirTrafficDirectorPanel({
         return objectId.replace(/^(flight:|demo:)/, "").slice(0, 14);
     };
 
-    const buildOptionSummary = (opt: ForesightResolutionOption, targetFlightLabel: string) => {
-        const parts: string[] = [targetFlightLabel];
+    const buildOptionSummary = (
+        opt: ForesightResolutionOption,
+        defaultGiveWayId?: string | null
+    ) => {
+        const parts: string[] = [];
+        if (opt.objectId && (!defaultGiveWayId || opt.objectId !== defaultGiveWayId)) {
+            parts.push(resolveTargetLabel(opt.objectId));
+        }
+        const estSepM = extractEstimatedSepM(opt);
         const kind = (opt.kind || "").toLowerCase();
         if (kind === "hold" && opt.delaySec != null && opt.delaySec > 0) {
             parts.push(t("director.specDelay", { sec: Math.round(opt.delaySec) }));
-        } else if (kind === "altitude") {
-            parts.push(t("director.zeroDelay"));
-        } else if (kind === "lateral" && opt.lateralOffsetM != null && opt.lateralOffsetM !== 0) {
-            parts.push(
-                t("director.specLateral", { dist: Math.round(Math.abs(opt.lateralOffsetM)) })
-            );
-        } else if (kind === "speed" && opt.targetSpeedMps != null && opt.targetSpeedMps > 0) {
-            parts.push(t("director.specSpeed", { speed: Math.round(opt.targetSpeedMps) }));
+        } else if (estSepM === null) {
+            if (kind === "altitude" && opt.altitudeDeltaM != null) {
+                parts.push(
+                    t("director.specVert", {
+                        sign: opt.altitudeDeltaM > 0 ? "+" : "",
+                        delta: Math.round(opt.altitudeDeltaM),
+                    })
+                );
+            } else if (
+                kind === "lateral" &&
+                opt.lateralOffsetM != null &&
+                opt.lateralOffsetM !== 0
+            ) {
+                parts.push(
+                    t("director.specLateral", { dist: Math.round(Math.abs(opt.lateralOffsetM)) })
+                );
+            } else if (kind === "speed" && opt.targetSpeedMps != null && opt.targetSpeedMps > 0) {
+                parts.push(t("director.specSpeed", { speed: Math.round(opt.targetSpeedMps) }));
+            }
         }
-        const estSepM = extractEstimatedSepM(opt);
         if (estSepM !== null) {
             parts.push(t("director.sepSummary", { sep: estSepM }));
         }
         return parts.join(" · ");
     };
 
-    const orderedOptions = (advice?.options ?? [])
-        .map((option, originalIndex) => ({ option, originalIndex }))
-        .sort((a, b) => {
-            const aRec = advice?.recommendedIndex === a.originalIndex ? 0 : 1;
-            const bRec = advice?.recommendedIndex === b.originalIndex ? 0 : 1;
-            return aRec - bRec || a.originalIndex - b.originalIndex;
-        });
+    const orderedOptions = useMemo(
+        () =>
+            (advice?.options ?? [])
+                .map((option, originalIndex) => ({ option, originalIndex }))
+                .sort((a, b) => {
+                    const aRec = advice?.recommendedIndex === a.originalIndex ? 0 : 1;
+                    const bRec = advice?.recommendedIndex === b.originalIndex ? 0 : 1;
+                    return aRec - bRec || a.originalIndex - b.originalIndex;
+                }),
+        [advice?.options, advice?.recommendedIndex]
+    );
     const highlightedOriginalIdx =
         activePreviewIndex !== null ? activePreviewIndex : advice?.recommendedIndex;
 
@@ -269,10 +290,10 @@ export function AirTrafficDirectorPanel({
         <div className="absolute top-14 right-3 bottom-3 z-30 flex flex-col justify-start pointer-events-none max-w-[calc(100%-1.5rem)]">
             <ChamferCard
                 size="sm"
-                className="pointer-events-auto w-[328px] max-w-full max-h-full bg-slate-500/80 p-[1px] drop-shadow-[0_12px_24px_rgba(15,23,42,0.38)]"
+                className="pointer-events-auto w-[348px] max-w-full max-h-full bg-slate-500/80 p-[1px] drop-shadow-[0_12px_24px_rgba(15,23,42,0.38)]"
                 innerClassName="bg-[#1E293B]/96 text-slate-100 overflow-hidden"
             >
-                <div className="px-3.5 py-2.5 border-b border-slate-700/80 flex flex-col gap-1.5 shrink-0">
+                <div className="px-3.5 py-2 border-b border-slate-700/80 flex flex-col gap-1 shrink-0">
                     <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 min-w-0">
                             <span
@@ -282,7 +303,7 @@ export function AirTrafficDirectorPanel({
                                     isPreviewClear ? "bg-emerald-400" : "bg-rose-400"
                                 )}
                             />
-                            <span className="text-xs font-sans font-bold uppercase tracking-wide text-slate-100 truncate">
+                            <span className="text-[11px] font-sans font-bold uppercase tracking-wider text-slate-200 truncate">
                                 {t("director.title")}
                             </span>
                         </div>
@@ -318,7 +339,7 @@ export function AirTrafficDirectorPanel({
                         type="button"
                         onClick={onFocusCpa}
                         title={t("director.focusCpaTitle")}
-                        className="flex items-center gap-1.5 text-left font-mono text-xs font-semibold text-slate-100 hover:text-white transition-colors cursor-pointer min-w-0 truncate focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-slate-300 rounded-[3px]"
+                        className="flex items-center gap-1.5 text-left font-mono text-[13px] font-bold text-white hover:text-slate-100 transition-colors cursor-pointer min-w-0 truncate focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-slate-300 rounded-[3px]"
                     >
                         <span className="truncate">{primaryLabel}</span>
                         <span className="text-slate-300 shrink-0" aria-hidden="true">
@@ -334,7 +355,7 @@ export function AirTrafficDirectorPanel({
                     enabled={autoResolveEnabled}
                 />
 
-                <div className="px-3.5 py-2 border-b border-slate-700/80 bg-[#0F172A]/35 flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums shrink-0">
+                <div className="px-3.5 py-1.5 border-b border-slate-700/80 bg-[#0F172A]/40 flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums shrink-0">
                     <span className="font-bold text-white">T+{cpaTimeSec}s</span>
                     <span className="text-slate-500" aria-hidden="true">
                         ·
@@ -416,39 +437,50 @@ export function AirTrafficDirectorPanel({
                         <>
                             {(advice.encounterGeometry ||
                                 advice.giveWayFlightId ||
-                                advice.rightOfWayRule) && (
-                                <div className="px-3.5 pt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-sans text-slate-300">
-                                    {(() => {
-                                        const normalizedGeom =
-                                            advice.encounterGeometry?.toLowerCase();
-                                        return normalizedGeom && normalizedGeom !== "unknown" ? (
-                                            <StatusBadge status={normalizedGeom} tone="dark" />
-                                        ) : null;
-                                    })()}
-                                    {advice.giveWayFlightId && (
-                                        <span>
-                                            <span className="text-slate-300">
-                                                {t("director.giveWayLabel")}:{" "}
-                                            </span>
-                                            <span className="font-mono font-semibold text-white">
-                                                {resolveTargetLabel(advice.giveWayFlightId)}
-                                            </span>
-                                        </span>
-                                    )}
-                                    {(() => {
-                                        const rowRule = advice.rightOfWayRule;
-                                        if (!rowRule) return null;
-                                        return (
-                                            <span className="text-slate-300">
-                                                {isSeraRuleKey(rowRule)
-                                                    ? tConflicts(`seraRules.${rowRule}`)
-                                                    : rowRule}
-                                            </span>
-                                        );
-                                    })()}
-                                </div>
-                            )}
-                            <div className="px-3.5 pt-2.5 pb-1.5 text-[10px] font-sans font-semibold uppercase tracking-wide text-slate-300">
+                                advice.rightOfWayRule) &&
+                                (() => {
+                                    const normalizedGeom = advice.encounterGeometry?.toLowerCase();
+                                    const showGeomBadge = Boolean(
+                                        normalizedGeom &&
+                                        normalizedGeom !== "unknown" &&
+                                        normalizedGeom !== "airspace_or_single"
+                                    );
+                                    const rowRule = advice.rightOfWayRule;
+                                    return (
+                                        <div className="px-3.5 py-2 border-b border-slate-700/75 bg-[#0F172A]/25 flex flex-col gap-0.5">
+                                            {(showGeomBadge || advice.giveWayFlightId) && (
+                                                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] font-sans text-slate-300">
+                                                    {showGeomBadge && normalizedGeom && (
+                                                        <StatusBadge
+                                                            status={normalizedGeom}
+                                                            tone="dark"
+                                                        />
+                                                    )}
+                                                    {advice.giveWayFlightId && (
+                                                        <span>
+                                                            <span className="text-slate-300">
+                                                                {t("director.giveWayLabel")}:{" "}
+                                                            </span>
+                                                            <span className="font-mono font-semibold text-white">
+                                                                {resolveTargetLabel(
+                                                                    advice.giveWayFlightId
+                                                                )}
+                                                            </span>
+                                                        </span>
+                                                    )}
+                                                </div>
+                                            )}
+                                            {rowRule && (
+                                                <p className="text-[11px] font-sans text-slate-300 leading-snug">
+                                                    {isSeraRuleKey(rowRule)
+                                                        ? tConflicts(`seraRules.${rowRule}`)
+                                                        : rowRule}
+                                                </p>
+                                            )}
+                                        </div>
+                                    );
+                                })()}
+                            <div className="px-3.5 pt-2 pb-1 text-[10px] font-sans font-semibold uppercase tracking-wider text-slate-300">
                                 {t("director.rankedOptions")}
                             </div>
 
@@ -461,62 +493,60 @@ export function AirTrafficDirectorPanel({
                                         Boolean(simulatedPrediction) &&
                                         activePreviewIndex === originalIndex;
                                     const isPrimaryRow = originalIndex === highlightedOriginalIdx;
-                                    const targetFlightLabel = resolveTargetLabel(opt.objectId);
-                                    const summaryLine = buildOptionSummary(opt, targetFlightLabel);
+                                    const summaryLine = buildOptionSummary(
+                                        opt,
+                                        advice.giveWayFlightId
+                                    );
+                                    const optTitle =
+                                        formatLocalizedMessage(opt.labelMessage, locale, {
+                                            fallbackText: opt.label,
+                                        }) ||
+                                        opt.kind ||
+                                        t("director.optionFallback", {
+                                            index: originalIndex + 1,
+                                        });
 
                                     return (
                                         <div
                                             key={originalIndex}
                                             className={cn(
-                                                "px-3.5 py-2.5 flex flex-col gap-1.5 transition-colors",
-                                                isPrimaryRow
-                                                    ? "bg-[#334155]/45"
-                                                    : "hover:bg-[#334155]/25"
+                                                "px-3.5 py-2.5 border-l-2 flex flex-col gap-1.5 transition-colors",
+                                                isActivePreview
+                                                    ? isPreviewClear
+                                                        ? "border-l-emerald-400 bg-[#334155]/45"
+                                                        : "border-l-sky-300 bg-[#334155]/45"
+                                                    : isRecommended && activePreviewIndex === null
+                                                      ? "border-l-slate-200 bg-[#334155]/35"
+                                                      : "border-l-transparent hover:bg-[#334155]/25"
                                             )}
                                         >
-                                            <div className="flex items-center justify-between gap-2 min-w-0">
-                                                <span className="font-sans text-xs font-semibold text-white leading-snug truncate">
-                                                    {formatLocalizedMessage(
-                                                        opt.labelMessage,
-                                                        locale,
-                                                        {
-                                                            fallbackText: opt.label,
-                                                        }
-                                                    ) ||
-                                                        opt.kind ||
-                                                        t("director.optionFallback", {
-                                                            index: originalIndex + 1,
-                                                        })}
+                                            <div className="flex items-baseline justify-between gap-2 min-w-0">
+                                                <span
+                                                    title={optTitle}
+                                                    className="font-sans text-xs font-semibold text-white leading-snug truncate"
+                                                >
+                                                    {optTitle}
                                                 </span>
                                                 {isRecommended && (
-                                                    <span className="px-1.5 py-0.5 rounded-[3px] bg-[#334155] border border-slate-500/80 text-slate-100 text-[10px] font-sans font-semibold tracking-wide shrink-0 leading-none">
+                                                    <span className="text-[10px] font-sans font-semibold text-slate-200 shrink-0">
                                                         {t("director.recBadge")}
                                                     </span>
                                                 )}
                                             </div>
 
-                                            <div
-                                                className={cn(
-                                                    "flex gap-2",
-                                                    isPrimaryRow
-                                                        ? "flex-col"
-                                                        : "items-center justify-between"
+                                            <div className="flex items-center justify-between gap-2 min-w-0">
+                                                {summaryLine ? (
+                                                    <p
+                                                        title={summaryLine}
+                                                        className="font-sans text-[11px] text-slate-300 truncate leading-normal min-w-0 flex-1 tabular-nums"
+                                                    >
+                                                        {summaryLine}
+                                                    </p>
+                                                ) : (
+                                                    <span className="flex-1" />
                                                 )}
-                                            >
-                                                <p
-                                                    title={summaryLine}
-                                                    className="font-sans text-[11px] text-slate-300 truncate leading-normal min-w-0 flex-1 tabular-nums"
-                                                >
-                                                    {summaryLine}
-                                                </p>
 
-                                                <div
-                                                    className={cn(
-                                                        isPrimaryRow
-                                                            ? "grid grid-cols-2 gap-2 pt-0.5"
-                                                            : "flex items-center gap-1.5 shrink-0"
-                                                    )}
-                                                >
+                                                <div className="flex items-center gap-1.5 shrink-0">
                                                     <button
                                                         type="button"
                                                         disabled={isMutating}
@@ -532,13 +562,10 @@ export function AirTrafficDirectorPanel({
                                                             }
                                                         }}
                                                         className={cn(
-                                                            "rounded-[4px] border text-[11px] font-sans font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-slate-300",
-                                                            isPrimaryRow
-                                                                ? "h-8 px-2.5"
-                                                                : "h-7 px-2",
+                                                            "h-7 px-2.5 rounded-[4px] border text-[11px] font-sans font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-slate-300",
                                                             isActivePreview
                                                                 ? "border-slate-300 bg-[#334155] text-white"
-                                                                : "border-slate-500/80 bg-[#1E293B] hover:bg-[#334155] text-slate-200 hover:text-white"
+                                                                : "border-slate-500/80 bg-transparent hover:bg-[#334155] text-slate-200 hover:text-white"
                                                         )}
                                                     >
                                                         {isThisPreviewing && (
@@ -563,10 +590,10 @@ export function AirTrafficDirectorPanel({
                                                             })
                                                         }
                                                         className={cn(
-                                                            "rounded-[4px] border text-[11px] font-sans font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-slate-300",
+                                                            "h-7 px-2.5 rounded-[4px] border text-[11px] font-sans font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-slate-300",
                                                             isPrimaryRow
-                                                                ? "h-8 px-2.5 border-slate-400/70 bg-[#475569] hover:bg-[#64748B] text-white"
-                                                                : "h-7 px-2 border-slate-500/80 bg-[#334155] hover:bg-[#475569] text-slate-100"
+                                                                ? "border-transparent bg-slate-100 hover:bg-white text-slate-900"
+                                                                : "border-slate-500/70 bg-[#334155] hover:bg-[#475569] text-slate-100"
                                                         )}
                                                     >
                                                         {isThisApplying && (
@@ -616,4 +643,4 @@ export function AirTrafficDirectorPanel({
             </ChamferCard>
         </div>
     );
-}
+});

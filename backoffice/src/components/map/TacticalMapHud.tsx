@@ -25,7 +25,9 @@ export function TacticalCompassControls({ viewer, is3D }: TacticalCompassControl
         if (!viewer || viewer.isDestroyed()) return;
 
         let cancelled = false;
-        let removePostRender: (() => void) | undefined;
+        let removeCameraChanged: (() => void) | undefined;
+        let removeMoveEnd: (() => void) | undefined;
+        let removeMorphComplete: (() => void) | undefined;
 
         async function bindCameraSync() {
             const Cesium = await getCesium();
@@ -49,14 +51,18 @@ export function TacticalCompassControls({ viewer, is3D }: TacticalCompassControl
             };
 
             syncOrientation();
-            removePostRender = viewer.scene.postRender.addEventListener(syncOrientation);
+            removeCameraChanged = viewer.camera.changed.addEventListener(syncOrientation);
+            removeMoveEnd = viewer.camera.moveEnd.addEventListener(syncOrientation);
+            removeMorphComplete = viewer.scene.morphComplete.addEventListener(syncOrientation);
         }
 
         bindCameraSync();
 
         return () => {
             cancelled = true;
-            removePostRender?.();
+            removeCameraChanged?.();
+            removeMoveEnd?.();
+            removeMorphComplete?.();
         };
     }, [viewer, is3D]);
 
@@ -210,8 +216,8 @@ export function TacticalMapStatusBar({
         let removeCameraChanged: (() => void) | undefined;
         let removeMoveEnd: (() => void) | undefined;
         let removeMorphComplete: (() => void) | undefined;
-        let removePostRender: (() => void) | undefined;
         let rafId: number | null = null;
+        let trailingTimerId: ReturnType<typeof setTimeout> | null = null;
         let lastMoveTs = 0;
         let lastCamSig = "";
 
@@ -242,7 +248,8 @@ export function TacticalMapStatusBar({
 
                 const carto = viewer.camera.positionCartographic;
                 if (carto && Number.isFinite(carto.height)) {
-                    setCameraHeightM(Math.max(Math.round(carto.height), 10));
+                    const nextHeight = Math.max(Math.round(carto.height), 10);
+                    setCameraHeightM((prev) => (prev === nextHeight ? prev : nextHeight));
                 }
 
                 const canvas = viewer.scene.canvas;
@@ -289,10 +296,12 @@ export function TacticalMapStatusBar({
                             Math.max(Math.round(chosenStep / metersPerPixel), 34),
                             116
                         );
-                        setScaleBar({
-                            label: formatDistance(chosenStep),
-                            widthPx,
-                        });
+                        const nextLabel = formatDistance(chosenStep);
+                        setScaleBar((prev) =>
+                            prev && prev.label === nextLabel && prev.widthPx === widthPx
+                                ? prev
+                                : { label: nextLabel, widthPx }
+                        );
                     }
                 }
             };
@@ -315,9 +324,22 @@ export function TacticalMapStatusBar({
                 updateScaleAndCamera();
             };
 
-            const scheduleScaleUpdate = () => {
-                lastCamSig = "";
-                syncIfCameraChanged(true);
+            const scheduleThrottledScaleUpdate = () => {
+                syncIfCameraChanged(false);
+                if (trailingTimerId !== null) clearTimeout(trailingTimerId);
+                trailingTimerId = setTimeout(() => {
+                    trailingTimerId = null;
+                    if (!cancelled && !viewer.isDestroyed()) {
+                        syncIfCameraChanged(true);
+                    }
+                }, 130);
+            };
+
+            const scheduleFinalScaleUpdate = () => {
+                if (trailingTimerId !== null) {
+                    clearTimeout(trailingTimerId);
+                    trailingTimerId = null;
+                }
                 if (rafId !== null) cancelAnimationFrame(rafId);
                 rafId = requestAnimationFrame(() => {
                     rafId = null;
@@ -328,13 +350,13 @@ export function TacticalMapStatusBar({
                 });
             };
 
-            scheduleScaleUpdate();
-            removeCameraChanged = viewer.camera.changed.addEventListener(scheduleScaleUpdate);
-            removeMoveEnd = viewer.camera.moveEnd.addEventListener(scheduleScaleUpdate);
-            removeMorphComplete = viewer.scene.morphComplete.addEventListener(scheduleScaleUpdate);
-            removePostRender = viewer.scene.postRender.addEventListener(() =>
-                syncIfCameraChanged(false)
+            syncIfCameraChanged(true);
+            removeCameraChanged = viewer.camera.changed.addEventListener(
+                scheduleThrottledScaleUpdate
             );
+            removeMoveEnd = viewer.camera.moveEnd.addEventListener(scheduleFinalScaleUpdate);
+            removeMorphComplete =
+                viewer.scene.morphComplete.addEventListener(scheduleFinalScaleUpdate);
 
             const moveHandler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
             moveHandler.setInputAction((movement: { endPosition: import("cesium").Cartesian2 }) => {
@@ -359,10 +381,10 @@ export function TacticalMapStatusBar({
         return () => {
             cancelled = true;
             if (rafId !== null) cancelAnimationFrame(rafId);
+            if (trailingTimerId !== null) clearTimeout(trailingTimerId);
             removeCameraChanged?.();
             removeMoveEnd?.();
             removeMorphComplete?.();
-            removePostRender?.();
             if (handler && !handler.isDestroyed()) {
                 handler.destroy();
             }
