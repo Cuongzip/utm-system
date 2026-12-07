@@ -36,7 +36,16 @@ public record ConflictResolutionAdviceVm(
         String summary,
 
         @Schema(description = "Structured localization descriptor for deterministic tactical summary")
-        LocalizedMessageVm summaryMessage
+        LocalizedMessageVm summaryMessage,
+
+        @Schema(description = "SERA.3210 encounter geometry (head_on, converging, overtaking, airspace_or_single)")
+        String encounterGeometry,
+
+        @Schema(description = "Flight ID obliged to give way under SERA.3210 / priority hierarchy")
+        String giveWayFlightId,
+
+        @Schema(description = "Applied SERA.3210 / priority right-of-way rule identifier")
+        String rightOfWayRule
 ) {
     public ConflictResolutionAdviceVm(
             String conflictId,
@@ -47,7 +56,7 @@ public record ConflictResolutionAdviceVm(
             List<ResolutionAdviceOptionVm> options,
             ZonedDateTime generatedAt) {
         this(conflictId, primaryFlightId, secondaryFlightId, conflictType, severity, options,
-                generatedAt, "deterministic", null, null);
+                generatedAt, "deterministic", null, null, null, null, null);
     }
 
     public ConflictResolutionAdviceVm(
@@ -61,6 +70,21 @@ public record ConflictResolutionAdviceVm(
             String source,
             String summary) {
         this(conflictId, primaryFlightId, secondaryFlightId, conflictType, severity, options,
-                generatedAt, source, summary, null);
+                generatedAt, source, summary, null, null, null, null);
+    }
+
+    public ConflictResolutionAdviceVm(
+            String conflictId,
+            String primaryFlightId,
+            String secondaryFlightId,
+            String conflictType,
+            String severity,
+            List<ResolutionAdviceOptionVm> options,
+            ZonedDateTime generatedAt,
+            String source,
+            String summary,
+            LocalizedMessageVm summaryMessage) {
+        this(conflictId, primaryFlightId, secondaryFlightId, conflictType, severity, options,
+                generatedAt, source, summary, summaryMessage, null, null, null);
     }
 }

@@ -12,6 +12,7 @@ Trung tâm phân tích thông minh & Trợ lý điều hành không lưu của h
 export type BriefingRiskLevel = "GREEN" | "AMBER" | "RED";
 export type BriefingRecommendation = "GO" | "GO_WITH_CONDITIONS" | "NO_GO";
 export type ForesightThreatType = "DRONE_VS_DRONE" | "DRONE_VS_AIRCRAFT" | "AIRSPACE_INTRUSION" | "WEATHER_CONVERGENCE";
+export type EncounterGeometry = "HEAD_ON" | "CONVERGING" | "OVERTAKING" | "UNKNOWN";
 ```
 
 ---
@@ -106,7 +107,7 @@ Sinh khuyến nghị chiến thuật giải tỏa cho một mối đe dọa dự
     "threatId": "THR-SAIGON-001"
   }
   ```
-- **Phản hồi thành công**: `200 OK` - Model: `ForesightAdvisoryVm`.
+- **Phản hồi thành công**: `200 OK` - Model: `DirectorAdviceVm` (gồm `summary`, `cause`, `options` với `objectId` của tàu bay phải nhường đường, `recommendedIndex`, `source`, và các trường phân tích SERA.3210 gồm `encounterGeometry`, `giveWayFlightId`, `rightOfWayRule`). Thứ tự ưu tiên chọn tàu bay nhường đường: tàu bay có người lái ADS-B > tác vụ khẩn cấp/đặc biệt (`emergency`) > hình học `SERA.3210(c)` (`OVERTAKING` -> tàu vượt nhường; `CONVERGING` -> tàu nhìn thấy đối phương bên phải nhường; `HEAD_ON` -> lượn phải).
 
 #### `POST /api/v1/foresight/simulate-resolution`
 Kiểm chứng hình học 4D xem hành động giải tỏa dự kiến (`SET_ALTITUDE`, `HOVER`, `SPEED_ADJUSTMENT`) có triệt tiêu hoàn toàn vi phạm phân cách và không tạo ra xung đột thứ cấp mới hay không.

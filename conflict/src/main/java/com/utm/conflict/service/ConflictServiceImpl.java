@@ -16,6 +16,7 @@ import com.utm.conflict.model.enumeration.ConflictStatus;
 import com.utm.conflict.model.enumeration.ResolutionStrategy;
 import com.utm.conflict.repository.ConflictRepository;
 import com.utm.conflict.model.enumeration.ConflictType;
+import com.utm.conflict.model.enumeration.EncounterGeometry;
 import com.utm.conflict.viewmodel.client.AirspaceCheckPostVm;
 import com.utm.conflict.viewmodel.client.AirspaceCheckResponseVm;
 import com.utm.conflict.viewmodel.client.AlertTriggerPostVm;
@@ -305,20 +306,29 @@ public class ConflictServiceImpl implements ConflictService {
 
         Runnable afterCommitActions = () -> {
             if (!appliedByForesight) {
+                Object targetObj = actionsCopy.get("targetFlightId");
+                String dispatchFlightId = targetObj != null && !String.valueOf(targetObj).isBlank()
+                        ? String.valueOf(targetObj).trim()
+                        : (saved.getGiveWayFlightId() != null && !saved.getGiveWayFlightId().isBlank()
+                                ? saved.getGiveWayFlightId().trim()
+                                : primaryFlightId);
                 DispatchedCommandContext dispatched = dispatchResolutionCommand(
-                        saved.getId(), primaryFlightId, strategy, actionsCopy);
+                        saved.getId(), dispatchFlightId, strategy, actionsCopy);
                 if (dispatched != null && shouldScheduleAutoResume(strategy)) {
                     scheduleAutoResume(
                             saved.getId(),
-                            primaryFlightId,
+                            dispatchFlightId,
                             dispatched.droneId(),
                             strategy,
                             dispatched.arrivalHubId(),
                             clearanceSec);
                 }
                 if (wasAcasResolving) {
+                    String partnerFlightId = (secondaryFlightId != null && secondaryFlightId.equals(dispatchFlightId))
+                            ? primaryFlightId
+                            : secondaryFlightId;
                     scheduleSecondaryAcasPartnerResume(
-                            saved.getId(), primaryFlightId, secondaryFlightId, prevActions, clearanceSec);
+                            saved.getId(), dispatchFlightId, partnerFlightId, prevActions, clearanceSec);
                 }
             } else if (wasAcasResolving) {
                 Object actingObj = actionsCopy.get("actingFlightId");
@@ -385,27 +395,73 @@ public class ConflictServiceImpl implements ConflictService {
 
         boolean vi = LocaleUtils.isVietnamese();
         FlightBriefVm primaryFlight = fetchFlightBrief(conflict.getPrimaryFlightId());
+        FlightBriefVm secondaryFlight = conflict.getSecondaryFlightId() != null
+                ? fetchFlightBrief(conflict.getSecondaryFlightId())
+                : null;
         TelemetryBriefVm primaryTel = fetchLatestTelemetry(conflict.getPrimaryFlightId());
         TelemetryBriefVm secondaryTel = fetchLatestTelemetry(conflict.getSecondaryFlightId());
 
-        double currentAlt = (primaryTel != null && primaryTel.altitude() != null && primaryTel.altitude() > 5.0)
-                ? primaryTel.altitude()
+        boolean isAirspaceOrGeofence = conflict.getConflictType() == ConflictType.AIRSPACE_BREACH
+                || conflict.getConflictType() == ConflictType.GEOFENCE_VIOLATION
+                || conflict.getSecondaryFlightId() == null;
+
+        SeraRightOfWayEvaluator.Decision sera = null;
+        String encounterGeometryVal = conflict.getEncounterGeometry() != null
+                ? conflict.getEncounterGeometry().getValue()
+                : (isAirspaceOrGeofence ? EncounterGeometry.AIRSPACE_OR_SINGLE.getValue() : null);
+        String giveWayFlightId = conflict.getGiveWayFlightId();
+        String rightOfWayRule = conflict.getRightOfWayRule();
+
+        if (!isAirspaceOrGeofence) {
+            FlightBriefVm pBrief = primaryFlight != null
+                    ? primaryFlight
+                    : new FlightBriefVm(conflict.getPrimaryFlightId(), conflict.getPrimaryFlightId(), null, conflict.getHubId());
+            FlightBriefVm sBrief = secondaryFlight != null
+                    ? secondaryFlight
+                    : new FlightBriefVm(conflict.getSecondaryFlightId(), conflict.getSecondaryFlightId(), null, conflict.getHubId());
+            sera = SeraRightOfWayEvaluator.evaluate(
+                    SeraRightOfWayEvaluator.participant(pBrief, primaryTel, false),
+                    SeraRightOfWayEvaluator.participant(sBrief, secondaryTel, false));
+            if (sera.encounterGeometry() != EncounterGeometry.UNKNOWN) {
+                encounterGeometryVal = sera.encounterGeometry().getValue();
+                giveWayFlightId = sera.giveWayFlightId();
+                rightOfWayRule = sera.rightOfWayRule();
+            } else if (giveWayFlightId == null) {
+                giveWayFlightId = conflict.getPrimaryFlightId();
+                rightOfWayRule = sera.rightOfWayRule();
+            }
+        } else {
+            encounterGeometryVal = EncounterGeometry.AIRSPACE_OR_SINGLE.getValue();
+            giveWayFlightId = conflict.getPrimaryFlightId();
+            rightOfWayRule = rightOfWayRule != null ? rightOfWayRule : "AIRSPACE_COMPLIANCE";
+        }
+
+        boolean secondaryYields = !isAirspaceOrGeofence
+                && conflict.getSecondaryFlightId() != null
+                && conflict.getSecondaryFlightId().equals(giveWayFlightId);
+        FlightBriefVm actingFlight = secondaryYields ? secondaryFlight : primaryFlight;
+        TelemetryBriefVm actingTel = secondaryYields ? secondaryTel : primaryTel;
+        TelemetryBriefVm partnerTel = secondaryYields ? primaryTel : secondaryTel;
+        String actingFlightId = giveWayFlightId != null ? giveWayFlightId : conflict.getPrimaryFlightId();
+
+        double currentAlt = (actingTel != null && actingTel.effectiveAltitudeM() != null && actingTel.effectiveAltitudeM() > 5.0)
+                ? actingTel.effectiveAltitudeM()
                 : (conflict.getAltitude() != null ? conflict.getAltitude() : 60.0);
-        double recommendedAlt = chooseSafeVerticalTarget(currentAlt, secondaryTel);
+        double recommendedAlt = chooseSafeVerticalTarget(currentAlt, partnerTel);
         double altDelta = Math.round((recommendedAlt - currentAlt) * 10.0) / 10.0;
         int vertDelaySec = Math.max(8, (int) Math.round(Math.abs(altDelta) / 4.0));
 
-        double baseLat = (primaryTel != null && primaryTel.latitude() != null)
-                ? primaryTel.latitude()
+        double baseLat = (actingTel != null && actingTel.latitude() != null)
+                ? actingTel.latitude()
                 : (conflict.getLocationLat() != null ? conflict.getLocationLat() : 10.7769);
-        double baseLon = (primaryTel != null && primaryTel.longitude() != null)
-                ? primaryTel.longitude()
+        double baseLon = (actingTel != null && actingTel.longitude() != null)
+                ? actingTel.longitude()
                 : (conflict.getLocationLon() != null ? conflict.getLocationLon() : 106.7009);
-        double headingDeg = (primaryTel != null && primaryTel.heading() != null)
-                ? primaryTel.heading()
-                : extractRouteHeadingDeg(primaryFlight, 90.0);
-        double speedMps = (primaryTel != null && primaryTel.speed() != null && primaryTel.speed() >= 5.0)
-                ? primaryTel.speed()
+        double headingDeg = (actingTel != null && actingTel.heading() != null)
+                ? actingTel.heading()
+                : extractRouteHeadingDeg(actingFlight, 90.0);
+        double speedMps = (actingTel != null && actingTel.speed() != null && actingTel.speed() >= 5.0)
+                ? actingTel.speed()
                 : 15.0;
 
         int tcpa = (conflict.getTimeToConflictSec() != null && conflict.getTimeToConflictSec() > 0)
@@ -414,11 +470,12 @@ public class ConflictServiceImpl implements ConflictService {
         int holdDurationSec = Math.max(45, Math.min(120, tcpa + 35));
         double holdGainM = Math.round(Math.min(400.0, Math.max(160.0, speedMps * 12.0)));
 
-        boolean isAirspaceOrGeofence = conflict.getConflictType() == ConflictType.AIRSPACE_BREACH
-                || conflict.getConflictType() == ConflictType.GEOFENCE_VIOLATION;
-
+        EncounterGeometry effectiveGeom = sera != null
+                ? sera.encounterGeometry()
+                : conflict.getEncounterGeometry();
         LateralBypassPlan bypass = computeOptimalLateralBypass(
-                conflict, baseLat, baseLon, currentAlt, headingDeg, speedMps, secondaryTel, isAirspaceOrGeofence);
+                conflict, baseLat, baseLon, currentAlt, headingDeg, speedMps, partnerTel,
+                isAirspaceOrGeofence, effectiveGeom);
 
         String dirKey = bypass.rightTurn() ? "right" : "left";
         String offsetStr = String.format(Locale.US, "%.0f", bypass.offsetMeters());
@@ -429,15 +486,17 @@ public class ConflictServiceImpl implements ConflictService {
             String bypassText = String.format(Locale.US,
                     "Lateral bypass %.0fm %s perpendicular to track (%.0f°) to clear restricted boundary.",
                     bypass.offsetMeters(), dirKey, headingDeg);
+            Map<String, Object> airBypassActions = new LinkedHashMap<>();
+            airBypassActions.put("latitude", bypass.lat());
+            airBypassActions.put("longitude", bypass.lon());
+            airBypassActions.put("altitude", currentAlt);
+            airBypassActions.put("offsetMeters", bypass.offsetMeters());
+            airBypassActions.put("targetFlightId", actingFlightId);
             options.add(new ResolutionAdviceOptionVm(
                     "reroute",
                     1,
                     "GOTO",
-                    Map.of(
-                            "latitude", bypass.lat(),
-                            "longitude", bypass.lon(),
-                            "altitude", currentAlt,
-                            "offsetMeters", bypass.offsetMeters()),
+                    airBypassActions,
                     bypass.expectedGainM(),
                     bypass.delaySeconds(),
                     bypassText,
@@ -452,7 +511,7 @@ public class ConflictServiceImpl implements ConflictService {
                     "hold",
                     2,
                     "HOVER",
-                    Map.of("durationSeconds", holdDurationSec),
+                    Map.of("durationSeconds", holdDurationSec, "targetFlightId", actingFlightId),
                     holdGainM,
                     holdDurationSec,
                     holdText,
@@ -465,7 +524,7 @@ public class ConflictServiceImpl implements ConflictService {
                     "return_to_base",
                     3,
                     "RTL",
-                    Map.of("reason", "AIRSPACE_CONFLICT_RTL"),
+                    Map.of("reason", "AIRSPACE_CONFLICT_RTL", "targetFlightId", actingFlightId),
                     500.0,
                     Math.max(90, holdDurationSec + 30),
                     rtlText,
@@ -477,14 +536,16 @@ public class ConflictServiceImpl implements ConflictService {
             String altText = String.format(Locale.US,
                     "Adjust cruise altitude from %.0fm to %.0fm for %.0fm vertical separation (>30m buffer) with zero route detour.",
                     currentAlt, recommendedAlt, Math.abs(altDelta));
+            Map<String, Object> altActions = new LinkedHashMap<>();
+            altActions.put("targetAltitude", recommendedAlt);
+            altActions.put("targetAltitudeM", recommendedAlt);
+            altActions.put("deltaM", altDelta);
+            altActions.put("targetFlightId", actingFlightId);
             options.add(new ResolutionAdviceOptionVm(
                     "altitude_change",
                     1,
                     "SET_ALTITUDE",
-                    Map.of(
-                            "targetAltitude", recommendedAlt,
-                            "targetAltitudeM", recommendedAlt,
-                            "deltaM", altDelta),
+                    altActions,
                     Math.abs(altDelta),
                     vertDelaySec,
                     altText,
@@ -494,13 +555,13 @@ public class ConflictServiceImpl implements ConflictService {
                             altText)));
             String holdGainStr = String.format(Locale.US, "%.0f", holdGainM);
             String holdText = String.format(Locale.US,
-                    "Hold primary flight in hover for %ds until conflicting traffic clears CPA (~%.0fm separation).",
+                    "Hold give-way flight in hover for %ds until conflicting traffic clears CPA (~%.0fm separation).",
                     holdDurationSec, holdGainM);
             options.add(new ResolutionAdviceOptionVm(
                     "hold",
                     2,
                     "HOVER",
-                    Map.of("durationSeconds", holdDurationSec),
+                    Map.of("durationSeconds", holdDurationSec, "targetFlightId", actingFlightId),
                     holdGainM,
                     holdDurationSec,
                     holdText,
@@ -513,15 +574,20 @@ public class ConflictServiceImpl implements ConflictService {
                     "Apply %.0fm %s perpendicular offset along track %.0f° for ~%.0fm horizontal clearance%s.",
                     bypass.offsetMeters(), dirKey, headingDeg, bypass.expectedGainM(),
                     bypass.airspaceSafe() ? "" : " (verify airspace zone)");
+            Map<String, Object> bypassActions = new LinkedHashMap<>();
+            bypassActions.put("latitude", bypass.lat());
+            bypassActions.put("longitude", bypass.lon());
+            bypassActions.put("altitude", currentAlt);
+            bypassActions.put("offsetMeters", bypass.offsetMeters());
+            bypassActions.put("targetFlightId", actingFlightId);
+            if (sera != null && sera.bothMustAlterRight() && bypass.rightTurn()) {
+                bypassActions.put("bothAlterRight", true);
+            }
             options.add(new ResolutionAdviceOptionVm(
                     "reroute",
                     3,
                     "GOTO",
-                    Map.of(
-                            "latitude", bypass.lat(),
-                            "longitude", bypass.lon(),
-                            "altitude", currentAlt,
-                            "offsetMeters", bypass.offsetMeters()),
+                    bypassActions,
                     bypass.expectedGainM(),
                     bypass.delaySeconds(),
                     bypassText,
@@ -552,7 +618,10 @@ public class ConflictServiceImpl implements ConflictService {
                 ZonedDateTime.now(),
                 source,
                 finalSummary,
-                finalSummaryMessage);
+                finalSummaryMessage,
+                encounterGeometryVal,
+                giveWayFlightId,
+                rightOfWayRule);
     }
 
     private FlightBriefVm fetchFlightBrief(String flightId) {
@@ -629,7 +698,8 @@ public class ConflictServiceImpl implements ConflictService {
             double headingDeg,
             double speedMps,
             TelemetryBriefVm secondaryTel,
-            boolean isAirspaceOrGeofence) {
+            boolean isAirspaceOrGeofence,
+            EncounterGeometry encounterGeometry) {
         double forwardM = Math.max(250.0, Math.min(600.0, speedMps * 25.0));
         double offsetM = isAirspaceOrGeofence ? 350.0 : 300.0;
         GeoPoint ahead = moveAlongBearing(baseLat, baseLon, headingDeg, forwardM);
@@ -645,7 +715,11 @@ public class ConflictServiceImpl implements ConflictService {
         double rightScore = rightClearance + (Boolean.TRUE.equals(rightSafe) ? 10_000.0 : (Boolean.FALSE.equals(rightSafe) ? -10_000.0 : 0.0));
         double leftScore = leftClearance + (Boolean.TRUE.equals(leftSafe) ? 10_000.0 : (Boolean.FALSE.equals(leftSafe) ? -10_000.0 : 0.0));
 
-        boolean chooseRight = rightScore >= leftScore;
+        boolean preferSeraRight = !isAirspaceOrGeofence
+                && (encounterGeometry == EncounterGeometry.HEAD_ON || encounterGeometry == EncounterGeometry.OVERTAKING)
+                && !Boolean.FALSE.equals(rightSafe)
+                && rightClearance >= 150.0;
+        boolean chooseRight = preferSeraRight || rightScore >= leftScore;
         GeoPoint chosen = chooseRight ? rightPt : leftPt;
         boolean chosenAirspaceSafe = chooseRight ? !Boolean.FALSE.equals(rightSafe) : !Boolean.FALSE.equals(leftSafe);
         double chosenClearance = chooseRight ? rightClearance : leftClearance;

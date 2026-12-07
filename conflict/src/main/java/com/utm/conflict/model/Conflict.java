@@ -4,6 +4,7 @@ import com.utm.commonlibrary.model.AbstractAuditEntity;
 import com.utm.conflict.model.enumeration.ConflictSeverity;
 import com.utm.conflict.model.enumeration.ConflictStatus;
 import com.utm.conflict.model.enumeration.ConflictType;
+import com.utm.conflict.model.enumeration.EncounterGeometry;
 import com.utm.conflict.model.enumeration.ResolutionStrategy;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -103,6 +104,25 @@ public class Conflict extends AbstractAuditEntity {
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "data", columnDefinition = "jsonb")
     private Map<String, Object> data;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "encounter_geometry", length = 40)
+    private EncounterGeometry encounterGeometry;
+
+    @Column(name = "give_way_flight_id", length = 36)
+    private String giveWayFlightId;
+
+    @Column(name = "right_of_way_rule", length = 64)
+    private String rightOfWayRule;
+
+    @Column(name = "sum_horizontal_padding_m")
+    private Double sumHorizontalPaddingM;
+
+    @Column(name = "sum_vertical_padding_m")
+    private Double sumVerticalPaddingM;
+
+    @Column(name = "daa_persistence_count")
+    private Integer daaPersistenceCount;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "resolution_strategy", length = 50)

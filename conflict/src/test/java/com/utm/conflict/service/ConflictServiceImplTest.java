@@ -744,5 +744,128 @@ class ConflictServiceImplTest {
             assertThat(separationConflict.getStatus()).isEqualTo(ConflictStatus.DETECTED);
             verify(conflictRepository).saveAll(List.of(c2Conflict));
         }
+
+        @Test
+        @DisplayName("SERA.3210 crossing assigns giveWayFlightId to secondary flight when primary approaches from right and targets C2 command accordingly")
+        void getResolutionAdvice_whenSecondaryHasPrimaryOnRight_targetsSecondaryFlightId() {
+            var mockRest = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.class);
+            var uriSpec = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.RequestHeadersUriSpec.class);
+            var hdrSpec = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.RequestHeadersSpec.class);
+            var getResp = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.ResponseSpec.class);
+            var postUriSpec = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.RequestBodyUriSpec.class);
+            var postSpec = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.RequestBodySpec.class);
+            var postResp = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.ResponseSpec.class);
+
+            var urlCfg = new ServiceUrlConfig(
+                    "http://flight:8086",
+                    "http://telemetry:8089",
+                    "http://drone:8085",
+                    "http://airspace:8087",
+                    "http://alert:8093",
+                    "http://emergency:8096");
+
+            org.mockito.Mockito.doReturn(uriSpec).when(mockRest).get();
+            org.mockito.Mockito.doReturn(hdrSpec).when(uriSpec).uri(org.mockito.ArgumentMatchers.anyString());
+            org.mockito.Mockito.doReturn(getResp).when(hdrSpec).retrieve();
+
+            FlightBriefVm primaryRight = new FlightBriefVm(
+                    PRIMARY_FLIGHT_ID, "FL-001", "drn-1", HUB_ID);
+            FlightBriefVm secondaryYielder = new FlightBriefVm(
+                    SECONDARY_FLIGHT_ID, "FL-002", "drn-2", HUB_ID);
+            TelemetryBriefVm primaryTel = new TelemetryBriefVm(
+                    PRIMARY_FLIGHT_ID, "drn-1", 10.7785, 106.7035, 65.0, 15.0, 270.0, 0.0);
+            TelemetryBriefVm secondaryTel = new TelemetryBriefVm(
+                    SECONDARY_FLIGHT_ID, "drn-2", 10.7769, 106.7009, 60.0, 15.0, 0.0, 0.0);
+
+            when(getResp.body(FlightBriefVm.class))
+                    .thenReturn(primaryRight)
+                    .thenReturn(secondaryYielder)
+                    .thenReturn(secondaryYielder);
+            when(getResp.body(TelemetryBriefVm.class))
+                    .thenReturn(primaryTel)
+                    .thenReturn(secondaryTel);
+
+            org.mockito.Mockito.doReturn(postUriSpec).when(mockRest).post();
+            org.mockito.Mockito.doAnswer(inv -> postSpec).when(postUriSpec).uri(org.mockito.ArgumentMatchers.anyString());
+            org.mockito.Mockito.doAnswer(inv -> postSpec).when(postSpec).contentType(any());
+            org.mockito.Mockito.doAnswer(inv -> postSpec).when(postSpec).body(any(Object.class));
+            org.mockito.Mockito.doAnswer(inv -> postResp).when(postSpec).retrieve();
+            when(postResp.body(AirspaceCheckResponseVm.class))
+                    .thenReturn(new AirspaceCheckResponseVm(true, List.of()));
+            org.mockito.Mockito.doReturn(org.springframework.http.ResponseEntity.ok().build()).when(postResp)
+                    .toBodilessEntity();
+
+            ConflictServiceImpl seraService = new ConflictServiceImpl(
+                    conflictRepository, conflictMapper, new ObjectMapper(), mockRest, urlCfg, null);
+
+            testConflict.setConflictType(ConflictType.CONVERGENCE);
+            when(conflictRepository.findById(CONFLICT_ID)).thenReturn(Optional.of(testConflict));
+            when(conflictRepository.save(testConflict)).thenReturn(testConflict);
+            when(conflictMapper.toVm(testConflict)).thenReturn(testConflictVm);
+
+            var advice = seraService.getResolutionAdvice(CONFLICT_ID);
+
+            assertThat(advice.encounterGeometry()).isEqualTo("converging");
+            assertThat(advice.giveWayFlightId()).isEqualTo(SECONDARY_FLIGHT_ID);
+            assertThat(advice.rightOfWayRule()).isEqualTo("SERA_3210_CROSSING_RIGHT_YIELDS");
+            assertThat(advice.options()).isNotEmpty();
+            assertThat(advice.options().getFirst().recommendedActions().get("targetFlightId"))
+                    .isEqualTo(SECONDARY_FLIGHT_ID);
+
+            seraService.resolveConflict(
+                    CONFLICT_ID,
+                    new ConflictResolvePostVm("altitude_change", advice.options().getFirst().recommendedActions()),
+                    "atc_operator");
+
+            verify(postUriSpec).uri("http://drone:8085/drone/api/v1/drones/drn-2/commands");
+        }
+
+        @Test
+        @DisplayName("resolveConflict falls back dispatchFlightId to giveWayFlightId when targetFlightId omitted")
+        void resolveConflict_withoutTargetFlightId_fallsBackToGiveWayFlightId() {
+            var mockRest = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.class);
+            var uriSpec = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.RequestHeadersUriSpec.class);
+            var hdrSpec = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.RequestHeadersSpec.class);
+            var getResp = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.ResponseSpec.class);
+            var postUriSpec = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.RequestBodyUriSpec.class);
+            var postSpec = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.RequestBodySpec.class);
+            var postResp = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.ResponseSpec.class);
+
+            var urlCfg = new ServiceUrlConfig(
+                    "http://flight:8086",
+                    "http://telemetry:8089",
+                    "http://drone:8085",
+                    "http://airspace:8087",
+                    "http://alert:8093",
+                    "http://emergency:8096");
+
+            org.mockito.Mockito.doReturn(uriSpec).when(mockRest).get();
+            org.mockito.Mockito.doReturn(hdrSpec).when(uriSpec).uri(org.mockito.ArgumentMatchers.anyString());
+            org.mockito.Mockito.doReturn(getResp).when(hdrSpec).retrieve();
+            when(getResp.body(FlightBriefVm.class)).thenReturn(
+                    new FlightBriefVm(SECONDARY_FLIGHT_ID, "FL-002", "drn-2", HUB_ID));
+
+            org.mockito.Mockito.doReturn(postUriSpec).when(mockRest).post();
+            org.mockito.Mockito.doAnswer(inv -> postSpec).when(postUriSpec).uri(org.mockito.ArgumentMatchers.anyString());
+            org.mockito.Mockito.doAnswer(inv -> postSpec).when(postSpec).contentType(any());
+            org.mockito.Mockito.doAnswer(inv -> postSpec).when(postSpec).body(any(Object.class));
+            org.mockito.Mockito.doAnswer(inv -> postResp).when(postSpec).retrieve();
+            org.mockito.Mockito.doReturn(org.springframework.http.ResponseEntity.ok().build()).when(postResp)
+                    .toBodilessEntity();
+
+            ConflictServiceImpl service = new ConflictServiceImpl(
+                    conflictRepository, conflictMapper, new ObjectMapper(), mockRest, urlCfg, null);
+            testConflict.setGiveWayFlightId(SECONDARY_FLIGHT_ID);
+            when(conflictRepository.findById(CONFLICT_ID)).thenReturn(Optional.of(testConflict));
+            when(conflictRepository.save(testConflict)).thenReturn(testConflict);
+            when(conflictMapper.toVm(testConflict)).thenReturn(testConflictVm);
+
+            service.resolveConflict(
+                    CONFLICT_ID,
+                    new ConflictResolvePostVm("altitude_change", Map.of("targetAltitude", 95.0)),
+                    "atc_operator");
+
+            verify(postUriSpec).uri("http://drone:8085/drone/api/v1/drones/drn-2/commands");
+        }
     }
 }

@@ -6,6 +6,7 @@ import com.utm.conflict.model.Conflict;
 import com.utm.conflict.model.enumeration.ConflictSeverity;
 import com.utm.conflict.model.enumeration.ConflictStatus;
 import com.utm.conflict.model.enumeration.ConflictType;
+import com.utm.conflict.model.enumeration.EncounterGeometry;
 import com.utm.conflict.repository.ConflictRepository;
 import com.utm.conflict.viewmodel.client.AirspaceCheckResponseVm;
 import com.utm.conflict.viewmodel.client.FlightBriefVm;
@@ -991,6 +992,314 @@ class ConflictDetectionServiceImplTest {
                         assertThat(result.conflicts()).hasSize(1);
                         assertThat(result.conflicts().getFirst().blocking()).isFalse();
                         assertThat(result.conflicts().getFirst().arbitration()).isEqualTo("PREEMPTS_LOWER_PRIORITY");
+                }
+        }
+
+        @Nested
+        @DisplayName("Wave 4 SERA.3210 & RTCA DO-365B DAA Tests")
+        class Wave4SeraAndDaaTests {
+
+                @Test
+                @DisplayName("SUM accuracy padding expands horizontal threshold past 150m nominal buffer")
+                void evaluateLiveTelemetry_withSumAccuracyPadding_detectsExpandedLossOfSeparation() {
+                        TelemetryBriefVm t2 = new TelemetryBriefVm(
+                                        FLIGHT_2_ID, DRONE_2_ID, 10.77145, 106.7000, 100.0, 12.0, 180.0, 0.0,
+                                        "AUTONOMOUS", 10.0, 4.0);
+                        TelemetryBriefVm t1 = new TelemetryBriefVm(
+                                        FLIGHT_1_ID, DRONE_1_ID, 10.7700, 106.7000, 100.0, 12.0, 0.0, 0.0,
+                                        "AUTONOMOUS", 10.0, 4.0);
+
+                        when(postResponseSpec.body(AirspaceCheckResponseVm.class))
+                                        .thenReturn(new AirspaceCheckResponseVm(true, Collections.emptyList()));
+                        when(responseSpec.body(FlightListBriefVm.class))
+                                        .thenReturn(new FlightListBriefVm(List.of(flight1, flight2), 2));
+                        when(conflictRepository.findActiveBetweenFlights(eq(FLIGHT_1_ID), eq(FLIGHT_2_ID), anyList()))
+                                        .thenReturn(Collections.emptyList());
+
+                        Conflict created = Conflict.builder()
+                                        .id("sum-conflict-1")
+                                        .primaryFlightId(FLIGHT_1_ID)
+                                        .secondaryFlightId(FLIGHT_2_ID)
+                                        .status(ConflictStatus.DETECTED)
+                                        .severity(ConflictSeverity.MEDIUM)
+                                        .conflictType(ConflictType.HEAD_ON)
+                                        .build();
+                        when(conflictDetectionMapper.toLiveEntity(
+                                        eq(FLIGHT_1_ID), eq(flight2), any(ConflictType.class),
+                                        any(ConflictSeverity.class), eq(HUB_ID), any(), any(), any(), any(), any(),
+                                        any()))
+                                        .thenReturn(created);
+                        when(conflictRepository.save(created)).thenReturn(created);
+
+                        conflictDetectionService.evaluateLiveTelemetry(t2);
+                        conflictDetectionService.evaluateLiveTelemetry(t1);
+
+                        verify(conflictRepository).save(created);
+                        assertThat(created.getSumHorizontalPaddingM()).isGreaterThan(20.0);
+                        assertThat(created.getSumVerticalPaddingM()).isGreaterThan(4.0);
+                        assertThat(created.getEncounterGeometry()).isEqualTo(EncounterGeometry.HEAD_ON);
+                        assertThat(created.getRightOfWayRule()).isEqualTo("SERA_3210_HEAD_ON_BOTH_RIGHT");
+                }
+
+                @Test
+                @DisplayName("M-of-N persistence suppresses 1-frame long-range noise and promotes on 2nd hit")
+                void evaluateLiveTelemetry_longRangePredictedConflict_requiresTwoOfFourPersistence() {
+                        TelemetryBriefVm t2 = new TelemetryBriefVm(
+                                        FLIGHT_2_ID, DRONE_2_ID, 10.7785, 106.7000, 100.0, 5.0, 180.0);
+                        TelemetryBriefVm t1 = new TelemetryBriefVm(
+                                        FLIGHT_1_ID, DRONE_1_ID, 10.7700, 106.7000, 100.0, 9.0, 0.0);
+
+                        when(postResponseSpec.body(AirspaceCheckResponseVm.class))
+                                        .thenReturn(new AirspaceCheckResponseVm(true, Collections.emptyList()));
+                        when(responseSpec.body(FlightListBriefVm.class))
+                                        .thenReturn(new FlightListBriefVm(List.of(flight1, flight2), 2));
+                        when(conflictRepository.findActiveBetweenFlights(eq(FLIGHT_1_ID), eq(FLIGHT_2_ID), anyList()))
+                                        .thenReturn(Collections.emptyList());
+
+                        Conflict persisted = Conflict.builder()
+                                        .id("mofn-conflict-1")
+                                        .primaryFlightId(FLIGHT_1_ID)
+                                        .secondaryFlightId(FLIGHT_2_ID)
+                                        .status(ConflictStatus.DETECTED)
+                                        .severity(ConflictSeverity.MEDIUM)
+                                        .conflictType(ConflictType.HEAD_ON)
+                                        .build();
+                        when(conflictDetectionMapper.toLiveEntity(
+                                        eq(FLIGHT_1_ID), eq(flight2), any(ConflictType.class),
+                                        any(ConflictSeverity.class), eq(HUB_ID), any(), any(), any(), any(), any(),
+                                        any()))
+                                        .thenReturn(persisted);
+                        when(conflictRepository.save(persisted)).thenReturn(persisted);
+
+                        conflictDetectionService.evaluateLiveTelemetry(t2);
+                        conflictDetectionService.evaluateLiveTelemetry(t1);
+                        verify(conflictRepository, never()).save(any());
+
+                        conflictDetectionService.evaluateLiveTelemetry(t1);
+                        verify(conflictRepository).save(persisted);
+                        assertThat(persisted.getDaaPersistenceCount()).isEqualTo(2);
+                }
+
+                @Test
+                @DisplayName("Hysteresis holds freshly detected conflict (< 5s) from premature auto-clear")
+                void runConflictScan_withinHysteresisHold_doesNotPrematurelyAutoResolve() {
+                        TelemetryBriefVm farTelemetry2 = new TelemetryBriefVm(10.7900, 106.7200, 100.0, 15.0, 180.0);
+                        testConflict.setDetectedAt(ZonedDateTime.now());
+
+                        when(responseSpec.body(FlightListBriefVm.class))
+                                        .thenReturn(new FlightListBriefVm(List.of(flight1, flight2), 2));
+                        when(responseSpec.body(TelemetryBriefVm.class)).thenReturn(telemetry1, farTelemetry2);
+                        when(postResponseSpec.body(AirspaceCheckResponseVm.class))
+                                        .thenReturn(new AirspaceCheckResponseVm(true, Collections.emptyList()));
+                        when(conflictRepository.findByStatusInOrderByDetectedAtDesc(anyList()))
+                                        .thenReturn(List.of(testConflict));
+                        when(conflictDetectionMapper.toScanResultVm(anyInt(), anyInt(), anyInt(), anyInt(), anyInt(),
+                                        any()))
+                                        .thenReturn(new ConflictScanResultVm(2, 1, 0, 0, 0, ZonedDateTime.now()));
+
+                        ConflictScanResultVm result = conflictDetectionService.runConflictScan();
+
+                        assertThat(result.resolvedConflictsCount()).isZero();
+                        verify(conflictDetectionMapper, never()).resolveConflictAuto(any(), anyString());
+                }
+
+                @Test
+                @DisplayName("ASTM HA10m/VA10m + altitudeAgl triggers SUM check and FCFS earlier submittedAt preempts planned/scheduled equal priority")
+                void telemetryAccuracyCodesAndFcfsTieBreaker_workPerSpec() {
+                        TelemetryBriefVm t2 = new TelemetryBriefVm(
+                                        FLIGHT_2_ID, DRONE_2_ID, 10.77145, 106.7000, null, 12.0, 180.0, 0.0,
+                                        "AUTONOMOUS", null, null, 100.0, "HA10m", "VA10m", "airborne");
+                        TelemetryBriefVm t1 = new TelemetryBriefVm(
+                                        FLIGHT_1_ID, DRONE_1_ID, 10.7700, 106.7000, null, 12.0, 0.0, 0.0,
+                                        "AUTONOMOUS", null, null, 100.0, "HA10m", "VA10m", "airborne");
+
+                        when(postResponseSpec.body(AirspaceCheckResponseVm.class))
+                                        .thenReturn(new AirspaceCheckResponseVm(true, Collections.emptyList()));
+                        when(responseSpec.body(FlightListBriefVm.class))
+                                        .thenReturn(new FlightListBriefVm(List.of(flight1, flight2), 2));
+                        when(conflictRepository.findActiveBetweenFlights(eq(FLIGHT_1_ID), eq(FLIGHT_2_ID), anyList()))
+                                        .thenReturn(Collections.emptyList());
+
+                        Conflict created = Conflict.builder()
+                                        .id("sum-code-conflict")
+                                        .primaryFlightId(FLIGHT_1_ID)
+                                        .secondaryFlightId(FLIGHT_2_ID)
+                                        .status(ConflictStatus.DETECTED)
+                                        .severity(ConflictSeverity.MEDIUM)
+                                        .conflictType(ConflictType.HEAD_ON)
+                                        .build();
+                        when(conflictDetectionMapper.toLiveEntity(
+                                        eq(FLIGHT_1_ID), eq(flight2), any(ConflictType.class),
+                                        any(ConflictSeverity.class), eq(HUB_ID), any(), any(), any(), any(), any(),
+                                        any()))
+                                        .thenReturn(created);
+                        when(conflictRepository.save(created)).thenReturn(created);
+
+                        conflictDetectionService.evaluateLiveTelemetry(t2);
+                        conflictDetectionService.evaluateLiveTelemetry(t1);
+
+                        verify(conflictRepository).save(created);
+                        assertThat(created.getSumHorizontalPaddingM()).isGreaterThan(20.0);
+                        assertThat(created.getSumVerticalPaddingM()).isGreaterThan(10.0);
+
+                        ZonedDateTime dep = ZonedDateTime.now().plusHours(1);
+                        ZonedDateTime arr = dep.plusMinutes(20);
+                        GeoJsonLineStringVm otherRoute = new GeoJsonLineStringVm(
+                                        "LineString",
+                                        List.of(
+                                                        List.of(106.7000, 10.7700, 80.0),
+                                                        List.of(106.7200, 10.7700, 80.0)));
+                        FlightBriefVm laterScheduled = new FlightBriefVm(
+                                        FLIGHT_2_ID, "FL-LATER", DRONE_2_ID, HUB_ID, "hub-arr", "scheduled", 80.0,
+                                        dep, arr, otherRoute, 15.0, 10.0, 20, false, dep.minusMinutes(1));
+                        when(responseSpec.body(FlightListBriefVm.class))
+                                        .thenReturn(new FlightListBriefVm(List.of(laterScheduled), 1));
+
+                        StrategicTrajectoryCheckPostVm earlierReq = new StrategicTrajectoryCheckPostVm(
+                                        List.of(
+                                                        new StrategicTrajectoryPointVm(10.7700, 106.7000, 80.0),
+                                                        new StrategicTrajectoryPointVm(10.7700, 106.7200, 80.0)),
+                                        dep, arr, 15.0, null, 15.0, 10.0, 20, false, dep.minusMinutes(10));
+
+                        StrategicTrajectoryCheckResultVm res = conflictDetectionService.checkTrajectory4D(earlierReq);
+                        assertThat(res.clear()).isTrue();
+                        assertThat(res.conflicts()).hasSize(1);
+                        assertThat(res.conflicts().getFirst().arbitration()).isEqualTo("PREEMPTS_FCFS_EARLIER_SUBMISSION");
+                }
+
+                @Test
+                @DisplayName("Diverted flight receives SERA_3210_SPECIAL_OPS, single-sided ACAS, and no RESUME on clear-of-conflict")
+                void divertedFlight_receivesSeraPrioritySingleSidedAcasAndProtectedFromResume() {
+                        when(serviceUrlConfig.getDroneUrl()).thenReturn("http://localhost:8085/drone");
+                        when(serviceUrlConfig.getEmergencyUrl()).thenReturn("http://localhost:8096/emergency");
+
+                        FlightBriefVm divertedFlight = new FlightBriefVm(
+                                        FLIGHT_1_ID, "FL-DIV", DRONE_1_ID, HUB_ID, "hub-arr", "diverted", 100.0,
+                                        null, null, null, 15.0, 10.0, 0, false, null, "delivery");
+                        TelemetryBriefVm divertTel = new TelemetryBriefVm(
+                                        FLIGHT_1_ID, DRONE_1_ID, 10.7740, 106.7000, 100.0, 15.0, 0.0, 0.0,
+                                        "DIVERT", null, null, 100.0, "HA3m", "VA3m", "airborne");
+                        TelemetryBriefVm routineTel = new TelemetryBriefVm(
+                                        FLIGHT_2_ID, DRONE_2_ID, 10.7767, 106.7000, 100.0, 15.0, 180.0, 0.0,
+                                        "AUTONOMOUS", null, null, 100.0, "HA3m", "VA3m", "airborne");
+
+                        Conflict active = Conflict.builder()
+                                        .id("divert-acas-1")
+                                        .primaryFlightId(FLIGHT_1_ID)
+                                        .secondaryFlightId(FLIGHT_2_ID)
+                                        .status(ConflictStatus.DETECTED)
+                                        .severity(ConflictSeverity.HIGH)
+                                        .maxSeverity(ConflictSeverity.HIGH)
+                                        .conflictType(ConflictType.HEAD_ON)
+                                        .build();
+
+                        when(postResponseSpec.body(AirspaceCheckResponseVm.class))
+                                        .thenReturn(new AirspaceCheckResponseVm(true, Collections.emptyList()));
+                        when(responseSpec.body(FlightListBriefVm.class))
+                                        .thenReturn(new FlightListBriefVm(List.of(divertedFlight, flight2), 2));
+                        when(conflictRepository.findActiveBetweenFlights(anyString(), anyString(), anyList()))
+                                        .thenReturn(List.of(active));
+                        when(conflictRepository.save(active)).thenReturn(active);
+
+                        conflictDetectionService.evaluateLiveTelemetry(routineTel);
+                        conflictDetectionService.evaluateLiveTelemetry(divertTel);
+
+                        assertThat(active.getRightOfWayRule()).isEqualTo("SERA_3210_SPECIAL_OPS");
+                        assertThat(active.getGiveWayFlightId()).isEqualTo(FLIGHT_2_ID);
+                        verify(requestBodyUriSpec, never()).uri("http://localhost:8085/drone/api/v1/drones/" + DRONE_1_ID + "/commands");
+                        verify(requestBodyUriSpec).uri("http://localhost:8085/drone/api/v1/drones/" + DRONE_2_ID + "/commands");
+
+                        active.setStatus(ConflictStatus.RESOLVING);
+                        active.setDetectedAt(ZonedDateTime.now().minusSeconds(30));
+                        active.setResolutionActions(java.util.Map.of(
+                                        "mode", "ACAS_COORDINATED_VERTICAL",
+                                        "climberFlightId", FLIGHT_1_ID,
+                                        "climberDroneId", DRONE_1_ID,
+                                        "descenderFlightId", FLIGHT_2_ID,
+                                        "descenderDroneId", DRONE_2_ID));
+                        org.mockito.Mockito.clearInvocations(requestBodyUriSpec);
+
+                        TelemetryBriefVm clearDivertTel = new TelemetryBriefVm(
+                                        FLIGHT_1_ID, DRONE_1_ID, 10.7795, 106.7000, 100.0, 15.0, 0.0, 0.0,
+                                        "DIVERT", null, null, 100.0, "HA3m", "VA3m", "airborne");
+                        TelemetryBriefVm clearRoutineTel = new TelemetryBriefVm(
+                                        FLIGHT_2_ID, DRONE_2_ID, 10.7755, 106.7000, 65.0, 15.0, 180.0, 0.0,
+                                        "AUTONOMOUS", null, null, 65.0, "HA3m", "VA3m", "airborne");
+                        when(conflictRepository.findActivePairConflictsForFlight(eq(FLIGHT_1_ID), anyList()))
+                                        .thenReturn(List.of(active));
+
+                        conflictDetectionService.evaluateLiveTelemetry(clearRoutineTel);
+                        ReflectionTestUtils.setField(conflictDetectionService, "daaHysteresisTimeSec", 0.0);
+                        conflictDetectionService.evaluateLiveTelemetry(clearDivertTel);
+
+                        verify(requestBodyUriSpec, never()).uri("http://localhost:8085/drone/api/v1/drones/" + DRONE_1_ID + "/commands");
+                        verify(requestBodyUriSpec).uri("http://localhost:8085/drone/api/v1/drones/" + DRONE_2_ID + "/commands");
+                }
+
+                @Test
+                @DisplayName("checkTrajectory4D evaluates diverted flights against contingencyRoute instead of abandoned plannedRoute")
+                void checkTrajectory4D_divertedFlight_usesContingencyRoute() {
+                        ZonedDateTime dep = ZonedDateTime.now().plusMinutes(5);
+                        ZonedDateTime arr = dep.plusMinutes(15);
+                        com.utm.conflict.viewmodel.client.GeoJsonLineStringVm abandonedRoute = new com.utm.conflict.viewmodel.client.GeoJsonLineStringVm(
+                                        "LineString",
+                                        List.of(
+                                                        List.of(106.7000, 10.7700, 80.0),
+                                                        List.of(106.7200, 10.7700, 80.0)));
+                        com.utm.conflict.viewmodel.client.GeoJsonLineStringVm rthCorridor = new com.utm.conflict.viewmodel.client.GeoJsonLineStringVm(
+                                        "LineString",
+                                        List.of(
+                                                        List.of(106.7000, 10.7900, 80.0),
+                                                        List.of(106.7200, 10.7900, 80.0)));
+                        FlightBriefVm divertedOther = new FlightBriefVm(
+                                        FLIGHT_2_ID, "FL-DIV-4D", DRONE_2_ID, HUB_ID, "hub-arr", "diverted", 80.0,
+                                        dep, arr, abandonedRoute, 15.0, 10.0, 40, false, dep.minusMinutes(10),
+                                        "delivery", rthCorridor);
+                        when(responseSpec.body(FlightListBriefVm.class))
+                                        .thenReturn(new FlightListBriefVm(List.of(divertedOther), 1));
+
+                        StrategicTrajectoryCheckPostVm reqOnAbandonedRoute = new StrategicTrajectoryCheckPostVm(
+                                        List.of(
+                                                        new com.utm.conflict.viewmodel.conflict.StrategicTrajectoryPointVm(10.7700, 106.7000, 80.0),
+                                                        new com.utm.conflict.viewmodel.conflict.StrategicTrajectoryPointVm(10.7700, 106.7200, 80.0)),
+                                        dep, arr, 15.0, null, 15.0, 10.0, 20, false, dep.minusMinutes(5));
+                        assertThat(conflictDetectionService.checkTrajectory4D(reqOnAbandonedRoute).clear()).isTrue();
+
+                        StrategicTrajectoryCheckPostVm reqOnContingencyRoute = new StrategicTrajectoryCheckPostVm(
+                                        List.of(
+                                                        new com.utm.conflict.viewmodel.conflict.StrategicTrajectoryPointVm(10.7900, 106.7000, 80.0),
+                                                        new com.utm.conflict.viewmodel.conflict.StrategicTrajectoryPointVm(10.7900, 106.7200, 80.0)),
+                                        dep, arr, 15.0, null, 15.0, 10.0, 20, false, dep.minusMinutes(5));
+                        assertThat(conflictDetectionService.checkTrajectory4D(reqOnContingencyRoute).clear()).isFalse();
+                }
+
+                @Test
+                @DisplayName("checkTrajectory4D ignores terminated emergency_landing flights so subsequent flights are not blocked")
+                void checkTrajectory4D_emergencyLandingFlight_isIgnoredAsTerminal() {
+                        ZonedDateTime dep = ZonedDateTime.now().plusMinutes(2);
+                        ZonedDateTime arr = dep.plusMinutes(25);
+                        com.utm.conflict.viewmodel.client.GeoJsonLineStringVm corridor = new com.utm.conflict.viewmodel.client.GeoJsonLineStringVm(
+                                        "LineString",
+                                        List.of(
+                                                        List.of(106.7000, 10.7700, 100.0),
+                                                        List.of(106.7200, 10.7700, 100.0)));
+                        FlightBriefVm terminatedEmergencyLanding = new FlightBriefVm(
+                                        FLIGHT_2_ID, "FL-DEMO-FS2-OLD", DRONE_2_ID, HUB_ID, "hub-arr",
+                                        "emergency_landing", 100.0, dep, arr, corridor, 15.0, 10.0, 95, false,
+                                        dep.minusMinutes(1));
+                        when(responseSpec.body(FlightListBriefVm.class))
+                                        .thenReturn(new FlightListBriefVm(List.of(terminatedEmergencyLanding), 1));
+
+                        StrategicTrajectoryCheckPostVm newFlightReq = new StrategicTrajectoryCheckPostVm(
+                                        List.of(
+                                                        new com.utm.conflict.viewmodel.conflict.StrategicTrajectoryPointVm(10.7700, 106.7000, 100.0),
+                                                        new com.utm.conflict.viewmodel.conflict.StrategicTrajectoryPointVm(10.7700, 106.7200, 100.0)),
+                                        dep, arr, 15.0, null, 15.0, 10.0, 85, false, dep);
+
+                        StrategicTrajectoryCheckResultVm result = conflictDetectionService.checkTrajectory4D(newFlightReq);
+
+                        assertThat(result.clear()).isTrue();
+                        assertThat(result.conflicts()).isEmpty();
                 }
         }
 }

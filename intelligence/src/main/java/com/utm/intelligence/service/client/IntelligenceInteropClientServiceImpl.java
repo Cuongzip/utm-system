@@ -383,6 +383,7 @@ public class IntelligenceInteropClientServiceImpl implements IntelligenceInterop
             DemoFlightLaunchSpec spec,
             String droneRegistration,
             boolean allowExternalDeviceFallback) {
+        String createdFlightId = null;
         try {
             String droneId = ensureDemoDrone(droneRegistration, spec.departureHubId());
             if (droneId == null || droneId.isBlank()) {
@@ -416,6 +417,9 @@ public class IntelligenceInteropClientServiceImpl implements IntelligenceInterop
             flightBody.put("scheduledDeparture", depTime.toString());
             flightBody.put("scheduledArrival", arrTime.toString());
             flightBody.put("cruisingAltitudeM", spec.cruisingAltitudeM());
+            if (spec.priority() != null) {
+                flightBody.put("priority", spec.priority());
+            }
             flightBody.put("notes", "4D Foresight live conflict demonstration flight");
             flightBody.put("waypoints", waypointPayloads);
 
@@ -431,6 +435,7 @@ public class IntelligenceInteropClientServiceImpl implements IntelligenceInterop
             }
 
             String flightId = created.id();
+            createdFlightId = flightId;
             Map<String, Object> overrideBody = Map.of(
                     "reason", "FORESIGHT_4D_DEMO: Authorized controlled 4D converging traffic scenario",
                     "approvedBy", "FORESIGHT-ATC-DEMO");
@@ -467,6 +472,7 @@ public class IntelligenceInteropClientServiceImpl implements IntelligenceInterop
                         : "") + " " + String.valueOf(simEx.getMessage());
                 if (allowExternalDeviceFallback && errDetail.contains("SIMULATION_BLOCKED_EXTERNAL_DEVICE")) {
                     abortFlightIfNonTerminal(flightId);
+                    createdFlightId = null;
                     String fallbackReg = droneRegistration + "-SIM";
                     log.info("Demo drone {} ({}) has an active external device; retrying simulation with virtual drone {}",
                             droneRegistration, droneId, fallbackReg);
@@ -486,6 +492,9 @@ public class IntelligenceInteropClientServiceImpl implements IntelligenceInterop
                     spec.departureHubId(),
                     sessionId));
         } catch (Exception ex) {
+            if (createdFlightId != null) {
+                abortFlightIfNonTerminal(createdFlightId);
+            }
             log.error("Failed to create and launch 4D Foresight demo flight {}: {}",
                     spec.flightNumberPrefix(), ex.getMessage());
             return Optional.empty();

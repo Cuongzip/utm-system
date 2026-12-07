@@ -6,6 +6,7 @@ import com.utm.conflict.model.Conflict;
 import com.utm.conflict.model.enumeration.ConflictSeverity;
 import com.utm.conflict.model.enumeration.ConflictStatus;
 import com.utm.conflict.model.enumeration.ConflictType;
+import com.utm.conflict.model.enumeration.EncounterGeometry;
 import com.utm.conflict.repository.ConflictRepository;
 import com.utm.conflict.viewmodel.client.AirspaceCheckPostVm;
 import com.utm.conflict.viewmodel.client.AirspaceCheckResponseVm;
@@ -32,8 +33,10 @@ import org.springframework.web.client.RestClient;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZonedDateTime;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -55,7 +58,7 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
     private static final long STRATEGIC_SAMPLE_STEP_SEC = 5L;
     private static final int MAX_STRATEGIC_SAMPLES = 2_000;
     private static final Set<String> TERMINAL_FLIGHT_STATUSES = Set.of(
-            "completed", "cancelled", "aborted", "rejected");
+            "completed", "cancelled", "aborted", "rejected", "emergency_landing");
     private static final List<ConflictStatus> ACTIVE_STATUSES = List.of(
             ConflictStatus.DETECTED,
             ConflictStatus.NOTIFIED,
@@ -70,7 +73,12 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
     private final TransactionTemplate transactionTemplate;
     private final Map<String, CachedTelemetry> latestTelemetryCache = new ConcurrentHashMap<>();
     private final Map<String, Instant> pairResolutionCooldownUntil = new ConcurrentHashMap<>();
+    private final Map<String, Deque<PersistenceSample>> pairPersistenceWindows = new ConcurrentHashMap<>();
+    private final Map<String, Instant> pairLastConflictAt = new ConcurrentHashMap<>();
     private final AtomicReference<CachedActiveFlights> activeFlightsCache = new AtomicReference<>();
+
+    private record PersistenceSample(Instant timestamp, boolean hit) {
+    }
 
     @Value("${utm.conflict.threshold.horizontal-m:150.0}")
     private double horizontalThresholdM = 150.0;
@@ -96,6 +104,24 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
     @Value("${utm.conflict.threshold.acas-ra-distance-m:500.0}")
     private double acasRaMaxDistanceM = 500.0;
 
+    @Value("${utm.conflict.daa.sum-horiz-z-score:1.5}")
+    private double sumHorizZScore = 1.5;
+
+    @Value("${utm.conflict.daa.sum-vert-z-score:0.75}")
+    private double sumVertZScore = 0.75;
+
+    @Value("${utm.conflict.daa.persistence-m:2}")
+    private int daaPersistenceM = 2;
+
+    @Value("${utm.conflict.daa.persistence-n:4}")
+    private int daaPersistenceN = 4;
+
+    @Value("${utm.conflict.daa.persistence-time-sec:4.0}")
+    private double daaPersistenceTimeSec = 4.0;
+
+    @Value("${utm.conflict.daa.hysteresis-time-sec:5.0}")
+    private double daaHysteresisTimeSec = 5.0;
+
     @Autowired
     public ConflictDetectionServiceImpl(
             ConflictRepository conflictRepository,
@@ -115,10 +141,11 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
     @Override
     public void evaluateLiveTelemetry(TelemetryBriefVm incomingTelemetry) {
         if (incomingTelemetry == null || incomingTelemetry.latitude() == null
-                || incomingTelemetry.longitude() == null || incomingTelemetry.altitude() == null
+                || incomingTelemetry.longitude() == null || incomingTelemetry.effectiveAltitudeM() == null
                 || incomingTelemetry.flightId() == null) {
             return;
         }
+        double incomingEffAlt = incomingTelemetry.effectiveAltitudeM();
 
         cacheLatestTelemetry(incomingTelemetry.flightId(), incomingTelemetry);
 
@@ -150,15 +177,19 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                             breach.severity(),
                             incomingTelemetry.latitude(),
                             incomingTelemetry.longitude(),
-                            incomingTelemetry.altitude(),
+                            incomingEffAlt,
                             breach.description());
                     singleConflict.setAirspaceZoneId(breach.zoneUuidOrNull());
+                    singleConflict.setEncounterGeometry(EncounterGeometry.AIRSPACE_OR_SINGLE);
+                    singleConflict.setPrimaryFlightId(incomingTelemetry.flightId());
+                    singleConflict.setGiveWayFlightId(incomingTelemetry.flightId());
+                    singleConflict.setRightOfWayRule("AIRSPACE_COMPLIANCE");
                     attachMessageMetadata(singleConflict, breach.messageKey(), breach.messageParams());
                     singleConflict = conflictRepository.save(singleConflict);
 
                     conflictSnapshotService.recordSnapshot(
                             singleConflict,
-                            incomingTelemetry.latitude(), incomingTelemetry.longitude(), incomingTelemetry.altitude(),
+                            incomingTelemetry.latitude(), incomingTelemetry.longitude(), incomingEffAlt,
                             null, null, null,
                             0.0, 0.0, 0, breach.severity());
                     return singleConflict.getId();
@@ -174,7 +205,7 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                         "AIRSPACE_BREACH",
                         toAlertSeverity(breach.severity()),
                         breach.alertMessage(),
-                        incomingTelemetry.altitude(),
+                        incomingEffAlt,
                         breach.thresholdAltitude() != null ? breach.thresholdAltitude() : 120.0,
                         breach.alertMessageKey(),
                         breach.alertMessageParams());
@@ -242,9 +273,10 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
             }
             TelemetryBriefVm otherTelemetry = getCachedOrFetchLatestTelemetry(otherFlight.id());
             if (otherTelemetry == null || otherTelemetry.latitude() == null
-                    || otherTelemetry.longitude() == null || otherTelemetry.altitude() == null) {
+                    || otherTelemetry.longitude() == null || otherTelemetry.effectiveAltitudeM() == null) {
                 continue;
             }
+            double otherEffAlt = otherTelemetry.effectiveAltitudeM();
             if (incomingGroundOrPad || isGroundOrTerminalPadPhase(otherTelemetry)) {
                 if (activePartnerFlightIds.contains(otherFlight.id())) {
                     autoResolvePairConflictsLive(
@@ -260,24 +292,39 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
             double distHoriz = calculateHaversineDistance(
                     incomingTelemetry.latitude(), incomingTelemetry.longitude(),
                     otherTelemetry.latitude(), otherTelemetry.longitude());
-            double distVert = Math.abs(incomingTelemetry.altitude() - otherTelemetry.altitude());
+            double distVert = Math.abs(incomingEffAlt - otherEffAlt);
             CpaResult cpa = calculateCpa(incomingTelemetry, otherTelemetry);
 
-            boolean isSeparationLoss = (distHoriz < horizontalThresholdM) && (distVert < verticalThresholdM);
+            double sumHorizPaddingM = computeSumHorizontalPadding(incomingTelemetry, otherTelemetry);
+            double sumVertPaddingM = computeSumVerticalPadding(incomingTelemetry, otherTelemetry);
+            double effHorizThresholdM = horizontalThresholdM + sumHorizPaddingM;
+            double effVertThresholdM = verticalThresholdM + sumVertPaddingM;
+            String pairKey = canonicalPairKey(incomingTelemetry.flightId(), otherFlight.id());
+
+            boolean isSeparationLoss = (distHoriz < effHorizThresholdM) && (distVert < effVertThresholdM);
             boolean isPredictedLoss = (cpa.tcpa() > 0.0 && cpa.tcpa() <= predictedTcpaMaxSec)
-                    && (cpa.dcpa() < horizontalThresholdM)
-                    && (cpa.projectedVertDist() < verticalThresholdM)
+                    && (cpa.dcpa() < effHorizThresholdM)
+                    && (cpa.projectedVertDist() < effVertThresholdM)
                     && (distHoriz < predictedMaxDistanceM);
             boolean immediateNmac = isImmediateNmac(distHoriz, distVert);
             boolean imminentAcasRa = isImminentAcasRa(distHoriz, distVert, cpa);
 
             if (isSeparationLoss || isPredictedLoss) {
+                pairLastConflictAt.put(pairKey, Instant.now());
+                int persistenceHits = recordPersistenceSample(pairKey, true);
                 ConflictSeverity severity = determinePairSeverity(distHoriz, distVert, isPredictedLoss, cpa);
-                ConflictType conflictType = determineConflictType(incomingTelemetry.heading(),
-                        otherTelemetry.heading());
+                FlightBriefVm primaryBrief = currentFlight != null
+                        ? currentFlight
+                        : new FlightBriefVm(incomingTelemetry.flightId(), incomingTelemetry.flightId(), primaryDroneIdFallback(incomingTelemetry), null);
+                SeraRightOfWayEvaluator.Decision sera = SeraRightOfWayEvaluator.evaluate(
+                        SeraRightOfWayEvaluator.participant(primaryBrief, incomingTelemetry, false),
+                        SeraRightOfWayEvaluator.participant(otherFlight, otherTelemetry, false));
+                ConflictType conflictType = sera.encounterGeometry() != EncounterGeometry.UNKNOWN
+                        ? SeraRightOfWayEvaluator.toConflictType(sera.encounterGeometry())
+                        : determineConflictType(incomingTelemetry.heading(), otherTelemetry.heading());
                 double midLat = (incomingTelemetry.latitude() + otherTelemetry.latitude()) / 2.0;
                 double midLon = (incomingTelemetry.longitude() + otherTelemetry.longitude()) / 2.0;
-                double midAlt = (incomingTelemetry.altitude() + otherTelemetry.altitude()) / 2.0;
+                double midAlt = (incomingEffAlt + otherEffAlt) / 2.0;
                 int timeToConflict = Math.max(0, (int) Math.round(cpa.tcpa()));
                 String primaryLabel = currentFlight != null && currentFlight.flightNumber() != null
                         && !currentFlight.flightNumber().isBlank()
@@ -294,8 +341,8 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                         : otherTelemetry.droneId();
                 AcasVerticalPlan acasPlan = imminentAcasRa
                         ? computeCoordinatedVerticalPlan(
-                                incomingTelemetry.flightId(), primaryLabel, primaryDroneId, incomingTelemetry.altitude(),
-                                otherFlight.id(), secondaryLabel, secondaryDroneId, otherTelemetry.altitude())
+                                incomingTelemetry.flightId(), primaryLabel, primaryDroneId, incomingEffAlt,
+                                otherFlight.id(), secondaryLabel, secondaryDroneId, otherEffAlt, sera)
                         : null;
 
                 PairEvaluationOutcome outcome = runInTransactionResult(() -> {
@@ -325,6 +372,7 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                             }
                             conflictDetectionMapper.updateSeparation(
                                     existing, midLat, midLon, midAlt, distHoriz, distVert, timeToConflict, severity);
+                            applySeraAndDaaMetadata(existing, sera, sumHorizPaddingM, sumVertPaddingM, persistenceHits);
                             if (acasPlan != null && !isAlreadyAcasResolving(existing)) {
                                 conflictDetectionMapper.markAcasResolving(existing, acasPlan.actions());
                                 acasTriggered = true;
@@ -343,6 +391,10 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                     if (!immediateNmac && isInResolutionGraceWindow(incomingTelemetry.flightId(), otherFlight.id())) {
                         return null;
                     }
+                    if (!isPersistenceQualifiedForCreation(pairKey, persistenceHits, isSeparationLoss,
+                            immediateNmac, imminentAcasRa, cpa)) {
+                        return null;
+                    }
 
                     Conflict newConflict = conflictDetectionMapper.toLiveEntity(
                             incomingTelemetry.flightId(),
@@ -356,6 +408,7 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                             distHoriz,
                             distVert,
                             timeToConflict);
+                    applySeraAndDaaMetadata(newConflict, sera, sumHorizPaddingM, sumVertPaddingM, persistenceHits);
                     if (newConflict != null && currentFlight != null && currentFlight.flightNumber() != null
                             && newConflict.getDescription() != null) {
                         newConflict.setDescription(newConflict.getDescription()
@@ -414,8 +467,8 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                                 primaryDroneId, incomingTelemetry.flightId(), primaryLabel,
                                 secondaryDroneId, otherFlight.id(), secondaryLabel,
                                 outcome.conflictId(), acasPlan,
-                                incomingTelemetry.latitude(), incomingTelemetry.longitude(), incomingTelemetry.altitude(),
-                                otherTelemetry.latitude(), otherTelemetry.longitude(), otherTelemetry.altitude(),
+                                incomingTelemetry.latitude(), incomingTelemetry.longitude(), incomingEffAlt,
+                                otherTelemetry.latitude(), otherTelemetry.longitude(), otherEffAlt,
                                 distHoriz, distVert);
                     }
                     if (outcome.newlyCreated()) {
@@ -430,17 +483,20 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                                 Math.round(distHoriz), Math.round(distVert));
                     }
                 }
-            } else if (activePartnerFlightIds.contains(otherFlight.id())) {
-                boolean horizontallyClear = isHorizontallyClearOfConflict(distHoriz, cpa);
-                boolean verticallyClear = isVerticallyClearOfConflict(distVert, cpa);
-                if (horizontallyClear
-                        || (verticallyClear && nonAcasPartnerFlightIds.contains(otherFlight.id()))) {
-                    autoResolvePairConflictsLive(
-                            incomingTelemetry.flightId(),
-                            otherFlight.id(),
-                            activeFlights,
-                            "Flights cleared safe separation buffer",
-                            horizontallyClear);
+            } else {
+                recordPersistenceSample(pairKey, false);
+                if (activePartnerFlightIds.contains(otherFlight.id())) {
+                    boolean horizontallyClear = isHorizontallyClearOfConflict(distHoriz, cpa, sumHorizPaddingM);
+                    boolean verticallyClear = isVerticallyClearOfConflict(distVert, cpa, sumVertPaddingM);
+                    if (horizontallyClear
+                            || (verticallyClear && nonAcasPartnerFlightIds.contains(otherFlight.id()))) {
+                        autoResolvePairConflictsLive(
+                                incomingTelemetry.flightId(),
+                                otherFlight.id(),
+                                activeFlights,
+                                "Flights cleared safe separation buffer",
+                                horizontallyClear);
+                    }
                 }
             }
         }
@@ -464,12 +520,13 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                 telemetry = fetchLatestTelemetry(flight.id());
             }
             if (telemetry != null && telemetry.latitude() != null && telemetry.longitude() != null
-                    && telemetry.altitude() != null) {
+                    && telemetry.effectiveAltitudeM() != null) {
                 cacheLatestTelemetry(flight.id(), telemetry);
                 flightDataList.add(new FlightWithTelemetry(flight, telemetry));
             }
         }
         latestTelemetryCache.keySet().retainAll(activeFlightIds);
+        pruneStalePairMaps(activeFlightIds);
 
         List<Conflict> openAllActive = conflictRepository.findByStatusInOrderByDetectedAtDesc(ACTIVE_STATUSES);
         Map<String, List<Conflict>> openAirspaceByFlight = new LinkedHashMap<>();
@@ -526,6 +583,9 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                                 ft.telemetry().altitude(),
                                 breach.description());
                         singleConflict.setAirspaceZoneId(breach.zoneUuidOrNull());
+                        singleConflict.setEncounterGeometry(EncounterGeometry.AIRSPACE_OR_SINGLE);
+                        singleConflict.setGiveWayFlightId(ft.flight().id());
+                        singleConflict.setRightOfWayRule("AIRSPACE_COMPLIANCE");
                         attachMessageMetadata(singleConflict, breach.messageKey(), breach.messageParams());
                         singleConflict = conflictRepository.save(singleConflict);
 
@@ -630,30 +690,44 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                     }
                     evaluatedPairs++;
 
+                    double f1EffAlt = f1.telemetry().effectiveAltitudeM();
+                    double f2EffAlt = f2.telemetry().effectiveAltitudeM();
                     double distHoriz = calculateHaversineDistance(
                             f1.telemetry().latitude(), f1.telemetry().longitude(),
                             f2.telemetry().latitude(), f2.telemetry().longitude());
-                    double distVert = Math.abs(f1.telemetry().altitude() - f2.telemetry().altitude());
+                    double distVert = Math.abs(f1EffAlt - f2EffAlt);
 
                     CpaResult cpa = calculateCpa(f1.telemetry(), f2.telemetry());
-                    boolean isSeparationLoss = (distHoriz < horizontalThresholdM) && (distVert < verticalThresholdM);
+                    double sumHorizPaddingM = computeSumHorizontalPadding(f1.telemetry(), f2.telemetry());
+                    double sumVertPaddingM = computeSumVerticalPadding(f1.telemetry(), f2.telemetry());
+                    double effHorizThresholdM = horizontalThresholdM + sumHorizPaddingM;
+                    double effVertThresholdM = verticalThresholdM + sumVertPaddingM;
+                    String pairKey = canonicalPairKey(f1.flight().id(), f2.flight().id());
+
+                    boolean isSeparationLoss = (distHoriz < effHorizThresholdM) && (distVert < effVertThresholdM);
                     boolean isPredictedLoss = (cpa.tcpa() > 0.0 && cpa.tcpa() <= predictedTcpaMaxSec)
-                            && (cpa.dcpa() < horizontalThresholdM)
-                            && (cpa.projectedVertDist() < verticalThresholdM)
+                            && (cpa.dcpa() < effHorizThresholdM)
+                            && (cpa.projectedVertDist() < effVertThresholdM)
                             && (distHoriz < predictedMaxDistanceM);
                     boolean immediateNmac = isImmediateNmac(distHoriz, distVert);
                     boolean imminentAcasRa = isImminentAcasRa(distHoriz, distVert, cpa);
 
                     List<Conflict> activeConflicts = openPairByKey.getOrDefault(
-                            canonicalPairKey(f1.flight().id(), f2.flight().id()), Collections.emptyList());
+                            pairKey, Collections.emptyList());
 
                     if (isSeparationLoss || isPredictedLoss) {
+                        pairLastConflictAt.put(pairKey, Instant.now());
+                        int persistenceHits = recordPersistenceSample(pairKey, true);
                         ConflictSeverity severity = determinePairSeverity(distHoriz, distVert, isPredictedLoss, cpa);
-                        ConflictType conflictType = determineConflictType(f1.telemetry().heading(),
-                                f2.telemetry().heading());
+                        SeraRightOfWayEvaluator.Decision sera = SeraRightOfWayEvaluator.evaluate(
+                                SeraRightOfWayEvaluator.participant(f1.flight(), f1.telemetry(), false),
+                                SeraRightOfWayEvaluator.participant(f2.flight(), f2.telemetry(), false));
+                        ConflictType conflictType = sera.encounterGeometry() != EncounterGeometry.UNKNOWN
+                                ? SeraRightOfWayEvaluator.toConflictType(sera.encounterGeometry())
+                                : determineConflictType(f1.telemetry().heading(), f2.telemetry().heading());
                         double midLat = (f1.telemetry().latitude() + f2.telemetry().latitude()) / 2.0;
                         double midLon = (f1.telemetry().longitude() + f2.telemetry().longitude()) / 2.0;
-                        double midAlt = (f1.telemetry().altitude() + f2.telemetry().altitude()) / 2.0;
+                        double midAlt = (f1EffAlt + f2EffAlt) / 2.0;
                         int timeToConflict = Math.max(0, (int) Math.round(cpa.tcpa()));
                         String f1Label = f1.flight().flightNumber() != null && !f1.flight().flightNumber().isBlank()
                                 ? f1.flight().flightNumber()
@@ -663,8 +737,8 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                                 : f2.flight().id();
                         AcasVerticalPlan acasPlan = imminentAcasRa
                                 ? computeCoordinatedVerticalPlan(
-                                        f1.flight().id(), f1Label, f1.flight().droneId(), f1.telemetry().altitude(),
-                                        f2.flight().id(), f2Label, f2.flight().droneId(), f2.telemetry().altitude())
+                                        f1.flight().id(), f1Label, f1.flight().droneId(), f1EffAlt,
+                                        f2.flight().id(), f2Label, f2.flight().droneId(), f2EffAlt, sera)
                                 : null;
 
                         if (!activeConflicts.isEmpty()) {
@@ -692,6 +766,8 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                                     conflictDetectionMapper.updateSeparation(
                                             existing, midLat, midLon, midAlt, distHoriz, distVert, timeToConflict,
                                             severity);
+                                    applySeraAndDaaMetadata(existing, sera, sumHorizPaddingM, sumVertPaddingM,
+                                            persistenceHits);
                                     if (acasPlan != null && !isAlreadyAcasResolving(existing)) {
                                         conflictDetectionMapper.markAcasResolving(existing, acasPlan.actions());
                                         acasTrig = true;
@@ -751,7 +827,9 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                                         f2Label, f2.flight().id(),
                                         Math.round(distHoriz), Math.round(distVert));
                             }
-                        } else if (immediateNmac || !isInResolutionGraceWindow(f1.flight().id(), f2.flight().id())) {
+                        } else if ((immediateNmac || !isInResolutionGraceWindow(f1.flight().id(), f2.flight().id()))
+                                && isPersistenceQualifiedForCreation(pairKey, persistenceHits, isSeparationLoss,
+                                        immediateNmac, imminentAcasRa, cpa)) {
                             String hubId = f1.flight().departureHubId() != null
                                     ? f1.flight().departureHubId()
                                     : f2.flight().departureHubId();
@@ -770,6 +848,8 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                                         distHoriz,
                                         distVert,
                                         timeToConflict);
+                                applySeraAndDaaMetadata(created, sera, sumHorizPaddingM, sumVertPaddingM,
+                                        persistenceHits);
                                 attachPairConflictMessageMetadata(
                                         created, f1Label, f2Label, distHoriz, distVert, timeToConflict);
 
@@ -833,22 +913,24 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                                     f2Label, f2.flight().id(),
                                     Math.round(distHoriz), Math.round(distVert));
                         }
-                    } else if (!activeConflicts.isEmpty()) {
-                        boolean horizontallyClear = isHorizontallyClearOfConflict(distHoriz, cpa);
-                        boolean verticallyClear = isVerticallyClearOfConflict(distVert, cpa);
-                        if (horizontallyClear || verticallyClear) {
-                            List<Conflict> clearableConflicts = horizontallyClear
-                                    ? activeConflicts
-                                    : activeConflicts.stream()
-                                            .filter(c -> !isAlreadyAcasResolving(c))
-                                            .toList();
-                            if (!clearableConflicts.isEmpty()) {
-                                resolvedConflictsCount += resolveScanPairConflicts(
-                                        clearableConflicts,
-                                        activeFlights,
-                                        "Flights cleared safe separation buffer",
-                                        distHoriz,
-                                        distVert);
+                    } else {
+                        recordPersistenceSample(pairKey, false);
+                        if (!activeConflicts.isEmpty()) {
+                            boolean horizontallyClear = isHorizontallyClearOfConflict(distHoriz, cpa, sumHorizPaddingM);
+                            boolean verticallyClear = isVerticallyClearOfConflict(distVert, cpa, sumVertPaddingM);
+                            if (horizontallyClear || verticallyClear) {
+                                List<Conflict> clearableConflicts = activeConflicts.stream()
+                                        .filter(c -> horizontallyClear || !isAlreadyAcasResolving(c))
+                                        .filter(c -> !isWithinHysteresisHold(c))
+                                        .toList();
+                                if (!clearableConflicts.isEmpty()) {
+                                    resolvedConflictsCount += resolveScanPairConflicts(
+                                            clearableConflicts,
+                                            activeFlights,
+                                            "Flights cleared safe separation buffer",
+                                            distHoriz,
+                                            distVert);
+                                }
                             }
                         }
                     }
@@ -904,8 +986,14 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                     && TERMINAL_FLIGHT_STATUSES.contains(other.status().trim().toLowerCase(Locale.ROOT))) {
                 continue;
             }
+            GeoJsonLineStringVm effectiveRoute = ("diverted".equalsIgnoreCase(other.status())
+                    && other.contingencyRoute() != null
+                    && other.contingencyRoute().coordinates() != null
+                    && other.contingencyRoute().coordinates().size() >= 2)
+                            ? other.contingencyRoute()
+                            : other.plannedRoute();
             List<StrategicTrajectoryPointVm> otherPoints = extractWaypointsFromPlannedRoute(
-                    other.plannedRoute(), other.cruisingAltitudeM());
+                    effectiveRoute, other.cruisingAltitudeM());
             if (otherPoints.size() < 2) {
                 continue;
             }
@@ -932,10 +1020,19 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
             double effectiveVertM = Math.max(verticalThresholdM, candidateAltBuf + otherAltBuf);
             int otherPriority = resolveEffectivePriority(other.priority(), other.specialOperation());
 
-            boolean blocking = candidatePriority <= otherPriority;
+            boolean earlierSubmissionPreemption = candidatePriority == otherPriority
+                    && other.status() != null
+                    && ("planned".equalsIgnoreCase(other.status().trim())
+                            || "scheduled".equalsIgnoreCase(other.status().trim()))
+                    && request.submittedAt() != null
+                    && other.createdOn() != null
+                    && request.submittedAt().isBefore(other.createdOn());
+            boolean blocking = candidatePriority <= otherPriority && !earlierSubmissionPreemption;
             String arbitration;
             if (candidatePriority > otherPriority) {
                 arbitration = "PREEMPTS_LOWER_PRIORITY";
+            } else if (earlierSubmissionPreemption) {
+                arbitration = "PREEMPTS_FCFS_EARLIER_SUBMISSION";
             } else if (candidatePriority < otherPriority) {
                 arbitration = "BLOCKED_BY_HIGHER_PRIORITY";
             } else {
@@ -1228,7 +1325,7 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                 || "RTL".equals(mode)
                 || "DIVERT".equals(mode)
                 || "LANDED".equals(mode)
-                || (telemetry.altitude() != null && telemetry.altitude() <= 2.0);
+                || (telemetry.effectiveAltitudeM() != null && telemetry.effectiveAltitudeM() <= 2.0);
         if (!isVerticalMode) {
             return false;
         }
@@ -1260,7 +1357,7 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
 
     private List<FlightBriefVm> fetchActiveFlights() {
         try {
-            String url = serviceUrlConfig.getFlightUrl() + "/api/v1/flights?status=active&limit=0";
+            String url = serviceUrlConfig.getFlightUrl() + "/api/v1/flights?status=active,diverted&limit=0";
             FlightListBriefVm response = restClient.get()
                     .uri(url)
                     .retrieve()
@@ -1342,17 +1439,18 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
     }
 
     private AirspaceCheckResponseVm checkAirspaceCompliance(TelemetryBriefVm telemetry) {
+        Double effAlt = telemetry != null ? telemetry.effectiveAltitudeM() : null;
         try {
             String url = serviceUrlConfig.getAirspaceUrl() + "/api/v1/airspace/check";
             return restClient.post()
                     .uri(url)
                     .contentType(MediaType.APPLICATION_JSON)
-                    .body(new AirspaceCheckPostVm(telemetry.latitude(), telemetry.longitude(), telemetry.altitude()))
+                    .body(new AirspaceCheckPostVm(telemetry.latitude(), telemetry.longitude(), effAlt))
                     .retrieve()
                     .body(AirspaceCheckResponseVm.class);
         } catch (Exception ex) {
             log.debug("Airspace compliance check failed for telemetry [lat={}, lon={}, alt={}]: {}",
-                    telemetry.latitude(), telemetry.longitude(), telemetry.altitude(), ex.getMessage());
+                    telemetry.latitude(), telemetry.longitude(), effAlt, ex.getMessage());
             return null;
         }
     }
@@ -1485,21 +1583,178 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
                 && distHoriz < acasRaMaxDistanceM;
     }
 
-    private boolean isHorizontallyClearOfConflict(double distHoriz, CpaResult cpa) {
-        return distHoriz > (horizontalThresholdM + 50.0)
-                && (cpa == null || cpa.tcpa() <= 0.0 || cpa.dcpa() >= horizontalThresholdM);
+    private boolean isHorizontallyClearOfConflict(double distHoriz, CpaResult cpa, double sumHorizPaddingM) {
+        double effHoriz = horizontalThresholdM + sumHorizPaddingM;
+        return distHoriz > (effHoriz + 50.0)
+                && (cpa == null || cpa.tcpa() <= 0.0 || cpa.dcpa() >= effHoriz);
     }
 
-    private boolean isVerticallyClearOfConflict(double distVert, CpaResult cpa) {
-        return distVert >= (verticalThresholdM + 10.0)
-                && (cpa == null || cpa.tcpa() <= 0.0 || cpa.projectedVertDist() >= verticalThresholdM);
+    private boolean isVerticallyClearOfConflict(double distVert, CpaResult cpa, double sumVertPaddingM) {
+        double effVert = verticalThresholdM + sumVertPaddingM;
+        return distVert >= (effVert + 10.0)
+                && (cpa == null || cpa.tcpa() <= 0.0 || cpa.projectedVertDist() >= effVert);
+    }
+
+    private double computeSumHorizontalPadding(TelemetryBriefVm t1, TelemetryBriefVm t2) {
+        Double h1Raw = t1 != null ? t1.effectiveHorizontalAccuracyM() : null;
+        Double h2Raw = t2 != null ? t2.effectiveHorizontalAccuracyM() : null;
+        double h1 = h1Raw != null && h1Raw > 0.0 ? h1Raw : 0.0;
+        double h2 = h2Raw != null && h2Raw > 0.0 ? h2Raw : 0.0;
+        if (h1 <= 0.0 && h2 <= 0.0) {
+            return 0.0;
+        }
+        return Math.round(Math.min(60.0, sumHorizZScore * Math.hypot(h1, h2)) * 100.0) / 100.0;
+    }
+
+    private double computeSumVerticalPadding(TelemetryBriefVm t1, TelemetryBriefVm t2) {
+        Double v1Raw = t1 != null ? t1.effectiveVerticalAccuracyM() : null;
+        Double v2Raw = t2 != null ? t2.effectiveVerticalAccuracyM() : null;
+        double v1 = v1Raw != null && v1Raw > 0.0 ? v1Raw : 0.0;
+        double v2 = v2Raw != null && v2Raw > 0.0 ? v2Raw : 0.0;
+        if (v1 <= 0.0 && v2 <= 0.0) {
+            return 0.0;
+        }
+        return Math.round(Math.min(20.0, sumVertZScore * Math.hypot(v1, v2)) * 100.0) / 100.0;
+    }
+
+    private int recordPersistenceSample(String pairKey, boolean hit) {
+        if (pairKey == null) {
+            return hit ? 1 : 0;
+        }
+        int windowN = Math.max(1, daaPersistenceN);
+        Instant now = Instant.now();
+        Instant sampleCutoff = now.minusMillis((long) (Math.max(daaPersistenceTimeSec * 2.0, 15.0) * 1000.0));
+        Deque<PersistenceSample> queue = pairPersistenceWindows.computeIfAbsent(pairKey, k -> new ArrayDeque<>());
+        synchronized (queue) {
+            while (!queue.isEmpty() && queue.peekFirst().timestamp().isBefore(sampleCutoff)) {
+                queue.removeFirst();
+            }
+            queue.addLast(new PersistenceSample(now, hit));
+            while (queue.size() > windowN) {
+                queue.removeFirst();
+            }
+            int hits = 0;
+            for (PersistenceSample sample : queue) {
+                if (sample.hit()) {
+                    hits++;
+                }
+            }
+            return hits;
+        }
+    }
+
+    private boolean isPersistenceQualifiedForCreation(
+            String pairKey,
+            int persistenceHits,
+            boolean isSeparationLoss,
+            boolean immediateNmac,
+            boolean imminentAcasRa,
+            CpaResult cpa) {
+        if (immediateNmac || imminentAcasRa || isSeparationLoss || cpa == null || cpa.tcpa() <= 45.0) {
+            return true;
+        }
+        if (persistenceHits >= Math.max(1, daaPersistenceM)) {
+            return true;
+        }
+        Deque<PersistenceSample> queue = pairPersistenceWindows.get(pairKey);
+        if (queue == null) {
+            return false;
+        }
+        synchronized (queue) {
+            Instant firstHit = null;
+            Instant lastHit = null;
+            for (PersistenceSample sample : queue) {
+                if (sample.hit()) {
+                    if (firstHit == null) {
+                        firstHit = sample.timestamp();
+                    }
+                    lastHit = sample.timestamp();
+                }
+            }
+            if (firstHit != null && lastHit != null) {
+                double spanSec = Duration.between(firstHit, lastHit).toMillis() / 1000.0;
+                return spanSec >= daaPersistenceTimeSec;
+            }
+        }
+        return false;
+    }
+
+    private boolean isWithinHysteresisHold(Conflict conflict) {
+        if (conflict == null || daaHysteresisTimeSec <= 0.0) {
+            return false;
+        }
+        Instant now = Instant.now();
+        long holdMillis = (long) (daaHysteresisTimeSec * 1000.0);
+        if (conflict.getDetectedAt() != null
+                && conflict.getDetectedAt().toInstant().plusMillis(holdMillis).isAfter(now)) {
+            return true;
+        }
+        if (conflict.getPrimaryFlightId() != null && conflict.getSecondaryFlightId() != null) {
+            Instant lastActive = pairLastConflictAt.get(
+                    canonicalPairKey(conflict.getPrimaryFlightId(), conflict.getSecondaryFlightId()));
+            if (lastActive != null && lastActive.plusMillis(holdMillis).isAfter(now)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void pruneStalePairMaps(Set<String> activeFlightIds) {
+        Instant now = Instant.now();
+        pairResolutionCooldownUntil.entrySet().removeIf(e -> now.isAfter(e.getValue()));
+        pairPersistenceWindows.keySet().removeIf(k -> !isPairKeyActive(k, activeFlightIds));
+        Instant lastCutoff = now.minusMillis((long) (Math.max(daaHysteresisTimeSec * 4.0, 60.0) * 1000.0));
+        pairLastConflictAt.entrySet().removeIf(
+                e -> !isPairKeyActive(e.getKey(), activeFlightIds) && e.getValue().isBefore(lastCutoff));
+        if (pairPersistenceWindows.size() > 512) {
+            pairPersistenceWindows.clear();
+        }
+        if (pairLastConflictAt.size() > 512) {
+            pairLastConflictAt.clear();
+        }
+    }
+
+    private static boolean isPairKeyActive(String pairKey, Set<String> activeFlightIds) {
+        if (pairKey == null || activeFlightIds == null || activeFlightIds.isEmpty()) {
+            return false;
+        }
+        int sep = pairKey.indexOf("::");
+        if (sep <= 0) {
+            return false;
+        }
+        String a = pairKey.substring(0, sep);
+        String b = pairKey.substring(sep + 2);
+        return activeFlightIds.contains(a) && activeFlightIds.contains(b);
+    }
+
+    private void applySeraAndDaaMetadata(
+            Conflict target,
+            SeraRightOfWayEvaluator.Decision sera,
+            double sumHorizPaddingM,
+            double sumVertPaddingM,
+            int persistenceHits) {
+        if (target == null) {
+            return;
+        }
+        if (sera != null) {
+            target.setEncounterGeometry(sera.encounterGeometry());
+            target.setGiveWayFlightId(sera.giveWayFlightId());
+            target.setRightOfWayRule(sera.rightOfWayRule());
+        }
+        target.setSumHorizontalPaddingM(sumHorizPaddingM > 0.0 ? sumHorizPaddingM : null);
+        target.setSumVerticalPaddingM(sumVertPaddingM > 0.0 ? sumVertPaddingM : null);
+        target.setDaaPersistenceCount(persistenceHits);
+    }
+
+    private String primaryDroneIdFallback(TelemetryBriefVm tel) {
+        return tel != null ? tel.droneId() : null;
     }
 
     private boolean isGroundOrTerminalPadPhase(TelemetryBriefVm telemetry) {
         if (telemetry == null) {
             return true;
         }
-        Double alt = telemetry.altitude();
+        Double alt = telemetry.effectiveAltitudeM();
         if (alt != null && alt <= 5.0) {
             return true;
         }
@@ -1524,6 +1779,9 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
             List<ResolvedConflictContext> contexts = new ArrayList<>();
             for (Conflict existing : activeConflicts) {
                 if (!allowResolveAcas && isAlreadyAcasResolving(existing)) {
+                    continue;
+                }
+                if (isWithinHysteresisHold(existing)) {
                     continue;
                 }
                 contexts.add(toResolvedContext(existing));
@@ -1686,7 +1944,61 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
             String flightBId,
             String flightBLabel,
             String droneBId,
-            double altB) {
+            double altB,
+            SeraRightOfWayEvaluator.Decision sera) {
+        boolean singleSidedYield = sera != null && sera.giveWayFlightId() != null
+                && ("SERA_3210_MANNED_PRIORITY".equals(sera.rightOfWayRule())
+                        || "SERA_3210_SPECIAL_OPS".equals(sera.rightOfWayRule())
+                        || "SERA_3210_PRIORITY".equals(sera.rightOfWayRule()));
+        if (singleSidedYield) {
+            boolean aYields = sera.giveWayFlightId().equals(flightAId);
+            String yieldFlightId = aYields ? flightAId : flightBId;
+            String yieldLabel = aYields ? flightALabel : flightBLabel;
+            String yieldDroneId = aYields ? droneAId : droneBId;
+            double yieldAlt = aYields ? altA : altB;
+            String keeperLabel = aYields ? flightBLabel : flightALabel;
+            double keeperAlt = aYields ? altB : altA;
+
+            boolean climb = yieldAlt >= keeperAlt;
+            double targetAlt = climb
+                    ? Math.min(145.0, Math.max(Math.round(yieldAlt + 35.0), Math.round(keeperAlt + 45.0)))
+                    : Math.max(35.0, Math.min(Math.round(yieldAlt - 35.0), Math.round(keeperAlt - 45.0)));
+            if (climb && Math.abs(targetAlt - keeperAlt) < 40.0 && keeperAlt - 45.0 >= 35.0) {
+                climb = false;
+                targetAlt = Math.max(35.0, Math.round(keeperAlt - 45.0));
+            } else if (!climb && Math.abs(keeperAlt - targetAlt) < 40.0 && keeperAlt + 45.0 <= 145.0) {
+                climb = true;
+                targetAlt = Math.min(145.0, Math.round(keeperAlt + 45.0));
+            }
+
+            String actionVerb = climb ? "climbing" : "descending";
+            String summary = String.format(Locale.US,
+                    "ACAS RA active (SERA priority): %s %s to %.0fm (yielding right-of-way to %s)",
+                    yieldLabel, actionVerb, targetAlt, keeperLabel);
+
+            Map<String, Object> actions = new LinkedHashMap<>();
+            actions.put("mode", "ACAS_COORDINATED_VERTICAL");
+            if (climb) {
+                actions.put("climberFlightId", yieldFlightId);
+                if (yieldDroneId != null && !yieldDroneId.isBlank()) {
+                    actions.put("climberDroneId", yieldDroneId);
+                }
+                actions.put("climberTargetAltM", targetAlt);
+            } else {
+                actions.put("descenderFlightId", yieldFlightId);
+                if (yieldDroneId != null && !yieldDroneId.isBlank()) {
+                    actions.put("descenderDroneId", yieldDroneId);
+                }
+                actions.put("descenderTargetAltM", targetAlt);
+            }
+            actions.put("rightOfWayRule", sera.rightOfWayRule());
+            actions.put("summary", summary);
+
+            return climb
+                    ? new AcasVerticalPlan(yieldFlightId, yieldDroneId, targetAlt, null, null, 0.0, actions)
+                    : new AcasVerticalPlan(null, null, 0.0, yieldFlightId, yieldDroneId, targetAlt, actions);
+        }
+
         boolean aClimbs = Math.abs(altA - altB) >= 3.0
                 ? altA > altB
                 : flightAId.compareTo(flightBId) < 0;
@@ -1732,14 +2044,18 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
     }
 
     private void dispatchAcasAvoidanceCommands(String conflictId, AcasVerticalPlan plan) {
-        String climbParams = String.format(Locale.US,
-                "{\"targetAltitude\":%.1f,\"targetAltitudeM\":%.1f,\"conflictId\":\"%s\",\"source\":\"ACAS_RA\",\"maneuver\":\"CLIMB\"}",
-                plan.climberTargetAlt(), plan.climberTargetAlt(), conflictId);
-        String descendParams = String.format(Locale.US,
-                "{\"targetAltitude\":%.1f,\"targetAltitudeM\":%.1f,\"conflictId\":\"%s\",\"source\":\"ACAS_RA\",\"maneuver\":\"DESCEND\"}",
-                plan.descenderTargetAlt(), plan.descenderTargetAlt(), conflictId);
-        dispatchDroneCommand(plan.climberDroneId(), plan.climberFlightId(), "SET_ALTITUDE", 0, climbParams);
-        dispatchDroneCommand(plan.descenderDroneId(), plan.descenderFlightId(), "SET_ALTITUDE", 0, descendParams);
+        if (plan.climberFlightId() != null && plan.climberDroneId() != null && !plan.climberDroneId().isBlank()) {
+            String climbParams = String.format(Locale.US,
+                    "{\"targetAltitude\":%.1f,\"targetAltitudeM\":%.1f,\"conflictId\":\"%s\",\"source\":\"ACAS_RA\",\"maneuver\":\"CLIMB\"}",
+                    plan.climberTargetAlt(), plan.climberTargetAlt(), conflictId);
+            dispatchDroneCommand(plan.climberDroneId(), plan.climberFlightId(), "SET_ALTITUDE", 0, climbParams);
+        }
+        if (plan.descenderFlightId() != null && plan.descenderDroneId() != null && !plan.descenderDroneId().isBlank()) {
+            String descendParams = String.format(Locale.US,
+                    "{\"targetAltitude\":%.1f,\"targetAltitudeM\":%.1f,\"conflictId\":\"%s\",\"source\":\"ACAS_RA\",\"maneuver\":\"DESCEND\"}",
+                    plan.descenderTargetAlt(), plan.descenderTargetAlt(), conflictId);
+            dispatchDroneCommand(plan.descenderDroneId(), plan.descenderFlightId(), "SET_ALTITUDE", 0, descendParams);
+        }
     }
 
     private void dispatchDroneCommand(
@@ -1799,10 +2115,16 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
         }
         if (ctx.wasAcasResolving()) {
             Map<String, String> activeDroneByFlight = new LinkedHashMap<>();
+            Map<String, String> activeStatusByFlight = new LinkedHashMap<>();
             if (activeFlights != null) {
                 for (FlightBriefVm f : activeFlights) {
-                    if (f != null && f.id() != null && f.droneId() != null && !f.droneId().isBlank()) {
-                        activeDroneByFlight.put(f.id(), f.droneId());
+                    if (f != null && f.id() != null) {
+                        if (f.droneId() != null && !f.droneId().isBlank()) {
+                            activeDroneByFlight.put(f.id(), f.droneId());
+                        }
+                        if (f.status() != null && !f.status().isBlank()) {
+                            activeStatusByFlight.put(f.id(), f.status().trim());
+                        }
                     }
                 }
             }
@@ -1813,22 +2135,26 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
             String descenderFlight = asNonBlankString(ctx.resolutionActions().get("descenderFlightId"));
             String descenderDrone = asNonBlankString(ctx.resolutionActions().get("descenderDroneId"));
 
-            if (climberFlight != null && activeDroneByFlight.containsKey(climberFlight)) {
+            if (climberFlight != null && activeDroneByFlight.containsKey(climberFlight)
+                    && isResumeAllowedForFlightStatus(activeStatusByFlight.get(climberFlight))) {
                 dispatchDroneCommand(
                         climberDrone != null ? climberDrone : activeDroneByFlight.get(climberFlight),
                         climberFlight, "RESUME", 1, resumeParams);
             }
-            if (descenderFlight != null && activeDroneByFlight.containsKey(descenderFlight)) {
+            if (descenderFlight != null && activeDroneByFlight.containsKey(descenderFlight)
+                    && isResumeAllowedForFlightStatus(activeStatusByFlight.get(descenderFlight))) {
                 dispatchDroneCommand(
                         descenderDrone != null ? descenderDrone : activeDroneByFlight.get(descenderFlight),
                         descenderFlight, "RESUME", 1, resumeParams);
             }
             if (climberFlight == null && descenderFlight == null) {
-                if (ctx.primaryFlightId() != null && activeDroneByFlight.containsKey(ctx.primaryFlightId())) {
+                if (ctx.primaryFlightId() != null && activeDroneByFlight.containsKey(ctx.primaryFlightId())
+                        && isResumeAllowedForFlightStatus(activeStatusByFlight.get(ctx.primaryFlightId()))) {
                     dispatchDroneCommand(activeDroneByFlight.get(ctx.primaryFlightId()),
                             ctx.primaryFlightId(), "RESUME", 1, resumeParams);
                 }
-                if (ctx.secondaryFlightId() != null && activeDroneByFlight.containsKey(ctx.secondaryFlightId())) {
+                if (ctx.secondaryFlightId() != null && activeDroneByFlight.containsKey(ctx.secondaryFlightId())
+                        && isResumeAllowedForFlightStatus(activeStatusByFlight.get(ctx.secondaryFlightId()))) {
                     dispatchDroneCommand(activeDroneByFlight.get(ctx.secondaryFlightId()),
                             ctx.secondaryFlightId(), "RESUME", 1, resumeParams);
                 }
@@ -1836,6 +2162,13 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
         }
         autoResolveLinkedAlerts(ctx.conflictId(), resolutionNotes);
         autoResolveLinkedEmergencyIncidents(ctx.conflictId(), resolutionNotes);
+    }
+
+    private static boolean isResumeAllowedForFlightStatus(String status) {
+        if (status == null || status.isBlank()) {
+            return true;
+        }
+        return !"diverted".equalsIgnoreCase(status) && !"emergency_landing".equalsIgnoreCase(status);
     }
 
     private static String asNonBlankString(Object val) {
@@ -2024,8 +2357,8 @@ public class ConflictDetectionServiceImpl implements ConflictDetectionService {
         double dx = Math.toRadians(lon2 - lon1) * EARTH_RADIUS_M * Math.cos(latRad);
         double dy = Math.toRadians(lat2 - lat1) * EARTH_RADIUS_M;
         double currentDistance = Math.hypot(dx, dy);
-        double alt1 = resolveDouble(t1.altitude(), 0.0);
-        double alt2 = resolveDouble(t2.altitude(), 0.0);
+        double alt1 = resolveDouble(t1.effectiveAltitudeM(), 0.0);
+        double alt2 = resolveDouble(t2.effectiveAltitudeM(), 0.0);
         double currentVertDist = Math.abs(alt2 - alt1);
 
         if (speed1 < 0.1 && speed2 < 0.1) {

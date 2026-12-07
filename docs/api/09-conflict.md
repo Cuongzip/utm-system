@@ -34,6 +34,12 @@ Phát hiện, cảnh báo thời gian thực và tự động tính toán phươ
 | `resolution_strategy` | `varchar(50)` | `ResolutionStrategy` | NULLABLE | Chiến lược giải tỏa xung đột được chọn (DB UPPERCASE) |
 | `resolution_actions` | `jsonb` | `Record<string, unknown>` | NULLABLE | Chỉ thị điều hành JSONB chi tiết (đổi độ cao, tốc độ, đổi hướng) |
 | `data` | `jsonb` | `Record<string, unknown>` | NULLABLE | Siêu dữ liệu hình học 4D bổ sung (vận tốc leo/hạ `verticalSpeed`, dự báo CPA 4D) |
+| `encounter_geometry` | `varchar(40)` | `EncounterGeometry` | NULLABLE | Phân loại hình học tiếp cận theo SERA.3210 (`HEAD_ON`, `CONVERGING`, `OVERTAKING`, `AIRSPACE_OR_SINGLE`, `UNKNOWN`) |
+| `give_way_flight_id` | `varchar(36)` | `string` | NULLABLE | Chuyến bay phải nhường quyền ưu tiên (give-way) theo SERA.3210 |
+| `right_of_way_rule` | `varchar(64)` | `string` | NULLABLE | Mã quy tắc quyền ưu tiên SERA.3210 / EU 2021/664 Art. 11 áp dụng |
+| `sum_horizontal_padding_m` | `double precision` | `number` | NULLABLE | Biên mở rộng bất định vị trí ngang SUM theo RTCA DO-365B ($1.5 \times \sigma_h$, mét) |
+| `sum_vertical_padding_m` | `double precision` | `number` | NULLABLE | Biên mở rộng bất định độ cao SUM theo RTCA DO-365B ($0.75 \times \sigma_v$, mét) |
+| `daa_persistence_count` | `integer` | `number` | NULLABLE | Số mẫu vi phạm M-trong-N khung hình trượt xác nhận cảnh báo sớm |
 | `resolved_at` | `timestamptz` | `string (ISO 8601)` | NULLABLE | Thời điểm giải quyết xong |
 | `resolved_by` | `varchar(100)` | `string` | NULLABLE | Người xử lý hoặc hệ thống AI tự động giải quyết |
 | `version` | `bigint` | — | NOT NULL, Default: `0` | Optimistic Locking (`@Version`) |
@@ -98,6 +104,13 @@ export type ResolutionStrategy =
   | "altitude_change"      // Nâng hoặc hạ trần bay
   | "hold"                 // Chờ trong khu vực bay chờ
   | "auto_cleared";        // Hệ thống tự động giải tỏa khi tách xa an toàn
+
+export type EncounterGeometry =
+  | "head_on"              // Đối đầu trực diện (SERA.3210(c)(1) — cả hai lượn phải)
+  | "converging"           // Giao cắt đồng quy (SERA.3210(c)(2) — tàu bên trái nhường)
+  | "overtaking"           // Bắt kịp từ phía sau (SERA.3210(c)(3) — tàu vượt nhường)
+  | "airspace_or_single"   // Xung đột đơn tàu với không phận / Geofence
+  | "unknown";             // Chưa xác định hình học
 ```
 
 ---
@@ -107,6 +120,10 @@ export type ResolutionStrategy =
 - **`Flight` (N - 1)**: Liên kết với chuyến bay chủ thể `conflict.primary_flight_id -> flight.id` và chuyến bay thứ hai `conflict.secondary_flight_id -> flight.id`.
 - **`ConflictSnapshot` (1 - N)**: Một bản ghi xung đột ghi nhận nhiều snapshot tọa độ theo thời gian (`conflict_snapshot.conflict_id -> conflict.id`).
 - **`Alert`**: Khi phát hiện xung đột mới mức `HIGH`/`CRITICAL` hoặc xâm phạm không phận cấm (`AIRSPACE_BREACH`), hệ thống tự động kích hoạt cảnh báo tới `alert` service.
+- **Quy tắc nhường đường & chống trễ cảnh báo (SERA.3210 & RTCA DO-365B)**:
+  - Thứ bậc quyền ưu tiên: Tàu bay có người lái (`MANNED_AIRCRAFT`) > Tác vụ đặc biệt/khẩn cấp (`specialOperation` / `emergency`) > Độ ưu tiên chuyến bay (`priority`) > Hình học `SERA.3210(c)` (`OVERTAKING`: tàu vượt nhường; `CONVERGING`: tàu thấy đối phương bên phải phải nhường; `HEAD_ON`: lượn phải).
+  - Bồi hoàn bất định cảm biến **SUM** (`1.5 * sigma_h` ngang, `0.75 * sigma_v` đứng), bộ lọc **M-trong-N** (`2/4` khung hình cho dự báo sớm tầm xa; bỏ qua độ trễ đối với NMAC/ACAS RA hoặc mất phân cách trực tiếp) và giữ ổn định trễ chống rung (**hysteresis** `5s`).
+  - `GET /api/v1/conflicts/{id}/advice` trả về thêm `encounterGeometry`, `giveWayFlightId`, `rightOfWayRule` và `recommendedActions.targetFlightId` trỏ đúng vào chuyến bay có nghĩa vụ nhường đường.
 
 ---
 

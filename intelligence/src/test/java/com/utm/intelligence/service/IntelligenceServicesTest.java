@@ -219,7 +219,7 @@ class IntelligenceServicesTest {
                 when(interopClient.getLatestTelemetryByFlight("flt-demo-1")).thenReturn(Optional.empty());
                 when(interopClient.getLatestTelemetryByFlight("flt-demo-2")).thenReturn(Optional.empty());
                 when(interopClient.getAdsbAircraft()).thenReturn(List.of());
-                when(interopClient.getFlightById("flt-demo-1")).thenReturn(Optional.of(f1));
+                when(interopClient.getFlightById("flt-demo-2")).thenReturn(Optional.of(f2));
 
                 ForesightTimelineVm timeline = foresightService.predict(600, 10, List.of());
                 assertThat(timeline.objects()).hasSize(2);
@@ -259,8 +259,8 @@ class IntelligenceServicesTest {
                 assertThat(afterApply.scheduledManeuvers().getFirst().status()).isEqualTo("ARMED");
                 assertThat(afterApply.scheduledManeuvers().getFirst().activatesInSec()).isPositive();
                 org.mockito.Mockito.verify(interopClient, org.mockito.Mockito.never()).sendDroneCommand(
-                                org.mockito.ArgumentMatchers.eq("drn-demo-1"),
-                                org.mockito.ArgumentMatchers.eq("flt-demo-1"),
+                                org.mockito.ArgumentMatchers.eq("drn-demo-2"),
+                                org.mockito.ArgumentMatchers.eq("flt-demo-2"),
                                 org.mockito.ArgumentMatchers.eq("SET_ALTITUDE"),
                                 org.mockito.ArgumentMatchers.anyInt(),
                                 org.mockito.ArgumentMatchers.anyMap());
@@ -569,7 +569,7 @@ class IntelligenceServicesTest {
                                                 List.of(106.7040, 10.7860, 100.0))));
                 when(interopClient.getFlights("active", null)).thenReturn(List.of(near1, near2));
                 when(interopClient.getFlights("diverted", null)).thenReturn(List.of());
-                when(interopClient.getFlightById("flt-ai-2")).thenReturn(Optional.of(near2));
+                when(interopClient.getFlightById("flt-ai-1")).thenReturn(Optional.of(near1));
                 when(interopClient.getLatestTelemetryByFlight("flt-ai-1")).thenReturn(Optional.of(
                                 new TelemetryClientVm("flt-ai-1", "drn-ai-1", 10.7700, 106.7000, 100.0, 15.0, 90.0,
                                                 0.0)));
@@ -618,8 +618,8 @@ class IntelligenceServicesTest {
                                 org.mockito.ArgumentMatchers.any(),
                                 org.mockito.ArgumentMatchers.anyInt());
                 org.mockito.Mockito.verify(interopClient, org.mockito.Mockito.times(1)).sendDroneCommand(
-                                org.mockito.ArgumentMatchers.eq("drn-ai-2"),
-                                org.mockito.ArgumentMatchers.eq("flt-ai-2"),
+                                org.mockito.ArgumentMatchers.eq("drn-ai-1"),
+                                org.mockito.ArgumentMatchers.eq("flt-ai-1"),
                                 org.mockito.ArgumentMatchers.eq("HOVER"),
                                 org.mockito.ArgumentMatchers.eq(1),
                                 org.mockito.ArgumentMatchers.anyMap());

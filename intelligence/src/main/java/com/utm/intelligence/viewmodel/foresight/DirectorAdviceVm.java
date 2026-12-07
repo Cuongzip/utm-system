@@ -13,7 +13,10 @@ public record DirectorAdviceVm(
         int recommendedIndex,
         String source,
         LocalizedMessageVm summaryMessage,
-        LocalizedMessageVm causeMessage
+        LocalizedMessageVm causeMessage,
+        String encounterGeometry,
+        String giveWayFlightId,
+        String rightOfWayRule
 ) {
     public DirectorAdviceVm(
             String summary,
@@ -22,6 +25,18 @@ public record DirectorAdviceVm(
             int recommendedIndex,
             String source
     ) {
-        this(summary, cause, options, recommendedIndex, source, null, null);
+        this(summary, cause, options, recommendedIndex, source, null, null, null, null, null);
+    }
+
+    public DirectorAdviceVm(
+            String summary,
+            String cause,
+            List<DirectorOptionVm> options,
+            int recommendedIndex,
+            String source,
+            LocalizedMessageVm summaryMessage,
+            LocalizedMessageVm causeMessage
+    ) {
+        this(summary, cause, options, recommendedIndex, source, summaryMessage, causeMessage, null, null, null);
     }
 }

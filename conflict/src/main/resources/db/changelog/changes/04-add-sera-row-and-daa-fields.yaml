@@ -1,0 +1,16 @@
+databaseChangeLog:
+  - changeSet:
+      id: 04-add-sera-row-and-daa-fields
+      author: utm-architecture
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              ALTER TABLE conflict ADD COLUMN IF NOT EXISTS encounter_geometry VARCHAR(40);
+              ALTER TABLE conflict ADD COLUMN IF NOT EXISTS give_way_flight_id VARCHAR(36);
+              ALTER TABLE conflict ADD COLUMN IF NOT EXISTS right_of_way_rule VARCHAR(64);
+              ALTER TABLE conflict ADD COLUMN IF NOT EXISTS sum_horizontal_padding_m DOUBLE PRECISION;
+              ALTER TABLE conflict ADD COLUMN IF NOT EXISTS sum_vertical_padding_m DOUBLE PRECISION;
+              ALTER TABLE conflict ADD COLUMN IF NOT EXISTS daa_persistence_count INTEGER;
+              ALTER TABLE conflict DROP CONSTRAINT IF EXISTS chk_conflict_encounter_geometry;
+              ALTER TABLE conflict ADD CONSTRAINT chk_conflict_encounter_geometry CHECK (encounter_geometry IS NULL OR encounter_geometry IN ('HEAD_ON', 'CONVERGING', 'OVERTAKING', 'AIRSPACE_OR_SINGLE', 'UNKNOWN'));

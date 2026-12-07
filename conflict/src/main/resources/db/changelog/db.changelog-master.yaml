@@ -5,3 +5,5 @@ databaseChangeLog:
       file: db/changelog/changes/02-standardize-conflict-schema.yaml
   - include:
       file: db/changelog/changes/03-align-drops-conflict-fields.yaml
+  - include:
+      file: db/changelog/changes/04-add-sera-row-and-daa-fields.yaml

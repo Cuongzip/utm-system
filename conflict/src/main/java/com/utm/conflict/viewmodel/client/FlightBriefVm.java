@@ -20,8 +20,53 @@ public record FlightBriefVm(
         Double altitudeBufferM,
         Integer priority,
         Boolean specialOperation,
-        ZonedDateTime createdOn
+        ZonedDateTime createdOn,
+        String flightType,
+        GeoJsonLineStringVm contingencyRoute
 ) {
+    public FlightBriefVm(
+            String id,
+            String flightNumber,
+            String droneId,
+            String departureHubId,
+            String arrivalHubId,
+            String status,
+            Double cruisingAltitudeM,
+            ZonedDateTime scheduledDeparture,
+            ZonedDateTime scheduledArrival,
+            GeoJsonLineStringVm plannedRoute,
+            Double corridorRadiusM,
+            Double altitudeBufferM,
+            Integer priority,
+            Boolean specialOperation,
+            ZonedDateTime createdOn,
+            String flightType) {
+        this(id, flightNumber, droneId, departureHubId, arrivalHubId, status, cruisingAltitudeM,
+                scheduledDeparture, scheduledArrival, plannedRoute, corridorRadiusM, altitudeBufferM,
+                priority, specialOperation, createdOn, flightType, null);
+    }
+
+    public FlightBriefVm(
+            String id,
+            String flightNumber,
+            String droneId,
+            String departureHubId,
+            String arrivalHubId,
+            String status,
+            Double cruisingAltitudeM,
+            ZonedDateTime scheduledDeparture,
+            ZonedDateTime scheduledArrival,
+            GeoJsonLineStringVm plannedRoute,
+            Double corridorRadiusM,
+            Double altitudeBufferM,
+            Integer priority,
+            Boolean specialOperation,
+            ZonedDateTime createdOn) {
+        this(id, flightNumber, droneId, departureHubId, arrivalHubId, status, cruisingAltitudeM,
+                scheduledDeparture, scheduledArrival, plannedRoute, corridorRadiusM, altitudeBufferM,
+                priority, specialOperation, createdOn, null, null);
+    }
+
     public FlightBriefVm(
             String id,
             String flightNumber,
@@ -34,7 +79,7 @@ public record FlightBriefVm(
             ZonedDateTime scheduledArrival,
             GeoJsonLineStringVm plannedRoute) {
         this(id, flightNumber, droneId, departureHubId, arrivalHubId, status, cruisingAltitudeM,
-                scheduledDeparture, scheduledArrival, plannedRoute, null, null, 0, Boolean.FALSE, null);
+                scheduledDeparture, scheduledArrival, plannedRoute, null, null, 0, Boolean.FALSE, null, null, null);
     }
 
     public FlightBriefVm(
@@ -48,12 +93,11 @@ public record FlightBriefVm(
             ZonedDateTime scheduledArrival,
             GeoJsonLineStringVm plannedRoute) {
         this(id, flightNumber, droneId, departureHubId, null, status, cruisingAltitudeM,
-                scheduledDeparture, scheduledArrival, plannedRoute, null, null, 0, Boolean.FALSE, null);
+                scheduledDeparture, scheduledArrival, plannedRoute, null, null, 0, Boolean.FALSE, null, null, null);
     }
 
     public FlightBriefVm(String id, String flightNumber, String droneId, String departureHubId) {
         this(id, flightNumber, droneId, departureHubId, null, null, null, null, null, null,
-                null, null, 0, Boolean.FALSE, null);
+                null, null, 0, Boolean.FALSE, null, null, null);
     }
 }
-
