@@ -1,4 +1,5 @@
 import type zod from "zod";
+import { toLocalDateTimeInputValue } from "@/utils/format/toLocalDateTimeInputValue";
 import {
     createZoneBody,
     updateZoneBody,
@@ -181,8 +182,8 @@ export function getInitialAirspaceFormPayload(
         status: initialData?.status || AIRSPACE_ZONE_STATUSES[0],
         altitudeFloor: initialData?.altitudeFloor ?? 0,
         altitudeCeiling: initialData?.altitudeCeiling ?? 120,
-        effectiveStart: initialData?.effectiveStart ? initialData.effectiveStart.slice(0, 16) : "",
-        effectiveEnd: initialData?.effectiveEnd ? initialData.effectiveEnd.slice(0, 16) : "",
+        effectiveStart: toLocalDateTimeInputValue(initialData?.effectiveStart),
+        effectiveEnd: toLocalDateTimeInputValue(initialData?.effectiveEnd),
         hubId: initialData?.hubId || "",
         description: initialData?.description || "",
         conditionExpression: initialData?.conditionExpression ?? "",

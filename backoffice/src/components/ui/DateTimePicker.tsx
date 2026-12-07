@@ -8,6 +8,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "./Popover";
 import { Calendar } from "./Calendar";
 import { cn } from "@/lib";
 import { getDateFnsLocale, type AppLocale } from "@/i18n";
+import { toLocalDateTimeInputValue, toValidDate } from "@/utils";
 
 interface DateTimePickerProps {
     value: string;
@@ -31,8 +32,8 @@ export function DateTimePicker({
 
     const parsedDate = useMemo(() => {
         if (!value) return null;
-        const d = new Date(value);
-        return isValid(d) ? d : null;
+        const d = toValidDate(value);
+        return d && isValid(d) ? d : null;
     }, [value]);
 
     const [draftTime, setDraftTime] = useState<{ hours: string; minutes: string }>({
@@ -57,14 +58,7 @@ export function DateTimePicker({
         updated.setSeconds(0);
         updated.setMilliseconds(0);
 
-        const year = updated.getFullYear();
-        const month = String(updated.getMonth() + 1).padStart(2, "0");
-        const day = String(updated.getDate()).padStart(2, "0");
-        const hh = String(updated.getHours()).padStart(2, "0");
-        const mm = String(updated.getMinutes()).padStart(2, "0");
-
-        const formatted = `${year}-${month}-${day}T${hh}:${mm}`;
-        onChange?.(formatted);
+        onChange?.(toLocalDateTimeInputValue(updated));
     };
 
     const handleDaySelect = (day: Date | undefined) => {
@@ -185,14 +179,20 @@ export function DateTimePicker({
                                 onChange={(e) => handleMinuteChange(e.target.value)}
                                 className="h-8 px-1.5 border border-[var(--color-border-control)] rounded text-xs bg-white text-[var(--color-text-primary)] font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]"
                             >
-                                {Array.from({ length: 12 }).map((_, i) => {
-                                    const mStr = String(i * 5).padStart(2, "0");
-                                    return (
+                                {Array.from(
+                                    new Set([
+                                        ...Array.from({ length: 12 }, (_, i) =>
+                                            String(i * 5).padStart(2, "0")
+                                        ),
+                                        minutes,
+                                    ])
+                                )
+                                    .sort()
+                                    .map((mStr) => (
                                         <option key={mStr} value={mStr}>
                                             {mStr}
                                         </option>
-                                    );
-                                })}
+                                    ))}
                             </select>
                         </div>
 

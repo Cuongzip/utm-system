@@ -1,5 +1,6 @@
 import type zod from "zod";
 import type { LocalizedMessageLike } from "@/utils";
+import { toLocalDateTimeInputValue } from "@/utils/format/toLocalDateTimeInputValue";
 import {
     getMissionByIdResponse,
     createMissionBody,
@@ -94,7 +95,7 @@ export function getInitialMissionFormPayload(initialData?: Mission | null): Miss
         departureHubId: initialData?.departureHubId || "",
         arrivalHubId: initialData?.arrivalHubId || "",
         scheduleType: initialData?.scheduleType || DEFAULT_MISSION_SCHEDULE_TYPE,
-        scheduledAt: initialData?.scheduledAt ? initialData.scheduledAt.slice(0, 16) : "",
+        scheduledAt: toLocalDateTimeInputValue(initialData?.scheduledAt),
         flightType: initialData?.flightType ?? "delivery",
         operationCategory: initialData?.operationCategory ?? "specific",
         vlosMode: initialData?.vlosMode ?? "bvlos",

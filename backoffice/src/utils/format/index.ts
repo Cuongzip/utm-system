@@ -1,4 +1,5 @@
 export * from "./toValidDate";
+export * from "./toLocalDateTimeInputValue";
 export * from "./formatDate";
 export * from "./formatDateTime";
 export * from "./formatTime";
