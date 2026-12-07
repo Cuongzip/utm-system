@@ -57,6 +57,23 @@ public interface DroneMapper {
     @Mapping(target = "totalFlightHours", source = "drone.totalFlightHours")
     @Mapping(target = "totalFlights", source = "drone.totalFlights")
     @Mapping(target = "status", source = "drone.status")
+    @Mapping(target = "cta2063SerialNumber", source = "drone.cta2063SerialNumber")
+    @Mapping(target = "vnRegistrationId", source = "drone.vnRegistrationId")
+    @Mapping(target = "mtowKg", source = "drone.mtowKg")
+    @Mapping(target = "mtowClass", source = "drone.mtowClass")
+    @Mapping(target = "registrationAuthority", source = "drone.registrationAuthority")
+    @Mapping(target = "trackingDeviceId", source = "drone.trackingDeviceId")
+    @Mapping(target = "registrationExpiry", source = "drone.registrationExpiry")
+    @Mapping(target = "propulsionType", source = "drone.propulsionType")
+    @Mapping(target = "radioFrequencyMhz", source = "drone.radioFrequencyMhz")
+    @Mapping(
+            target = "cta2063Compliant",
+            expression = "java(com.utm.drone.service.DroneIdentifierComplianceValidator.computeCta2063Compliance(drone.getCta2063SerialNumber()))"
+    )
+    @Mapping(
+            target = "vnRegistrationCompliant",
+            expression = "java(com.utm.drone.service.DroneIdentifierComplianceValidator.computeVnRegistrationCompliance(drone.getVnRegistrationId(), drone.getRegistrationAuthority()))"
+    )
     @Mapping(target = "owner", source = "owner")
     @Mapping(target = "homeHub", source = "homeHub")
     @Mapping(target = "deviceRegistration", source = "deviceRegistration")
@@ -68,6 +85,14 @@ public interface DroneMapper {
             DeviceRegistrationBriefVm deviceRegistration);
 
     @Named("toBasicVm")
+    @Mapping(
+            target = "cta2063Compliant",
+            expression = "java(com.utm.drone.service.DroneIdentifierComplianceValidator.computeCta2063Compliance(drone.getCta2063SerialNumber()))"
+    )
+    @Mapping(
+            target = "vnRegistrationCompliant",
+            expression = "java(com.utm.drone.service.DroneIdentifierComplianceValidator.computeVnRegistrationCompliance(drone.getVnRegistrationId(), drone.getRegistrationAuthority()))"
+    )
     @Mapping(target = "owner", ignore = true)
     @Mapping(target = "homeHub", ignore = true)
     @Mapping(target = "deviceRegistration", ignore = true)
@@ -81,6 +106,10 @@ public interface DroneMapper {
     @Mapping(target = "registrationNumber", qualifiedByName = "trimString")
     @Mapping(target = "serialNumber", qualifiedByName = "trimString")
     @Mapping(target = "remoteId", qualifiedByName = "trimString")
+    @Mapping(target = "cta2063SerialNumber", qualifiedByName = "trimString")
+    @Mapping(target = "vnRegistrationId", qualifiedByName = "trimString")
+    @Mapping(target = "trackingDeviceId", qualifiedByName = "trimString")
+    @Mapping(target = "propulsionType", qualifiedByName = "trimString")
     @Mapping(target = "model", qualifiedByName = "trimString")
     @Mapping(target = "manufacturer", qualifiedByName = "trimString")
     @Mapping(target = "ownerId", qualifiedByName = "trimString")
@@ -111,6 +140,10 @@ public interface DroneMapper {
     @Mapping(target = "registrationNumber", ignore = true)
     @Mapping(target = "serialNumber", qualifiedByName = "trimString")
     @Mapping(target = "remoteId", qualifiedByName = "trimString")
+    @Mapping(target = "cta2063SerialNumber", qualifiedByName = "trimString")
+    @Mapping(target = "vnRegistrationId", qualifiedByName = "trimString")
+    @Mapping(target = "trackingDeviceId", qualifiedByName = "trimString")
+    @Mapping(target = "propulsionType", qualifiedByName = "trimString")
     @Mapping(target = "model", ignore = true)
     @Mapping(target = "manufacturer", ignore = true)
     @Mapping(target = "ownerId", ignore = true)

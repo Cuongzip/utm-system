@@ -25,6 +25,10 @@ import java.util.List;
 )
 public interface HubMapper {
 
+    @Mapping(
+            target = "geometryViolations",
+            expression = "java(com.utm.hub.service.HubGeometryComplianceEvaluator.evaluate(hub).violations())"
+    )
     HubVm toVm(Hub hub);
 
     List<HubVm> toVmList(List<Hub> hubs);

@@ -7,3 +7,5 @@ databaseChangeLog:
       file: db/changelog/changes/03-standardize-hub-schema.yaml
   - include:
       file: db/changelog/changes/04-align-drops-hub-fields.yaml
+  - include:
+      file: db/changelog/changes/05-add-vertiport-geometry-and-safety-fields.yaml

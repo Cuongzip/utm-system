@@ -472,4 +472,155 @@ class HubServiceImplTest {
             verify(hubRepository, never()).save(any());
         }
     }
+
+    @Nested
+    @DisplayName("Wave 6: Vertiport Geometry & Safety Compliance (FAA AC 150/5390-2D / EB 105A)")
+    class VertiportGeometryTests {
+
+        @Test
+        @DisplayName("Should return null compliance when neither controlling D nor RD is supplied")
+        void evaluate_noDimensionSupplied_returnsNullCompliance() {
+            Hub hub = Hub.builder()
+                    .code("HUB-EMPTY")
+                    .name("Minimal Hub")
+                    .vertiportClass(com.utm.hub.model.enumeration.VertiportClass.CARGO_UAS)
+                    .build();
+
+            var eval = HubGeometryComplianceEvaluator.evaluate(hub);
+
+            assertThat(eval.compliant()).isNull();
+            assertThat(eval.violations()).isEmpty();
+        }
+
+        @Test
+        @DisplayName("Should pass evaluation for compliant eVTOL Vertiport geometry")
+        void evaluate_compliantEvtolVertiport_returnsTrueAndNoViolations() {
+            Hub hub = Hub.builder()
+                    .code("HUB-EVTOL")
+                    .name("eVTOL Vertiport")
+                    .vertiportClass(com.utm.hub.model.enumeration.VertiportClass.EVTOL_VERTIPORT)
+                    .controllingDimensionDM(15.0)
+                    .propulsionDimensionRdM(12.0)
+                    .tlofDiameterM(13.0)
+                    .fatoDiameterM(25.0)
+                    .safetyAreaWidthM(8.0)
+                    .dcaRadiusM(25.0)
+                    .approachBearingDeg(90.0)
+                    .departureBearingDeg(270.0)
+                    .surfaceSlopePct(1.5)
+                    .windConeInstalled(true)
+                    .build();
+
+            HubGeometryComplianceEvaluator.validateInputs(hub);
+            var eval = HubGeometryComplianceEvaluator.evaluate(hub);
+
+            assertThat(eval.compliant()).isTrue();
+            assertThat(eval.violations()).isEmpty();
+        }
+
+        @Test
+        @DisplayName("Should flag violations for narrow TLOF/FATO/SA, tight DCA, steep slope, and missing wind cone")
+        void evaluate_nonCompliantTransportVertiport_returnsDetailedViolations() {
+            Hub hub = Hub.builder()
+                    .code("HUB-BAD")
+                    .name("Non-Compliant Transport Vertiport")
+                    .vertiportClass(com.utm.hub.model.enumeration.VertiportClass.TRANSPORT)
+                    .controllingDimensionDM(20.0)
+                    .tlofDiameterM(14.0)
+                    .fatoDiameterM(26.0)
+                    .safetyAreaWidthM(6.0)
+                    .dcaRadiusM(18.0)
+                    .surfaceSlopePct(2.8)
+                    .windConeInstalled(false)
+                    .build();
+
+            var eval = HubGeometryComplianceEvaluator.evaluate(hub);
+
+            assertThat(eval.compliant()).isFalse();
+            assertThat(eval.violations()).hasSizeGreaterThanOrEqualTo(6);
+            assertThat(eval.violations()).anyMatch(v -> v.contains("TLOF"));
+            assertThat(eval.violations()).anyMatch(v -> v.contains("FATO"));
+            assertThat(eval.violations()).anyMatch(v -> v.contains("Safety area"));
+            assertThat(eval.violations()).anyMatch(v -> v.contains("Downwash caution"));
+            assertThat(eval.violations()).anyMatch(v -> v.contains("slope"));
+            assertThat(eval.violations()).anyMatch(v -> v.contains("Wind cone"));
+        }
+
+        @Test
+        @DisplayName("Should reject out-of-range approach bearing with BadRequestException on createHub")
+        void createHub_invalidBearing_throwsBadRequestException() {
+            HubPostVm badPostVm = new HubPostVm(
+                    "HUB-BEARING",
+                    "Bad Bearing Hub",
+                    null,
+                    testLocationVm,
+                    12.0,
+                    1200.0,
+                    10,
+                    0.0,
+                    150.0,
+                    "Asia/Ho_Chi_Minh",
+                    null,
+                    null,
+                    com.utm.hub.model.enumeration.VertiportClass.CARGO_UAS,
+                    10.0,
+                    8.0,
+                    10.0,
+                    18.0,
+                    4.0,
+                    15.0,
+                    360.0,
+                    180.0,
+                    1.0,
+                    null,
+                    false,
+                    true);
+            Hub mapped = Hub.builder()
+                    .code("HUB-BEARING")
+                    .name("Bad Bearing Hub")
+                    .location(Location.builder().latitude(10.77).longitude(106.70).build())
+                    .altitudeMsl(12.0)
+                    .airspaceRadius(1200.0)
+                    .airspaceFloor(0.0)
+                    .airspaceCeiling(150.0)
+                    .vertiportClass(com.utm.hub.model.enumeration.VertiportClass.CARGO_UAS)
+                    .controllingDimensionDM(10.0)
+                    .approachBearingDeg(360.0)
+                    .build();
+
+            when(hubRepository.existsByCode("HUB-BEARING")).thenReturn(false);
+            when(hubMapper.toEntity(badPostVm)).thenReturn(mapped);
+
+            assertThatThrownBy(() -> hubService.createHub(badPostVm))
+                    .isInstanceOf(com.utm.commonlibrary.exception.BadRequestException.class);
+            verify(hubRepository, never()).saveAndFlush(any());
+        }
+
+        @Test
+        @DisplayName("Should flag EMI hazard and insufficient angular bearing separation (< 90 deg) in evaluator")
+        void evaluate_emiHazardAndNarrowBearingSeparation_addsViolations() {
+            Hub hub = Hub.builder()
+                    .code("HUB-EMI-BRG")
+                    .name("Hazard Bearing Hub")
+                    .vertiportClass(com.utm.hub.model.enumeration.VertiportClass.EVTOL_VERTIPORT)
+                    .controllingDimensionDM(15.0)
+                    .propulsionDimensionRdM(12.0)
+                    .tlofDiameterM(13.0)
+                    .fatoDiameterM(25.0)
+                    .safetyAreaWidthM(8.0)
+                    .dcaRadiusM(25.0)
+                    .approachBearingDeg(90.0)
+                    .departureBearingDeg(120.0)
+                    .surfaceSlopePct(1.0)
+                    .emiHazardPresent(true)
+                    .windConeInstalled(true)
+                    .build();
+
+            var eval = HubGeometryComplianceEvaluator.evaluate(hub);
+
+            assertThat(eval.compliant()).isFalse();
+            assertThat(eval.violations()).anyMatch(v -> v.contains("EMI hazard"));
+            assertThat(eval.violations()).anyMatch(v -> v.contains("bearings separation"));
+        }
+    }
 }

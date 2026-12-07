@@ -3,6 +3,8 @@ package com.utm.drone.model;
 import com.utm.commonlibrary.model.AbstractAuditEntity;
 import com.utm.drone.model.enumeration.CommunicationProtocol;
 import com.utm.drone.model.enumeration.DroneStatus;
+import com.utm.drone.model.enumeration.MtowClass;
+import com.utm.drone.model.enumeration.RegistrationAuthority;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -138,6 +140,35 @@ public class Drone extends AbstractAuditEntity {
     @Column(name = "total_flights", nullable = false)
     @Builder.Default
     private Integer totalFlights = 0;
+
+    @Column(name = "cta2063_serial_number", length = 32)
+    private String cta2063SerialNumber;
+
+    @Column(name = "vn_registration_id", length = 32)
+    private String vnRegistrationId;
+
+    @Column(name = "mtow_kg")
+    private Double mtowKg;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "mtow_class", length = 32)
+    private MtowClass mtowClass;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "registration_authority", length = 32)
+    private RegistrationAuthority registrationAuthority;
+
+    @Column(name = "tracking_device_id", length = 64)
+    private String trackingDeviceId;
+
+    @Column(name = "registration_expiry")
+    private ZonedDateTime registrationExpiry;
+
+    @Column(name = "propulsion_type", length = 32)
+    private String propulsionType;
+
+    @Column(name = "radio_frequency_mhz")
+    private Double radioFrequencyMhz;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "status", length = 50, nullable = false)

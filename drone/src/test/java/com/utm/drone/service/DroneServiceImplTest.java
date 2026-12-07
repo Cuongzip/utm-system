@@ -605,4 +605,55 @@ class DroneServiceImplTest {
 
                 verify(droneRepository, never()).save(any());
         }
+
+        @Test
+        @DisplayName("Wave 6: validates ANSI/CTA-2063-A length code, Circular 78 VN IDs, MTOW class, and authority inference")
+        void validator_validAndInvalidIdentifiers_enforcesComplianceRules() {
+                assertThat(DroneIdentifierComplianceValidator.isCta2063Valid("MFR1C123456789ABC")).isTrue();
+                assertThat(DroneIdentifierComplianceValidator.isCta2063Valid("MFR1C12345")).isFalse();
+                assertThat(DroneIdentifierComplianceValidator.isCta2063Valid("DJIO512345")).isFalse();
+
+                assertThat(DroneIdentifierComplianceValidator.isVnRegistrationValid("59-C-0001-TN")).isTrue();
+                assertThat(DroneIdentifierComplianceValidator.isVnRegistrationValid("80-K-1234-NN")).isTrue();
+                assertThat(DroneIdentifierComplianceValidator.isVnRegistrationValid("59-C-0000-TN")).isFalse();
+                assertThat(DroneIdentifierComplianceValidator.isVnRegistrationValid("91-C-0001-TN")).isFalse();
+
+                Drone lightCommune = Drone.builder()
+                                .cta2063SerialNumber(" dj1a512345 ")
+                                .vnRegistrationId("59-c-0042-tn")
+                                .mtowKg(1.8)
+                                .build();
+                DroneIdentifierComplianceValidator.validateAndNormalize(lightCommune);
+                assertThat(lightCommune.getCta2063SerialNumber()).isEqualTo("DJ1A512345");
+                assertThat(lightCommune.getVnRegistrationId()).isEqualTo("59-C-0042-TN");
+                assertThat(lightCommune.getMtowClass())
+                                .isEqualTo(com.utm.drone.model.enumeration.MtowClass.LIGHT_250G_2KG);
+                assertThat(lightCommune.getRegistrationAuthority())
+                                .isEqualTo(com.utm.drone.model.enumeration.RegistrationAuthority.COMMUNE_POLICE);
+
+                Drone a05Heavy = Drone.builder()
+                                .vnRegistrationId("80-C-0100-TN")
+                                .mtowKg(28.5)
+                                .build();
+                DroneIdentifierComplianceValidator.validateAndNormalize(a05Heavy);
+                assertThat(a05Heavy.getMtowClass())
+                                .isEqualTo(com.utm.drone.model.enumeration.MtowClass.HEAVY_25KG_150KG);
+                assertThat(a05Heavy.getRegistrationAuthority())
+                                .isEqualTo(com.utm.drone.model.enumeration.RegistrationAuthority.CUC_A05);
+
+                Drone badCta = Drone.builder().cta2063SerialNumber("DJI19ABC").build();
+                assertThatThrownBy(() -> DroneIdentifierComplianceValidator.validateAndNormalize(badCta))
+                                .isInstanceOf(BadRequestException.class);
+
+                Drone badVn = Drone.builder().vnRegistrationId("59-C-0000-TN").build();
+                assertThatThrownBy(() -> DroneIdentifierComplianceValidator.validateAndNormalize(badVn))
+                                .isInstanceOf(BadRequestException.class);
+
+                assertThat(DroneIdentifierComplianceValidator.deriveMtowClass(25.0))
+                                .isEqualTo(com.utm.drone.model.enumeration.MtowClass.HEAVY_25KG_150KG);
+                assertThat(DroneIdentifierComplianceValidator.computeVnRegistrationCompliance(
+                                "MND-UAV-001",
+                                com.utm.drone.model.enumeration.RegistrationAuthority.MND_EXEMPT))
+                                .isTrue();
+        }
 }

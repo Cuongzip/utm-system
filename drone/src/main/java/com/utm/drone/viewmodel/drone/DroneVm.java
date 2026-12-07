@@ -3,6 +3,8 @@ package com.utm.drone.viewmodel.drone;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.utm.drone.model.enumeration.CommunicationProtocol;
 import com.utm.drone.model.enumeration.DroneStatus;
+import com.utm.drone.model.enumeration.MtowClass;
+import com.utm.drone.model.enumeration.RegistrationAuthority;
 import com.utm.drone.viewmodel.client.DeviceRegistrationBriefVm;
 import com.utm.drone.viewmodel.client.HubBriefVm;
 import com.utm.drone.viewmodel.client.OrganizationBriefVm;
@@ -45,6 +47,17 @@ public record DroneVm(
         Double totalFlightHours,
         Integer totalFlights,
         DroneStatus status,
+        String cta2063SerialNumber,
+        String vnRegistrationId,
+        Double mtowKg,
+        MtowClass mtowClass,
+        RegistrationAuthority registrationAuthority,
+        String trackingDeviceId,
+        ZonedDateTime registrationExpiry,
+        String propulsionType,
+        Double radioFrequencyMhz,
+        Boolean cta2063Compliant,
+        Boolean vnRegistrationCompliant,
         OrganizationBriefVm owner,
         HubBriefVm homeHub,
         DeviceRegistrationBriefVm deviceRegistration,
@@ -53,6 +66,55 @@ public record DroneVm(
         ZonedDateTime lastModifiedOn,
         String lastModifiedBy
 ) {
+    public DroneVm(
+            String id,
+            String registrationNumber,
+            String serialNumber,
+            String manufacturer,
+            String model,
+            String ownerId,
+            String homeHubId,
+            String currentHubId,
+            Double batteryCapacityWh,
+            Double currentBatteryPct,
+            Double maxPayload,
+            Double maxAltitude,
+            Double maxSpeed,
+            Double hoverPowerW,
+            Double cruisePowerW,
+            Double cruiseSpeedMs,
+            Double batteryHealthPct,
+            Double windToleranceMs,
+            Integer maxFlightTimeMin,
+            Double maxRangeM,
+            CommunicationProtocol communicationProtocol,
+            String remoteId,
+            List<String> capabilities,
+            Map<String, Object> specifications,
+            Map<String, Object> telemetryConfig,
+            ZonedDateTime lastMaintenance,
+            ZonedDateTime nextMaintenance,
+            Double totalFlightHours,
+            Integer totalFlights,
+            DroneStatus status,
+            OrganizationBriefVm owner,
+            HubBriefVm homeHub,
+            DeviceRegistrationBriefVm deviceRegistration,
+            ZonedDateTime createdOn,
+            String createdBy,
+            ZonedDateTime lastModifiedOn,
+            String lastModifiedBy
+    ) {
+        this(id, registrationNumber, serialNumber, manufacturer, model, ownerId, homeHubId,
+                currentHubId, batteryCapacityWh, currentBatteryPct, maxPayload, maxAltitude,
+                maxSpeed, hoverPowerW, cruisePowerW, cruiseSpeedMs, batteryHealthPct,
+                windToleranceMs, maxFlightTimeMin, maxRangeM, communicationProtocol, remoteId,
+                capabilities, specifications, telemetryConfig, lastMaintenance, nextMaintenance,
+                totalFlightHours, totalFlights, status,
+                null, null, null, null, null, null, null, null, null, null, null,
+                owner, homeHub, deviceRegistration, createdOn, createdBy, lastModifiedOn, lastModifiedBy);
+    }
+
     public DroneVm(
             String id,
             String registrationNumber,

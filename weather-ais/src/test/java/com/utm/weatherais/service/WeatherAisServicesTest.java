@@ -383,5 +383,141 @@ class WeatherAisServicesTest {
             assertThat(resp.advisoryCount()).isEqualTo(1);
             assertThat(resp.advisories().getFirst().zoneName()).isEqualTo("Tan Son Nhat Approach Buffer");
         }
+
+        @Test
+        @DisplayName("Should extract EU 2021/664 Art. 12 QNH, lowest ceiling, convective activity, and VRB wind from METAR")
+        void getGoNoGo_metarCeilingAndConvective_appliesEuArt12Rules() {
+            when(hubClientService.getHubById("hub-sgn-01")).thenReturn(Optional.of(sgnHub));
+            when(httpExecutor.getString(contains("/api/data/metar"), anyMap(), anyInt()))
+                    .thenReturn(Optional.of("""
+                            [{"icaoId":"VVTS","name":"Tan Son Nhat","lat":10.8188,"lon":106.6519,
+                              "rawOb":"VVTS 241500Z VRB04KT 6000 TSRA BKN004 OVC012 27/25 Q1008",
+                              "clouds":[{"cover":"BKN","base":400},{"cover":"OVC","base":1200}],
+                              "wxString":"TSRA","fltCat":"MVFR","temp":27,"dewp":25,"wspd":4,"visib":4.0,"altim":1008}]
+                            """));
+            when(httpExecutor.getString(contains("/v1/forecast"), anyMap(), anyInt()))
+                    .thenReturn(Optional.of("""
+                            {"current":{"temperature_2m":27.0,"wind_speed_10m":2.1,"wind_direction_10m":0,
+                             "visibility":6000,"cloud_cover":80,"surface_pressure":1008,"precipitation":4.2,"weather_code":63}}
+                            """));
+            when(httpExecutor.getString(contains("/api/data/isigmet"), anyMap(), anyInt()))
+                    .thenReturn(Optional.of("[]"));
+
+            WeatherGoNoGoVm result = weatherService.getGoNoGo("hub-sgn-01");
+
+            assertThat(result.verdict()).isEqualTo("NO_GO");
+            assertThat(result.qnhHpa()).isEqualTo(1008.0);
+            assertThat(result.lowestCloudCeilingFtAgl()).isEqualTo(400);
+            assertThat(result.convectiveActivity()).isTrue();
+            assertThat(result.precipitationType()).isEqualTo("TSRA");
+            assertThat(result.windVariable()).isTrue();
+            assertThat(result.metar().qnhArea()).isEqualTo("VVTS TMA");
+            assertThat(result.reasonMessages())
+                    .extracting(LocalizedMessageVm::code)
+                    .contains("WEATHER_NOGO_CEILING", "WEATHER_NOGO_THUNDERSTORM");
+        }
+
+        @Test
+        @DisplayName("Should return CAUTION on MVFR/IFR ceiling 1200 ft AGL when winds are calm")
+        void getGoNoGo_metarModerateCeiling_returnsCaution() {
+            when(hubClientService.getHubById("hub-sgn-01")).thenReturn(Optional.of(sgnHub));
+            when(httpExecutor.getString(contains("/api/data/metar"), anyMap(), anyInt()))
+                    .thenReturn(Optional.of("""
+                            [{"icaoId":"VVTS","name":"Tan Son Nhat","lat":10.8188,"lon":106.6519,
+                              "rawOb":"VVTS 241500Z 14006KT 9999 BKN012 28/22 Q1012",
+                              "clouds":[{"cover":"BKN","base":1200}],
+                              "fltCat":"VFR","temp":28,"dewp":22,"wdir":140,"wspd":6,"visib":"10+","altim":1012}]
+                            """));
+            when(httpExecutor.getString(contains("/v1/forecast"), anyMap(), anyInt()))
+                    .thenReturn(Optional.of("""
+                            {"current":{"temperature_2m":28.0,"wind_speed_10m":3.0,"wind_direction_10m":140,
+                             "visibility":10000,"cloud_cover":60,"surface_pressure":1012,"precipitation":0.0,"weather_code":2}}
+                            """));
+            when(httpExecutor.getString(contains("/api/data/isigmet"), anyMap(), anyInt()))
+                    .thenReturn(Optional.of("[]"));
+
+            WeatherGoNoGoVm result = weatherService.getGoNoGo("hub-sgn-01");
+
+            assertThat(result.verdict()).isEqualTo("CAUTION");
+            assertThat(result.lowestCloudCeilingFtAgl()).isEqualTo(1200);
+            assertThat(result.reasonMessages())
+                    .extracting(LocalizedMessageVm::code)
+                    .contains("WEATHER_CAUTION_CEILING");
+        }
+
+        @Test
+        @DisplayName("Should classify FAA JO 7930.2U UAS TFRs and apply uasTfrOnly, notamClass, and altitude filters")
+        void getNotams_withJo7930Filters_classifiesAndFiltersUasTfrs() {
+            when(httpExecutor.postFormUrlEncoded(contains("/oauth2/token"), anyString(), anyInt()))
+                    .thenReturn(Optional.of("{\"access_token\":\"tok-uas\",\"expires_in\":3600}"));
+            when(httpExecutor.getString(contains("/v1.0/notam"), anyMap(), anyInt()))
+                    .thenReturn(Optional.of("""
+                            {"rows":[
+                              {"id":"N-UAS","series":"F","number":"0501","year":"26","itema":"VVTS",
+                               "code23":"RT","code45":"CA","lat":10.81,"lon":106.66,"radius":1,
+                               "itemf":"GND","itemg":"400FT","iteme":"UAS TFR 49 U.S.C. 44812 UNMANNED AIRCRAFT OPERATIONS PROHIBITED"},
+                              {"id":"N-D","series":"A","number":"0502","year":"26","itema":"KJFK",
+                               "lat":40.64,"lon":-73.77,"radius":3,"itemf":"5000FT","itemg":"FL180","iteme":"RWY 04L CLSD"}
+                            ]}
+                            """));
+
+            NotamFeedVm uasOnly = notamService.getNotams("VVTS,KJFK", true, null, 100, 400);
+
+            assertThat(uasOnly.count()).isEqualTo(1);
+            var uasItem = uasOnly.notams().getFirst();
+            assertThat(uasItem.id()).isEqualTo("N-UAS");
+            assertThat(uasItem.notamClass()).isEqualTo("UAS_TFR");
+            assertThat(uasItem.uasTfr()).isTrue();
+            assertThat(uasItem.qCode()).isEqualTo("QRTCA");
+            assertThat(uasItem.lowerLimitFt()).isZero();
+            assertThat(uasItem.upperLimitFt()).isEqualTo(400);
+
+            NotamFeedVm notamDOnly = notamService.getNotams("VVTS,KJFK", false, "NOTAM_D", 6000, null);
+            assertThat(notamDOnly.count()).isEqualTo(1);
+            assertThat(notamDOnly.notams().getFirst().id()).isEqualTo("N-D");
+            assertThat(notamDOnly.notams().getFirst().notamClass()).isEqualTo("NOTAM_D");
+        }
+
+        @Test
+        @DisplayName("Enforces IFR <1000ft ceiling NO_GO, RMK-safe precipitation tokens, and NOTAM word boundaries")
+        void standardsAuditRegressions_ceilingIfrRmkAndNotamWordBoundary() {
+            when(hubClientService.getHubById("hub-sgn-01")).thenReturn(Optional.of(sgnHub));
+            when(httpExecutor.getString(contains("/api/data/metar"), anyMap(), anyInt()))
+                    .thenReturn(Optional.of("""
+                            [{"icaoId":"VVTS","name":"Tan Son Nhat","lat":10.8188,"lon":106.6519,
+                              "rawOb":"VVTS 241500Z 14006KT 9999 BKN008CB 28/22 Q1012 RMK NOSIG RADAR",
+                              "temp":28,"dewp":22,"wdir":140,"wspd":6,"visib":"10+","altim":1012}]
+                            """));
+            when(httpExecutor.getString(contains("/v1/forecast"), anyMap(), anyInt()))
+                    .thenReturn(Optional.of("""
+                            {"current":{"temperature_2m":28.0,"wind_speed_10m":3.0,"wind_direction_10m":140,
+                             "visibility":10000,"cloud_cover":80,"surface_pressure":1012,"precipitation":0.0,"weather_code":2}}
+                            """));
+            when(httpExecutor.getString(contains("/api/data/isigmet"), anyMap(), anyInt()))
+                    .thenReturn(Optional.of("[]"));
+
+            WeatherGoNoGoVm ifrResult = weatherService.getGoNoGo("hub-sgn-01");
+
+            assertThat(ifrResult.verdict()).isEqualTo("NO_GO");
+            assertThat(ifrResult.lowestCloudCeilingFtAgl()).isEqualTo(800);
+            assertThat(ifrResult.precipitationType()).isEqualTo("NONE");
+            assertThat(ifrResult.reasonMessages())
+                    .extracting(LocalizedMessageVm::code)
+                    .contains("WEATHER_NOGO_CEILING");
+
+            when(httpExecutor.postFormUrlEncoded(contains("/oauth2/token"), anyString(), anyInt()))
+                    .thenReturn(Optional.of("{\"access_token\":\"tok-bnd\",\"expires_in\":3600}"));
+            when(httpExecutor.getString(contains("/v1.0/notam"), anyMap(), anyInt()))
+                    .thenReturn(Optional.of("""
+                            {"rows":[
+                              {"id":"N-FALSE-UAS","series":"A","number":"0901","year":"26","itema":"VVTS",
+                               "code23":"AT","code45":"CA","lat":10.81,"lon":106.66,"radius":2,
+                               "itemf":"1000FT","itemg":"5000FT","iteme":"QUASAR TFR CALIBRATION EXERCISE"}
+                            ]}
+                            """));
+
+            NotamFeedVm feed = notamService.getNotams("VVTS", true, null, null, null);
+            assertThat(feed.count()).isZero();
+        }
     }
 }

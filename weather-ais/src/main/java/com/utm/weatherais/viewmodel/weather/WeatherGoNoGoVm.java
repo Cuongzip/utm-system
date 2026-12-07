@@ -22,10 +22,40 @@ public record WeatherGoNoGoVm(
         MetarReportVm metar,
         CurrentWeatherVm currentWeather,
         ZonedDateTime evaluatedAt,
-        List<LocalizedMessageVm> reasonMessages
+        List<LocalizedMessageVm> reasonMessages,
+        Double qnhHpa,
+        Integer lowestCloudCeilingFtAgl,
+        Boolean convectiveActivity,
+        String precipitationType,
+        Boolean windVariable
 ) {
     public WeatherGoNoGoVm {
         reasonMessages = reasonMessages != null ? List.copyOf(reasonMessages) : List.of();
+    }
+
+    public WeatherGoNoGoVm(
+            String hubId,
+            String hubName,
+            String verdict,
+            Double windSpeedMs,
+            Double windGustMs,
+            Integer windDirectionDeg,
+            Double visibilityM,
+            String flightCategory,
+            String nearestStation,
+            Double stationDistanceKm,
+            String windSource,
+            int activeSigmetsCount,
+            List<String> reasons,
+            MetarReportVm metar,
+            CurrentWeatherVm currentWeather,
+            ZonedDateTime evaluatedAt,
+            List<LocalizedMessageVm> reasonMessages
+    ) {
+        this(hubId, hubName, verdict, windSpeedMs, windGustMs, windDirectionDeg, visibilityM,
+                flightCategory, nearestStation, stationDistanceKm, windSource, activeSigmetsCount,
+                reasons, metar, currentWeather, evaluatedAt, reasonMessages,
+                null, null, null, null, null);
     }
 
     public WeatherGoNoGoVm(
@@ -48,6 +78,6 @@ public record WeatherGoNoGoVm(
     ) {
         this(hubId, hubName, verdict, windSpeedMs, windGustMs, windDirectionDeg, visibilityM,
                 flightCategory, nearestStation, stationDistanceKm, windSource, activeSigmetsCount,
-                reasons, metar, currentWeather, evaluatedAt, List.of());
+                reasons, metar, currentWeather, evaluatedAt, List.of(), null, null, null, null, null);
     }
 }

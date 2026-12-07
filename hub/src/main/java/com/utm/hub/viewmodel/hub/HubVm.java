@@ -2,9 +2,11 @@ package com.utm.hub.viewmodel.hub;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.utm.hub.model.enumeration.HubStatus;
+import com.utm.hub.model.enumeration.VertiportClass;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.time.ZonedDateTime;
+import java.util.List;
 import java.util.Map;
 
 @Schema(description = "Detailed profile and specifications of a Takeoff/Landing Hub or Vertiport")
@@ -24,11 +26,53 @@ public record HubVm(
         Map<String, Object> capabilities,
         Map<String, Object> contactInfo,
         HubStatus status,
+        VertiportClass vertiportClass,
+        Double controllingDimensionDM,
+        Double propulsionDimensionRdM,
+        Double tlofDiameterM,
+        Double fatoDiameterM,
+        Double safetyAreaWidthM,
+        Double dcaRadiusM,
+        Double approachBearingDeg,
+        Double departureBearingDeg,
+        Double surfaceSlopePct,
+        String turbulenceHazardNotes,
+        Boolean emiHazardPresent,
+        Boolean windConeInstalled,
+        Boolean geometryCompliant,
+        List<String> geometryViolations,
         ZonedDateTime createdOn,
         String createdBy,
         ZonedDateTime lastModifiedOn,
         String lastModifiedBy
 ) {
+    public HubVm(
+            String id,
+            String code,
+            String name,
+            String organizationId,
+            LocationVm location,
+            Double altitudeMsl,
+            Double airspaceRadius,
+            Integer maxSimultaneousDrones,
+            Double airspaceFloor,
+            Double airspaceCeiling,
+            String timezone,
+            Map<String, Object> capabilities,
+            Map<String, Object> contactInfo,
+            HubStatus status,
+            ZonedDateTime createdOn,
+            String createdBy,
+            ZonedDateTime lastModifiedOn,
+            String lastModifiedBy
+    ) {
+        this(id, code, name, organizationId, location, altitudeMsl, airspaceRadius, maxSimultaneousDrones,
+                airspaceFloor, airspaceCeiling, timezone, capabilities, contactInfo, status,
+                VertiportClass.CARGO_UAS, null, null, null, null, null, null, null, null, null,
+                null, Boolean.FALSE, Boolean.TRUE, null, List.of(),
+                createdOn, createdBy, lastModifiedOn, lastModifiedBy);
+    }
+
     public HubVm(
             String id,
             String code,

@@ -2,6 +2,8 @@ package com.utm.drone.viewmodel.drone;
 
 import com.utm.drone.model.enumeration.CommunicationProtocol;
 import com.utm.drone.model.enumeration.DroneStatus;
+import com.utm.drone.model.enumeration.MtowClass;
+import com.utm.drone.model.enumeration.RegistrationAuthority;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.Positive;
@@ -40,8 +42,50 @@ public record DronePutVm(
         Map<String, Object> specifications,
         Map<String, Object> telemetryConfig,
         ZonedDateTime lastMaintenance,
-        ZonedDateTime nextMaintenance
+        ZonedDateTime nextMaintenance,
+        String cta2063SerialNumber,
+        String vnRegistrationId,
+        Double mtowKg,
+        MtowClass mtowClass,
+        RegistrationAuthority registrationAuthority,
+        String trackingDeviceId,
+        ZonedDateTime registrationExpiry,
+        String propulsionType,
+        Double radioFrequencyMhz
 ) {
+    public DronePutVm(
+            String homeHubId,
+            Double batteryCapacityWh,
+            Double maxPayload,
+            DroneStatus status,
+            String currentHubId,
+            Double currentBatteryPct,
+            Double hoverPowerW,
+            Double cruisePowerW,
+            Double cruiseSpeedMs,
+            Double batteryHealthPct,
+            Double windToleranceMs,
+            Integer maxFlightTimeMin,
+            Double maxRangeM,
+            String serialNumber,
+            Double maxAltitude,
+            Double maxSpeed,
+            CommunicationProtocol communicationProtocol,
+            String remoteId,
+            List<String> capabilities,
+            Map<String, Object> specifications,
+            Map<String, Object> telemetryConfig,
+            ZonedDateTime lastMaintenance,
+            ZonedDateTime nextMaintenance
+    ) {
+        this(homeHubId, batteryCapacityWh, maxPayload, status, currentHubId, currentBatteryPct,
+                hoverPowerW, cruisePowerW, cruiseSpeedMs, batteryHealthPct, windToleranceMs,
+                maxFlightTimeMin, maxRangeM, serialNumber, maxAltitude, maxSpeed,
+                communicationProtocol, remoteId, capabilities, specifications, telemetryConfig,
+                lastMaintenance, nextMaintenance,
+                null, null, null, null, null, null, null, null, null);
+    }
+
     public DronePutVm(
             String homeHubId,
             Double batteryCapacityWh,

@@ -1,0 +1,112 @@
+databaseChangeLog:
+  - changeSet:
+      id: 05-add-vertiport-geometry-and-safety-fields
+      author: utm-system
+      changes:
+        - addColumn:
+            tableName: hub
+            columns:
+              - column:
+                  name: vertiport_class
+                  type: varchar(30)
+                  defaultValue: "CARGO_UAS"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: controlling_dimension_d_m
+                  type: double precision
+              - column:
+                  name: propulsion_dimension_rd_m
+                  type: double precision
+              - column:
+                  name: tlof_diameter_m
+                  type: double precision
+              - column:
+                  name: fato_diameter_m
+                  type: double precision
+              - column:
+                  name: safety_area_width_m
+                  type: double precision
+              - column:
+                  name: dca_radius_m
+                  type: double precision
+              - column:
+                  name: approach_bearing_deg
+                  type: double precision
+              - column:
+                  name: departure_bearing_deg
+                  type: double precision
+              - column:
+                  name: surface_slope_pct
+                  type: double precision
+              - column:
+                  name: turbulence_hazard_notes
+                  type: text
+              - column:
+                  name: emi_hazard_present
+                  type: boolean
+                  defaultValueBoolean: false
+                  constraints:
+                    nullable: false
+              - column:
+                  name: wind_cone_installed
+                  type: boolean
+                  defaultValueBoolean: true
+                  constraints:
+                    nullable: false
+              - column:
+                  name: geometry_compliant
+                  type: boolean
+        - sql:
+            splitStatements: false
+            sql: |
+              ALTER TABLE hub DROP CONSTRAINT IF EXISTS chk_hub_vertiport_class;
+              ALTER TABLE hub ADD CONSTRAINT chk_hub_vertiport_class
+                CHECK (vertiport_class IN ('GENERAL_AVIATION', 'TRANSPORT', 'HOSPITAL', 'EVTOL_VERTIPORT', 'CARGO_UAS'));
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              ALTER TABLE hub DROP CONSTRAINT IF EXISTS chk_hub_vertiport_class;
+        - dropColumn:
+            tableName: hub
+            columnName: geometry_compliant
+        - dropColumn:
+            tableName: hub
+            columnName: wind_cone_installed
+        - dropColumn:
+            tableName: hub
+            columnName: emi_hazard_present
+        - dropColumn:
+            tableName: hub
+            columnName: turbulence_hazard_notes
+        - dropColumn:
+            tableName: hub
+            columnName: surface_slope_pct
+        - dropColumn:
+            tableName: hub
+            columnName: departure_bearing_deg
+        - dropColumn:
+            tableName: hub
+            columnName: approach_bearing_deg
+        - dropColumn:
+            tableName: hub
+            columnName: dca_radius_m
+        - dropColumn:
+            tableName: hub
+            columnName: safety_area_width_m
+        - dropColumn:
+            tableName: hub
+            columnName: fato_diameter_m
+        - dropColumn:
+            tableName: hub
+            columnName: tlof_diameter_m
+        - dropColumn:
+            tableName: hub
+            columnName: propulsion_dimension_rd_m
+        - dropColumn:
+            tableName: hub
+            columnName: controlling_dimension_d_m
+        - dropColumn:
+            tableName: hub
+            columnName: vertiport_class

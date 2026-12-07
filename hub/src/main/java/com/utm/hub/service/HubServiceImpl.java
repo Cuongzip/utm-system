@@ -9,6 +9,7 @@ import com.utm.commonlibrary.generator.CodePatternRule;
 import com.utm.hub.mapper.HubMapper;
 import com.utm.hub.model.Hub;
 import com.utm.hub.model.enumeration.HubStatus;
+import com.utm.hub.model.enumeration.VertiportClass;
 import com.utm.hub.repository.HubRepository;
 import com.utm.hub.service.client.DroneClientService;
 import com.utm.hub.service.client.FlightClientService;
@@ -145,6 +146,17 @@ public class HubServiceImpl implements HubService {
             hub.setTimezone("Asia/Ho_Chi_Minh");
         }
         validateAirspaceBounds(hub.getAirspaceFloor(), hub.getAirspaceCeiling());
+        if (hub.getVertiportClass() == null) {
+            hub.setVertiportClass(VertiportClass.CARGO_UAS);
+        }
+        if (hub.getEmiHazardPresent() == null) {
+            hub.setEmiHazardPresent(false);
+        }
+        if (hub.getWindConeInstalled() == null) {
+            hub.setWindConeInstalled(true);
+        }
+        HubGeometryComplianceEvaluator.validateInputs(hub);
+        hub.setGeometryCompliant(HubGeometryComplianceEvaluator.evaluate(hub).compliant());
         Hub savedHub = hubRepository.saveAndFlush(hub);
         log.info("Created new Hub with ID: {} and code: {}", savedHub.getId(), savedHub.getCode());
         return hubMapper.toVm(savedHub);
@@ -174,10 +186,14 @@ public class HubServiceImpl implements HubService {
                 Hub managed = hubRepository.findById(id)
                         .orElseThrow(() -> new NotFoundException(MessageCode.HUB_NOT_FOUND, "id", id));
                 hubMapper.updateEntityFromPutVm(managed, hubPutVm);
+                HubGeometryComplianceEvaluator.validateInputs(managed);
+                managed.setGeometryCompliant(HubGeometryComplianceEvaluator.evaluate(managed).compliant());
                 return hubRepository.saveAndFlush(managed);
             });
         } else {
             hubMapper.updateEntityFromPutVm(hub, hubPutVm);
+            HubGeometryComplianceEvaluator.validateInputs(hub);
+            hub.setGeometryCompliant(HubGeometryComplianceEvaluator.evaluate(hub).compliant());
             updatedHub = hubRepository.saveAndFlush(hub);
         }
         log.info("Updated Hub with ID: {}", id);

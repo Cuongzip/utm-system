@@ -30,6 +30,9 @@ public class NotamServiceImpl implements NotamService {
     private static final long PERM_EPOCH = 2147483647L;
     private static final Pattern FT_PATTERN = Pattern.compile("(\\d+)\\s*FT");
     private static final Pattern FL_PATTERN = Pattern.compile("FL\\s*(\\d+)");
+    private static final Pattern UAS_WORD_PATTERN = Pattern.compile("\\bUAS\\b");
+    private static final Pattern TFR_WORD_PATTERN = Pattern.compile("\\bTFR\\b");
+    private static final Pattern FDC_WORD_PATTERN = Pattern.compile("\\bFDC\\b");
 
     private static final Map<String, String> Q_SUBJECTS = Map.ofEntries(
             Map.entry("RA", "Restricted area"),
@@ -92,20 +95,37 @@ public class NotamServiceImpl implements NotamService {
 
     @Override
     public NotamFeedVm getNotams(String icaosRaw) {
+        return getNotams(icaosRaw, null, null, null, null);
+    }
+
+    @Override
+    public NotamFeedVm getNotams(
+            String icaosRaw,
+            Boolean uasTfrOnly,
+            String notamClass,
+            Integer minAltFt,
+            Integer maxAltFt) {
         List<String> codes = (icaosRaw != null && !icaosRaw.isBlank()) ? parseIcaos(icaosRaw) : defaultIcaos;
         if (!hasCredentials()) {
             return new NotamFeedVm(0, false, codes, ZonedDateTime.now(ZoneOffset.UTC), "autorouter.aero", List.of());
         }
 
         String key = "notam:" + String.join(",", codes);
-        List<NotamItemVm> items = notamCache.getOrLoad(key, () -> fetchNotams(codes), List::of);
+        List<NotamItemVm> cached = notamCache.getOrLoad(key, () -> fetchNotams(codes), List::of);
+        List<NotamItemVm> filtered = cached.stream()
+                .filter(item -> !Boolean.TRUE.equals(uasTfrOnly) || item.uasTfr())
+                .filter(item -> notamClass == null || notamClass.isBlank()
+                        || notamClass.trim().equalsIgnoreCase(item.notamClass()))
+                .filter(item -> minAltFt == null || item.upperLimitFt() == null || item.upperLimitFt() >= minAltFt)
+                .filter(item -> maxAltFt == null || item.lowerLimitFt() == null || item.lowerLimitFt() <= maxAltFt)
+                .toList();
         return new NotamFeedVm(
-                items.size(),
+                filtered.size(),
                 true,
                 codes,
                 ZonedDateTime.now(ZoneOffset.UTC),
                 "autorouter.aero",
-                items
+                filtered
         );
     }
 
@@ -156,8 +176,12 @@ public class NotamServiceImpl implements NotamService {
                         ? row.get("radius").asDouble() : null;
                 Double lowerFl = row.hasNonNull("lower") && row.get("lower").isNumber() ? row.get("lower").asDouble() : 0.0;
                 Double upperFl = row.hasNonNull("upper") && row.get("upper").isNumber() ? row.get("upper").asDouble() : 999.0;
-                double lowerLimitM = parseAltitudeLimitM(row.path("itemf").asText(null), lowerFl, 0.0);
-                double upperLimitM = parseAltitudeLimitM(row.path("itemg").asText(null), upperFl, 999.0 * FL_TO_M);
+                String itemF = row.path("itemf").asText(null);
+                String itemG = row.path("itemg").asText(null);
+                double lowerLimitM = parseAltitudeLimitM(itemF, lowerFl, 0.0);
+                double upperLimitM = parseAltitudeLimitM(itemG, upperFl, 999.0 * FL_TO_M);
+                int lowerLimitFt = parseAltitudeLimitFt(itemF, lowerFl, 0);
+                int upperLimitFt = parseAltitudeLimitFt(itemG, upperFl, 99900);
 
                 String itemA = codes.getFirst();
                 JsonNode itemANode = row.get("itema");
@@ -167,6 +191,12 @@ public class NotamServiceImpl implements NotamService {
                     itemA = itemANode.asText();
                 }
 
+                String series = row.path("series").asText("");
+                String itemText = row.path("iteme").asText(row.path("text").asText(""));
+                String textUpper = itemText != null ? itemText.toUpperCase(Locale.ROOT) : "";
+                boolean uasTfr = isUasTfr(subjectKey, textUpper);
+                String classified = classifyNotam(uasTfr, subjectKey, series, itemA, qCode, textUpper);
+
                 ZonedDateTime validFrom = startEpoch > 0 ? Instant.ofEpochSecond(startEpoch).atZone(ZoneOffset.UTC) : null;
                 ZonedDateTime validTo = (endEpoch > 0 && endEpoch < PERM_EPOCH)
                         ? Instant.ofEpochSecond(endEpoch).atZone(ZoneOffset.UTC)
@@ -174,7 +204,7 @@ public class NotamServiceImpl implements NotamService {
 
                 result.add(new NotamItemVm(
                         row.path("id").asText(String.valueOf(result.size() + 1)),
-                        row.path("series").asText("") + row.path("number").asText("") + "/" + row.path("year").asText(""),
+                        series + row.path("number").asText("") + "/" + row.path("year").asText(""),
                         itemA,
                         qCode,
                         subject,
@@ -187,7 +217,11 @@ public class NotamServiceImpl implements NotamService {
                         upperLimitM,
                         validFrom,
                         validTo,
-                        row.path("iteme").asText(row.path("text").asText(""))
+                        itemText,
+                        classified,
+                        uasTfr,
+                        lowerLimitFt,
+                        upperLimitFt
                 ));
             }
             result.sort((a, b) -> Integer.compare(severityRank(b.severity()), severityRank(a.severity())));
@@ -280,6 +314,67 @@ public class NotamServiceImpl implements NotamService {
             return Math.round(flFallback * FL_TO_M * 10.0) / 10.0;
         }
         return defaultM;
+    }
+
+    private static int parseAltitudeLimitFt(String itemText, Double flFallback, int defaultFt) {
+        if (itemText != null && !itemText.isBlank()) {
+            String upper = itemText.trim().toUpperCase(Locale.ROOT);
+            if (upper.contains("GND") || upper.contains("SFC")) {
+                return 0;
+            }
+            if (upper.contains("UNL")) {
+                return 99900;
+            }
+            Matcher ftMatcher = FT_PATTERN.matcher(upper);
+            if (ftMatcher.find()) {
+                return Integer.parseInt(ftMatcher.group(1));
+            }
+            Matcher flMatcher = FL_PATTERN.matcher(upper);
+            if (flMatcher.find()) {
+                return Integer.parseInt(flMatcher.group(1)) * 100;
+            }
+        }
+        if (flFallback != null && Double.isFinite(flFallback)) {
+            return (int) Math.round(flFallback * 100.0);
+        }
+        return defaultFt;
+    }
+
+    private static boolean isUasTfr(String subjectKey, String textUpper) {
+        return textUpper.contains("44812")
+                || textUpper.contains("UAS TFR")
+                || textUpper.contains("UNMANNED AIRCRAFT")
+                || (UAS_WORD_PATTERN.matcher(textUpper).find()
+                        && (textUpper.contains("TEMPORARY FLIGHT RESTRICTION")
+                                || TFR_WORD_PATTERN.matcher(textUpper).find()
+                                || "RT".equals(subjectKey)));
+    }
+
+    private static String classifyNotam(
+            boolean uasTfr,
+            String subjectKey,
+            String series,
+            String itemA,
+            String qCode,
+            String textUpper) {
+        if (uasTfr) {
+            return "UAS_TFR";
+        }
+        if ("RT".equals(subjectKey)
+                || textUpper.contains("TEMPORARY FLIGHT RESTRICTION")
+                || TFR_WORD_PATTERN.matcher(textUpper).find()) {
+            return "FDC_TFR";
+        }
+        if ("FDC".equalsIgnoreCase(series) || "F".equalsIgnoreCase(series)
+                || FDC_WORD_PATTERN.matcher(textUpper).find()) {
+            return "FDC";
+        }
+        if (qCode != null && !qCode.isBlank()
+                && itemA != null && !itemA.isBlank()
+                && !itemA.trim().toUpperCase(Locale.ROOT).startsWith("K")) {
+            return "INTERNATIONAL";
+        }
+        return "NOTAM_D";
     }
 
     private static List<String> parseIcaos(String raw) {

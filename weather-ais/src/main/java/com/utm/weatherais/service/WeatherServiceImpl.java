@@ -1,5 +1,8 @@
 package com.utm.weatherais.service;
 
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.utm.commonlibrary.config.CommonJacksonConfig;
 import com.utm.commonlibrary.constants.MessageCode;
@@ -40,6 +43,14 @@ public class WeatherServiceImpl implements WeatherService {
     private static final double KNOT_TO_MS = 0.514444;
     private static final double STATUTE_MILE_TO_M = 1609.34;
     private static final double EARTH_RADIUS_KM = 6371.0;
+    private static final double INHG_TO_HPA = 33.8639;
+    private static final Pattern METAR_CEILING_PATTERN = Pattern.compile("\\b(BKN|OVC|VV)(\\d{3})(?:CB|TCU)?\\b");
+    private static final Pattern METAR_QNH_HPA_PATTERN = Pattern.compile("\\bQ(\\d{4})\\b");
+    private static final Pattern METAR_ALT_INHG_PATTERN = Pattern.compile("\\bA(\\d{4})\\b");
+    private static final Pattern METAR_CONVECTIVE_PATTERN = Pattern.compile(
+            "(?:^|\\s|\\+|-|VC)TS[A-Z]*\\b|CB\\b|TCU\\b|\\b(?:SQ|FC)\\b");
+    private static final Pattern METAR_WX_TOKEN_PATTERN = Pattern.compile(
+            "(?:^|\\s)(?:\\+|-|VC)?(TSRA|SHRA|TSGR|TS|DZ|RA|SN|GR|PL|SG)\\b");
 
     public record AerodromeCoord(String icao, String name, double lat, double lon) {
     }
@@ -284,7 +295,7 @@ public class WeatherServiceImpl implements WeatherService {
         Double metarGust = metar != null ? metar.windGustMs() : null;
         Double curGust = current.windGustMs();
         Double gustMs = (metarGust != null && curGust != null)
-                ? Math.max(metarGust, curGust)
+                ? Double.valueOf(Math.max(metarGust, curGust))
                 : (metarGust != null ? metarGust : curGust);
 
         Integer windDir = "METAR".equals(windSource) && metar != null && metar.windDirectionDeg() != null
@@ -361,18 +372,44 @@ public class WeatherServiceImpl implements WeatherService {
             cautionMessages.add(new LocalizedMessageVm("WEATHER_CAUTION_MVFR", msg));
         }
 
-        if (current.weatherCode() != null) {
-            if (current.weatherCode() >= 95) {
-                String msg = "Thunderstorm activity detected (WMO code " + current.weatherCode() + ")";
-                noGoReasons.add(msg);
-                noGoMessages.add(new LocalizedMessageVm("WEATHER_NOGO_THUNDERSTORM",
-                        Map.of("wmoCode", current.weatherCode()), msg));
-            } else if (current.weatherCode() >= 61) {
+        if (current.weatherCode() != null && current.weatherCode() >= 95) {
+            String msg = "Thunderstorm activity detected (WMO code " + current.weatherCode() + ")";
+            noGoReasons.add(msg);
+            noGoMessages.add(new LocalizedMessageVm("WEATHER_NOGO_THUNDERSTORM",
+                    Map.of("wmoCode", current.weatherCode()), msg));
+        } else {
+            if (current.weatherCode() != null && current.weatherCode() >= 61) {
                 String condition = describeWmoCode(current.weatherCode());
                 String msg = "Active precipitation at hub (" + condition + ")";
                 cautionReasons.add(msg);
                 cautionMessages.add(new LocalizedMessageVm("WEATHER_CAUTION_PRECIPITATION",
                         Map.of("wmoCode", current.weatherCode(), "condition", condition), msg));
+            }
+            if (metar != null && Boolean.TRUE.equals(metar.convectiveActivity())) {
+                String msg = "Convective activity reported in METAR (" + nearest.icao() + ")";
+                noGoReasons.add(msg);
+                noGoMessages.add(new LocalizedMessageVm("WEATHER_NOGO_THUNDERSTORM",
+                        Map.of("wmoCode", 95), msg));
+            }
+        }
+
+        Integer ceilingFtAgl = metar != null ? metar.lowestCloudCeilingFtAgl() : current.lowestCloudCeilingFtAgl();
+        if (ceilingFtAgl != null) {
+            if (ceilingFtAgl < 500) {
+                String msg = "Lowest cloud ceiling " + ceilingFtAgl + " ft AGL is below 500 ft LIFR minimum";
+                noGoReasons.add(msg);
+                noGoMessages.add(new LocalizedMessageVm("WEATHER_NOGO_CEILING",
+                        Map.of("ceilingFt", ceilingFtAgl, "limitFt", 500), msg));
+            } else if (ceilingFtAgl < 1000) {
+                String msg = "Lowest cloud ceiling " + ceilingFtAgl + " ft AGL is below 1000 ft IFR minimum";
+                noGoReasons.add(msg);
+                noGoMessages.add(new LocalizedMessageVm("WEATHER_NOGO_CEILING",
+                        Map.of("ceilingFt", ceilingFtAgl, "limitFt", 1000), msg));
+            } else if (ceilingFtAgl <= 3000) {
+                String msg = "Low broken/overcast cloud ceiling " + ceilingFtAgl + " ft AGL";
+                cautionReasons.add(msg);
+                cautionMessages.add(new LocalizedMessageVm("WEATHER_CAUTION_CEILING",
+                        Map.of("ceilingFt", ceilingFtAgl, "limitFt", 3000), msg));
             }
         }
 
@@ -409,6 +446,15 @@ public class WeatherServiceImpl implements WeatherService {
             verdict = "GO";
         }
 
+        Double qnhHpa = (metar != null && metar.qnhHpa() != null) ? metar.qnhHpa() : current.qnhHpa();
+        Boolean convectiveActivity = Boolean.TRUE.equals(current.convectiveActivity())
+                || (metar != null && Boolean.TRUE.equals(metar.convectiveActivity()));
+        String precipitationType = (metar != null && metar.precipitationType() != null && !"NONE".equals(metar.precipitationType()))
+                ? metar.precipitationType()
+                : current.precipitationType();
+        Boolean windVariable = (metar != null && Boolean.TRUE.equals(metar.windVariable()))
+                || Boolean.TRUE.equals(current.windVariable());
+
         return new WeatherGoNoGoVm(
                 hub.id(),
                 hub.name(),
@@ -426,7 +472,12 @@ public class WeatherServiceImpl implements WeatherService {
                 metar,
                 current,
                 ZonedDateTime.now(ZoneOffset.UTC),
-                reasonMessages
+                reasonMessages,
+                qnhHpa,
+                ceilingFtAgl,
+                convectiveActivity,
+                precipitationType,
+                windVariable
         );
     }
 
@@ -458,17 +509,27 @@ public class WeatherServiceImpl implements WeatherService {
                     }
                 }
 
+                String icaoId = textOrNull(node, "icaoId");
+                String rawOb = textOrNull(node, "rawOb");
+                String wxStr = textOrNull(node, "wxString");
+                Double altimHpa = parseMetarQnhHpa(node, rawOb);
+                Integer lowestCeilingFtAgl = parseLowestCloudCeilingFt(cloudArr, rawOb);
                 String fltCat = textOrNull(node, "fltCat");
-                if (fltCat == null && visibM != null) {
-                    fltCat = deriveFlightCategory(visibM);
+                if (fltCat == null) {
+                    String visCat = visibM != null ? deriveFlightCategory(visibM) : null;
+                    String ceilCat = lowestCeilingFtAgl != null ? deriveCeilingCategory(lowestCeilingFtAgl) : null;
+                    fltCat = worstFlightCategory(visCat, ceilCat);
                 }
+                boolean convective = hasConvectiveWeather(wxStr, rawOb);
+                String precipType = deriveMetarPrecipitation(wxStr, rawOb);
+                boolean windVariable = isMetarWindVariable(node, rawOb);
 
                 list.add(new MetarReportVm(
-                        textOrNull(node, "icaoId"),
+                        icaoId,
                         textOrNull(node, "name"),
                         numberOrNull(node, "lat"),
                         numberOrNull(node, "lon"),
-                        textOrNull(node, "rawOb"),
+                        rawOb,
                         fltCat != null ? fltCat : "VFR",
                         numberOrNull(node, "temp"),
                         numberOrNull(node, "dewp"),
@@ -478,9 +539,15 @@ public class WeatherServiceImpl implements WeatherService {
                         wgstKt,
                         wgstKt != null ? round1(wgstKt * KNOT_TO_MS) : null,
                         visibM,
-                        numberOrNull(node, "altim"),
+                        altimHpa,
                         clouds,
-                        parseEpochOrIso(node.get("obsTime"), node.get("reportTime"))
+                        parseEpochOrIso(node.get("obsTime"), node.get("reportTime")),
+                        altimHpa,
+                        icaoId != null ? icaoId + " TMA" : null,
+                        lowestCeilingFtAgl,
+                        convective,
+                        precipType,
+                        windVariable
                 ));
             }
             return list;
@@ -579,7 +646,7 @@ public class WeatherServiceImpl implements WeatherService {
         double lat = hub.location().lat();
         double lon = hub.location().lng();
         String url = String.format(Locale.US,
-                "%s/v1/forecast?latitude=%.5f&longitude=%.5f&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,rain,weather_code,cloud_cover,surface_pressure,wind_speed_10m,wind_direction_10m,wind_gusts_10m,visibility&wind_speed_unit=ms",
+                "%s/v1/forecast?latitude=%.5f&longitude=%.5f&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,rain,weather_code,cloud_cover,surface_pressure,pressure_msl,wind_speed_10m,wind_direction_10m,wind_gusts_10m,visibility&wind_speed_unit=ms",
                 openMeteoBaseUrl, lat, lon);
         String body = httpExecutor.getString(url, Map.of(), 7000)
                 .orElseThrow(() -> new IllegalStateException("Open-Meteo current weather unavailable"));
@@ -601,6 +668,14 @@ public class WeatherServiceImpl implements WeatherService {
             String flightCat = deriveFlightCategory(visM != null ? visM : 10000.0);
             String flightCond = deriveFlightConditions(windMs, gustMs, visM, code);
 
+            Double qnhHpa = numberOrNull(cur, "pressure_msl") != null
+                    ? numberOrNull(cur, "pressure_msl")
+                    : pressure;
+            String qnhArea = hub.code() != null && !hub.code().isBlank() ? hub.code() + " TMA" : hub.name();
+            boolean convective = code != null && code >= 95;
+            String precipType = deriveWmoPrecipitation(code, precip);
+            boolean windVariable = windMs != null && windMs <= 3.1 && windDir == null;
+
             return new CurrentWeatherVm(
                     hub.id(),
                     hub.name(),
@@ -620,7 +695,13 @@ public class WeatherServiceImpl implements WeatherService {
                     describeWmoCode(code),
                     flightCat,
                     flightCond,
-                    ZonedDateTime.now(ZoneOffset.UTC)
+                    ZonedDateTime.now(ZoneOffset.UTC),
+                    qnhHpa,
+                    qnhArea,
+                    null,
+                    convective,
+                    precipType,
+                    windVariable
             );
         } catch (Exception ex) {
             throw new IllegalStateException("Failed to parse Open-Meteo current JSON", ex);
@@ -736,6 +817,19 @@ public class WeatherServiceImpl implements WeatherService {
             return "IFR";
         }
         if (visibilityM <= 8000.0) {
+            return "MVFR";
+        }
+        return "VFR";
+    }
+
+    private static String deriveCeilingCategory(int ceilingFtAgl) {
+        if (ceilingFtAgl < 500) {
+            return "LIFR";
+        }
+        if (ceilingFtAgl < 1000) {
+            return "IFR";
+        }
+        if (ceilingFtAgl <= 3000) {
             return "MVFR";
         }
         return "VFR";
@@ -860,5 +954,95 @@ public class WeatherServiceImpl implements WeatherService {
 
     private static double round1(double v) {
         return Math.round(v * 10.0) / 10.0;
+    }
+
+    private static Double parseMetarQnhHpa(JsonNode node, String rawOb) {
+        Double altim = numberOrNull(node, "altim");
+        if (altim != null) {
+            return altim <= 40.0 ? round1(altim * INHG_TO_HPA) : round1(altim);
+        }
+        if (rawOb != null) {
+            String upper = rawOb.toUpperCase(Locale.ROOT);
+            Matcher qMatcher = METAR_QNH_HPA_PATTERN.matcher(upper);
+            if (qMatcher.find()) {
+                return Double.parseDouble(qMatcher.group(1));
+            }
+            Matcher aMatcher = METAR_ALT_INHG_PATTERN.matcher(upper);
+            if (aMatcher.find()) {
+                return round1((Double.parseDouble(aMatcher.group(1)) / 100.0) * INHG_TO_HPA);
+            }
+        }
+        return null;
+    }
+
+    private static Integer parseLowestCloudCeilingFt(JsonNode cloudArr, String rawOb) {
+        Integer lowest = null;
+        if (cloudArr != null && cloudArr.isArray()) {
+            for (JsonNode c : cloudArr) {
+                String cover = textOrNull(c, "cover");
+                Integer base = intOrNull(c, "base");
+                if (cover != null && base != null) {
+                    String upper = cover.trim().toUpperCase(Locale.ROOT);
+                    if ("BKN".equals(upper) || "OVC".equals(upper) || "VV".equals(upper)) {
+                        lowest = lowest == null ? base : Math.min(lowest, base);
+                    }
+                }
+            }
+        }
+        if (lowest == null && rawOb != null) {
+            Matcher matcher = METAR_CEILING_PATTERN.matcher(rawOb.toUpperCase(Locale.ROOT));
+            while (matcher.find()) {
+                int ft = Integer.parseInt(matcher.group(2)) * 100;
+                lowest = lowest == null ? ft : Math.min(lowest, ft);
+            }
+        }
+        return lowest;
+    }
+
+    private static boolean hasConvectiveWeather(String wxStr, String rawOb) {
+        for (String candidate : new String[]{wxStr, rawOb}) {
+            if (candidate != null && METAR_CONVECTIVE_PATTERN.matcher(candidate.toUpperCase(Locale.ROOT)).find()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String deriveMetarPrecipitation(String wxStr, String rawOb) {
+        String rawBody = rawOb != null ? rawOb.toUpperCase(Locale.ROOT).replaceFirst("\\bRMK\\b.*", "") : "";
+        String combined = ((wxStr != null ? wxStr.toUpperCase(Locale.ROOT) + " " : "") + rawBody).trim();
+        Matcher matcher = METAR_WX_TOKEN_PATTERN.matcher(combined);
+        String best = "NONE";
+        while (matcher.find()) {
+            String token = matcher.group(1);
+            if ("TSRA".equals(token)) return "TSRA";
+            if ("SHRA".equals(token)) best = "SHRA";
+            else if ("TSGR".equals(token) && !"SHRA".equals(best)) best = "TSGR";
+            else if ("DZ".equals(token) && "NONE".equals(best)) best = "DZ";
+            else if ("RA".equals(token) && ("NONE".equals(best) || "DZ".equals(best))) best = "RA";
+            else if ("SN".equals(token) && "NONE".equals(best)) best = "SN";
+            else if ("GR".equals(token) && "NONE".equals(best)) best = "GR";
+        }
+        return best;
+    }
+
+    private static boolean isMetarWindVariable(JsonNode node, String rawOb) {
+        JsonNode wdir = node.get("wdir");
+        if (wdir != null && wdir.isTextual() && "VRB".equalsIgnoreCase(wdir.asText().trim())) {
+            return true;
+        }
+        return rawOb != null && rawOb.toUpperCase(Locale.ROOT).contains(" VRB");
+    }
+
+    private static String deriveWmoPrecipitation(Integer code, Double precipMm) {
+        if (code == null) {
+            return (precipMm != null && precipMm > 0.1) ? "RAIN" : "NONE";
+        }
+        if (code >= 95) return "THUNDERSTORM";
+        if (code >= 80 && code <= 82) return "SHOWERS";
+        if (code >= 61 && code <= 67) return "RAIN";
+        if (code >= 51 && code <= 57) return "DRIZZLE";
+        if ((code >= 71 && code <= 77) || (code >= 85 && code <= 86)) return "SNOW";
+        return (precipMm != null && precipMm > 0.1) ? "RAIN" : "NONE";
     }
 }

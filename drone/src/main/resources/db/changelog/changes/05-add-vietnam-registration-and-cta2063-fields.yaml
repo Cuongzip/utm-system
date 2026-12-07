@@ -1,0 +1,63 @@
+databaseChangeLog:
+  - changeSet:
+      id: 05-add-vietnam-registration-and-cta2063-fields
+      author: utm-system
+      changes:
+        - addColumn:
+            tableName: drone
+            columns:
+              - column:
+                  name: cta2063_serial_number
+                  type: varchar(32)
+              - column:
+                  name: vn_registration_id
+                  type: varchar(32)
+              - column:
+                  name: mtow_kg
+                  type: double precision
+              - column:
+                  name: mtow_class
+                  type: varchar(32)
+              - column:
+                  name: registration_authority
+                  type: varchar(32)
+              - column:
+                  name: tracking_device_id
+                  type: varchar(64)
+              - column:
+                  name: registration_expiry
+                  type: timestamp with time zone
+              - column:
+                  name: propulsion_type
+                  type: varchar(32)
+              - column:
+                  name: radio_frequency_mhz
+                  type: double precision
+      rollback:
+        - dropColumn:
+            tableName: drone
+            columnName: radio_frequency_mhz
+        - dropColumn:
+            tableName: drone
+            columnName: propulsion_type
+        - dropColumn:
+            tableName: drone
+            columnName: registration_expiry
+        - dropColumn:
+            tableName: drone
+            columnName: tracking_device_id
+        - dropColumn:
+            tableName: drone
+            columnName: registration_authority
+        - dropColumn:
+            tableName: drone
+            columnName: mtow_class
+        - dropColumn:
+            tableName: drone
+            columnName: mtow_kg
+        - dropColumn:
+            tableName: drone
+            columnName: vn_registration_id
+        - dropColumn:
+            tableName: drone
+            columnName: cta2063_serial_number

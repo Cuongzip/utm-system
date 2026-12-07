@@ -21,7 +21,12 @@ public class NotamController {
 
     @GetMapping
     @Operation(summary = "Get active NOTAMs for FIRs and aerodromes")
-    public ResponseEntity<NotamFeedVm> getNotams(@RequestParam(required = false) String icaos) {
-        return ResponseEntity.ok(notamService.getNotams(icaos));
+    public ResponseEntity<NotamFeedVm> getNotams(
+            @RequestParam(required = false) String icaos,
+            @RequestParam(required = false) Boolean uasTfrOnly,
+            @RequestParam(required = false) String notamClass,
+            @RequestParam(required = false) Integer minAltFt,
+            @RequestParam(required = false) Integer maxAltFt) {
+        return ResponseEntity.ok(notamService.getNotams(icaos, uasTfrOnly, notamClass, minAltFt, maxAltFt));
     }
 }

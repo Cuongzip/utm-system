@@ -39,6 +39,15 @@ Quản lý toàn diện hồ sơ phương tiện bay không người lái (UAS/U
 | `capabilities` | `jsonb` | `string[]` | NULLABLE | Danh sách năng lực chuyên dụng (`rtk`, `cold_chain`, `thermal_camera`, `lidar_survey`, `cargo_winch`) |
 | `specifications` | `jsonb` | `Record<string, unknown>` | NULLABLE | Thông số kích thước vật lý, chuẩn kháng nước IP |
 | `telemetry_config` | `jsonb` | `Record<string, unknown>` | NULLABLE | Cấu hình chu kỳ gửi viễn trắc trên thiết bị |
+| `cta2063_serial_number` | `varchar(32)` | `string \| null` | NULLABLE | Số sê-ri vật lý chuẩn `ANSI/CTA-2063-A` (4 ký tự MFR + 1 hex độ dài + MSN) |
+| `vn_registration_id` | `varchar(32)` | `string \| null` | NULLABLE | Số đăng ký / định danh Việt Nam theo `TT 78/2026/TT-BCA` (`AB-X-NNNN-TN\|NN`) |
+| `mtow_kg` | `double precision` | `number \| null` | NULLABLE | Trọng lượng cất cánh tối đa (MTOW, kg, `> 0`) |
+| `mtow_class` | `varchar(32)` | `MtowClass \| null` | NULLABLE | Phân hạng MTOW suy xuất từ `mtowKg` (`MICRO_UNDER_250G` .. `LARGE_OVER_150KG`) |
+| `registration_authority` | `varchar(32)` | `RegistrationAuthority \| null` | NULLABLE | Cơ quan cấp đăng ký (`CUC_A05`, `PROVINCIAL_POLICE`, `COMMUNE_POLICE`, miễn trừ BQP/BCA) |
+| `tracking_device_id` | `varchar(64)` | `string \| null` | NULLABLE | Mã định danh thiết bị quản lý hoạt động bay (`TT 78/2026/TT-BCA` Điều 6) |
+| `registration_expiry` | `timestamptz` | `string (ISO 8601) \| null` | NULLABLE | Ngày hết hạn giấy chứng nhận đăng ký (nếu là đăng ký tạm thời) |
+| `propulsion_type` | `varchar(32)` | `string \| null` | NULLABLE | Hệ động lực (vd: `ELECTRIC_MULTIROTOR`, `ELECTRIC_VTOL`, `HYBRID`) |
+| `radio_frequency_mhz` | `double precision` | `number \| null` | NULLABLE | Tần số điều khiển vô tuyến chính (MHz, `NĐ 288/2025/NĐ-CP` Mẫu 06/11) |
 | `last_maintenance` | `timestamptz` | `string (ISO 8601)` | NULLABLE | Thời điểm bảo dưỡng định kỳ gần nhất |
 | `next_maintenance` | `timestamptz` | `string (ISO 8601)` | NULLABLE | Thời điểm đến hạn bảo dưỡng tiếp theo |
 | `status` | `varchar(50)` | `DroneStatus` | NOT NULL, Default: `'AVAILABLE'` | Trạng thái máy bay (DB UPPERCASE) |
@@ -101,7 +110,27 @@ export type CommandStatus =
   | "completed"        // Thực thi hoàn tất thành công
   | "failed"           // Thất bại
   | "cancelled";       // Đã hủy trước khi thực thi
+
+export type MtowClass =
+  | "MICRO_UNDER_250G"
+  | "LIGHT_250G_2KG"
+  | "MEDIUM_2KG_25KG"
+  | "HEAVY_25KG_150KG"
+  | "LARGE_OVER_150KG";
+
+export type RegistrationAuthority =
+  | "CUC_A05"
+  | "PROVINCIAL_POLICE"
+  | "COMMUNE_POLICE"
+  | "MND_EXEMPT"
+  | "MPS_EXEMPT"
+  | "FOREIGN_CAA";
 ```
+
+> **Quy tắc hợp chuẩn định danh (`ANSI/CTA-2063-A` & `TT 78/2026/TT-BCA`)**:
+> - `cta2063SerialNumber` (nếu cung cấp): phải khớp `^[0-9A-HJ-NP-Z]{4}[1-9A-F][0-9A-HJ-NP-Z]{1,15}$` (không chứa `O`, `I`) và độ dài phần MSN khớp đúng giá trị hex ở ký tự thứ 5; trả `400 Bad Request` nếu sai.
+> - `vnRegistrationId` (nếu cung cấp, trừ `MND_EXEMPT` / `MPS_EXEMPT` / `FOREIGN_CAA`): phải khớp `^(11|12|14|15|19|20|22|24|25|26|27|29|35|36|37|38|43|47|49|59|60|64|65|66|67|69|70|74|75|76|79|80|81|89|99)-[CK]-(?!0000)\d{4}-(TN|NN)$`; mã đầu `80-` tự động suy ra `CUC_A05`, `mtowKg < 2` với `-TN` suy ra `COMMUNE_POLICE`, còn lại `PROVINCIAL_POLICE`.
+> - ViewModel trả thêm hai cờ tính toán: `cta2063Compliant` và `vnRegistrationCompliant`.
 
 ---
 

@@ -13,6 +13,7 @@ import com.utm.commonlibrary.generator.CodePatternRule;
 import com.utm.drone.mapper.DroneMapper;
 import com.utm.drone.model.Drone;
 import com.utm.drone.model.enumeration.DroneStatus;
+import com.utm.drone.model.enumeration.RegistrationAuthority;
 import com.utm.drone.repository.DroneRepository;
 import com.utm.drone.viewmodel.client.DeviceRegistrationBriefVm;
 import com.utm.drone.viewmodel.drone.DroneListVm;
@@ -191,6 +192,7 @@ public class DroneServiceImpl implements DroneService {
                 if (drone.getCurrentHubId() == null || drone.getCurrentHubId().isBlank()) {
                     drone.setCurrentHubId(drone.getHomeHubId());
                 }
+                DroneIdentifierComplianceValidator.validateAndNormalize(drone);
                 return droneRepository.saveAndFlush(drone);
             });
         } else {
@@ -199,6 +201,7 @@ public class DroneServiceImpl implements DroneService {
             if (drone.getCurrentHubId() == null || drone.getCurrentHubId().isBlank()) {
                 drone.setCurrentHubId(drone.getHomeHubId());
             }
+            DroneIdentifierComplianceValidator.validateAndNormalize(drone);
             savedDrone = droneRepository.saveAndFlush(drone);
         }
         log.info("Created new drone with ID: {} and registration number: {}", savedDrone.getId(),
@@ -252,11 +255,11 @@ public class DroneServiceImpl implements DroneService {
             updatedDrone = transactionTemplate.execute(status -> {
                 Drone managed = droneRepository.findById(id)
                         .orElseThrow(() -> new NotFoundException(MessageCode.DRONE_NOT_FOUND, "id", id));
-                droneMapper.updateEntityFromPutVm(managed, dronePutVm);
+                applyPutVmAndNormalize(managed, dronePutVm);
                 return droneRepository.saveAndFlush(managed);
             });
         } else {
-            droneMapper.updateEntityFromPutVm(drone, dronePutVm);
+            applyPutVmAndNormalize(drone, dronePutVm);
             updatedDrone = droneRepository.saveAndFlush(drone);
         }
         log.info("Updated drone with ID: {}", id);
@@ -285,6 +288,23 @@ public class DroneServiceImpl implements DroneService {
         drone.setStatus(DroneStatus.RETIRED);
         droneRepository.save(drone);
         log.info("Retired drone with ID: {}", id);
+    }
+
+    private void applyPutVmAndNormalize(Drone target, DronePutVm putVm) {
+        if (putVm.mtowKg() != null && putVm.mtowClass() == null) {
+            target.setMtowClass(null);
+        }
+        RegistrationAuthority currentAuth = target.getRegistrationAuthority();
+        boolean preserveSpecialAuth = currentAuth == RegistrationAuthority.MND_EXEMPT
+                || currentAuth == RegistrationAuthority.MPS_EXEMPT
+                || currentAuth == RegistrationAuthority.FOREIGN_CAA;
+        if ((putVm.vnRegistrationId() != null || putVm.mtowKg() != null)
+                && putVm.registrationAuthority() == null
+                && !preserveSpecialAuth) {
+            target.setRegistrationAuthority(null);
+        }
+        droneMapper.updateEntityFromPutVm(target, putVm);
+        DroneIdentifierComplianceValidator.validateAndNormalize(target);
     }
 
     private void validateOrganizationActive(OrganizationBriefVm owner) {

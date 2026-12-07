@@ -7,3 +7,5 @@ databaseChangeLog:
       file: db/changelog/changes/03-standardize-drone-schema.yaml
   - include:
       file: db/changelog/changes/04-align-drops-drone-fields.yaml
+  - include:
+      file: db/changelog/changes/05-add-vietnam-registration-and-cta2063-fields.yaml

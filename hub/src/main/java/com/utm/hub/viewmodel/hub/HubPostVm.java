@@ -1,6 +1,7 @@
 package com.utm.hub.viewmodel.hub;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.utm.hub.model.enumeration.VertiportClass;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.AssertTrue;
@@ -47,7 +48,38 @@ public record HubPostVm(
 
         String timezone,
         Map<String, Object> capabilities,
-        Map<String, Object> contactInfo) {
+        Map<String, Object> contactInfo,
+        VertiportClass vertiportClass,
+        Double controllingDimensionDM,
+        Double propulsionDimensionRdM,
+        Double tlofDiameterM,
+        Double fatoDiameterM,
+        Double safetyAreaWidthM,
+        Double dcaRadiusM,
+        Double approachBearingDeg,
+        Double departureBearingDeg,
+        Double surfaceSlopePct,
+        String turbulenceHazardNotes,
+        Boolean emiHazardPresent,
+        Boolean windConeInstalled) {
+
+    public HubPostVm(
+            String code,
+            String name,
+            String organizationId,
+            LocationVm location,
+            Double altitudeMsl,
+            Double airspaceRadius,
+            Integer maxSimultaneousDrones,
+            Double airspaceFloor,
+            Double airspaceCeiling,
+            String timezone,
+            Map<String, Object> capabilities,
+            Map<String, Object> contactInfo) {
+        this(code, name, organizationId, location, altitudeMsl, airspaceRadius,
+                maxSimultaneousDrones, airspaceFloor, airspaceCeiling, timezone, capabilities, contactInfo,
+                null, null, null, null, null, null, null, null, null, null, null, null, null);
+    }
 
     public HubPostVm(
             String code,

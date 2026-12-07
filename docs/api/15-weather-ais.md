@@ -50,7 +50,13 @@ Lấy bản tin quan trắc khí tượng sân bay METAR mới nhất theo danh 
         "windSpeedKt": 8.0,
         "windGustKt": null,
         "visibilityMeters": 10000.0,
-        "flightCategory": "VFR"
+        "flightCategory": "VFR",
+        "qnhHpa": 1011.0,
+        "qnhArea": "VVTS TMA",
+        "lowestCloudCeilingFtAgl": null,
+        "convectiveActivity": false,
+        "precipitationType": "NONE",
+        "windVariable": false
       }
     ],
     "fetchedAt": "2026-11-25T00:05:00Z"
@@ -102,7 +108,7 @@ Tổng hợp các cảnh báo thời tiết vượt ngưỡng vận hành UAS t�
 - **Phản hồi thành công**: `200 OK` - Model: `List<WeatherAlertVm>`.
 
 #### `GET /api/v1/weather/go-no-go/{hubId}`
-Đánh giá tự động điều kiện cất cánh khí tượng (`GO` / `CAUTION` / `NO_GO`) dựa trên ngưỡng gió, gió giật, lượng mưa và tầm nhìn.
+Đánh giá tự động điều kiện cất cánh khí tượng (`GO` / `CAUTION` / `NO_GO`) dựa trên ngưỡng gió, gió giật, lượng mưa, tầm nhìn, hoạt động đối lưu và trần mây (`EU 2021/664` Art. 12: có giông đối lưu `convectiveActivity` hoặc trần mây `< 500 ft` -> `NO_GO`; trần mây `500–3000 ft` -> `CAUTION`).
 
 - **Chỉ định role**: Authenticated
 - **Phản hồi thành công**: `200 OK` - Model: `WeatherGoNoGoVm`:
@@ -153,8 +159,13 @@ Truy vấn danh sách tàu bay có người lái đang phát đáp ADS-B trong v
 #### `GET /api/v1/notam`
 Lấy danh sách điện văn NOTAM đang còn hiệu lực theo mã FIR/ICAO (`?icaos=VVHM,VVTS`).
 
+- **Input (Query Params bổ sung theo `FAA Order JO 7930.2U`)**:
+  - `icao`: Mã ICAO FIR / sân bay (tùy chọn, mặc định `VVHM`).
+  - `uasTfrOnly`: `boolean` (tùy chọn) — chỉ lọc các NOTAM TFR dành riêng cho UAS (`49 U.S.C. 44812`).
+  - `notamClass`: Lọc theo phân loại (`UAS_TFR`, `FDC_TFR`, `FDC`, `NOTAM_D`, `INTERNATIONAL`).
+  - `minAltFt`, `maxAltFt`: Lọc giao thoa khoảng cao độ ảnh hưởng theo feet.
 - **Chỉ định role**: Authenticated
-- **Phản hồi thành công**: `200 OK` - Model: `NotamFeedVm`.
+- **Phản hồi thành công**: `200 OK` - Model: `NotamFeedVm` (mỗi phần tử bổ sung `notamClass`, `uasTfr`, `qCode`, `lowerLimitFt`, `upperLimitFt`).
 
 ---
 

@@ -2,6 +2,7 @@ package com.utm.hub.viewmodel.hub;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.utm.hub.model.enumeration.HubStatus;
+import com.utm.hub.model.enumeration.VertiportClass;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.AssertTrue;
@@ -23,7 +24,38 @@ public record HubPutVm(
         @Positive(message = "Airspace ceiling must be positive") Double airspaceCeiling,
         String timezone,
         Map<String, Object> capabilities,
-        Map<String, Object> contactInfo) {
+        Map<String, Object> contactInfo,
+        VertiportClass vertiportClass,
+        Double controllingDimensionDM,
+        Double propulsionDimensionRdM,
+        Double tlofDiameterM,
+        Double fatoDiameterM,
+        Double safetyAreaWidthM,
+        Double dcaRadiusM,
+        Double approachBearingDeg,
+        Double departureBearingDeg,
+        Double surfaceSlopePct,
+        String turbulenceHazardNotes,
+        Boolean emiHazardPresent,
+        Boolean windConeInstalled) {
+
+    public HubPutVm(
+            String name,
+            String organizationId,
+            LocationVm location,
+            Double altitudeMsl,
+            Double airspaceRadius,
+            HubStatus status,
+            Integer maxSimultaneousDrones,
+            Double airspaceFloor,
+            Double airspaceCeiling,
+            String timezone,
+            Map<String, Object> capabilities,
+            Map<String, Object> contactInfo) {
+        this(name, organizationId, location, altitudeMsl, airspaceRadius, status,
+                maxSimultaneousDrones, airspaceFloor, airspaceCeiling, timezone, capabilities, contactInfo,
+                null, null, null, null, null, null, null, null, null, null, null, null, null);
+    }
 
     public HubPutVm(
             String name,

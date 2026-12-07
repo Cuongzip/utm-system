@@ -231,6 +231,13 @@ VALUES
    NOW() - interval '45 days',
    'admin');
 
+UPDATE hub SET vertiport_class='EVTOL_VERTIPORT', controlling_dimension_d_m=15.0, propulsion_dimension_rd_m=12.0, tlof_diameter_m=13.5, fato_diameter_m=26.0, safety_area_width_m=8.0, dca_radius_m=25.0, approach_bearing_deg=95.0, departure_bearing_deg=275.0, surface_slope_pct=1.2, turbulence_hazard_notes='Minimal roof shear; 2.0m rooftop parapet clearance verified', emi_hazard_present=false, wind_cone_installed=true, geometry_compliant=true WHERE id='76a06ff8-4ca7-418f-8077-c6c656fba3f5';
+UPDATE hub SET vertiport_class='CARGO_UAS', controlling_dimension_d_m=10.0, propulsion_dimension_rd_m=8.0, tlof_diameter_m=9.0, fato_diameter_m=16.5, safety_area_width_m=4.0, dca_radius_m=14.0, approach_bearing_deg=120.0, departure_bearing_deg=300.0, surface_slope_pct=1.0, turbulence_hazard_notes=NULL, emi_hazard_present=false, wind_cone_installed=true, geometry_compliant=true WHERE id='606a30fb-465a-4016-85f7-85b00467f2f7';
+UPDATE hub SET vertiport_class='TRANSPORT', controlling_dimension_d_m=18.0, propulsion_dimension_rd_m=14.0, tlof_diameter_m=16.0, fato_diameter_m=31.0, safety_area_width_m=10.0, dca_radius_m=28.0, approach_bearing_deg=45.0, departure_bearing_deg=225.0, surface_slope_pct=1.4, turbulence_hazard_notes='Clear approach along park corridor', emi_hazard_present=false, wind_cone_installed=true, geometry_compliant=true WHERE id='c854d502-2c9b-4e4a-93c2-b8759521e962';
+UPDATE hub SET vertiport_class='CARGO_UAS', controlling_dimension_d_m=12.0, propulsion_dimension_rd_m=10.0, tlof_diameter_m=10.5, fato_diameter_m=20.0, safety_area_width_m=4.5, dca_radius_m=18.0, approach_bearing_deg=180.0, departure_bearing_deg=350.0, surface_slope_pct=1.1, turbulence_hazard_notes=NULL, emi_hazard_present=false, wind_cone_installed=true, geometry_compliant=true WHERE id='a942c710-1b8a-4c22-83e1-d647a829f101';
+UPDATE hub SET vertiport_class='HOSPITAL', controlling_dimension_d_m=16.0, propulsion_dimension_rd_m=12.0, tlof_diameter_m=14.0, fato_diameter_m=25.5, safety_area_width_m=6.0, dca_radius_m=22.0, approach_bearing_deg=70.0, departure_bearing_deg=250.0, surface_slope_pct=1.5, turbulence_hazard_notes='Hospital helipad rooftop 2.1m airflow gap verified', emi_hazard_present=false, wind_cone_installed=true, geometry_compliant=true WHERE id='b153d821-2c9b-4d33-94f2-e758b930a202';
+UPDATE hub SET vertiport_class='GENERAL_AVIATION', controlling_dimension_d_m=14.0, propulsion_dimension_rd_m=11.0, tlof_diameter_m=10.0, fato_diameter_m=19.0, safety_area_width_m=2.5, dca_radius_m=11.0, approach_bearing_deg=310.0, departure_bearing_deg=130.0, surface_slope_pct=2.6, turbulence_hazard_notes='Coastal gust shear near crane berth', emi_hazard_present=true, wind_cone_installed=false, geometry_compliant=false WHERE id='d264e932-3d0c-4e44-a503-f869ca41b303';
+
 -- ------------------------------------------------------------------------------
 -- 3. utm_airspace (8 zones covering 8 zone_types, active/inactive, TFR windows)
 --    All PROHIBITED/NO_FLY_ZONE/TFR polygons sit cleanly outside standard corridors.
@@ -636,6 +643,19 @@ VALUES
    '{"defaultRateHz":1.0}'::jsonb,
    NOW() - interval '120 days', NOW() - interval '60 days',
    'RETIRED', 0, NOW() - interval '365 days', 'admin');
+
+UPDATE drone SET cta2063_serial_number='DJ1AA350RTK0001', vn_registration_id='59-C-0001-TN', mtow_kg=9.17, mtow_class='MEDIUM_2KG_25KG', registration_authority='PROVINCIAL_POLICE', tracking_device_id='A05-QLHB-0001', propulsion_type='ELECTRIC_MULTIROTOR', radio_frequency_mhz=2400.0 WHERE id='30d1435a-77bf-49a1-8fd5-6920a6ed064c';
+UPDATE drone SET cta2063_serial_number='DJ1AA350RTK0002', vn_registration_id='59-C-0002-TN', mtow_kg=9.17, mtow_class='MEDIUM_2KG_25KG', registration_authority='PROVINCIAL_POLICE', tracking_device_id='A05-QLHB-0002', propulsion_type='ELECTRIC_MULTIROTOR', radio_frequency_mhz=2400.0 WHERE id='7633fbe9-411a-4767-94bb-a1d818b7f26f';
+UPDATE drone SET cta2063_serial_number='DJ1AA3NSP3PR001', vn_registration_id='59-C-0003-TN', mtow_kg=5.79, mtow_class='MEDIUM_2KG_25KG', registration_authority='PROVINCIAL_POLICE', tracking_device_id='A05-QLHB-0003', propulsion_type='ELECTRIC_MULTIROTOR', radio_frequency_mhz=5800.0 WHERE id='8c577611-85b0-4530-aa0f-7f9e2f6ea3e3';
+UPDATE drone SET cta2063_serial_number='WGT2AGEN2VT0004', vn_registration_id='59-C-0004-TN', mtow_kg=7.20, mtow_class='MEDIUM_2KG_25KG', registration_authority='PROVINCIAL_POLICE', tracking_device_id='A05-QLHB-0004', propulsion_type='ELECTRIC_VTOL', radio_frequency_mhz=920.0 WHERE id='ece5662e-b5c6-477f-b710-918e2e11a1c5';
+UPDATE drone SET cta2063_serial_number='VLS3AM20VT00001', vn_registration_id='80-C-0001-TN', mtow_kg=17.50, mtow_class='MEDIUM_2KG_25KG', registration_authority='CUC_A05', tracking_device_id='A05-QLHB-0005', propulsion_type='ELECTRIC_VTOL', radio_frequency_mhz=920.0 WHERE id='d4e5f601-1122-3344-5566-778899aabbcc';
+UPDATE drone SET cta2063_serial_number='VLS3AM20VT00002', vn_registration_id='80-C-0002-TN', mtow_kg=17.50, mtow_class='MEDIUM_2KG_25KG', registration_authority='CUC_A05', tracking_device_id='A05-QLHB-0006', propulsion_type='ELECTRIC_VTOL', radio_frequency_mhz=920.0 WHERE id='11223344-5566-4777-8888-99aabbcc0002';
+UPDATE drone SET cta2063_serial_number='WGT2ACRGVT00011', vn_registration_id='59-C-0011-NN', mtow_kg=16.80, mtow_class='MEDIUM_2KG_25KG', registration_authority='PROVINCIAL_POLICE', tracking_device_id='A05-QLHB-0011', registration_expiry=NOW() + interval '45 days', propulsion_type='ELECTRIC_VTOL', radio_frequency_mhz=5800.0 WHERE id='f6a7b803-3344-4566-7788-99aabbccddee';
+UPDATE drone SET cta2063_serial_number='AUT4AEV04T00004', vn_registration_id='59-C-0005-TN', mtow_kg=1.85, mtow_class='LIGHT_250G_2KG', registration_authority='COMMUNE_POLICE', tracking_device_id='A05-QLHB-0007', propulsion_type='ELECTRIC_MULTIROTOR', radio_frequency_mhz=5800.0 WHERE id='11223344-5566-4777-8888-99aabbcc0004';
+UPDATE drone SET cta2063_serial_number='EHG5AFLCB000012', vn_registration_id='59-C-0006-TN', mtow_kg=26.50, mtow_class='HEAVY_25KG_150KG', registration_authority='PROVINCIAL_POLICE', tracking_device_id='A05-QLHB-0008', propulsion_type='ELECTRIC_MULTIROTOR', radio_frequency_mhz=2400.0 WHERE id='11223344-5566-4777-8888-99aabbcc0005';
+UPDATE drone SET cta2063_serial_number='DJ1AA350RTK0005', vn_registration_id='59-C-0007-TN', mtow_kg=9.17, mtow_class='MEDIUM_2KG_25KG', registration_authority='PROVINCIAL_POLICE', tracking_device_id='A05-QLHB-0009', propulsion_type='ELECTRIC_MULTIROTOR', radio_frequency_mhz=2400.0 WHERE id='11223344-5566-4777-8888-99aabbcc0006';
+UPDATE drone SET cta2063_serial_number='EHG5AFLCB000009', vn_registration_id='59-C-0008-TN', mtow_kg=26.50, mtow_class='HEAVY_25KG_150KG', registration_authority='PROVINCIAL_POLICE', tracking_device_id='A05-QLHB-0010', propulsion_type='ELECTRIC_MULTIROTOR', radio_frequency_mhz=2400.0 WHERE id='e5f6a702-2233-4455-6677-8899aabbccdd';
+UPDATE drone SET cta2063_serial_number='SKY6AX10D000007', vn_registration_id='59-C-0009-TN', mtow_kg=1.95, mtow_class='LIGHT_250G_2KG', registration_authority='COMMUNE_POLICE', tracking_device_id='A05-QLHB-0012', propulsion_type='ELECTRIC_MULTIROTOR', radio_frequency_mhz=5800.0 WHERE id='11223344-5566-4777-8888-99aabbcc0007';
 
 INSERT INTO drone_command (
   id, drone_id, flight_id, command_type, parameters, status, issued_by, issued_at,
@@ -1875,6 +1895,8 @@ INSERT INTO conflict (
   hub_id, airspace_zone_id, detected_at, detection_method, location_lat, location_lon, altitude,
   separation_distance, min_separation_distance, max_severity, vertical_separation,
   time_to_conflict_sec, description, data, resolution_strategy, resolution_actions,
+  encounter_geometry, give_way_flight_id, right_of_way_rule,
+  sum_horizontal_padding_m, sum_vertical_padding_m, daa_persistence_count,
   resolved_at, resolved_by, version, created_on, created_by
 )
 VALUES
@@ -1887,7 +1909,9 @@ VALUES
    10.7950, 106.7460, 130.0, 85.0, 150.0, 'HIGH', NULL, 28,
    'Pre-departure trajectory review: heavy-cargo wind-drift buffer for FL-2026-009 approaches Landmark 81 Hazard Geofence (ASZ-LM81) eastern perimeter by 85m.',
    '{"alertType":"GEOFENCE_VIOLATION","droneId":"11223344-5566-4777-8888-99aabbcc0005","flightNumber":"FL-2026-009","zoneCode":"ASZ-LM81","messageKey":"SEED_CONFLICT_PREDEPARTURE_GEOFENCE","messageParams":{"flight":"FL-2026-009","zoneName":"Landmark 81 Hazard Geofence","zoneCode":"ASZ-LM81","distanceM":85}}'::jsonb,
-   'REROUTE', '{"latitude":10.7950,"longitude":106.7520,"altitude":130.0,"offsetMeters":250.0}'::jsonb,
+   'REROUTE', '{"latitude":10.7950,"longitude":106.7520,"altitude":130.0,"offsetMeters":250.0,"targetFlightId":"30000000-0000-4000-8000-000000000009"}'::jsonb,
+   'AIRSPACE_OR_SINGLE', '30000000-0000-4000-8000-000000000009', 'AIRSPACE_COMPLIANCE',
+   12.0, 3.0, 2,
    NULL, NULL, 0, NOW() - interval '12 minutes', 'system'),
 
   -- [2] RESOLVED 2-flight separation conflict (FL-2026-010 vs FL-2026-002A with 3 snapshots)
@@ -1899,7 +1923,9 @@ VALUES
    10.7812, 106.7210, 90.0, 92.0, 150.0, 'CRITICAL', 20.0, 34,
    'Tactical separation conflict between FL-2026-010 and FL-2026-002A over Saigon River fairway; resolved by climbing FL-2026-002A to 110m.',
    '{"alertType":"CONFLICT_PROXIMITY","flightNumber":"FL-2026-010","secondaryFlightNumber":"FL-2026-002A","messageKey":"SEED_CONFLICT_TACTICAL_SEPARATION","messageParams":{"primaryFlight":"FL-2026-010","secondaryFlight":"FL-2026-002A","area":"Saigon River fairway","targetFlight":"FL-2026-002A","targetAltM":110}}'::jsonb,
-   'ALTITUDE_CHANGE', '{"targetAltitude":110.0,"deltaM":10.0}'::jsonb,
+   'ALTITUDE_CHANGE', '{"targetAltitude":110.0,"deltaM":10.0,"targetFlightId":"30000000-0000-4000-8000-00000000002a"}'::jsonb,
+   'CONVERGING', '30000000-0000-4000-8000-00000000002a', 'SERA_3210_CROSSING_RIGHT_YIELDS',
+   15.0, 3.75, 3,
    NOW() - interval '94 minutes', 'atc_hanoi', 0, NOW() - interval '97 minutes', 'system'),
 
   -- [3] RESOLVED airspace breach proximity (FL-2026-011 vs ASZ-LM81)
@@ -1912,6 +1938,8 @@ VALUES
    'Proximity notice: FL-2026-011 deviated 22.5m east of corridor under crosswind gust; corrective GOTO issued.',
    '{"alertType":"LATERAL_CORRIDOR_BREACH","droneId":"d4e5f601-1122-3344-5566-778899aabbcc","flightNumber":"FL-2026-011","messageKey":"SEED_CONFLICT_CORRIDOR_PROXIMITY","messageParams":{"flight":"FL-2026-011","distanceM":22.5}}'::jsonb,
    'REROUTE', '{"latitude":10.7550,"longitude":106.7120,"altitude":110.0,"offsetMeters":120.0}'::jsonb,
+   'AIRSPACE_OR_SINGLE', '4dbde32d-f7d3-45c2-b99d-8a8a9695d788', 'AIRSPACE_COMPLIANCE',
+   10.5, 2.5, 2,
    NOW() - interval '118 minutes', 'atc_hanoi', 0, NOW() - interval '121 minutes', 'system'),
 
   -- [4] RESOLVED equipment/conformance conflict (FL-2026-011 critical battery)
@@ -1924,6 +1952,8 @@ VALUES
    'Conformance watchdog flagged critical battery depletion (14.2%) on FL-2026-011; resolved after safe emergency landing.',
    '{"alertType":"BATTERY_CRITICAL","droneId":"d4e5f601-1122-3344-5566-778899aabbcc","flightNumber":"FL-2026-011","messageKey":"SEED_CONFLICT_BATTERY_CRITICAL","messageParams":{"pct":14.2,"flight":"FL-2026-011"}}'::jsonb,
    'RETURN_TO_BASE', '{"reason":"CRITICAL_BATTERY_LANDING"}'::jsonb,
+   'AIRSPACE_OR_SINGLE', '4dbde32d-f7d3-45c2-b99d-8a8a9695d788', 'AIRSPACE_COMPLIANCE',
+   NULL, NULL, 1,
    NOW() - interval '115 minutes', 'system', 0, NOW() - interval '118 minutes', 'system'),
 
   -- [5] DISMISSED weather conflict on historical COMPLETED FL-2026-010 (for filter & dismissed status coverage)
@@ -1936,6 +1966,8 @@ VALUES
    'Transient convective gust advisory from VVTS METAR dissipated during historical FL-2026-010 survey window.',
    '{"alertType":"WEATHER_HAZARD","flightNumber":"FL-2026-010","gustMs":9.4,"messageKey":"SEED_CONFLICT_WEATHER_GUST","messageParams":{"station":"VVTS","flight":"FL-2026-010"}}'::jsonb,
    'AUTO_CLEARED', '{"reason":"METAR wind gust subsided below 6.5 m/s"}'::jsonb,
+   'AIRSPACE_OR_SINGLE', '6fdf054f-19f5-47e4-db1f-0c0cb8b7f9aa', 'AIRSPACE_COMPLIANCE',
+   NULL, NULL, 1,
    NOW() - interval '96 minutes', 'atc_hanoi', 0, NOW() - interval '100 minutes', 'system');
 
 INSERT INTO conflict_snapshot (
@@ -2155,7 +2187,7 @@ VALUES
   ('00000000-0000-0000-0000-000000000001', 'operation_mode', '"supervised"',
    'Emergency response operation mode: auto or supervised', NOW(), NOW(), 'system');
 
--- Exact 15 Liquibase system-default protocols (05-seed-default-emergency-protocols + 07-standardize-emergency-schema)
+-- Exact 17 Liquibase system-default protocols (05 + 07 + 10-add-rid-emergency-and-conformance-timeout-protocols)
 INSERT INTO emergency_protocols (
   id, name, description, emergency_type, severity, response_action, fallback_action,
   requires_confirmation, confirmation_timeout_seconds, auto_execute_on_timeout, priority,
@@ -2176,7 +2208,9 @@ VALUES
   ('10000000-0000-4000-8000-000000000012', 'System Default - C2 Signal Lost', 'Autonomous RTH or land when C2 telemetry link is severed', 'SIGNAL_LOST', 'CRITICAL', 'RTH', 'LAND', false, 15, true, 55, true, true, NOW(), NOW(), 'system'),
   ('10000000-0000-4000-8000-000000000013', 'System Default - Weak C2 Signal', 'Return to home hub when C2 link quality degrades', 'SIGNAL_WEAK', 'WARNING', 'RTH', 'HOVER', true, 30, true, 60, true, true, NOW(), NOW(), 'system'),
   ('10000000-0000-4000-8000-000000000014', 'System Default - High Wind Advisory', 'Divert to nearest sheltered hub under severe wind gusts', 'WEATHER_WIND', 'WARNING', 'DIVERT', 'LAND', true, 30, true, 70, true, true, NOW(), NOW(), 'system'),
-  ('10000000-0000-4000-8000-000000000015', 'System Default - Low Visibility Advisory', 'Return to home hub when weather visibility drops below VFR minimum', 'WEATHER_VISIBILITY', 'WARNING', 'RTH', 'LAND', true, 30, true, 75, true, true, NOW(), NOW(), 'system');
+  ('10000000-0000-4000-8000-000000000015', 'System Default - Low Visibility Advisory', 'Return to home hub when weather visibility drops below VFR minimum', 'WEATHER_VISIBILITY', 'WARNING', 'RTH', 'LAND', true, 30, true, 75, true, true, NOW(), NOW(), 'system'),
+  ('10000000-0000-4000-8000-000000000016', 'System Default - Remote ID Emergency', 'Immediate controlled landing when aircraft declares ASTM F3411 EMERGENCY operational status', 'RID_EMERGENCY', 'CRITICAL', 'LAND', 'HOVER', false, 10, true, 5, true, true, NOW(), NOW(), 'system'),
+  ('10000000-0000-4000-8000-000000000017', 'System Default - Conformance Recovery Timeout', 'Return to home or divert after exceeding 60s ASTM F3548 non-conforming recovery budget', 'CONFORMANCE_TIMEOUT', 'CRITICAL', 'RTH', 'DIVERT', false, 15, true, 28, true, true, NOW(), NOW(), 'system');
 
 INSERT INTO emergency_incidents (
   id, incident_number, drone_id, flight_id, protocol_id, emergency_type, severity, status,
@@ -2264,6 +2298,72 @@ VALUES
    'SOFTWARE', 'Anemometer calibration mode lacked suppression flag.', 'Tag maintenance telemetry frames before alerting.',
    '[{"timestamp":"2026-11-27T06:34:00Z","event":"awaiting_confirmation","data":{"action":"DIVERT","timeoutSeconds":30}},{"timestamp":"2026-11-27T06:36:00Z","event":"action_rejected","data":{"rejectedBy":"atc_hanoi"}}]'::jsonb,
    NOW() - interval '30 minutes', 0, NOW() - interval '30 minutes', 'system');
+
+UPDATE emergency_incidents
+SET operational_intent_state = 'ENDED',
+    contingent_declared_at = NOW() - interval '118 minutes',
+    contingent_notified_at = NOW() - interval '117 minutes 59 seconds',
+    ground_risk_buffer_m = 126.0,
+    estop_safety_gate_triggered = false,
+    erp_notified = true,
+    diversion_energy_margin_pct = -4.2,
+    vn_authority_tier = 'CUC_TAC_CHIEN',
+    interdiction_order_level = 'NONE'
+WHERE id = '11111111-1111-4111-8111-111111111111';
+
+UPDATE emergency_incidents
+SET operational_intent_state = 'CONTINGENT',
+    contingent_declared_at = NOW() - interval '6 minutes',
+    contingent_notified_at = NOW() - interval '5 minutes 59 seconds',
+    diversion_hub_id = '76a06ff8-4ca7-418f-8077-c6c656fba3f5',
+    diversion_airspace_verified = true,
+    diversion_energy_margin_pct = 38.4,
+    ground_risk_buffer_m = 140.0,
+    estop_safety_gate_triggered = false,
+    erp_notified = true,
+    vn_authority_tier = 'CUC_TAC_CHIEN',
+    interdiction_order_level = 'PERMIT_CANCELLATION'
+WHERE id = '22222222-2222-4222-8222-222222222222';
+
+UPDATE emergency_incidents
+SET operational_intent_state = 'ENDED',
+    contingent_declared_at = NOW() - interval '99 minutes',
+    contingent_notified_at = NOW() - interval '98 minutes 59 seconds',
+    ground_risk_buffer_m = 80.0,
+    estop_safety_gate_triggered = false,
+    erp_notified = true,
+    vn_authority_tier = 'BO_TU_LENH_QUAN_KHU',
+    interdiction_order_level = 'NONE'
+WHERE id = '33333333-3333-4333-8333-333333333333';
+
+UPDATE emergency_incidents
+SET operational_intent_state = 'ENDED',
+    contingent_declared_at = NOW() - interval '60 minutes',
+    contingent_notified_at = NOW() - interval '59 minutes 59 seconds',
+    lost_c2_procedure_applied = 'RETURN_TO_HOME',
+    diversion_hub_id = '76a06ff8-4ca7-418f-8077-c6c656fba3f5',
+    diversion_airspace_verified = true,
+    diversion_energy_margin_pct = 54.6,
+    ground_risk_buffer_m = 120.0,
+    estop_safety_gate_triggered = false,
+    erp_notified = true,
+    vn_authority_tier = 'CUC_TAC_CHIEN',
+    interdiction_order_level = 'NONE'
+WHERE id = '44444444-4444-4444-8444-444444444444';
+
+UPDATE emergency_incidents
+SET operational_intent_state = 'ENDED',
+    contingent_declared_at = NOW() - interval '30 minutes',
+    contingent_notified_at = NOW() - interval '29 minutes 59 seconds',
+    diversion_hub_id = '76a06ff8-4ca7-418f-8077-c6c656fba3f5',
+    diversion_airspace_verified = true,
+    diversion_energy_margin_pct = 48.0,
+    ground_risk_buffer_m = 15.0,
+    estop_safety_gate_triggered = false,
+    erp_notified = true,
+    vn_authority_tier = 'BO_CHQS_TINH',
+    interdiction_order_level = 'NONE'
+WHERE id = '55555555-5555-4555-8555-555555555555';
 
 INSERT INTO blackbox_entries (
   id, flight_id, drone_id, incident_id, timestamp, latitude, longitude,

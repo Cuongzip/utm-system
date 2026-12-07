@@ -2,6 +2,7 @@ package com.utm.hub.model;
 
 import com.utm.commonlibrary.model.AbstractAuditEntity;
 import com.utm.hub.model.enumeration.HubStatus;
+import com.utm.hub.model.enumeration.VertiportClass;
 import jakarta.persistence.Column;
 import jakarta.persistence.Embedded;
 import jakarta.persistence.Entity;
@@ -78,6 +79,52 @@ public class Hub extends AbstractAuditEntity {
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "contact_info", columnDefinition = "jsonb")
     private Map<String, Object> contactInfo;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "vertiport_class", length = 30, nullable = false)
+    @Builder.Default
+    private VertiportClass vertiportClass = VertiportClass.CARGO_UAS;
+
+    @Column(name = "controlling_dimension_d_m")
+    private Double controllingDimensionDM;
+
+    @Column(name = "propulsion_dimension_rd_m")
+    private Double propulsionDimensionRdM;
+
+    @Column(name = "tlof_diameter_m")
+    private Double tlofDiameterM;
+
+    @Column(name = "fato_diameter_m")
+    private Double fatoDiameterM;
+
+    @Column(name = "safety_area_width_m")
+    private Double safetyAreaWidthM;
+
+    @Column(name = "dca_radius_m")
+    private Double dcaRadiusM;
+
+    @Column(name = "approach_bearing_deg")
+    private Double approachBearingDeg;
+
+    @Column(name = "departure_bearing_deg")
+    private Double departureBearingDeg;
+
+    @Column(name = "surface_slope_pct")
+    private Double surfaceSlopePct;
+
+    @Column(name = "turbulence_hazard_notes", columnDefinition = "text")
+    private String turbulenceHazardNotes;
+
+    @Column(name = "emi_hazard_present", nullable = false)
+    @Builder.Default
+    private Boolean emiHazardPresent = false;
+
+    @Column(name = "wind_cone_installed", nullable = false)
+    @Builder.Default
+    private Boolean windConeInstalled = true;
+
+    @Column(name = "geometry_compliant")
+    private Boolean geometryCompliant;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "status", length = 50, nullable = false)

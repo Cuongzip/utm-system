@@ -27,6 +27,20 @@ Quản lý các trạm cất/hạ cánh, Vertiports, sân đỗ trên mái nhà 
 | `timezone`                | `varchar(50)`      | `string`    | NOT NULL, Default: `'Asia/Ho_Chi_Minh'` | Múi giờ vận hành của trạm                                    |
 | `capabilities`            | `jsonb`            | `Record<string, unknown>` | NULLABLE       | Năng lực hạ tầng trạm (bệ sạc nhanh, kho lạnh, trạm thời tiết, bay đêm)|
 | `contact_info`            | `jsonb`            | `Record<string, unknown>` | NULLABLE       | Thông tin trưởng trạm, số điện thoại trực ban, tần số liên lạc VHF     |
+| `vertiport_class`         | `varchar(30)`      | `VertiportClass` | NOT NULL, Default: `'CARGO_UAS'` | Phân loại chuẩn sân đỗ trực thăng / Vertiport (FAA AC 150/5390-2D & EB 105A) |
+| `controlling_dimension_d_m` | `double precision` | `number \| null` | NULLABLE     | Kích thước bao lớn nhất tàu bay chuẩn `D` (mét, `> 0`)               |
+| `propulsion_dimension_rd_m` | `double precision` | `number \| null` | NULLABLE     | Đường kính bao cụm cánh quạt `RD` (FAA EB 105A, mét, `> 0`)            |
+| `tlof_diameter_m`         | `double precision` | `number \| null` | NULLABLE     | Đường kính khu vực chạm & cất cánh `TLOF` (mét, `>= max(0.83*D, RD)`) |
+| `fato_diameter_m`         | `double precision` | `number \| null` | NULLABLE     | Đường kính khu vực tiếp cận cuối & cất cánh `FATO` (mét, `>= max(1.50*D, 2*RD)`) |
+| `safety_area_width_m`     | `double precision` | `number \| null` | NULLABLE     | Bề rộng vùng an toàn quanh FATO `SA` (mét, tối thiểu `max(3.0, 0.25*D)`) |
+| `dca_radius_m`            | `double precision` | `number \| null` | NULLABLE     | Bán kính khu vực cảnh báo luồng gió xoáy `DCA` (`> FATO/2 + SA`)       |
+| `approach_bearing_deg`    | `double precision` | `number \| null` | NULLABLE     | Hướng tiếp cận ưu tiên (độ, `[0, 360)`)                               |
+| `departure_bearing_deg`   | `double precision` | `number \| null` | NULLABLE     | Hướng cất cánh rời trạm ưu tiên (độ, `[0, 360)`)                      |
+| `surface_slope_pct`       | `double precision` | `number \| null` | NULLABLE     | Độ dốc bề mặt FATO/TLOF (`%`, đạt chuẩn `<= 2.0%`)                     |
+| `turbulence_hazard_notes` | `text`             | `string \| null` | NULLABLE     | Ghi chú nhiễu động công trình hoặc địa hình lân cận                    |
+| `emi_hazard_present`      | `boolean`          | `boolean`        | NOT NULL, Default: `false` | Cảnh báo nhiễu điện từ (EMI) gần trạm biến áp / radar              |
+| `wind_cone_installed`     | `boolean`          | `boolean`        | NOT NULL, Default: `true`  | Tình trạng lắp đặt chong chóng / ống chỉ gió trực quan               |
+| `geometry_compliant`      | `boolean`          | `boolean \| null` | NULLABLE    | Kết quả đánh giá hình học đạt chuẩn (`null` nếu chưa khai báo `D`/`RD`) |
 | `status`                  | `varchar(50)`      | `HubStatus` | NOT NULL, Default: `'ACTIVE'` | Trạng thái tiếp nhận bay của Hub (`active`, `inactive`, `maintenance`, `offline`; DB UPPERCASE) |
 
 ---
@@ -39,7 +53,19 @@ export type HubStatus =
     | "maintenance" // Tạm dừng khai thác để bảo trì hạ tầng/sạc điện
     | "inactive" // Đóng cửa / tạm ngưng khai thác sử dụng
     | "offline"; // Mất kết nối hệ thống điều hành trạm
+
+export type VertiportClass =
+    | "general_aviation"
+    | "transport"
+    | "hospital"
+    | "evtol_vertiport"
+    | "cargo_uas";
 ```
+
+> **Quy tắc kiểm tra hình học Vertiport (`FAA AC 150/5390-2D`, `FAA EB 105A`, `EASA PTS-VPT-DSN`)**:
+> - Kích thước vật lý dương (`> 0`), độ dốc `[0, 100]`, góc hướng `[0, 360)` độ -> vi phạm trả `400 Bad Request`.
+> - Nếu chưa cung cấp cả `D` và `RD`: `geometryCompliant = null` (chưa đánh giá).
+> - Khi có `D` hoặc `RD`: kiểm tra `TLOF >= max(0.83*D, RD)` (`>= 15.2 m` với `transport`, `>= 12.2 m` với `hospital`), `FATO >= max(1.50*D, 2*RD)` (`>= max(1.66*D, 30.5 m)` với `transport`), `FATO - TLOF >= 0.68*D`, `SA >= max(3.0, 0.25*D)` (`>= max(9.1, 0.42*D)` với `transport`, `>= max(3.0, 0.50*D)` với `evtol_vertiport`), `DCA > FATO/2 + SA`, `surfaceSlopePct <= 2.0%`, và `windConeInstalled != false`. Danh sách vi phạm được trả động trong `geometryViolations`.
 
 ---
 
