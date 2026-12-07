@@ -89,6 +89,17 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
     private static final int DEFAULT_MAV_COMPONENT = 1;
     private static final float PX4_DEFAULT_TAKEOFF_ALT_M = 20.0f;
     private static final float PX4_DEFAULT_CRUISE_SPEED_MS = 15.0f;
+    private static final double PX4_DEFAULT_MAX_DESCENT_SPEED_MS = 1.5;
+    private static final double DESCENT_GLIDE_SPEED_MARGIN = 0.90;
+    private static final double MIN_APPROACH_SPEED_MS = 2.5;
+    private static final double DESCENT_SPEED_TRIGGER_RATIO = 0.85;
+    private static final double MIN_SLOPED_DESCENT_DROP_M = 10.0;
+    private static final double MIN_SLOPED_DESCENT_HORIZ_M = 15.0;
+    private static final double APPROACH_DECEL_MPS2 = 2.0;
+    private static final double APPROACH_DECEL_SETTLE_M = 15.0;
+    private static final double MIN_DECEL_LEAD_M = 25.0;
+    private static final double MAX_DECEL_LEAD_M = 120.0;
+    private static final double MIN_DECEL_SPLIT_REMAINDER_M = 15.0;
     private static final float PX4_FORCE_DISARM_MAGIC = 21196.0f;
     private static final long RESOLUTION_RETRY_INTERVAL_MS = 5_000L;
     private static final long STATUS_TEXT_TTL_MS = 30_000L;
@@ -395,6 +406,7 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
         }
         peer.originalMissionWaypoints = List.of();
         peer.activeMissionWaypoints = List.of();
+        peer.missionSeqToWaypointIdx = new int[0];
         peer.hasDepartureHome = false;
         peer.departureHomeLat = 0.0;
         peer.departureHomeLon = 0.0;
@@ -634,9 +646,11 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
         } else if (payload instanceof CommandAck ack) {
             handleCommandAck(peer, ack);
         } else if (payload instanceof MissionCurrent missionCurrent) {
-            peer.currentMissionSeq = Math.max(0, missionCurrent.seq());
+            peer.currentMissionSeq = resolveLogicalWaypointIndex(peer, missionCurrent.seq());
         } else if (payload instanceof MissionItemReached itemReached) {
-            peer.currentMissionSeq = Math.max(peer.currentMissionSeq, itemReached.seq() + 1);
+            peer.currentMissionSeq = Math.max(
+                    peer.currentMissionSeq,
+                    resolveLogicalWaypointIndex(peer, itemReached.seq() + 1));
         } else if (payload instanceof MissionRequestInt reqInt) {
             handleMissionRequest(peer, reqInt.seq());
         } else if (payload instanceof MissionAck missionAck) {
@@ -1256,48 +1270,11 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
             return false;
         }
         List<double[]> activeSnapshot = copyWaypoints(waypointsLatLonAlt);
-        List<MissionItemInt> items = new ArrayList<>(activeSnapshot.size());
         boolean groundTakeoff = !airborneReupload && (!peer.armed || peer.altitudeAgl < 2.0);
-        for (int i = 0; i < activeSnapshot.size(); i++) {
-            double[] wp = activeSnapshot.get(i);
-            double lat = wp[0];
-            double lon = wp[1];
-            float altRel = wp.length >= 3 ? (float) wp[2] : 50.0f;
-            MavCmd cmd = MavCmd.MAV_CMD_NAV_WAYPOINT;
-            if (i == 0 && groundTakeoff) {
-                cmd = MavCmd.MAV_CMD_NAV_TAKEOFF;
-                if (altRel < 5.0f) {
-                    altRel = PX4_DEFAULT_TAKEOFF_ALT_M;
-                }
-                if (peer.hasPosition && horizontalDistanceMeters(peer.latitude, peer.longitude, lat, lon) <= 150.0) {
-                    lat = peer.latitude;
-                    lon = peer.longitude;
-                }
-            } else if (i == activeSnapshot.size() - 1 && altRel <= 2.0f) {
-                cmd = MavCmd.MAV_CMD_NAV_LAND;
-            }
-            boolean isTerminalOrTakeoff = cmd == MavCmd.MAV_CMD_NAV_TAKEOFF
-                    || cmd == MavCmd.MAV_CMD_NAV_LAND
-                    || i == activeSnapshot.size() - 1;
-            float acceptRadiusM = isTerminalOrTakeoff ? 2.0f : 5.0f;
-            items.add(MissionItemInt.builder()
-                    .targetSystem(peer.systemId)
-                    .targetComponent(peer.componentId)
-                    .seq(i)
-                    .frame(MavFrame.MAV_FRAME_GLOBAL_RELATIVE_ALT_INT)
-                    .command(cmd)
-                    .current(i == 0 ? 1 : 0)
-                    .autocontinue(1)
-                    .param1(0f)
-                    .param2(acceptRadiusM)
-                    .param3(0f)
-                    .param4(Float.NaN)
-                    .x((int) Math.round(lat * 1e7))
-                    .y((int) Math.round(lon * 1e7))
-                    .z(altRel)
-                    .missionType(MavMissionType.MAV_MISSION_TYPE_MISSION)
-                    .build());
-        }
+        double cruiseSpeed = Math.max(MIN_APPROACH_SPEED_MS,
+                peer.cruiseSpeedMs > 0f ? peer.cruiseSpeedMs : PX4_DEFAULT_CRUISE_SPEED_MS);
+        BuiltMissionPlan plan = buildMissionItemsWithApproachDecel(peer, activeSnapshot, groundTakeoff, cruiseSpeed);
+        List<MissionItemInt> items = plan.items();
 
         if (utmCommandId != null) {
             MissionUploadState existing = missionUploadsBySysId.get(peer.systemId);
@@ -1310,10 +1287,11 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
             }
         }
         peer.activeMissionWaypoints = activeSnapshot;
+        peer.missionSeqToWaypointIdx = plan.seqToWaypointIdx();
         peer.currentMissionSeq = 0;
         missionUploadsBySysId.put(
                 peer.systemId,
-                new MissionUploadState(utmCommandId, items, autoStartMission, System.currentTimeMillis()));
+                new MissionUploadState(utmCommandId, items, autoStartMission, plan.initialSpeedMs(), System.currentTimeMillis()));
         try {
             sendMavlink2(peer.address, MissionCount.builder()
                     .targetSystem(peer.systemId)
@@ -1328,6 +1306,225 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
             log.warn("Failed to initiate MAVLink mission upload to sysId={}: {}", peer.systemId, ex.getMessage());
             return false;
         }
+    }
+
+    /**
+     * Builds MAVLink mission items and inserts on-corridor pre-Top-of-Descent (TOD) deceleration points
+     * with {@code MAV_CMD_DO_CHANGE_SPEED} whenever a sloped descent leg's Z-rate-limited horizontal
+     * speed ({@code MPC_Z_VEL_MAX_DN / slope}) is significantly below cruise speed. PX4's FlightTaskAuto
+     * only slows for 2D XY corners and does not look ahead to vertical descent limits on the next leg.
+     */
+    private BuiltMissionPlan buildMissionItemsWithApproachDecel(
+            MavlinkPeerState peer,
+            List<double[]> waypoints,
+            boolean groundTakeoff,
+            double cruiseSpeed) {
+        int count = waypoints.size();
+        double[] resolvedAlts = new double[count];
+        double[] resolvedLats = new double[count];
+        double[] resolvedLons = new double[count];
+        MavCmd[] navCommands = new MavCmd[count];
+
+        for (int i = 0; i < count; i++) {
+            double[] wp = waypoints.get(i);
+            double lat = wp[0];
+            double lon = wp[1];
+            double altRel = wp.length >= 3 ? wp[2] : 50.0;
+            MavCmd cmd = MavCmd.MAV_CMD_NAV_WAYPOINT;
+            if (i == 0 && groundTakeoff) {
+                cmd = MavCmd.MAV_CMD_NAV_TAKEOFF;
+                if (altRel < 5.0) {
+                    altRel = PX4_DEFAULT_TAKEOFF_ALT_M;
+                }
+                if (peer.hasPosition && horizontalDistanceMeters(peer.latitude, peer.longitude, lat, lon) <= 150.0) {
+                    lat = peer.latitude;
+                    lon = peer.longitude;
+                }
+            } else if (i == count - 1 && altRel <= 2.0) {
+                cmd = MavCmd.MAV_CMD_NAV_LAND;
+            }
+            resolvedLats[i] = lat;
+            resolvedLons[i] = lon;
+            resolvedAlts[i] = altRel;
+            navCommands[i] = cmd;
+        }
+
+        double[] legTargetSpeed = new double[Math.max(0, count - 1)];
+        for (int k = 0; k < count - 1; k++) {
+            legTargetSpeed[k] = computeDescentSafeLegSpeed(
+                    resolvedLats[k], resolvedLons[k], resolvedAlts[k],
+                    resolvedLats[k + 1], resolvedLons[k + 1], resolvedAlts[k + 1],
+                    cruiseSpeed);
+        }
+
+        List<MissionItemInt> items = new ArrayList<>(count + 4);
+        List<Integer> seqToWaypoint = new ArrayList<>(count + 4);
+        double currentSpeed = cruiseSpeed;
+        float initialSpeedMs = (float) cruiseSpeed;
+
+        for (int i = 0; i < count; i++) {
+            if (i == 0 && count >= 2 && !groundTakeoff && legTargetSpeed[0] < currentSpeed - 0.5) {
+                double nextLegSpeed = legTargetSpeed[0];
+                double decelLeadM = computeDecelLeadMeters(currentSpeed, nextLegSpeed);
+                if (peer.hasPosition) {
+                    double distToW0 = horizontalDistanceMeters(
+                            peer.latitude, peer.longitude, resolvedLats[0], resolvedLons[0]);
+                    if (distToW0 >= decelLeadM + MIN_DECEL_SPLIT_REMAINDER_M) {
+                        double frac = (distToW0 - decelLeadM) / distToW0;
+                        double decelLat = peer.latitude + (resolvedLats[0] - peer.latitude) * frac;
+                        double decelLon = peer.longitude + (resolvedLons[0] - peer.longitude) * frac;
+                        items.add(buildNavMissionItem(
+                                peer, items.size(), MavCmd.MAV_CMD_NAV_WAYPOINT, 5.0f,
+                                decelLat, decelLon, (float) resolvedAlts[0]));
+                        seqToWaypoint.add(0);
+                        items.add(buildChangeSpeedMissionItem(peer, items.size(), (float) nextLegSpeed));
+                        seqToWaypoint.add(0);
+                        currentSpeed = nextLegSpeed;
+                    } else {
+                        initialSpeedMs = (float) nextLegSpeed;
+                    }
+                } else {
+                    initialSpeedMs = (float) nextLegSpeed;
+                }
+            } else if (i >= 1 && i < count - 1) {
+                double nextLegSpeed = legTargetSpeed[i];
+                if (nextLegSpeed < currentSpeed - 0.5) {
+                    double decelLeadM = computeDecelLeadMeters(currentSpeed, nextLegSpeed);
+                    double prevLegHorizM = horizontalDistanceMeters(
+                            resolvedLats[i - 1], resolvedLons[i - 1], resolvedLats[i], resolvedLons[i]);
+                    if (prevLegHorizM >= decelLeadM + MIN_DECEL_SPLIT_REMAINDER_M) {
+                        double frac = (prevLegHorizM - decelLeadM) / prevLegHorizM;
+                        double decelLat = resolvedLats[i - 1] + (resolvedLats[i] - resolvedLats[i - 1]) * frac;
+                        double decelLon = resolvedLons[i - 1] + (resolvedLons[i] - resolvedLons[i - 1]) * frac;
+                        float decelAlt = (float) (resolvedAlts[i - 1] + (resolvedAlts[i] - resolvedAlts[i - 1]) * frac);
+                        items.add(buildNavMissionItem(
+                                peer, items.size(), MavCmd.MAV_CMD_NAV_WAYPOINT, 5.0f, decelLat, decelLon, decelAlt));
+                        seqToWaypoint.add(i);
+                    }
+                    items.add(buildChangeSpeedMissionItem(peer, items.size(), (float) nextLegSpeed));
+                    seqToWaypoint.add(i);
+                    currentSpeed = nextLegSpeed;
+                }
+            }
+
+            boolean isTerminalOrTakeoff = navCommands[i] == MavCmd.MAV_CMD_NAV_TAKEOFF
+                    || navCommands[i] == MavCmd.MAV_CMD_NAV_LAND
+                    || i == count - 1;
+            float acceptRadiusM = isTerminalOrTakeoff ? 2.0f : 5.0f;
+            items.add(buildNavMissionItem(
+                    peer, items.size(), navCommands[i], acceptRadiusM,
+                    resolvedLats[i], resolvedLons[i], (float) resolvedAlts[i]));
+            seqToWaypoint.add(i);
+
+            if (i < count - 1) {
+                double nextLegSpeed = legTargetSpeed[i];
+                if (i == 0 && nextLegSpeed < currentSpeed - 0.5) {
+                    items.add(buildChangeSpeedMissionItem(peer, items.size(), (float) nextLegSpeed));
+                    seqToWaypoint.add(1);
+                    currentSpeed = nextLegSpeed;
+                } else if (i >= 1 && nextLegSpeed > currentSpeed + 0.5) {
+                    double nextLegHorizM = horizontalDistanceMeters(
+                            resolvedLats[i], resolvedLons[i], resolvedLats[i + 1], resolvedLons[i + 1]);
+                    if (nextLegHorizM >= MIN_SLOPED_DESCENT_HORIZ_M) {
+                        items.add(buildChangeSpeedMissionItem(peer, items.size(), (float) nextLegSpeed));
+                        seqToWaypoint.add(i + 1);
+                        currentSpeed = nextLegSpeed;
+                    }
+                }
+            }
+        }
+
+        int[] seqMap = new int[seqToWaypoint.size()];
+        for (int idx = 0; idx < seqToWaypoint.size(); idx++) {
+            seqMap[idx] = seqToWaypoint.get(idx);
+        }
+        return new BuiltMissionPlan(items, seqMap, initialSpeedMs);
+    }
+
+    private static double computeDescentSafeLegSpeed(
+            double lat1, double lon1, double alt1,
+            double lat2, double lon2, double alt2,
+            double cruiseSpeed) {
+        double dropM = alt1 - alt2;
+        if (dropM < MIN_SLOPED_DESCENT_DROP_M) {
+            return cruiseSpeed;
+        }
+        double horizM = horizontalDistanceMeters(lat1, lon1, lat2, lon2);
+        if (horizM < MIN_SLOPED_DESCENT_HORIZ_M) {
+            return cruiseSpeed;
+        }
+        double maxGlideHorizontalMs = PX4_DEFAULT_MAX_DESCENT_SPEED_MS * (horizM / dropM);
+        double targetApproachMs = Math.max(MIN_APPROACH_SPEED_MS,
+                Math.min(cruiseSpeed, maxGlideHorizontalMs * DESCENT_GLIDE_SPEED_MARGIN));
+        if (targetApproachMs < cruiseSpeed * DESCENT_SPEED_TRIGGER_RATIO) {
+            return Math.round(targetApproachMs * 10.0) / 10.0;
+        }
+        return cruiseSpeed;
+    }
+
+    private static double computeDecelLeadMeters(double fromSpeedMs, double toSpeedMs) {
+        double dvSq = Math.max(0.0, fromSpeedMs * fromSpeedMs - toSpeedMs * toSpeedMs);
+        double brakingM = dvSq / (2.0 * APPROACH_DECEL_MPS2) + APPROACH_DECEL_SETTLE_M;
+        return Math.max(MIN_DECEL_LEAD_M, Math.min(MAX_DECEL_LEAD_M, brakingM));
+    }
+
+    private static MissionItemInt buildNavMissionItem(
+            MavlinkPeerState peer,
+            int seq,
+            MavCmd cmd,
+            float acceptRadiusM,
+            double lat,
+            double lon,
+            float altRel) {
+        return MissionItemInt.builder()
+                .targetSystem(peer.systemId)
+                .targetComponent(peer.componentId)
+                .seq(seq)
+                .frame(MavFrame.MAV_FRAME_GLOBAL_RELATIVE_ALT_INT)
+                .command(cmd)
+                .current(seq == 0 ? 1 : 0)
+                .autocontinue(1)
+                .param1(0f)
+                .param2(acceptRadiusM)
+                .param3(0f)
+                .param4(Float.NaN)
+                .x((int) Math.round(lat * 1e7))
+                .y((int) Math.round(lon * 1e7))
+                .z(altRel)
+                .missionType(MavMissionType.MAV_MISSION_TYPE_MISSION)
+                .build();
+    }
+
+    private static MissionItemInt buildChangeSpeedMissionItem(
+            MavlinkPeerState peer,
+            int seq,
+            float targetSpeedMs) {
+        return MissionItemInt.builder()
+                .targetSystem(peer.systemId)
+                .targetComponent(peer.componentId)
+                .seq(seq)
+                .frame(MavFrame.MAV_FRAME_MISSION)
+                .command(MavCmd.MAV_CMD_DO_CHANGE_SPEED)
+                .current(0)
+                .autocontinue(1)
+                .param1(1.0f)
+                .param2(targetSpeedMs)
+                .param3(-1.0f)
+                .param4(0.0f)
+                .x(0)
+                .y(0)
+                .z(0.0f)
+                .missionType(MavMissionType.MAV_MISSION_TYPE_MISSION)
+                .build();
+    }
+
+    private static int resolveLogicalWaypointIndex(MavlinkPeerState peer, int missionSeq) {
+        int clampedSeq = Math.max(0, missionSeq);
+        int[] map = peer.missionSeqToWaypointIdx;
+        if (map != null && map.length > 0) {
+            return map[Math.min(clampedSeq, map.length - 1)];
+        }
+        return clampedSeq;
     }
 
     private void handleMissionRequest(MavlinkPeerState peer, int seq) {
@@ -1361,7 +1558,7 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
                 peer.systemId, resultName, upload != null ? upload.items.size() : 0);
 
         if (accepted && upload != null && upload.autoStartMission) {
-            float speedMs = peer.cruiseSpeedMs;
+            float speedMs = upload.initialSpeedMs() > 0f ? upload.initialSpeedMs() : peer.cruiseSpeedMs;
             sendFireAndForgetCommandLong(peer, MavCmd.MAV_CMD_DO_CHANGE_SPEED,
                     1.0f, speedMs, -1.0f, 0f, 0f, 0f, 0f);
             if (peer.autopilotType == MessageNormalizerService.MAV_AUTOPILOT_ARDUPILOTMEGA) {
@@ -1859,10 +2056,17 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
     private record PendingMavCommand(String utmCommandId, String utmCommandType) {
     }
 
+    private record BuiltMissionPlan(
+            List<MissionItemInt> items,
+            int[] seqToWaypointIdx,
+            float initialSpeedMs) {
+    }
+
     private record MissionUploadState(
             String utmCommandId,
             List<MissionItemInt> items,
             boolean autoStartMission,
+            float initialSpeedMs,
             long startedAtMs) {
     }
 
@@ -1892,6 +2096,7 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
         volatile boolean holdingByOperator = false;
         volatile List<double[]> originalMissionWaypoints = List.of();
         volatile List<double[]> activeMissionWaypoints = List.of();
+        volatile int[] missionSeqToWaypointIdx = new int[0];
         volatile boolean hasDepartureHome = false;
         volatile double departureHomeLat = 0.0;
         volatile double departureHomeLon = 0.0;

@@ -348,15 +348,23 @@ class MavlinkProtocolAdapterTest {
 
         MavlinkMessage<?> countMsg = receiveNextAtMockPx4();
         assertThat(countMsg.getPayload()).isInstanceOf(MissionCount.class);
-        assertThat(((MissionCount) countMsg.getPayload()).count()).isEqualTo(5);
+        assertThat(((MissionCount) countMsg.getPayload()).count()).isEqualTo(7);
 
-        for (int seq = 0; seq < 5; seq++) {
+        List<MissionItemInt> uploadedItems = new ArrayList<>();
+        for (int seq = 0; seq < 7; seq++) {
             sendFromMockPx4(MissionRequestInt.builder()
                     .targetSystem(255).targetComponent(190).seq(seq)
                     .missionType(MavMissionType.MAV_MISSION_TYPE_MISSION).build());
             MavlinkMessage<?> itemMsg = receiveNextAtMockPx4();
             assertThat(itemMsg.getPayload()).isInstanceOf(MissionItemInt.class);
+            uploadedItems.add((MissionItemInt) itemMsg.getPayload());
         }
+        assertThat(uploadedItems.get(3).command().entry()).isEqualTo(MavCmd.MAV_CMD_DO_CHANGE_SPEED);
+        assertThat(uploadedItems.get(3).frame().entry()).isEqualTo(MavFrame.MAV_FRAME_MISSION);
+        assertThat(uploadedItems.get(3).param1()).isEqualTo(1.0f);
+        assertThat(uploadedItems.get(3).param2()).isBetween(3.5f, 5.5f);
+        assertThat(uploadedItems.get(3).param3()).isEqualTo(-1.0f);
+        assertThat(uploadedItems.get(6).command().entry()).isEqualTo(MavCmd.MAV_CMD_NAV_LAND);
 
         sendFromMockPx4(MissionAck.builder()
                 .targetSystem(255).targetComponent(190)
@@ -399,7 +407,7 @@ class MavlinkProtocolAdapterTest {
         );
         assertThat(adapter.uploadFlightMission("dev-px4-1", waypoints)).isTrue();
         drainSetHomeCommand();
-        completeMissionUploadHandshake(5, MavCmd.MAV_CMD_DO_CHANGE_SPEED);
+        completeMissionUploadHandshake(7, MavCmd.MAV_CMD_DO_CHANGE_SPEED);
         drainMissionStartCommands();
 
         int beforeTelCount = receivedTelemetry.size();
@@ -530,16 +538,19 @@ class MavlinkProtocolAdapterTest {
                 "{\"latitude\": 10.7700, \"longitude\": 106.7100, \"altitude\": 80, \"targetHubId\": \"hub-alt\"}", 2, 2000));
         assertThat(divertSent).isTrue();
         MissionCount divertCount = (MissionCount) receiveNextAtMockPx4().getPayload();
-        assertThat(divertCount.count()).isEqualTo(3);
+        assertThat(divertCount.count()).isEqualTo(5);
         List<MissionItemInt> divertItems = new ArrayList<>();
-        for (int seq = 0; seq < 3; seq++) {
+        for (int seq = 0; seq < 5; seq++) {
             sendFromMockPx4(MissionRequestInt.builder()
                     .targetSystem(255).targetComponent(190).seq(seq)
                     .missionType(MavMissionType.MAV_MISSION_TYPE_MISSION).build());
             divertItems.add((MissionItemInt) receiveNextAtMockPx4().getPayload());
         }
         assertThat(divertItems.get(0).command().entry()).isEqualTo(MavCmd.MAV_CMD_NAV_WAYPOINT);
-        assertThat(divertItems.get(2).command().entry()).isEqualTo(MavCmd.MAV_CMD_NAV_LAND);
+        assertThat(divertItems.get(1).command().entry()).isEqualTo(MavCmd.MAV_CMD_DO_CHANGE_SPEED);
+        assertThat(divertItems.get(1).param2()).isCloseTo(4.5f, org.assertj.core.data.Offset.offset(0.2f));
+        assertThat(divertItems.get(2).command().entry()).isEqualTo(MavCmd.MAV_CMD_NAV_WAYPOINT);
+        assertThat(divertItems.get(4).command().entry()).isEqualTo(MavCmd.MAV_CMD_NAV_LAND);
         sendFromMockPx4(MissionAck.builder()
                 .targetSystem(255).targetComponent(190)
                 .type(MavMissionResult.MAV_MISSION_ACCEPTED)
@@ -585,10 +596,10 @@ class MavlinkProtocolAdapterTest {
         assertThat(rtlSetHome.param6()).isCloseTo(106.7350f, org.assertj.core.data.Offset.offset(0.0002f));
 
         MissionCount rthCount = (MissionCount) receiveNextAtMockPx4().getPayload();
-        assertThat(rthCount.count()).isEqualTo(3);
+        assertThat(rthCount.count()).isEqualTo(5);
 
         List<MissionItemInt> rthItems = new ArrayList<>();
-        for (int seq = 0; seq < 3; seq++) {
+        for (int seq = 0; seq < 5; seq++) {
             sendFromMockPx4(MissionRequestInt.builder()
                     .targetSystem(255).targetComponent(190).seq(seq)
                     .missionType(MavMissionType.MAV_MISSION_TYPE_MISSION).build());
@@ -596,12 +607,16 @@ class MavlinkProtocolAdapterTest {
         }
         assertThat(rthItems.get(0).command().entry()).isEqualTo(MavCmd.MAV_CMD_NAV_WAYPOINT);
         assertThat(rthItems.get(0).z()).isCloseTo(120.0f, org.assertj.core.data.Offset.offset(0.5f));
-        assertThat(rthItems.get(1).command().entry()).isEqualTo(MavCmd.MAV_CMD_NAV_WAYPOINT);
-        assertThat(rthItems.get(1).x()).isEqualTo(107850000);
-        assertThat(rthItems.get(1).y()).isEqualTo(1067350000);
-        assertThat(rthItems.get(2).command().entry()).isEqualTo(MavCmd.MAV_CMD_NAV_LAND);
-        assertThat(rthItems.get(2).x()).isEqualTo(107850000);
-        assertThat(rthItems.get(2).y()).isEqualTo(1067350000);
+        assertThat(rthItems.get(1).command().entry()).isEqualTo(MavCmd.MAV_CMD_DO_CHANGE_SPEED);
+        assertThat(rthItems.get(1).param2()).isCloseTo(4.5f, org.assertj.core.data.Offset.offset(0.2f));
+        assertThat(rthItems.get(2).command().entry()).isEqualTo(MavCmd.MAV_CMD_NAV_WAYPOINT);
+        assertThat(rthItems.get(2).z()).isCloseTo(120.0f, org.assertj.core.data.Offset.offset(0.5f));
+        assertThat(rthItems.get(3).command().entry()).isEqualTo(MavCmd.MAV_CMD_NAV_WAYPOINT);
+        assertThat(rthItems.get(3).x()).isEqualTo(107850000);
+        assertThat(rthItems.get(3).y()).isEqualTo(1067350000);
+        assertThat(rthItems.get(4).command().entry()).isEqualTo(MavCmd.MAV_CMD_NAV_LAND);
+        assertThat(rthItems.get(4).x()).isEqualTo(107850000);
+        assertThat(rthItems.get(4).y()).isEqualTo(1067350000);
 
         sendFromMockPx4(MissionAck.builder()
                 .targetSystem(255).targetComponent(190)
@@ -654,10 +669,10 @@ class MavlinkProtocolAdapterTest {
 
         drainSetHomeCommand();
         MissionCount count = (MissionCount) receiveNextAtMockPx4().getPayload();
-        assertThat(count.count()).isEqualTo(4);
+        assertThat(count.count()).isEqualTo(6);
 
         List<MissionItemInt> items = new ArrayList<>();
-        for (int seq = 0; seq < 4; seq++) {
+        for (int seq = 0; seq < 6; seq++) {
             sendFromMockPx4(MissionRequestInt.builder()
                     .targetSystem(255).targetComponent(190).seq(seq)
                     .missionType(MavMissionType.MAV_MISSION_TYPE_MISSION).build());
@@ -665,10 +680,58 @@ class MavlinkProtocolAdapterTest {
         }
         assertThat(items.get(0).x()).isEqualTo(107700000);
         assertThat(items.get(0).y()).isEqualTo(1067120000);
-        assertThat(items.get(1).y()).isEqualTo(1067030000);
-        assertThat(items.get(2).z()).isCloseTo(20.0f, org.assertj.core.data.Offset.offset(0.1f));
-        assertThat(items.get(3).command().entry()).isEqualTo(MavCmd.MAV_CMD_NAV_LAND);
-        assertThat(items.get(3).z()).isCloseTo(0.0f, org.assertj.core.data.Offset.offset(0.1f));
+        assertThat(items.get(1).command().entry()).isEqualTo(MavCmd.MAV_CMD_NAV_WAYPOINT);
+        assertThat(items.get(1).x()).isEqualTo(107700000);
+        assertThat(items.get(1).y()).isBetween(1067032000, 1067042000);
+        assertThat(items.get(1).z()).isCloseTo(120.0f, org.assertj.core.data.Offset.offset(0.1f));
+        assertThat(items.get(2).command().entry()).isEqualTo(MavCmd.MAV_CMD_DO_CHANGE_SPEED);
+        assertThat(items.get(2).frame().entry()).isEqualTo(MavFrame.MAV_FRAME_MISSION);
+        assertThat(items.get(2).param1()).isEqualTo(1.0f);
+        assertThat(items.get(2).param2()).isCloseTo(4.4f, org.assertj.core.data.Offset.offset(0.2f));
+        assertThat(items.get(2).param3()).isEqualTo(-1.0f);
+        assertThat(items.get(3).y()).isEqualTo(1067030000);
+        assertThat(items.get(4).z()).isCloseTo(20.0f, org.assertj.core.data.Offset.offset(0.1f));
+        assertThat(items.get(5).command().entry()).isEqualTo(MavCmd.MAV_CMD_NAV_LAND);
+        assertThat(items.get(5).z()).isCloseTo(0.0f, org.assertj.core.data.Offset.offset(0.1f));
+    }
+
+    @Test
+    @DisplayName("Pre-TOD deceleration handles short incoming legs without extra split and restores cruise speed after mid-route descent")
+    void missionUpload_shortIncomingLegAndMidRouteDescent_deceleratesBeforeTodAndRestoresCruiseSpeed() throws Exception {
+        sendInitialHeartbeatAndPosition(true, 10.7800, 106.7000, 132500, 120000);
+        awaitCondition(() -> adapter.isDeviceConnected("dev-px4-1"), 2000L);
+
+        // Short incoming leg (~33m) into steep mid-route descent (120m -> 60m over 200m), then 2km level cruise at 60m.
+        List<double[]> midRouteDescentMission = List.of(
+                new double[]{10.7800, 106.7000, 120.0},
+                new double[]{10.7803, 106.7000, 120.0},
+                new double[]{10.7821, 106.7000, 60.0},
+                new double[]{10.8000, 106.7000, 60.0}
+        );
+        assertThat(adapter.uploadFlightMission("dev-px4-1", midRouteDescentMission)).isTrue();
+        drainSetHomeCommand();
+
+        MissionCount count = (MissionCount) receiveNextAtMockPx4().getPayload();
+        assertThat(count.count()).isEqualTo(6);
+
+        List<MissionItemInt> items = new ArrayList<>();
+        for (int seq = 0; seq < 6; seq++) {
+            sendFromMockPx4(MissionRequestInt.builder()
+                    .targetSystem(255).targetComponent(190).seq(seq)
+                    .missionType(MavMissionType.MAV_MISSION_TYPE_MISSION).build());
+            items.add((MissionItemInt) receiveNextAtMockPx4().getPayload());
+        }
+        assertThat(items.get(0).command().entry()).isEqualTo(MavCmd.MAV_CMD_NAV_WAYPOINT);
+        assertThat(items.get(1).command().entry()).isEqualTo(MavCmd.MAV_CMD_DO_CHANGE_SPEED);
+        assertThat(items.get(1).param2()).isBetween(4.0f, 5.0f);
+        assertThat(items.get(2).command().entry()).isEqualTo(MavCmd.MAV_CMD_NAV_WAYPOINT);
+        assertThat(items.get(2).z()).isCloseTo(120.0f, org.assertj.core.data.Offset.offset(0.1f));
+        assertThat(items.get(3).command().entry()).isEqualTo(MavCmd.MAV_CMD_NAV_WAYPOINT);
+        assertThat(items.get(3).z()).isCloseTo(60.0f, org.assertj.core.data.Offset.offset(0.1f));
+        assertThat(items.get(4).command().entry()).isEqualTo(MavCmd.MAV_CMD_DO_CHANGE_SPEED);
+        assertThat(items.get(4).param2()).isCloseTo(15.0f, org.assertj.core.data.Offset.offset(0.1f));
+        assertThat(items.get(5).command().entry()).isEqualTo(MavCmd.MAV_CMD_NAV_WAYPOINT);
+        assertThat(items.get(5).z()).isCloseTo(60.0f, org.assertj.core.data.Offset.offset(0.1f));
     }
 
     @Test
