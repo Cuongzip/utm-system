@@ -129,7 +129,7 @@ export function FlightCockpitWorkspace({ flight, hubs, drones }: FlightCockpitWo
                 return {
                     latitude: lat,
                     longitude: lng,
-                    altitude: resolvedAlt,
+                    altitude: Math.min(20, resolvedAlt),
                     label: `RTH • ${depHub?.code || depHub?.name || "HOME"}`,
                 };
             }
@@ -148,7 +148,7 @@ export function FlightCockpitWorkspace({ flight, hubs, drones }: FlightCockpitWo
                 return {
                     latitude: lat,
                     longitude: lng,
-                    altitude: resolvedAlt,
+                    altitude: Math.min(20, resolvedAlt),
                     label: `DIVERT • ${divertHub?.code || divertHub?.name || "HUB"}`,
                 };
             }
@@ -164,6 +164,22 @@ export function FlightCockpitWorkspace({ flight, hubs, drones }: FlightCockpitWo
         }
         return null;
     }, [flightCommands, flight.status, flight.cruisingAltitudeM, flight.departureHubId, hubs]);
+
+    const contingencyRouteCoords = useMemo<[number, number, number][] | null>(() => {
+        const raw = (flight.contingencyRoute as { coordinates?: number[][] } | null | undefined)
+            ?.coordinates;
+        if (!Array.isArray(raw) || raw.length < 2) return null;
+        const defaultAlt = flight.cruisingAltitudeM ?? 80;
+        const parsed: [number, number, number][] = [];
+        for (const pt of raw) {
+            if (Array.isArray(pt) && pt.length >= 2 && isValidGeoPoint(pt[1], pt[0])) {
+                const alt =
+                    typeof pt[2] === "number" && Number.isFinite(pt[2]) ? pt[2] : defaultAlt;
+                parsed.push([pt[0], pt[1], alt]);
+            }
+        }
+        return parsed.length >= 2 ? parsed : null;
+    }, [flight.contingencyRoute, flight.cruisingAltitudeM]);
 
     const activeZones = useMemo(
         () => airspaceZones.filter((z) => z.status === AIRSPACE_ZONE_STATUS.ACTIVE),
@@ -386,6 +402,7 @@ export function FlightCockpitWorkspace({ flight, hubs, drones }: FlightCockpitWo
                     gotoPickMode={gotoPickMode}
                     gotoDraft={gotoDraft}
                     activeC2Target={activeC2Target}
+                    contingencyRouteCoords={contingencyRouteCoords}
                     onPickGotoCoordinate={handlePickGotoCoordinate}
                     fitBoundsPoints={fitBoundsPoints}
                     fitTrigger={fitTrigger}

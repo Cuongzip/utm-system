@@ -240,5 +240,23 @@ export const viServerEvents: typeof enServerEvents = {
             "Trễ +{delaySec}s · Giữ nguyên độ cao · ΔE +{deltaWh}Wh · J={cost} ({profile})",
         FORESIGHT_OPT_SPEED_SIDE_EFFECTS_DOMINO:
             "Trễ +{delaySec}s · Giữ nguyên độ cao · ΔE +{deltaWh}Wh · J={cost} ({profile}) · +{dominoCount} Domino",
+        CONTINGENCY_RTH_BACKTRACK:
+            "Đã kích hoạt về trạm {hub} dọc hành lang kế hoạch đã duyệt (dự phòng pin {margin}%)",
+        CONTINGENCY_RTH_BACKTRACK_DECONFLICTED:
+            "Đã kích hoạt về trạm {hub} dọc hành lang kế hoạch kèm tách độ cao {offset}m tránh đối đầu 4D (dự phòng pin {margin}%)",
+        CONTINGENCY_RTH_DIRECT_AIRSPACE_REROUTE:
+            "Đoạn quay về trên tuyến gốc gặp vùng cấm động; chuyển sang hành lang RTH trực tiếp 2 pha về {hub} (dự phòng pin {margin}%)",
+        CONTINGENCY_RTH_DIRECT:
+            "Đang thực hiện hành lang về trạm 2 pha tới {hub} (dự phòng pin {margin}%)",
+        CONTINGENCY_RTH_FALLBACK_DIVERT_AIRSPACE:
+            "Đường về trạm gốc bị vùng cấm động ({zones}); tự động chuyển hướng sang trạm dự phòng {hub} (dự phòng pin {margin}%)",
+        CONTINGENCY_RTH_FALLBACK_DIVERT_BATTERY:
+            "Pin không đủ để quay về trạm xuất phát; tự động chuyển hướng sang trạm dự phòng gần hơn {hub} (dự phòng pin {margin}%)",
+        CONTINGENCY_RTH_FALLBACK_LAND:
+            "Không có trạm gốc hoặc trạm dự phòng khả dụng ({reason}); thực thi hạ cánh có kiểm soát ngay tại chỗ",
+        CONTINGENCY_DIVERT_EXECUTED:
+            "Hành lang chuyển hướng sang trạm {hub} đã kiểm tra an toàn (dự phòng pin {margin}%)",
+        CONTINGENCY_DIVERT_DECONFLICTED:
+            "Đang chuyển hướng sang trạm {hub} kèm tách độ cao {offset}m tránh xung đột 4D (dự phòng pin {margin}%)",
     },
 };

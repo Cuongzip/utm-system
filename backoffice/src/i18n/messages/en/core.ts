@@ -276,7 +276,7 @@ export const enCore = {
             landBtn: "Execute Land",
             rthTitle: "Confirm Return to Home (RTH)",
             rthDesc:
-                "Abort current route progress and command the aircraft to return directly to its assigned home vertiport.",
+                "Return along the approved planned corridor to the departure vertiport after checking dynamic airspace, 4D traffic separation, and battery reserves. Automatically diverts or lands if the return corridor is unsafe.",
             rthBtn: "Execute RTH",
             estopTitle: "Confirm Emergency Stop (ESTOP)",
             estopDesc:

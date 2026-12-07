@@ -241,5 +241,23 @@ export const enServerEvents = {
             "Delay +{delaySec}s · Keeps altitude · ΔE +{deltaWh}Wh · J={cost} ({profile})",
         FORESIGHT_OPT_SPEED_SIDE_EFFECTS_DOMINO:
             "Delay +{delaySec}s · Keeps altitude · ΔE +{deltaWh}Wh · J={cost} ({profile}) · +{dominoCount} Domino",
+        CONTINGENCY_RTH_BACKTRACK:
+            "Return-to-Home active along approved planned corridor toward {hub} (battery margin {margin}%)",
+        CONTINGENCY_RTH_BACKTRACK_DECONFLICTED:
+            "Return-to-Home active along planned corridor toward {hub} with {offset}m vertical separation (battery margin {margin}%)",
+        CONTINGENCY_RTH_DIRECT_AIRSPACE_REROUTE:
+            "Planned return segment blocked by dynamic airspace; executing direct 2-phase RTH to {hub} (battery margin {margin}%)",
+        CONTINGENCY_RTH_DIRECT:
+            "Executing 2-phase Return-to-Home corridor toward {hub} (battery margin {margin}%)",
+        CONTINGENCY_RTH_FALLBACK_DIVERT_AIRSPACE:
+            "Return-to-Home blocked by dynamic airspace ({zones}); automatically diverted to alternate vertiport {hub} (battery margin {margin}%)",
+        CONTINGENCY_RTH_FALLBACK_DIVERT_BATTERY:
+            "Insufficient battery to reach departure hub; automatically diverted to nearer vertiport {hub} (battery margin {margin}%)",
+        CONTINGENCY_RTH_FALLBACK_LAND:
+            "No safe return or alternate vertiport reachable ({reason}); executing controlled immediate landing",
+        CONTINGENCY_DIVERT_EXECUTED:
+            "Diversion corridor verified clear and active toward vertiport {hub} (battery margin {margin}%)",
+        CONTINGENCY_DIVERT_DECONFLICTED:
+            "Diversion corridor active toward vertiport {hub} with {offset}m vertical separation (battery margin {margin}%)",
     },
 };

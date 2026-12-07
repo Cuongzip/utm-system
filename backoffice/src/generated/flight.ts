@@ -1917,6 +1917,444 @@ export const assessFlightSoraResponse = zod
     .describe("JARUS SORA v2.5 operational risk assessment and Vietnam statutory tier snapshot");
 
 /**
+ * Computes and validates a SORA-contained backtrack RTH corridor against live dynamic airspace, physics battery reserves, and 4D traffic separation (with automatic safe fallback to an alternate vertiport or immediate landing), persists contingencyRoute, and dispatches C2 waypoints to the aircraft.
+ * @summary Execute standards-compliant Return-to-Home (RTH)
+ */
+export const returnToHomeParams = zod.object({
+    id: zod.string().describe("Unique UUID identifier of the flight"),
+});
+
+export const returnToHomeBody = zod
+    .object({
+        reason: zod.string().optional().describe("Optional operational reason for initiating RTH"),
+        allowSafeFallback: zod
+            .boolean()
+            .optional()
+            .describe(
+                "When true (default), automatically divert to an airspace-clear alternate vertiport or land if RTH to departure hub is unsafe"
+            ),
+        safeFallbackAllowed: zod.boolean().optional(),
+    })
+    .describe("Request payload to initiate a standards-compliant Return-to-Home (RTH) maneuver");
+
+export const returnToHomeResponseSummaryMessageCodeMin = 3;
+export const returnToHomeResponseSummaryMessageCodeMax = 50;
+export const returnToHomeResponseSummaryMessageCodeRegExp = new RegExp("^[A-Za-z0-9_-]+$");
+
+export const returnToHomeResponse = zod
+    .object({
+        flight: zod
+            .object({
+                id: zod.string().optional(),
+                flightNumber: zod.string().optional(),
+                droneId: zod.string().optional(),
+                departureHubId: zod.string().optional(),
+                arrivalHubId: zod.string().optional(),
+                pilotId: zod.string().optional(),
+                scheduledDeparture: zod.iso.datetime({}).optional(),
+                scheduledArrival: zod.iso.datetime({}).optional(),
+                actualDeparture: zod.iso.datetime({}).optional(),
+                actualArrival: zod.iso.datetime({}).optional(),
+                cruisingAltitudeM: zod.number().optional(),
+                executionId: zod.string().optional(),
+                plannedRoute: zod
+                    .object({
+                        type: zod.string().min(1).describe("GeoJSON geometry type"),
+                        coordinates: zod
+                            .array(zod.array(zod.number()))
+                            .min(1)
+                            .describe(
+                                "Array of trajectory coordinate points, where each point is [longitude, latitude] or [longitude, latitude, altitude]"
+                            ),
+                    })
+                    .optional()
+                    .describe(
+                        "GeoJSON LineString representation for 2D/3D flight route coordinates"
+                    ),
+                actualRoute: zod
+                    .object({
+                        type: zod.string().min(1).describe("GeoJSON geometry type"),
+                        coordinates: zod
+                            .array(zod.array(zod.number()))
+                            .min(1)
+                            .describe(
+                                "Array of trajectory coordinate points, where each point is [longitude, latitude] or [longitude, latitude, altitude]"
+                            ),
+                    })
+                    .optional()
+                    .describe(
+                        "GeoJSON LineString representation for 2D/3D flight route coordinates"
+                    ),
+                authorizationStatus: zod.enum(["pending", "approved", "rejected"]).optional(),
+                conformanceStatus: zod
+                    .enum(["conformant", "contingent", "non_conforming", "unknown"])
+                    .optional(),
+                status: zod
+                    .enum([
+                        "planned",
+                        "scheduled",
+                        "authorized",
+                        "active",
+                        "completed",
+                        "cancelled",
+                        "diverted",
+                        "emergency_landing",
+                    ])
+                    .optional(),
+                feasibilityVerdict: zod.enum(["go", "marginal", "no_go", "unknown"]).optional(),
+                feasibilityOverride: zod.string().optional(),
+                notes: zod.string().optional(),
+                createdOn: zod.iso.datetime({}).optional(),
+                createdBy: zod.string().optional(),
+                lastModifiedOn: zod.iso.datetime({}).optional(),
+                lastModifiedBy: zod.string().optional(),
+                waypoints: zod
+                    .array(
+                        zod
+                            .object({
+                                sequence: zod
+                                    .number()
+                                    .optional()
+                                    .describe("Sequence number of waypoint in flight (1, 2, ...)"),
+                                name: zod
+                                    .string()
+                                    .min(1)
+                                    .optional()
+                                    .describe("Waypoint designation or name"),
+                                latitude: zod.number().optional().describe("GPS latitude"),
+                                longitude: zod.number().optional().describe("GPS longitude"),
+                                altitude: zod
+                                    .number()
+                                    .optional()
+                                    .describe("Target flight altitude in meters AGL"),
+                                actions: zod
+                                    .record(zod.string(), zod.any())
+                                    .optional()
+                                    .describe(
+                                        "Actions at waypoint (takeoff, hover, winch_drop, land)"
+                                    ),
+                                conditions: zod
+                                    .record(zod.string(), zod.any())
+                                    .optional()
+                                    .describe(
+                                        "Flight conditions at waypoint (speed limit, wind tolerance)"
+                                    ),
+                                waypointType: zod
+                                    .string()
+                                    .optional()
+                                    .describe("Waypoint node type: coordinate or hub"),
+                                hubId: zod
+                                    .string()
+                                    .optional()
+                                    .describe(
+                                        "Optional stopover hub UUID when waypointType is hub"
+                                    ),
+                                stopoverType: zod
+                                    .string()
+                                    .optional()
+                                    .describe(
+                                        "Stopover action type at hub (none, recharge, battery_swap, relay_handoff, payload_dropoff, payload_pickup)"
+                                    ),
+                                speedToWaypoint: zod
+                                    .number()
+                                    .optional()
+                                    .describe("Target cruise speed towards this waypoint in m/s"),
+                                headingAtWaypoint: zod
+                                    .number()
+                                    .optional()
+                                    .describe(
+                                        "Desired heading in degrees (0-360) upon reaching waypoint"
+                                    ),
+                                turnRadius: zod
+                                    .number()
+                                    .optional()
+                                    .describe("Fly-by turn radius in meters"),
+                                hoverDurationSec: zod
+                                    .number()
+                                    .optional()
+                                    .describe("Hover duration in seconds at this waypoint"),
+                                waitForConfirmation: zod
+                                    .boolean()
+                                    .optional()
+                                    .describe(
+                                        "Whether drone holds and awaits operator confirmation upon reaching waypoint"
+                                    ),
+                                payloadDeltaKg: zod
+                                    .number()
+                                    .optional()
+                                    .describe(
+                                        "Payload weight delta in kg applied at this waypoint"
+                                    ),
+                            })
+                            .describe("Waypoint details within a flight plan")
+                    )
+                    .optional(),
+                missionId: zod.string().optional(),
+                legIndex: zod.number().optional(),
+                totalLegs: zod.number().optional(),
+                dependsOnFlightId: zod.string().optional(),
+                payloadWeightKg: zod.number().optional(),
+                flightType: zod
+                    .enum([
+                        "delivery",
+                        "inspection",
+                        "surveillance",
+                        "training",
+                        "test",
+                        "repositioning",
+                        "emergency",
+                        "survey",
+                    ])
+                    .optional(),
+                operationMode: zod.enum(["autonomous", "remote_pilot", "hybrid"]).optional(),
+                minAltitudeM: zod.number().optional(),
+                maxAltitudeM: zod.number().optional(),
+                authorizationNumber: zod.string().optional(),
+                authorizedBy: zod.string().optional(),
+                authorizedAt: zod.iso.datetime({}).optional(),
+                riskAssessment: zod.enum(["low", "medium", "high"]).optional(),
+                missionType: zod.string().optional(),
+                missionData: zod.record(zod.string(), zod.any()).optional(),
+                weatherConditions: zod.record(zod.string(), zod.any()).optional(),
+                expectedInitialBatteryPct: zod.number().optional(),
+                minimumTurnaroundMinutes: zod.number().optional(),
+                arrivalStopoverType: zod.string().optional(),
+                corridorRadiusM: zod.number().optional(),
+                altitudeBufferM: zod.number().optional(),
+                operationCategory: zod.enum(["open", "specific", "certified"]).optional(),
+                vlosMode: zod.enum(["vlos", "evlos", "bvlos"]).optional(),
+                lostC2LinkProcedure: zod
+                    .enum([
+                        "return_to_home",
+                        "hover_and_wait",
+                        "land_immediately",
+                        "continue_mission",
+                        "divert_to_alternate",
+                    ])
+                    .optional(),
+                identificationTechnology: zod
+                    .enum(["network_remote_id", "direct_remote_id", "dual_remote_id", "none"])
+                    .optional(),
+                expectedConnectivityMethods: zod.array(zod.string()).optional(),
+                enduranceMinutes: zod.number().optional(),
+                operatorRegistrationNumber: zod.string().optional(),
+                aircraftSerialNumber: zod.string().optional(),
+                priority: zod.number().optional(),
+                specialOperation: zod.boolean().optional(),
+                operationalIntentState: zod
+                    .enum([
+                        "planned",
+                        "accepted",
+                        "activated",
+                        "nonconforming",
+                        "contingent",
+                        "ended",
+                    ])
+                    .optional(),
+                authorizationUuid: zod.string().optional(),
+                activationConfirmedAt: zod.iso.datetime({}).optional(),
+                activationConfirmedBy: zod.string().optional(),
+                activationDeadline: zod.iso.datetime({}).optional(),
+                populationDensityClass: zod
+                    .enum([
+                        "controlled_ground_area",
+                        "sparse_under_5",
+                        "rural_under_50",
+                        "suburban_under_500",
+                        "urban_under_5000",
+                        "dense_urban_under_50000",
+                        "gathering_over_50000",
+                    ])
+                    .optional(),
+                groundMitigationScore: zod.number().optional(),
+                airspaceEncounterCategory: zod
+                    .enum([
+                        "aec_1",
+                        "aec_2",
+                        "aec_3",
+                        "aec_4",
+                        "aec_5",
+                        "aec_6",
+                        "aec_7",
+                        "aec_8",
+                        "aec_9",
+                        "aec_10",
+                        "aec_11",
+                        "aec_12",
+                    ])
+                    .optional(),
+                arcStrategicMitigation: zod.number().optional(),
+                initialGrc: zod.number().optional(),
+                finalGrc: zod.number().optional(),
+                initialArc: zod.enum(["arc_a", "arc_b", "arc_c", "arc_d"]).optional(),
+                residualArc: zod.enum(["arc_a", "arc_b", "arc_c", "arc_d"]).optional(),
+                sailLevel: zod
+                    .enum([
+                        "sail_i",
+                        "sail_ii",
+                        "sail_iii",
+                        "sail_iv",
+                        "sail_v",
+                        "sail_vi",
+                        "certified",
+                    ])
+                    .optional(),
+                adjacentAreaRadiusKm: zod.number().optional(),
+                groundRiskBufferM: zod.number().optional(),
+                soraAssessmentJson: zod
+                    .object({
+                        populationDensityClass: zod
+                            .enum([
+                                "controlled_ground_area",
+                                "sparse_under_5",
+                                "rural_under_50",
+                                "suburban_under_500",
+                                "urban_under_5000",
+                                "dense_urban_under_50000",
+                                "gathering_over_50000",
+                            ])
+                            .optional(),
+                        groundMitigationScore: zod.number().optional(),
+                        airspaceEncounterCategory: zod
+                            .enum([
+                                "aec_1",
+                                "aec_2",
+                                "aec_3",
+                                "aec_4",
+                                "aec_5",
+                                "aec_6",
+                                "aec_7",
+                                "aec_8",
+                                "aec_9",
+                                "aec_10",
+                                "aec_11",
+                                "aec_12",
+                            ])
+                            .optional(),
+                        arcStrategicMitigationRequested: zod.number().optional(),
+                        arcStrategicMitigationApplied: zod.number().optional(),
+                        uaWeightKg: zod.number().optional(),
+                        characteristicDimensionM: zod.number().optional(),
+                        maxSpeedMs: zod.number().optional(),
+                        cruisingAltitudeM: zod.number().optional(),
+                        vlosMode: zod.enum(["vlos", "evlos", "bvlos"]).optional(),
+                        initialGrc: zod.number().optional(),
+                        finalGrc: zod.number().optional(),
+                        controlledGroundAreaFloor: zod.number().optional(),
+                        initialArc: zod.enum(["arc_a", "arc_b", "arc_c", "arc_d"]).optional(),
+                        residualArc: zod.enum(["arc_a", "arc_b", "arc_c", "arc_d"]).optional(),
+                        sailLevel: zod
+                            .enum([
+                                "sail_i",
+                                "sail_ii",
+                                "sail_iii",
+                                "sail_iv",
+                                "sail_v",
+                                "sail_vi",
+                                "certified",
+                            ])
+                            .optional(),
+                        summaryRiskLevel: zod.enum(["low", "medium", "high"]).optional(),
+                        certifiedCategoryRequired: zod.boolean().optional(),
+                        adjacentAreaRadiusKm: zod.number().optional(),
+                        groundRiskBufferM: zod.number().optional(),
+                        tmprLevel: zod.string().optional(),
+                        tmprMaxRiskRatio: zod.number().optional(),
+                        keyOsoLevels: zod.record(zod.string(), zod.string()).optional(),
+                        vietnamMtowClass: zod.string().optional(),
+                        requiredPilotLicense: zod.string().optional(),
+                        permitAuthority: zod.string().optional(),
+                        supervisionAuthority: zod.string().optional(),
+                        permitExempt: zod.boolean().optional(),
+                        notes: zod.array(zod.string()).optional(),
+                        assessedAt: zod.iso.datetime({}).optional(),
+                    })
+                    .optional()
+                    .describe(
+                        "JARUS SORA v2.5 operational risk assessment and Vietnam statutory tier snapshot"
+                    ),
+                contingencyRoute: zod
+                    .object({
+                        type: zod.string().min(1).describe("GeoJSON geometry type"),
+                        coordinates: zod
+                            .array(zod.array(zod.number()))
+                            .min(1)
+                            .describe(
+                                "Array of trajectory coordinate points, where each point is [longitude, latitude] or [longitude, latitude, altitude]"
+                            ),
+                    })
+                    .optional()
+                    .describe(
+                        "GeoJSON LineString representation for 2D/3D flight route coordinates"
+                    ),
+            })
+            .optional()
+            .describe("Detailed profile and telemetry status of a Flight Plan / Operation"),
+        executedAction: zod
+            .string()
+            .optional()
+            .describe("Actual maneuver executed: rth, divert, or land"),
+        routeMode: zod
+            .string()
+            .optional()
+            .describe("Corridor generation mode: backtrack, direct, divert, or land"),
+        targetHubId: zod
+            .string()
+            .optional()
+            .describe("Target vertiport hub UUID when landing at a hub"),
+        targetHubCode: zod.string().optional().describe("Target vertiport hub code when available"),
+        airspaceVerified: zod
+            .boolean()
+            .optional()
+            .describe("Whether dynamic airspace check verified the executed corridor clear"),
+        trajectoryDeconflicted: zod
+            .boolean()
+            .optional()
+            .describe("Whether 4D trajectory deconfliction verified the executed corridor clear"),
+        altitudeOffsetM: zod
+            .number()
+            .optional()
+            .describe(
+                "Vertical separation offset applied in meters (e.g. +20 or -20) to resolve head-on 4D corridor conflict"
+            ),
+        energyMarginPct: zod
+            .number()
+            .optional()
+            .describe(
+                "Estimated remaining battery margin (%) after landing with 10% safety reserve"
+            ),
+        declaredLostC2Procedure: zod
+            .string()
+            .optional()
+            .describe("Pre-declared Lost C2 Link procedure from EU 2021/664 Annex IV"),
+        commandDispatched: zod
+            .boolean()
+            .optional()
+            .describe(
+                "Whether a C2 command carrying the validated waypoints was dispatched to drone-service"
+            ),
+        summary: zod
+            .string()
+            .optional()
+            .describe("Human-readable English summary of the contingency evaluation"),
+        summaryMessage: zod
+            .object({
+                code: zod
+                    .string()
+                    .min(returnToHomeResponseSummaryMessageCodeMin)
+                    .max(returnToHomeResponseSummaryMessageCodeMax)
+                    .regex(returnToHomeResponseSummaryMessageCodeRegExp)
+                    .optional(),
+                params: zod.record(zod.string(), zod.any()).optional(),
+                defaultMessage: zod.string().optional(),
+            })
+            .optional(),
+    })
+    .describe(
+        "Result of a flight-orchestrated contingency maneuver (RTH, alternate-hub DIVERT, or immediate LAND)"
+    );
+
+/**
  * ATC rejects flight authorization with a reason
  * @summary Reject flight authorization
  */
@@ -2247,6 +2685,441 @@ export const rejectFlightResponse = zod
             .describe("GeoJSON LineString representation for 2D/3D flight route coordinates"),
     })
     .describe("Detailed profile and telemetry status of a Flight Plan / Operation");
+
+/**
+ * Validates the 2-phase TOD approach corridor to the target hub against live dynamic airspace, physics battery reserves, and 4D traffic separation, persists contingencyRoute, and dispatches C2 waypoints to the aircraft.
+ * @summary Divert active flight to an alternate vertiport hub
+ */
+export const divertFlightParams = zod.object({
+    id: zod.string().describe("Unique UUID identifier of the flight"),
+});
+
+export const divertFlightBody = zod
+    .object({
+        targetHubId: zod
+            .string()
+            .min(1)
+            .describe("UUID of the destination alternate vertiport hub"),
+        reason: zod.string().optional().describe("Optional operational reason for diversion"),
+    })
+    .describe("Request payload to divert an active flight to an alternate vertiport hub");
+
+export const divertFlightResponseSummaryMessageCodeMin = 3;
+export const divertFlightResponseSummaryMessageCodeMax = 50;
+export const divertFlightResponseSummaryMessageCodeRegExp = new RegExp("^[A-Za-z0-9_-]+$");
+
+export const divertFlightResponse = zod
+    .object({
+        flight: zod
+            .object({
+                id: zod.string().optional(),
+                flightNumber: zod.string().optional(),
+                droneId: zod.string().optional(),
+                departureHubId: zod.string().optional(),
+                arrivalHubId: zod.string().optional(),
+                pilotId: zod.string().optional(),
+                scheduledDeparture: zod.iso.datetime({}).optional(),
+                scheduledArrival: zod.iso.datetime({}).optional(),
+                actualDeparture: zod.iso.datetime({}).optional(),
+                actualArrival: zod.iso.datetime({}).optional(),
+                cruisingAltitudeM: zod.number().optional(),
+                executionId: zod.string().optional(),
+                plannedRoute: zod
+                    .object({
+                        type: zod.string().min(1).describe("GeoJSON geometry type"),
+                        coordinates: zod
+                            .array(zod.array(zod.number()))
+                            .min(1)
+                            .describe(
+                                "Array of trajectory coordinate points, where each point is [longitude, latitude] or [longitude, latitude, altitude]"
+                            ),
+                    })
+                    .optional()
+                    .describe(
+                        "GeoJSON LineString representation for 2D/3D flight route coordinates"
+                    ),
+                actualRoute: zod
+                    .object({
+                        type: zod.string().min(1).describe("GeoJSON geometry type"),
+                        coordinates: zod
+                            .array(zod.array(zod.number()))
+                            .min(1)
+                            .describe(
+                                "Array of trajectory coordinate points, where each point is [longitude, latitude] or [longitude, latitude, altitude]"
+                            ),
+                    })
+                    .optional()
+                    .describe(
+                        "GeoJSON LineString representation for 2D/3D flight route coordinates"
+                    ),
+                authorizationStatus: zod.enum(["pending", "approved", "rejected"]).optional(),
+                conformanceStatus: zod
+                    .enum(["conformant", "contingent", "non_conforming", "unknown"])
+                    .optional(),
+                status: zod
+                    .enum([
+                        "planned",
+                        "scheduled",
+                        "authorized",
+                        "active",
+                        "completed",
+                        "cancelled",
+                        "diverted",
+                        "emergency_landing",
+                    ])
+                    .optional(),
+                feasibilityVerdict: zod.enum(["go", "marginal", "no_go", "unknown"]).optional(),
+                feasibilityOverride: zod.string().optional(),
+                notes: zod.string().optional(),
+                createdOn: zod.iso.datetime({}).optional(),
+                createdBy: zod.string().optional(),
+                lastModifiedOn: zod.iso.datetime({}).optional(),
+                lastModifiedBy: zod.string().optional(),
+                waypoints: zod
+                    .array(
+                        zod
+                            .object({
+                                sequence: zod
+                                    .number()
+                                    .optional()
+                                    .describe("Sequence number of waypoint in flight (1, 2, ...)"),
+                                name: zod
+                                    .string()
+                                    .min(1)
+                                    .optional()
+                                    .describe("Waypoint designation or name"),
+                                latitude: zod.number().optional().describe("GPS latitude"),
+                                longitude: zod.number().optional().describe("GPS longitude"),
+                                altitude: zod
+                                    .number()
+                                    .optional()
+                                    .describe("Target flight altitude in meters AGL"),
+                                actions: zod
+                                    .record(zod.string(), zod.any())
+                                    .optional()
+                                    .describe(
+                                        "Actions at waypoint (takeoff, hover, winch_drop, land)"
+                                    ),
+                                conditions: zod
+                                    .record(zod.string(), zod.any())
+                                    .optional()
+                                    .describe(
+                                        "Flight conditions at waypoint (speed limit, wind tolerance)"
+                                    ),
+                                waypointType: zod
+                                    .string()
+                                    .optional()
+                                    .describe("Waypoint node type: coordinate or hub"),
+                                hubId: zod
+                                    .string()
+                                    .optional()
+                                    .describe(
+                                        "Optional stopover hub UUID when waypointType is hub"
+                                    ),
+                                stopoverType: zod
+                                    .string()
+                                    .optional()
+                                    .describe(
+                                        "Stopover action type at hub (none, recharge, battery_swap, relay_handoff, payload_dropoff, payload_pickup)"
+                                    ),
+                                speedToWaypoint: zod
+                                    .number()
+                                    .optional()
+                                    .describe("Target cruise speed towards this waypoint in m/s"),
+                                headingAtWaypoint: zod
+                                    .number()
+                                    .optional()
+                                    .describe(
+                                        "Desired heading in degrees (0-360) upon reaching waypoint"
+                                    ),
+                                turnRadius: zod
+                                    .number()
+                                    .optional()
+                                    .describe("Fly-by turn radius in meters"),
+                                hoverDurationSec: zod
+                                    .number()
+                                    .optional()
+                                    .describe("Hover duration in seconds at this waypoint"),
+                                waitForConfirmation: zod
+                                    .boolean()
+                                    .optional()
+                                    .describe(
+                                        "Whether drone holds and awaits operator confirmation upon reaching waypoint"
+                                    ),
+                                payloadDeltaKg: zod
+                                    .number()
+                                    .optional()
+                                    .describe(
+                                        "Payload weight delta in kg applied at this waypoint"
+                                    ),
+                            })
+                            .describe("Waypoint details within a flight plan")
+                    )
+                    .optional(),
+                missionId: zod.string().optional(),
+                legIndex: zod.number().optional(),
+                totalLegs: zod.number().optional(),
+                dependsOnFlightId: zod.string().optional(),
+                payloadWeightKg: zod.number().optional(),
+                flightType: zod
+                    .enum([
+                        "delivery",
+                        "inspection",
+                        "surveillance",
+                        "training",
+                        "test",
+                        "repositioning",
+                        "emergency",
+                        "survey",
+                    ])
+                    .optional(),
+                operationMode: zod.enum(["autonomous", "remote_pilot", "hybrid"]).optional(),
+                minAltitudeM: zod.number().optional(),
+                maxAltitudeM: zod.number().optional(),
+                authorizationNumber: zod.string().optional(),
+                authorizedBy: zod.string().optional(),
+                authorizedAt: zod.iso.datetime({}).optional(),
+                riskAssessment: zod.enum(["low", "medium", "high"]).optional(),
+                missionType: zod.string().optional(),
+                missionData: zod.record(zod.string(), zod.any()).optional(),
+                weatherConditions: zod.record(zod.string(), zod.any()).optional(),
+                expectedInitialBatteryPct: zod.number().optional(),
+                minimumTurnaroundMinutes: zod.number().optional(),
+                arrivalStopoverType: zod.string().optional(),
+                corridorRadiusM: zod.number().optional(),
+                altitudeBufferM: zod.number().optional(),
+                operationCategory: zod.enum(["open", "specific", "certified"]).optional(),
+                vlosMode: zod.enum(["vlos", "evlos", "bvlos"]).optional(),
+                lostC2LinkProcedure: zod
+                    .enum([
+                        "return_to_home",
+                        "hover_and_wait",
+                        "land_immediately",
+                        "continue_mission",
+                        "divert_to_alternate",
+                    ])
+                    .optional(),
+                identificationTechnology: zod
+                    .enum(["network_remote_id", "direct_remote_id", "dual_remote_id", "none"])
+                    .optional(),
+                expectedConnectivityMethods: zod.array(zod.string()).optional(),
+                enduranceMinutes: zod.number().optional(),
+                operatorRegistrationNumber: zod.string().optional(),
+                aircraftSerialNumber: zod.string().optional(),
+                priority: zod.number().optional(),
+                specialOperation: zod.boolean().optional(),
+                operationalIntentState: zod
+                    .enum([
+                        "planned",
+                        "accepted",
+                        "activated",
+                        "nonconforming",
+                        "contingent",
+                        "ended",
+                    ])
+                    .optional(),
+                authorizationUuid: zod.string().optional(),
+                activationConfirmedAt: zod.iso.datetime({}).optional(),
+                activationConfirmedBy: zod.string().optional(),
+                activationDeadline: zod.iso.datetime({}).optional(),
+                populationDensityClass: zod
+                    .enum([
+                        "controlled_ground_area",
+                        "sparse_under_5",
+                        "rural_under_50",
+                        "suburban_under_500",
+                        "urban_under_5000",
+                        "dense_urban_under_50000",
+                        "gathering_over_50000",
+                    ])
+                    .optional(),
+                groundMitigationScore: zod.number().optional(),
+                airspaceEncounterCategory: zod
+                    .enum([
+                        "aec_1",
+                        "aec_2",
+                        "aec_3",
+                        "aec_4",
+                        "aec_5",
+                        "aec_6",
+                        "aec_7",
+                        "aec_8",
+                        "aec_9",
+                        "aec_10",
+                        "aec_11",
+                        "aec_12",
+                    ])
+                    .optional(),
+                arcStrategicMitigation: zod.number().optional(),
+                initialGrc: zod.number().optional(),
+                finalGrc: zod.number().optional(),
+                initialArc: zod.enum(["arc_a", "arc_b", "arc_c", "arc_d"]).optional(),
+                residualArc: zod.enum(["arc_a", "arc_b", "arc_c", "arc_d"]).optional(),
+                sailLevel: zod
+                    .enum([
+                        "sail_i",
+                        "sail_ii",
+                        "sail_iii",
+                        "sail_iv",
+                        "sail_v",
+                        "sail_vi",
+                        "certified",
+                    ])
+                    .optional(),
+                adjacentAreaRadiusKm: zod.number().optional(),
+                groundRiskBufferM: zod.number().optional(),
+                soraAssessmentJson: zod
+                    .object({
+                        populationDensityClass: zod
+                            .enum([
+                                "controlled_ground_area",
+                                "sparse_under_5",
+                                "rural_under_50",
+                                "suburban_under_500",
+                                "urban_under_5000",
+                                "dense_urban_under_50000",
+                                "gathering_over_50000",
+                            ])
+                            .optional(),
+                        groundMitigationScore: zod.number().optional(),
+                        airspaceEncounterCategory: zod
+                            .enum([
+                                "aec_1",
+                                "aec_2",
+                                "aec_3",
+                                "aec_4",
+                                "aec_5",
+                                "aec_6",
+                                "aec_7",
+                                "aec_8",
+                                "aec_9",
+                                "aec_10",
+                                "aec_11",
+                                "aec_12",
+                            ])
+                            .optional(),
+                        arcStrategicMitigationRequested: zod.number().optional(),
+                        arcStrategicMitigationApplied: zod.number().optional(),
+                        uaWeightKg: zod.number().optional(),
+                        characteristicDimensionM: zod.number().optional(),
+                        maxSpeedMs: zod.number().optional(),
+                        cruisingAltitudeM: zod.number().optional(),
+                        vlosMode: zod.enum(["vlos", "evlos", "bvlos"]).optional(),
+                        initialGrc: zod.number().optional(),
+                        finalGrc: zod.number().optional(),
+                        controlledGroundAreaFloor: zod.number().optional(),
+                        initialArc: zod.enum(["arc_a", "arc_b", "arc_c", "arc_d"]).optional(),
+                        residualArc: zod.enum(["arc_a", "arc_b", "arc_c", "arc_d"]).optional(),
+                        sailLevel: zod
+                            .enum([
+                                "sail_i",
+                                "sail_ii",
+                                "sail_iii",
+                                "sail_iv",
+                                "sail_v",
+                                "sail_vi",
+                                "certified",
+                            ])
+                            .optional(),
+                        summaryRiskLevel: zod.enum(["low", "medium", "high"]).optional(),
+                        certifiedCategoryRequired: zod.boolean().optional(),
+                        adjacentAreaRadiusKm: zod.number().optional(),
+                        groundRiskBufferM: zod.number().optional(),
+                        tmprLevel: zod.string().optional(),
+                        tmprMaxRiskRatio: zod.number().optional(),
+                        keyOsoLevels: zod.record(zod.string(), zod.string()).optional(),
+                        vietnamMtowClass: zod.string().optional(),
+                        requiredPilotLicense: zod.string().optional(),
+                        permitAuthority: zod.string().optional(),
+                        supervisionAuthority: zod.string().optional(),
+                        permitExempt: zod.boolean().optional(),
+                        notes: zod.array(zod.string()).optional(),
+                        assessedAt: zod.iso.datetime({}).optional(),
+                    })
+                    .optional()
+                    .describe(
+                        "JARUS SORA v2.5 operational risk assessment and Vietnam statutory tier snapshot"
+                    ),
+                contingencyRoute: zod
+                    .object({
+                        type: zod.string().min(1).describe("GeoJSON geometry type"),
+                        coordinates: zod
+                            .array(zod.array(zod.number()))
+                            .min(1)
+                            .describe(
+                                "Array of trajectory coordinate points, where each point is [longitude, latitude] or [longitude, latitude, altitude]"
+                            ),
+                    })
+                    .optional()
+                    .describe(
+                        "GeoJSON LineString representation for 2D/3D flight route coordinates"
+                    ),
+            })
+            .optional()
+            .describe("Detailed profile and telemetry status of a Flight Plan / Operation"),
+        executedAction: zod
+            .string()
+            .optional()
+            .describe("Actual maneuver executed: rth, divert, or land"),
+        routeMode: zod
+            .string()
+            .optional()
+            .describe("Corridor generation mode: backtrack, direct, divert, or land"),
+        targetHubId: zod
+            .string()
+            .optional()
+            .describe("Target vertiport hub UUID when landing at a hub"),
+        targetHubCode: zod.string().optional().describe("Target vertiport hub code when available"),
+        airspaceVerified: zod
+            .boolean()
+            .optional()
+            .describe("Whether dynamic airspace check verified the executed corridor clear"),
+        trajectoryDeconflicted: zod
+            .boolean()
+            .optional()
+            .describe("Whether 4D trajectory deconfliction verified the executed corridor clear"),
+        altitudeOffsetM: zod
+            .number()
+            .optional()
+            .describe(
+                "Vertical separation offset applied in meters (e.g. +20 or -20) to resolve head-on 4D corridor conflict"
+            ),
+        energyMarginPct: zod
+            .number()
+            .optional()
+            .describe(
+                "Estimated remaining battery margin (%) after landing with 10% safety reserve"
+            ),
+        declaredLostC2Procedure: zod
+            .string()
+            .optional()
+            .describe("Pre-declared Lost C2 Link procedure from EU 2021/664 Annex IV"),
+        commandDispatched: zod
+            .boolean()
+            .optional()
+            .describe(
+                "Whether a C2 command carrying the validated waypoints was dispatched to drone-service"
+            ),
+        summary: zod
+            .string()
+            .optional()
+            .describe("Human-readable English summary of the contingency evaluation"),
+        summaryMessage: zod
+            .object({
+                code: zod
+                    .string()
+                    .min(divertFlightResponseSummaryMessageCodeMin)
+                    .max(divertFlightResponseSummaryMessageCodeMax)
+                    .regex(divertFlightResponseSummaryMessageCodeRegExp)
+                    .optional(),
+                params: zod.record(zod.string(), zod.any()).optional(),
+                defaultMessage: zod.string().optional(),
+            })
+            .optional(),
+    })
+    .describe(
+        "Result of a flight-orchestrated contingency maneuver (RTH, alternate-hub DIVERT, or immediate LAND)"
+    );
 
 /**
  * Land drone safely and mark flight as completed

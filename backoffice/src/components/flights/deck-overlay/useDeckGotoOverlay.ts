@@ -27,8 +27,40 @@ interface UseDeckGotoOverlayParams {
     gotoPickMode: boolean;
     gotoDraft: GotoDraftTarget | null;
     activeC2Target: GotoDraftTarget | null;
+    contingencyRouteCoords?: [number, number, number][] | null;
     onPickGotoCoordinate?: (latitude: number, longitude: number) => void;
     sceneRevision: number;
+}
+
+function findNearestSegmentIndex(
+    coords: readonly [number, number, number][],
+    lat: number,
+    lng: number
+): number {
+    const cosLat = Math.max(1e-6, Math.cos((lat * Math.PI) / 180));
+    let bestIdx = 0;
+    let bestDistSq = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < coords.length - 1; i++) {
+        const a = coords[i];
+        const b = coords[i + 1];
+        const ax = (a[0] - lng) * 111320 * cosLat;
+        const ay = (a[1] - lat) * 111320;
+        const bx = (b[0] - lng) * 111320 * cosLat;
+        const by = (b[1] - lat) * 111320;
+        const dx = bx - ax;
+        const dy = by - ay;
+        const lenSq = dx * dx + dy * dy;
+        if (lenSq < 1) continue;
+        const t = Math.max(0, Math.min(1, (-ax * dx + -ay * dy) / lenSq));
+        const px = ax + t * dx;
+        const py = ay + t * dy;
+        const distSq = px * px + py * py;
+        if (distSq < bestDistSq) {
+            bestDistSq = distSq;
+            bestIdx = i;
+        }
+    }
+    return bestIdx;
 }
 
 export function useDeckGotoOverlay({
@@ -40,6 +72,7 @@ export function useDeckGotoOverlay({
     gotoPickMode,
     gotoDraft,
     activeC2Target,
+    contingencyRouteCoords = null,
     onPickGotoCoordinate,
     sceneRevision,
 }: UseDeckGotoOverlayParams) {
@@ -49,7 +82,20 @@ export function useDeckGotoOverlay({
     const gotoStartScratchRef = useRef<Cartesian3 | null>(null);
     const gotoVectorScratchRef = useRef<Cartesian3[]>([]);
     const latestSampleRef = useRef<TelemetryRecord | null>(null);
+    const corridorRef = useRef<[number, number, number][] | null>(null);
     const onPickRef = useRef(onPickGotoCoordinate);
+
+    const activeCorridor =
+        !gotoDraft && contingencyRouteCoords && contingencyRouteCoords.length >= 2
+            ? contingencyRouteCoords
+            : null;
+
+    useEffect(() => {
+        corridorRef.current = activeCorridor;
+        if (viewer && !viewer.isDestroyed()) {
+            viewer.scene.requestRender();
+        }
+    }, [activeCorridor, viewer]);
 
     useEffect(() => {
         onPickRef.current = onPickGotoCoordinate;
@@ -160,6 +206,19 @@ export function useDeckGotoOverlay({
                             undefined,
                             gotoStartScratchRef.current ?? undefined
                         );
+                        const corridor = corridorRef.current;
+                        if (corridor && corridor.length >= 2) {
+                            const segIdx = findNearestSegmentIndex(corridor, srcLat, srcLng);
+                            const pts: Cartesian3[] = [start];
+                            for (let i = segIdx + 1; i < corridor.length; i++) {
+                                const wp = corridor[i];
+                                const wpAlt = is3D ? Math.max(0.5, wp[2]) : 8;
+                                pts.push(Cesium.Cartesian3.fromDegrees(wp[0], wp[1], wpAlt));
+                            }
+                            if (pts.length >= 2) {
+                                return pts;
+                            }
+                        }
                         const pair = gotoVectorScratchRef.current;
                         pair.length = 2;
                         pair[0] = start;

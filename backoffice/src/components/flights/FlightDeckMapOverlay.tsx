@@ -18,6 +18,7 @@ interface FlightDeckMapOverlayProps {
     gotoPickMode?: boolean;
     gotoDraft?: GotoDraftTarget | null;
     activeC2Target?: GotoDraftTarget | null;
+    contingencyRouteCoords?: [number, number, number][] | null;
     onPickGotoCoordinate?: (latitude: number, longitude: number) => void;
     fitBoundsPoints: { lat: number; lng: number }[];
     fitTrigger: number;
@@ -32,6 +33,7 @@ export const FlightDeckMapOverlay = memo(function FlightDeckMapOverlay({
     gotoPickMode = false,
     gotoDraft = null,
     activeC2Target = null,
+    contingencyRouteCoords = null,
     onPickGotoCoordinate,
     fitBoundsPoints,
     fitTrigger,
@@ -69,6 +71,7 @@ export const FlightDeckMapOverlay = memo(function FlightDeckMapOverlay({
         gotoPickMode,
         gotoDraft,
         activeC2Target,
+        contingencyRouteCoords,
         onPickGotoCoordinate,
         sceneRevision,
     });

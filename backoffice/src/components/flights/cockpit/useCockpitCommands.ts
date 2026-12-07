@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { useTranslations } from "next-intl";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { CircleDot, Home, Pause, PlaneLanding, Play, type LucideIcon } from "lucide-react";
@@ -10,7 +10,12 @@ import { droneService } from "@/services";
 import { flightService } from "@/services/flightService";
 import { QUERY_KEYS, useFlightCommands } from "@/hooks";
 import { useAppLocale } from "@/i18n";
-import { calculateDistance, formatDistance, localizeResponseAction } from "@/utils";
+import {
+    calculateDistance,
+    formatDistance,
+    formatLocalizedMessage,
+    localizeResponseAction,
+} from "@/utils";
 import type { GotoDraftTarget } from "../FlightDeckMapOverlay";
 import {
     ACTIVE_FLIGHT_STATUSES,
@@ -22,6 +27,7 @@ import {
     type CommandType,
     type Drone,
     type Flight,
+    type FlightContingencyActionResult,
     type Hub,
     type TelemetryRecord,
 } from "@/types";
@@ -172,6 +178,17 @@ export function useCockpitCommands({
         ];
     }, [activePopover, hubs, flight.arrivalHubId, telemetry, t]);
 
+    const delayedRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    useEffect(() => {
+        return () => {
+            if (delayedRefreshTimerRef.current) {
+                clearTimeout(delayedRefreshTimerRef.current);
+                delayedRefreshTimerRef.current = null;
+            }
+        };
+    }, []);
+
     const invalidateAllAfterCommand = () => {
         queryClient.invalidateQueries({ queryKey: QUERY_KEYS.flightCommands(flight.id) });
         if (droneId) {
@@ -181,7 +198,20 @@ export function useCockpitCommands({
         queryClient.invalidateQueries({ queryKey: QUERY_KEYS.flights });
         queryClient.invalidateQueries({ queryKey: QUERY_KEYS.flightsAll });
         queryClient.invalidateQueries({ queryKey: QUERY_KEYS.flightConformance(flight.id) });
+
+        if (delayedRefreshTimerRef.current) {
+            clearTimeout(delayedRefreshTimerRef.current);
+        }
+        delayedRefreshTimerRef.current = setTimeout(() => {
+            queryClient.invalidateQueries({ queryKey: QUERY_KEYS.flightDetail(flight.id) });
+            queryClient.invalidateQueries({ queryKey: QUERY_KEYS.flightConformance(flight.id) });
+        }, 650);
     };
+
+    const isContingencyResult = (value: unknown): value is FlightContingencyActionResult =>
+        Boolean(
+            value && typeof value === "object" && "executedAction" in value && "flight" in value
+        );
 
     const sendCommandMutation = useMutation({
         mutationFn: async (vars: { commandType: CommandType; parameters?: string }) => {
@@ -192,18 +222,51 @@ export function useCockpitCommands({
             ) {
                 return flightService.startFlight(flight.id);
             }
+            if (vars.commandType === COMMAND_TYPE.RTL) {
+                return flightService.returnToHome(flight.id, { allowSafeFallback: true });
+            }
+            if (vars.commandType === COMMAND_TYPE.GOTO && vars.parameters) {
+                try {
+                    const parsed = JSON.parse(vars.parameters) as {
+                        targetHubId?: string;
+                        reason?: string;
+                    };
+                    if (parsed.targetHubId) {
+                        return flightService.divertFlight(flight.id, {
+                            targetHubId: parsed.targetHubId,
+                            reason: parsed.reason,
+                        });
+                    }
+                } catch {
+                    // Non-JSON or point-to-point GOTO continues through standard C2 dispatch.
+                }
+            }
             return droneService.sendCommand(droneId, {
                 commandType: vars.commandType,
                 flightId: flight.id,
                 parameters: vars.parameters,
             });
         },
-        onSuccess: (_data, vars) => {
-            toast.success(
-                tCtrl("confirmDialogs.dispatchedToast", {
-                    cmd: localizeResponseAction(vars.commandType, locale, true),
-                })
-            );
+        onSuccess: (data, vars) => {
+            if (isContingencyResult(data)) {
+                queryClient.setQueryData(QUERY_KEYS.flightDetail(flight.id), data.flight);
+                const localizedSummary = formatLocalizedMessage(data.summaryMessage, locale, {
+                    fallbackText: data.summary,
+                });
+                const fellBackFromRth =
+                    vars.commandType === COMMAND_TYPE.RTL && data.executedAction !== "rth";
+                if (fellBackFromRth) {
+                    toast.warning(localizedSummary);
+                } else {
+                    toast.success(localizedSummary);
+                }
+            } else {
+                toast.success(
+                    tCtrl("confirmDialogs.dispatchedToast", {
+                        cmd: localizeResponseAction(vars.commandType, locale, true),
+                    })
+                );
+            }
             setPendingConfirm(null);
             onToggleGotoPickMode(false);
             onChangeActivePopover(null);

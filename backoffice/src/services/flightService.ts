@@ -10,6 +10,9 @@ import type {
     FeasibilityOverridePayload,
     FeasibilityResult,
     FlightConformance,
+    FlightContingencyActionResult,
+    FlightDivertPayload,
+    FlightRthPayload,
     SoraAssessment,
 } from "@/types";
 
@@ -64,6 +67,26 @@ export const flightService = {
     abortFlight: async (id: string): Promise<Flight> => {
         return apiClient<Flight>(API_ENDPOINTS.FLIGHTS.ABORT(id), {
             method: "POST",
+        });
+    },
+
+    returnToHome: async (
+        id: string,
+        payload?: FlightRthPayload
+    ): Promise<FlightContingencyActionResult> => {
+        return apiClient<FlightContingencyActionResult>(API_ENDPOINTS.FLIGHTS.RETURN_TO_HOME(id), {
+            method: "POST",
+            body: JSON.stringify(payload ?? { allowSafeFallback: true }),
+        });
+    },
+
+    divertFlight: async (
+        id: string,
+        payload: FlightDivertPayload
+    ): Promise<FlightContingencyActionResult> => {
+        return apiClient<FlightContingencyActionResult>(API_ENDPOINTS.FLIGHTS.DIVERT(id), {
+            method: "POST",
+            body: JSON.stringify(payload),
         });
     },
 

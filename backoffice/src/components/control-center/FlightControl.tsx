@@ -13,11 +13,11 @@ import {
     Loader2,
 } from "lucide-react";
 import { ChamferCard, ConfirmDialog } from "@/components/ui";
-import { droneService } from "@/services";
+import { droneService, flightService } from "@/services";
 import { QUERY_KEYS, useDroneCommands } from "@/hooks";
 import { useAppLocale } from "@/i18n";
 import { cn } from "@/lib";
-import { localizeResponseAction } from "@/utils";
+import { formatLocalizedMessage, localizeResponseAction } from "@/utils";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
@@ -26,6 +26,7 @@ import {
     FLIGHT_STATUS,
     IN_PROGRESS_COMMAND_STATUSES,
     type CommandType,
+    type FlightContingencyActionResult,
     type FlightStatus,
 } from "@/types";
 
@@ -128,10 +129,18 @@ export function FlightControl({
         [t]
     );
 
+    const isContingencyResult = (value: unknown): value is FlightContingencyActionResult =>
+        Boolean(
+            value && typeof value === "object" && "executedAction" in value && "flight" in value
+        );
+
     const sendCommandMutation = useMutation({
         mutationFn: async (vars: { commandType: CommandType; parameters?: string }) => {
             if (!droneId) {
                 throw new Error(t("disabledReasons.selectAircraft"));
+            }
+            if (vars.commandType === COMMAND_TYPE.RTL && flightId) {
+                return flightService.returnToHome(flightId, { allowSafeFallback: true });
             }
             return droneService.sendCommand(droneId, {
                 commandType: vars.commandType,
@@ -139,15 +148,32 @@ export function FlightControl({
                 parameters: vars.parameters,
             });
         },
-        onSuccess: (_data, vars) => {
-            toast.success(
-                t("confirmDialogs.dispatchedToast", {
-                    cmd: localizeResponseAction(vars.commandType, locale, true),
-                })
-            );
+        onSuccess: (data, vars) => {
+            if (isContingencyResult(data)) {
+                if (flightId) {
+                    queryClient.setQueryData(QUERY_KEYS.flightDetail(flightId), data.flight);
+                }
+                const localizedSummary = formatLocalizedMessage(data.summaryMessage, locale, {
+                    fallbackText: data.summary,
+                });
+                if (vars.commandType === COMMAND_TYPE.RTL && data.executedAction !== "rth") {
+                    toast.warning(localizedSummary);
+                } else {
+                    toast.success(localizedSummary);
+                }
+            } else {
+                toast.success(
+                    t("confirmDialogs.dispatchedToast", {
+                        cmd: localizeResponseAction(vars.commandType, locale, true),
+                    })
+                );
+            }
             setPendingConfirm(null);
             if (droneId) {
                 queryClient.invalidateQueries({ queryKey: QUERY_KEYS.droneCommands(droneId) });
+            }
+            if (flightId) {
+                queryClient.invalidateQueries({ queryKey: QUERY_KEYS.flightDetail(flightId) });
             }
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.flightsAll });
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.dronesAll });

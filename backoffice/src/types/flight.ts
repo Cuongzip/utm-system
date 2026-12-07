@@ -1,5 +1,6 @@
 import type zod from "zod";
 import type { LocalizedMessageLike } from "@/utils";
+import { toLocalDateTimeInputValue } from "@/utils/format/toLocalDateTimeInputValue";
 import {
     createFlightBody,
     updateFlightBody,
@@ -8,6 +9,9 @@ import {
     getFlightsQueryParams,
     getConformanceResponse,
     checkFeasibilityResponse,
+    returnToHomeBody,
+    returnToHomeResponse,
+    divertFlightBody,
 } from "@/generated/flight";
 
 export interface FlightWaypoint {
@@ -190,12 +194,8 @@ export function getInitialFlightFormPayload(initialData?: Flight | null): Flight
         departureHubId: initialData?.departureHubId || "",
         arrivalHubId: initialData?.arrivalHubId || "",
         pilotId: initialData?.pilotId || "",
-        scheduledDeparture: initialData?.scheduledDeparture
-            ? initialData.scheduledDeparture.slice(0, 16)
-            : depTime.toISOString().slice(0, 16),
-        scheduledArrival: initialData?.scheduledArrival
-            ? initialData.scheduledArrival.slice(0, 16)
-            : arrTime.toISOString().slice(0, 16),
+        scheduledDeparture: toLocalDateTimeInputValue(initialData?.scheduledDeparture ?? depTime),
+        scheduledArrival: toLocalDateTimeInputValue(initialData?.scheduledArrival ?? arrTime),
         cruisingAltitudeM: initialData?.cruisingAltitudeM ?? 120,
         corridorRadiusM: initialData?.corridorRadiusM ?? 15,
         altitudeBufferM: initialData?.altitudeBufferM ?? 10,
@@ -260,6 +260,21 @@ export interface FeasibilityOverridePayload {
     reason: string;
     approvedBy: string;
 }
+
+export type FlightRthPayload = Pick<
+    zod.infer<typeof returnToHomeBody>,
+    "reason" | "allowSafeFallback"
+>;
+
+export type FlightDivertPayload = zod.infer<typeof divertFlightBody>;
+
+export type FlightContingencyActionResult = Omit<
+    NonNullable<zod.infer<typeof returnToHomeResponse>>,
+    "flight" | "summaryMessage"
+> & {
+    flight: Flight;
+    summaryMessage?: LocalizedMessageLike | null;
+};
 
 type ConformanceStatus = NonNullable<zod.infer<typeof getFlightByIdResponse>["conformanceStatus"]>;
 

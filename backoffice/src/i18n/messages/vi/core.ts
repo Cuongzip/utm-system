@@ -281,7 +281,7 @@ export const viCore: typeof enCore = {
             landBtn: "Thực thi hạ cánh",
             rthTitle: "Xác nhận quay về trạm gốc (RTH)",
             rthDesc:
-                "Hủy lộ trình hiện tại và điều khiển tàu bay quay thẳng về trạm Hub xuất phát được gán.",
+                "Quay về trạm xuất phát dọc hành lang kế hoạch đã duyệt sau khi kiểm tra không phận động, phân cách 4D và pin dự phòng. Tự động chuyển hướng sang trạm dự phòng hoặc hạ cánh nếu đường về không an toàn.",
             rthBtn: "Thực thi RTH",
             estopTitle: "Xác nhận dừng khẩn cấp (ESTOP)",
             estopDesc:
