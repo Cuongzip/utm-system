@@ -35,6 +35,8 @@ export const getProtocolResponse = zod.object({
             "motor_failure",
             "gps_degraded",
             "gps_lost",
+            "rid_emergency",
+            "conformance_timeout",
         ])
         .optional(),
     severity: zod.enum(["warning", "critical", "emergency"]).optional(),
@@ -81,6 +83,8 @@ export const updateProtocolBody = zod.object({
             "motor_failure",
             "gps_degraded",
             "gps_lost",
+            "rid_emergency",
+            "conformance_timeout",
         ])
         .optional(),
     severity: zod.enum(["warning", "critical", "emergency"]).optional(),
@@ -118,6 +122,8 @@ export const updateProtocolResponse = zod.object({
             "motor_failure",
             "gps_degraded",
             "gps_lost",
+            "rid_emergency",
+            "conformance_timeout",
         ])
         .optional(),
     severity: zod.enum(["warning", "critical", "emergency"]).optional(),
@@ -165,6 +171,8 @@ export const getProtocol1Response = zod.object({
             "motor_failure",
             "gps_degraded",
             "gps_lost",
+            "rid_emergency",
+            "conformance_timeout",
         ])
         .optional(),
     severity: zod.enum(["warning", "critical", "emergency"]).optional(),
@@ -211,6 +219,8 @@ export const updateProtocol1Body = zod.object({
             "motor_failure",
             "gps_degraded",
             "gps_lost",
+            "rid_emergency",
+            "conformance_timeout",
         ])
         .optional(),
     severity: zod.enum(["warning", "critical", "emergency"]).optional(),
@@ -248,6 +258,8 @@ export const updateProtocol1Response = zod.object({
             "motor_failure",
             "gps_degraded",
             "gps_lost",
+            "rid_emergency",
+            "conformance_timeout",
         ])
         .optional(),
     severity: zod.enum(["warning", "critical", "emergency"]).optional(),
@@ -303,6 +315,8 @@ export const updateRootCauseResponse = zod.object({
             "motor_failure",
             "gps_degraded",
             "gps_lost",
+            "rid_emergency",
+            "conformance_timeout",
         ])
         .optional(),
     severity: zod.enum(["warning", "critical", "emergency"]).optional(),
@@ -346,6 +360,24 @@ export const updateRootCauseResponse = zod.object({
     detectedAt: zod.iso.datetime({}).optional(),
     createdOn: zod.iso.datetime({}).optional(),
     lastModifiedOn: zod.iso.datetime({}).optional(),
+    operationalIntentState: zod
+        .enum(["planned", "accepted", "activated", "nonconforming", "contingent", "ended"])
+        .optional(),
+    contingentDeclaredAt: zod.iso.datetime({}).optional(),
+    contingentNotifiedAt: zod.iso.datetime({}).optional(),
+    lostC2ProcedureApplied: zod.string().optional(),
+    diversionHubId: zod.string().optional(),
+    diversionAirspaceVerified: zod.boolean().optional(),
+    diversionEnergyMarginPct: zod.number().optional(),
+    groundRiskBufferM: zod.number().optional(),
+    estopSafetyGateTriggered: zod.boolean().optional(),
+    erpNotified: zod.boolean().optional(),
+    vnAuthorityTier: zod
+        .enum(["cuc_tac_chien", "bo_tu_lenh_quan_khu", "bo_chqs_tinh", "urgent_rescue_exempt"])
+        .optional(),
+    interdictionOrderLevel: zod
+        .enum(["none", "permit_cancellation", "flight_suspension", "forced_landing"])
+        .optional(),
 });
 
 /**
@@ -384,6 +416,8 @@ export const updateRootCause1Response = zod.object({
             "motor_failure",
             "gps_degraded",
             "gps_lost",
+            "rid_emergency",
+            "conformance_timeout",
         ])
         .optional(),
     severity: zod.enum(["warning", "critical", "emergency"]).optional(),
@@ -427,6 +461,24 @@ export const updateRootCause1Response = zod.object({
     detectedAt: zod.iso.datetime({}).optional(),
     createdOn: zod.iso.datetime({}).optional(),
     lastModifiedOn: zod.iso.datetime({}).optional(),
+    operationalIntentState: zod
+        .enum(["planned", "accepted", "activated", "nonconforming", "contingent", "ended"])
+        .optional(),
+    contingentDeclaredAt: zod.iso.datetime({}).optional(),
+    contingentNotifiedAt: zod.iso.datetime({}).optional(),
+    lostC2ProcedureApplied: zod.string().optional(),
+    diversionHubId: zod.string().optional(),
+    diversionAirspaceVerified: zod.boolean().optional(),
+    diversionEnergyMarginPct: zod.number().optional(),
+    groundRiskBufferM: zod.number().optional(),
+    estopSafetyGateTriggered: zod.boolean().optional(),
+    erpNotified: zod.boolean().optional(),
+    vnAuthorityTier: zod
+        .enum(["cuc_tac_chien", "bo_tu_lenh_quan_khu", "bo_chqs_tinh", "urgent_rescue_exempt"])
+        .optional(),
+    interdictionOrderLevel: zod
+        .enum(["none", "permit_cancellation", "flight_suspension", "forced_landing"])
+        .optional(),
 });
 
 /**
@@ -519,6 +571,8 @@ export const getProtocolsResponseItem = zod.object({
             "motor_failure",
             "gps_degraded",
             "gps_lost",
+            "rid_emergency",
+            "conformance_timeout",
         ])
         .optional(),
     severity: zod.enum(["warning", "critical", "emergency"]).optional(),
@@ -563,6 +617,8 @@ export const createProtocolBody = zod.object({
         "motor_failure",
         "gps_degraded",
         "gps_lost",
+        "rid_emergency",
+        "conformance_timeout",
     ]),
     severity: zod.enum(["warning", "critical", "emergency"]),
     responseAction: zod.enum([
@@ -606,6 +662,8 @@ export const createProtocolResponse = zod.object({
             "motor_failure",
             "gps_degraded",
             "gps_lost",
+            "rid_emergency",
+            "conformance_timeout",
         ])
         .optional(),
     severity: zod.enum(["warning", "critical", "emergency"]).optional(),
@@ -653,6 +711,8 @@ export const getProtocols1ResponseItem = zod.object({
             "motor_failure",
             "gps_degraded",
             "gps_lost",
+            "rid_emergency",
+            "conformance_timeout",
         ])
         .optional(),
     severity: zod.enum(["warning", "critical", "emergency"]).optional(),
@@ -697,6 +757,8 @@ export const createProtocol1Body = zod.object({
         "motor_failure",
         "gps_degraded",
         "gps_lost",
+        "rid_emergency",
+        "conformance_timeout",
     ]),
     severity: zod.enum(["warning", "critical", "emergency"]),
     responseAction: zod.enum([
@@ -740,6 +802,8 @@ export const createProtocol1Response = zod.object({
             "motor_failure",
             "gps_degraded",
             "gps_lost",
+            "rid_emergency",
+            "conformance_timeout",
         ])
         .optional(),
     severity: zod.enum(["warning", "critical", "emergency"]).optional(),
@@ -798,6 +862,8 @@ export const resolveIncidentResponse = zod.object({
             "motor_failure",
             "gps_degraded",
             "gps_lost",
+            "rid_emergency",
+            "conformance_timeout",
         ])
         .optional(),
     severity: zod.enum(["warning", "critical", "emergency"]).optional(),
@@ -841,6 +907,24 @@ export const resolveIncidentResponse = zod.object({
     detectedAt: zod.iso.datetime({}).optional(),
     createdOn: zod.iso.datetime({}).optional(),
     lastModifiedOn: zod.iso.datetime({}).optional(),
+    operationalIntentState: zod
+        .enum(["planned", "accepted", "activated", "nonconforming", "contingent", "ended"])
+        .optional(),
+    contingentDeclaredAt: zod.iso.datetime({}).optional(),
+    contingentNotifiedAt: zod.iso.datetime({}).optional(),
+    lostC2ProcedureApplied: zod.string().optional(),
+    diversionHubId: zod.string().optional(),
+    diversionAirspaceVerified: zod.boolean().optional(),
+    diversionEnergyMarginPct: zod.number().optional(),
+    groundRiskBufferM: zod.number().optional(),
+    estopSafetyGateTriggered: zod.boolean().optional(),
+    erpNotified: zod.boolean().optional(),
+    vnAuthorityTier: zod
+        .enum(["cuc_tac_chien", "bo_tu_lenh_quan_khu", "bo_chqs_tinh", "urgent_rescue_exempt"])
+        .optional(),
+    interdictionOrderLevel: zod
+        .enum(["none", "permit_cancellation", "flight_suspension", "forced_landing"])
+        .optional(),
 });
 
 /**
@@ -882,6 +966,8 @@ export const resolveIncident1Response = zod.object({
             "motor_failure",
             "gps_degraded",
             "gps_lost",
+            "rid_emergency",
+            "conformance_timeout",
         ])
         .optional(),
     severity: zod.enum(["warning", "critical", "emergency"]).optional(),
@@ -925,6 +1011,24 @@ export const resolveIncident1Response = zod.object({
     detectedAt: zod.iso.datetime({}).optional(),
     createdOn: zod.iso.datetime({}).optional(),
     lastModifiedOn: zod.iso.datetime({}).optional(),
+    operationalIntentState: zod
+        .enum(["planned", "accepted", "activated", "nonconforming", "contingent", "ended"])
+        .optional(),
+    contingentDeclaredAt: zod.iso.datetime({}).optional(),
+    contingentNotifiedAt: zod.iso.datetime({}).optional(),
+    lostC2ProcedureApplied: zod.string().optional(),
+    diversionHubId: zod.string().optional(),
+    diversionAirspaceVerified: zod.boolean().optional(),
+    diversionEnergyMarginPct: zod.number().optional(),
+    groundRiskBufferM: zod.number().optional(),
+    estopSafetyGateTriggered: zod.boolean().optional(),
+    erpNotified: zod.boolean().optional(),
+    vnAuthorityTier: zod
+        .enum(["cuc_tac_chien", "bo_tu_lenh_quan_khu", "bo_chqs_tinh", "urgent_rescue_exempt"])
+        .optional(),
+    interdictionOrderLevel: zod
+        .enum(["none", "permit_cancellation", "flight_suspension", "forced_landing"])
+        .optional(),
 });
 
 /**
@@ -961,6 +1065,8 @@ export const confirmIncidentResponse = zod.object({
             "motor_failure",
             "gps_degraded",
             "gps_lost",
+            "rid_emergency",
+            "conformance_timeout",
         ])
         .optional(),
     severity: zod.enum(["warning", "critical", "emergency"]).optional(),
@@ -1004,6 +1110,24 @@ export const confirmIncidentResponse = zod.object({
     detectedAt: zod.iso.datetime({}).optional(),
     createdOn: zod.iso.datetime({}).optional(),
     lastModifiedOn: zod.iso.datetime({}).optional(),
+    operationalIntentState: zod
+        .enum(["planned", "accepted", "activated", "nonconforming", "contingent", "ended"])
+        .optional(),
+    contingentDeclaredAt: zod.iso.datetime({}).optional(),
+    contingentNotifiedAt: zod.iso.datetime({}).optional(),
+    lostC2ProcedureApplied: zod.string().optional(),
+    diversionHubId: zod.string().optional(),
+    diversionAirspaceVerified: zod.boolean().optional(),
+    diversionEnergyMarginPct: zod.number().optional(),
+    groundRiskBufferM: zod.number().optional(),
+    estopSafetyGateTriggered: zod.boolean().optional(),
+    erpNotified: zod.boolean().optional(),
+    vnAuthorityTier: zod
+        .enum(["cuc_tac_chien", "bo_tu_lenh_quan_khu", "bo_chqs_tinh", "urgent_rescue_exempt"])
+        .optional(),
+    interdictionOrderLevel: zod
+        .enum(["none", "permit_cancellation", "flight_suspension", "forced_landing"])
+        .optional(),
 });
 
 /**
@@ -1040,6 +1164,8 @@ export const confirmIncident1Response = zod.object({
             "motor_failure",
             "gps_degraded",
             "gps_lost",
+            "rid_emergency",
+            "conformance_timeout",
         ])
         .optional(),
     severity: zod.enum(["warning", "critical", "emergency"]).optional(),
@@ -1083,7 +1209,61 @@ export const confirmIncident1Response = zod.object({
     detectedAt: zod.iso.datetime({}).optional(),
     createdOn: zod.iso.datetime({}).optional(),
     lastModifiedOn: zod.iso.datetime({}).optional(),
+    operationalIntentState: zod
+        .enum(["planned", "accepted", "activated", "nonconforming", "contingent", "ended"])
+        .optional(),
+    contingentDeclaredAt: zod.iso.datetime({}).optional(),
+    contingentNotifiedAt: zod.iso.datetime({}).optional(),
+    lostC2ProcedureApplied: zod.string().optional(),
+    diversionHubId: zod.string().optional(),
+    diversionAirspaceVerified: zod.boolean().optional(),
+    diversionEnergyMarginPct: zod.number().optional(),
+    groundRiskBufferM: zod.number().optional(),
+    estopSafetyGateTriggered: zod.boolean().optional(),
+    erpNotified: zod.boolean().optional(),
+    vnAuthorityTier: zod
+        .enum(["cuc_tac_chien", "bo_tu_lenh_quan_khu", "bo_chqs_tinh", "urgent_rescue_exempt"])
+        .optional(),
+    interdictionOrderLevel: zod
+        .enum(["none", "permit_cancellation", "flight_suspension", "forced_landing"])
+        .optional(),
 });
+
+/**
+ * @summary Auto-resolve open emergency incidents linked to a conflict
+ */
+export const resolveByConflictParams = zod.object({
+    conflictId: zod.string(),
+});
+
+export const resolveByConflictBody = zod
+    .object({
+        resolutionNotes: zod
+            .string()
+            .optional()
+            .describe("Operator notes describing how the incident was resolved"),
+    })
+    .describe("Optional payload when manually resolving an emergency incident");
+
+export const resolveByConflictResponse = zod.record(zod.string(), zod.any());
+
+/**
+ * @summary Auto-resolve open emergency incidents linked to a conflict
+ */
+export const resolveByConflict1Params = zod.object({
+    conflictId: zod.string(),
+});
+
+export const resolveByConflict1Body = zod
+    .object({
+        resolutionNotes: zod
+            .string()
+            .optional()
+            .describe("Operator notes describing how the incident was resolved"),
+    })
+    .describe("Optional payload when manually resolving an emergency incident");
+
+export const resolveByConflict1Response = zod.record(zod.string(), zod.any());
 
 /**
  * @summary Search and filter emergency incidents with pagination
@@ -1111,6 +1291,8 @@ export const getIncidentsQueryParams = zod.object({
             "motor_failure",
             "gps_degraded",
             "gps_lost",
+            "rid_emergency",
+            "conformance_timeout",
         ])
         .optional(),
     droneId: zod.string().optional(),
@@ -1146,6 +1328,8 @@ export const getIncidentsResponse = zod.object({
                         "motor_failure",
                         "gps_degraded",
                         "gps_lost",
+                        "rid_emergency",
+                        "conformance_timeout",
                     ])
                     .optional(),
                 severity: zod.enum(["warning", "critical", "emergency"]).optional(),
@@ -1203,6 +1387,36 @@ export const getIncidentsResponse = zod.object({
                 detectedAt: zod.iso.datetime({}).optional(),
                 createdOn: zod.iso.datetime({}).optional(),
                 lastModifiedOn: zod.iso.datetime({}).optional(),
+                operationalIntentState: zod
+                    .enum([
+                        "planned",
+                        "accepted",
+                        "activated",
+                        "nonconforming",
+                        "contingent",
+                        "ended",
+                    ])
+                    .optional(),
+                contingentDeclaredAt: zod.iso.datetime({}).optional(),
+                contingentNotifiedAt: zod.iso.datetime({}).optional(),
+                lostC2ProcedureApplied: zod.string().optional(),
+                diversionHubId: zod.string().optional(),
+                diversionAirspaceVerified: zod.boolean().optional(),
+                diversionEnergyMarginPct: zod.number().optional(),
+                groundRiskBufferM: zod.number().optional(),
+                estopSafetyGateTriggered: zod.boolean().optional(),
+                erpNotified: zod.boolean().optional(),
+                vnAuthorityTier: zod
+                    .enum([
+                        "cuc_tac_chien",
+                        "bo_tu_lenh_quan_khu",
+                        "bo_chqs_tinh",
+                        "urgent_rescue_exempt",
+                    ])
+                    .optional(),
+                interdictionOrderLevel: zod
+                    .enum(["none", "permit_cancellation", "flight_suspension", "forced_landing"])
+                    .optional(),
             })
         )
         .optional(),
@@ -1248,6 +1462,8 @@ export const createIncidentBody = zod
                 "motor_failure",
                 "gps_degraded",
                 "gps_lost",
+                "rid_emergency",
+                "conformance_timeout",
             ])
             .describe("Type of emergency event"),
         severity: zod.enum(["warning", "critical", "emergency"]).describe("Severity level"),
@@ -1285,6 +1501,8 @@ export const createIncidentResponse = zod.object({
             "motor_failure",
             "gps_degraded",
             "gps_lost",
+            "rid_emergency",
+            "conformance_timeout",
         ])
         .optional(),
     severity: zod.enum(["warning", "critical", "emergency"]).optional(),
@@ -1328,6 +1546,24 @@ export const createIncidentResponse = zod.object({
     detectedAt: zod.iso.datetime({}).optional(),
     createdOn: zod.iso.datetime({}).optional(),
     lastModifiedOn: zod.iso.datetime({}).optional(),
+    operationalIntentState: zod
+        .enum(["planned", "accepted", "activated", "nonconforming", "contingent", "ended"])
+        .optional(),
+    contingentDeclaredAt: zod.iso.datetime({}).optional(),
+    contingentNotifiedAt: zod.iso.datetime({}).optional(),
+    lostC2ProcedureApplied: zod.string().optional(),
+    diversionHubId: zod.string().optional(),
+    diversionAirspaceVerified: zod.boolean().optional(),
+    diversionEnergyMarginPct: zod.number().optional(),
+    groundRiskBufferM: zod.number().optional(),
+    estopSafetyGateTriggered: zod.boolean().optional(),
+    erpNotified: zod.boolean().optional(),
+    vnAuthorityTier: zod
+        .enum(["cuc_tac_chien", "bo_tu_lenh_quan_khu", "bo_chqs_tinh", "urgent_rescue_exempt"])
+        .optional(),
+    interdictionOrderLevel: zod
+        .enum(["none", "permit_cancellation", "flight_suspension", "forced_landing"])
+        .optional(),
 });
 
 /**
@@ -1356,6 +1592,8 @@ export const getIncidents1QueryParams = zod.object({
             "motor_failure",
             "gps_degraded",
             "gps_lost",
+            "rid_emergency",
+            "conformance_timeout",
         ])
         .optional(),
     droneId: zod.string().optional(),
@@ -1391,6 +1629,8 @@ export const getIncidents1Response = zod.object({
                         "motor_failure",
                         "gps_degraded",
                         "gps_lost",
+                        "rid_emergency",
+                        "conformance_timeout",
                     ])
                     .optional(),
                 severity: zod.enum(["warning", "critical", "emergency"]).optional(),
@@ -1448,6 +1688,36 @@ export const getIncidents1Response = zod.object({
                 detectedAt: zod.iso.datetime({}).optional(),
                 createdOn: zod.iso.datetime({}).optional(),
                 lastModifiedOn: zod.iso.datetime({}).optional(),
+                operationalIntentState: zod
+                    .enum([
+                        "planned",
+                        "accepted",
+                        "activated",
+                        "nonconforming",
+                        "contingent",
+                        "ended",
+                    ])
+                    .optional(),
+                contingentDeclaredAt: zod.iso.datetime({}).optional(),
+                contingentNotifiedAt: zod.iso.datetime({}).optional(),
+                lostC2ProcedureApplied: zod.string().optional(),
+                diversionHubId: zod.string().optional(),
+                diversionAirspaceVerified: zod.boolean().optional(),
+                diversionEnergyMarginPct: zod.number().optional(),
+                groundRiskBufferM: zod.number().optional(),
+                estopSafetyGateTriggered: zod.boolean().optional(),
+                erpNotified: zod.boolean().optional(),
+                vnAuthorityTier: zod
+                    .enum([
+                        "cuc_tac_chien",
+                        "bo_tu_lenh_quan_khu",
+                        "bo_chqs_tinh",
+                        "urgent_rescue_exempt",
+                    ])
+                    .optional(),
+                interdictionOrderLevel: zod
+                    .enum(["none", "permit_cancellation", "flight_suspension", "forced_landing"])
+                    .optional(),
             })
         )
         .optional(),
@@ -1493,6 +1763,8 @@ export const createIncident1Body = zod
                 "motor_failure",
                 "gps_degraded",
                 "gps_lost",
+                "rid_emergency",
+                "conformance_timeout",
             ])
             .describe("Type of emergency event"),
         severity: zod.enum(["warning", "critical", "emergency"]).describe("Severity level"),
@@ -1530,6 +1802,8 @@ export const createIncident1Response = zod.object({
             "motor_failure",
             "gps_degraded",
             "gps_lost",
+            "rid_emergency",
+            "conformance_timeout",
         ])
         .optional(),
     severity: zod.enum(["warning", "critical", "emergency"]).optional(),
@@ -1573,6 +1847,24 @@ export const createIncident1Response = zod.object({
     detectedAt: zod.iso.datetime({}).optional(),
     createdOn: zod.iso.datetime({}).optional(),
     lastModifiedOn: zod.iso.datetime({}).optional(),
+    operationalIntentState: zod
+        .enum(["planned", "accepted", "activated", "nonconforming", "contingent", "ended"])
+        .optional(),
+    contingentDeclaredAt: zod.iso.datetime({}).optional(),
+    contingentNotifiedAt: zod.iso.datetime({}).optional(),
+    lostC2ProcedureApplied: zod.string().optional(),
+    diversionHubId: zod.string().optional(),
+    diversionAirspaceVerified: zod.boolean().optional(),
+    diversionEnergyMarginPct: zod.number().optional(),
+    groundRiskBufferM: zod.number().optional(),
+    estopSafetyGateTriggered: zod.boolean().optional(),
+    erpNotified: zod.boolean().optional(),
+    vnAuthorityTier: zod
+        .enum(["cuc_tac_chien", "bo_tu_lenh_quan_khu", "bo_chqs_tinh", "urgent_rescue_exempt"])
+        .optional(),
+    interdictionOrderLevel: zod
+        .enum(["none", "permit_cancellation", "flight_suspension", "forced_landing"])
+        .optional(),
 });
 
 /**
@@ -1763,6 +2055,8 @@ export const getIncidentBlackboxResponseItem = zod.object({
             "motor_failure",
             "gps_degraded",
             "gps_lost",
+            "rid_emergency",
+            "conformance_timeout",
         ])
         .optional(),
     emergencySeverity: zod.enum(["warning", "critical", "emergency"]).optional(),
@@ -1815,6 +2109,8 @@ export const getIncidentBlackbox1ResponseItem = zod.object({
             "motor_failure",
             "gps_degraded",
             "gps_lost",
+            "rid_emergency",
+            "conformance_timeout",
         ])
         .optional(),
     emergencySeverity: zod.enum(["warning", "critical", "emergency"]).optional(),
@@ -1853,6 +2149,8 @@ export const getIncidentResponse = zod.object({
             "motor_failure",
             "gps_degraded",
             "gps_lost",
+            "rid_emergency",
+            "conformance_timeout",
         ])
         .optional(),
     severity: zod.enum(["warning", "critical", "emergency"]).optional(),
@@ -1896,6 +2194,24 @@ export const getIncidentResponse = zod.object({
     detectedAt: zod.iso.datetime({}).optional(),
     createdOn: zod.iso.datetime({}).optional(),
     lastModifiedOn: zod.iso.datetime({}).optional(),
+    operationalIntentState: zod
+        .enum(["planned", "accepted", "activated", "nonconforming", "contingent", "ended"])
+        .optional(),
+    contingentDeclaredAt: zod.iso.datetime({}).optional(),
+    contingentNotifiedAt: zod.iso.datetime({}).optional(),
+    lostC2ProcedureApplied: zod.string().optional(),
+    diversionHubId: zod.string().optional(),
+    diversionAirspaceVerified: zod.boolean().optional(),
+    diversionEnergyMarginPct: zod.number().optional(),
+    groundRiskBufferM: zod.number().optional(),
+    estopSafetyGateTriggered: zod.boolean().optional(),
+    erpNotified: zod.boolean().optional(),
+    vnAuthorityTier: zod
+        .enum(["cuc_tac_chien", "bo_tu_lenh_quan_khu", "bo_chqs_tinh", "urgent_rescue_exempt"])
+        .optional(),
+    interdictionOrderLevel: zod
+        .enum(["none", "permit_cancellation", "flight_suspension", "forced_landing"])
+        .optional(),
 });
 
 /**
@@ -1928,6 +2244,8 @@ export const getIncident1Response = zod.object({
             "motor_failure",
             "gps_degraded",
             "gps_lost",
+            "rid_emergency",
+            "conformance_timeout",
         ])
         .optional(),
     severity: zod.enum(["warning", "critical", "emergency"]).optional(),
@@ -1971,6 +2289,24 @@ export const getIncident1Response = zod.object({
     detectedAt: zod.iso.datetime({}).optional(),
     createdOn: zod.iso.datetime({}).optional(),
     lastModifiedOn: zod.iso.datetime({}).optional(),
+    operationalIntentState: zod
+        .enum(["planned", "accepted", "activated", "nonconforming", "contingent", "ended"])
+        .optional(),
+    contingentDeclaredAt: zod.iso.datetime({}).optional(),
+    contingentNotifiedAt: zod.iso.datetime({}).optional(),
+    lostC2ProcedureApplied: zod.string().optional(),
+    diversionHubId: zod.string().optional(),
+    diversionAirspaceVerified: zod.boolean().optional(),
+    diversionEnergyMarginPct: zod.number().optional(),
+    groundRiskBufferM: zod.number().optional(),
+    estopSafetyGateTriggered: zod.boolean().optional(),
+    erpNotified: zod.boolean().optional(),
+    vnAuthorityTier: zod
+        .enum(["cuc_tac_chien", "bo_tu_lenh_quan_khu", "bo_chqs_tinh", "urgent_rescue_exempt"])
+        .optional(),
+    interdictionOrderLevel: zod
+        .enum(["none", "permit_cancellation", "flight_suspension", "forced_landing"])
+        .optional(),
 });
 
 /**
@@ -2002,6 +2338,8 @@ export const getPendingConfirmationsResponseItem = zod.object({
                     "motor_failure",
                     "gps_degraded",
                     "gps_lost",
+                    "rid_emergency",
+                    "conformance_timeout",
                 ])
                 .optional(),
             severity: zod.enum(["warning", "critical", "emergency"]).optional(),
@@ -2052,6 +2390,29 @@ export const getPendingConfirmationsResponseItem = zod.object({
             detectedAt: zod.iso.datetime({}).optional(),
             createdOn: zod.iso.datetime({}).optional(),
             lastModifiedOn: zod.iso.datetime({}).optional(),
+            operationalIntentState: zod
+                .enum(["planned", "accepted", "activated", "nonconforming", "contingent", "ended"])
+                .optional(),
+            contingentDeclaredAt: zod.iso.datetime({}).optional(),
+            contingentNotifiedAt: zod.iso.datetime({}).optional(),
+            lostC2ProcedureApplied: zod.string().optional(),
+            diversionHubId: zod.string().optional(),
+            diversionAirspaceVerified: zod.boolean().optional(),
+            diversionEnergyMarginPct: zod.number().optional(),
+            groundRiskBufferM: zod.number().optional(),
+            estopSafetyGateTriggered: zod.boolean().optional(),
+            erpNotified: zod.boolean().optional(),
+            vnAuthorityTier: zod
+                .enum([
+                    "cuc_tac_chien",
+                    "bo_tu_lenh_quan_khu",
+                    "bo_chqs_tinh",
+                    "urgent_rescue_exempt",
+                ])
+                .optional(),
+            interdictionOrderLevel: zod
+                .enum(["none", "permit_cancellation", "flight_suspension", "forced_landing"])
+                .optional(),
         })
         .optional(),
     protocol: zod
@@ -2076,6 +2437,8 @@ export const getPendingConfirmationsResponseItem = zod.object({
                     "motor_failure",
                     "gps_degraded",
                     "gps_lost",
+                    "rid_emergency",
+                    "conformance_timeout",
                 ])
                 .optional(),
             severity: zod.enum(["warning", "critical", "emergency"]).optional(),
@@ -2128,6 +2491,8 @@ export const getPendingConfirmations1ResponseItem = zod.object({
                     "motor_failure",
                     "gps_degraded",
                     "gps_lost",
+                    "rid_emergency",
+                    "conformance_timeout",
                 ])
                 .optional(),
             severity: zod.enum(["warning", "critical", "emergency"]).optional(),
@@ -2178,6 +2543,29 @@ export const getPendingConfirmations1ResponseItem = zod.object({
             detectedAt: zod.iso.datetime({}).optional(),
             createdOn: zod.iso.datetime({}).optional(),
             lastModifiedOn: zod.iso.datetime({}).optional(),
+            operationalIntentState: zod
+                .enum(["planned", "accepted", "activated", "nonconforming", "contingent", "ended"])
+                .optional(),
+            contingentDeclaredAt: zod.iso.datetime({}).optional(),
+            contingentNotifiedAt: zod.iso.datetime({}).optional(),
+            lostC2ProcedureApplied: zod.string().optional(),
+            diversionHubId: zod.string().optional(),
+            diversionAirspaceVerified: zod.boolean().optional(),
+            diversionEnergyMarginPct: zod.number().optional(),
+            groundRiskBufferM: zod.number().optional(),
+            estopSafetyGateTriggered: zod.boolean().optional(),
+            erpNotified: zod.boolean().optional(),
+            vnAuthorityTier: zod
+                .enum([
+                    "cuc_tac_chien",
+                    "bo_tu_lenh_quan_khu",
+                    "bo_chqs_tinh",
+                    "urgent_rescue_exempt",
+                ])
+                .optional(),
+            interdictionOrderLevel: zod
+                .enum(["none", "permit_cancellation", "flight_suspension", "forced_landing"])
+                .optional(),
         })
         .optional(),
     protocol: zod
@@ -2202,6 +2590,8 @@ export const getPendingConfirmations1ResponseItem = zod.object({
                     "motor_failure",
                     "gps_degraded",
                     "gps_lost",
+                    "rid_emergency",
+                    "conformance_timeout",
                 ])
                 .optional(),
             severity: zod.enum(["warning", "critical", "emergency"]).optional(),
@@ -2251,6 +2641,8 @@ export const getActiveIncidentsResponseItem = zod.object({
             "motor_failure",
             "gps_degraded",
             "gps_lost",
+            "rid_emergency",
+            "conformance_timeout",
         ])
         .optional(),
     severity: zod.enum(["warning", "critical", "emergency"]).optional(),
@@ -2294,6 +2686,24 @@ export const getActiveIncidentsResponseItem = zod.object({
     detectedAt: zod.iso.datetime({}).optional(),
     createdOn: zod.iso.datetime({}).optional(),
     lastModifiedOn: zod.iso.datetime({}).optional(),
+    operationalIntentState: zod
+        .enum(["planned", "accepted", "activated", "nonconforming", "contingent", "ended"])
+        .optional(),
+    contingentDeclaredAt: zod.iso.datetime({}).optional(),
+    contingentNotifiedAt: zod.iso.datetime({}).optional(),
+    lostC2ProcedureApplied: zod.string().optional(),
+    diversionHubId: zod.string().optional(),
+    diversionAirspaceVerified: zod.boolean().optional(),
+    diversionEnergyMarginPct: zod.number().optional(),
+    groundRiskBufferM: zod.number().optional(),
+    estopSafetyGateTriggered: zod.boolean().optional(),
+    erpNotified: zod.boolean().optional(),
+    vnAuthorityTier: zod
+        .enum(["cuc_tac_chien", "bo_tu_lenh_quan_khu", "bo_chqs_tinh", "urgent_rescue_exempt"])
+        .optional(),
+    interdictionOrderLevel: zod
+        .enum(["none", "permit_cancellation", "flight_suspension", "forced_landing"])
+        .optional(),
 });
 export const getActiveIncidentsResponse = zod.array(getActiveIncidentsResponseItem);
 
@@ -2323,6 +2733,8 @@ export const getActiveIncidents1ResponseItem = zod.object({
             "motor_failure",
             "gps_degraded",
             "gps_lost",
+            "rid_emergency",
+            "conformance_timeout",
         ])
         .optional(),
     severity: zod.enum(["warning", "critical", "emergency"]).optional(),
@@ -2366,6 +2778,24 @@ export const getActiveIncidents1ResponseItem = zod.object({
     detectedAt: zod.iso.datetime({}).optional(),
     createdOn: zod.iso.datetime({}).optional(),
     lastModifiedOn: zod.iso.datetime({}).optional(),
+    operationalIntentState: zod
+        .enum(["planned", "accepted", "activated", "nonconforming", "contingent", "ended"])
+        .optional(),
+    contingentDeclaredAt: zod.iso.datetime({}).optional(),
+    contingentNotifiedAt: zod.iso.datetime({}).optional(),
+    lostC2ProcedureApplied: zod.string().optional(),
+    diversionHubId: zod.string().optional(),
+    diversionAirspaceVerified: zod.boolean().optional(),
+    diversionEnergyMarginPct: zod.number().optional(),
+    groundRiskBufferM: zod.number().optional(),
+    estopSafetyGateTriggered: zod.boolean().optional(),
+    erpNotified: zod.boolean().optional(),
+    vnAuthorityTier: zod
+        .enum(["cuc_tac_chien", "bo_tu_lenh_quan_khu", "bo_chqs_tinh", "urgent_rescue_exempt"])
+        .optional(),
+    interdictionOrderLevel: zod
+        .enum(["none", "permit_cancellation", "flight_suspension", "forced_landing"])
+        .optional(),
 });
 export const getActiveIncidents1Response = zod.array(getActiveIncidents1ResponseItem);
 
@@ -2432,6 +2862,8 @@ export const getFlightBlackboxResponseItem = zod.object({
             "motor_failure",
             "gps_degraded",
             "gps_lost",
+            "rid_emergency",
+            "conformance_timeout",
         ])
         .optional(),
     emergencySeverity: zod.enum(["warning", "critical", "emergency"]).optional(),
@@ -2487,6 +2919,8 @@ export const getFlightBlackbox1ResponseItem = zod.object({
             "motor_failure",
             "gps_degraded",
             "gps_lost",
+            "rid_emergency",
+            "conformance_timeout",
         ])
         .optional(),
     emergencySeverity: zod.enum(["warning", "critical", "emergency"]).optional(),

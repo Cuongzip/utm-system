@@ -5,7 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { ShieldCheck, Check, ArrowLeftRight } from "lucide-react";
 import { ChamferCard, ChamferButton, StatusBadge, EmptyState } from "@/components/ui";
 import { cn } from "@/lib";
-import type { AppLocale } from "@/i18n";
+import { formatStatusFallback, type AppLocale } from "@/i18n";
 import { formatDateTime, formatDistance, formatAltitude, localizeServerText } from "@/utils";
 import { useEntityCodeMap, useFlightsAll } from "@/hooks";
 import { CONFLICT_STATUS, DEFAULT_CONFLICT_SEVERITY, type Conflict } from "@/types";
@@ -14,6 +14,7 @@ interface ActiveConflictsListProps {
     conflicts: Conflict[];
     selectedConflictId?: string | null;
     onSelectConflict?: (conflict: Conflict) => void;
+    onViewDetail?: (conflict: Conflict) => void;
     onAcknowledge: (conflictId: string) => void;
     onResolve: (conflict: Conflict) => void;
     isAcknowledging: boolean;
@@ -24,6 +25,7 @@ export function ActiveConflictsList({
     conflicts,
     selectedConflictId,
     onSelectConflict,
+    onViewDetail,
     onAcknowledge,
     onResolve,
     isAcknowledging = false,
@@ -93,7 +95,7 @@ export function ActiveConflictsList({
                     conflict.conflictType && t.has(`types.${conflict.conflictType}`)
                         ? t(`types.${conflict.conflictType}`)
                         : conflict.conflictType
-                          ? conflict.conflictType.replace(/_/g, " ").toUpperCase()
+                          ? formatStatusFallback(conflict.conflictType)
                           : t("fallbackType");
 
                 const recommendationSummary =
@@ -161,6 +163,11 @@ export function ActiveConflictsList({
                                         <h3 className="text-xs font-bold font-sans tracking-wide text-slate-900 uppercase">
                                             {formattedType}
                                         </h3>
+                                        {conflict.encounterGeometry &&
+                                            conflict.encounterGeometry !== "unknown" &&
+                                            conflict.encounterGeometry !== "airspace_or_single" && (
+                                                <StatusBadge status={conflict.encounterGeometry} />
+                                            )}
                                     </div>
 
                                     {advisoryText && (
@@ -178,27 +185,25 @@ export function ActiveConflictsList({
                             </button>
 
                             <div className="flex flex-wrap items-center justify-between gap-3 pt-2.5 border-t border-slate-100">
-                                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-mono text-slate-500">
+                                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-sans text-[var(--color-text-muted)]">
                                     {isAcknowledged && (
-                                        <span className="text-slate-600 font-semibold">
+                                        <span className="text-[var(--color-text-secondary)] font-semibold">
                                             {t("acknowledgedLabel")}
                                         </span>
                                     )}
                                     {isResolving && (
-                                        <span className="text-slate-700 font-semibold">
+                                        <span className="text-[var(--color-text-primary)] font-semibold">
                                             {t("resolvingLabel")}
                                         </span>
                                     )}
                                     {conflict.separationDistance != null && (
                                         <div>
-                                            <span className="text-[var(--color-text-muted)]">
-                                                CPA:{" "}
-                                            </span>
-                                            <span className="font-semibold text-slate-900 tabular-nums">
+                                            <span>CPA: </span>
+                                            <span className="font-mono font-semibold text-slate-900 tabular-nums">
                                                 {formatDistance(conflict.separationDistance)}
                                             </span>
                                             {conflict.minSeparationDistance != null && (
-                                                <span className="text-[var(--color-text-muted)]">
+                                                <span className="font-mono tabular-nums">
                                                     {" "}
                                                     /{" "}
                                                     {formatDistance(conflict.minSeparationDistance)}
@@ -208,10 +213,8 @@ export function ActiveConflictsList({
                                     )}
                                     {conflict.verticalSeparation != null && (
                                         <div>
-                                            <span className="text-[var(--color-text-muted)]">
-                                                ΔAlt:{" "}
-                                            </span>
-                                            <span className="font-semibold text-slate-800 tabular-nums">
+                                            <span>ΔAlt: </span>
+                                            <span className="font-mono font-semibold text-slate-800 tabular-nums">
                                                 {formatAltitude(conflict.verticalSeparation)}
                                             </span>
                                         </div>
@@ -220,29 +223,66 @@ export function ActiveConflictsList({
                                         conflict.timeToConflictSec != null &&
                                         conflict.timeToConflictSec > 0 && (
                                             <div>
-                                                <span className="text-[var(--color-text-muted)]">
-                                                    TCPA:{" "}
-                                                </span>
-                                                <span className="font-semibold text-slate-800 tabular-nums">
+                                                <span>TCPA: </span>
+                                                <span className="font-mono font-semibold text-slate-800 tabular-nums">
                                                     {conflict.timeToConflictSec}s
+                                                </span>
+                                            </div>
+                                        )}
+                                    {conflict.giveWayFlightId && (
+                                        <div>
+                                            <span>{t("giveWayLabel")}</span>
+                                            <span className="font-mono text-slate-800 font-semibold">
+                                                {flightMap.get(conflict.giveWayFlightId) ||
+                                                    entityMap.get(conflict.giveWayFlightId) ||
+                                                    conflict.giveWayFlightId.slice(0, 8)}
+                                            </span>
+                                        </div>
+                                    )}
+                                    {(conflict.sumHorizontalPaddingM != null ||
+                                        conflict.sumVerticalPaddingM != null) && (
+                                        <div>
+                                            <span>{t("sumPaddingLabel")}</span>
+                                            <span className="font-mono text-slate-800 tabular-nums">
+                                                +{Math.round(conflict.sumHorizontalPaddingM ?? 0)}m
+                                                H / +{Math.round(conflict.sumVerticalPaddingM ?? 0)}
+                                                m V
+                                            </span>
+                                        </div>
+                                    )}
+                                    {conflict.daaPersistenceCount != null &&
+                                        conflict.daaPersistenceCount > 0 && (
+                                            <div>
+                                                <span>{t("persistenceLabel")}</span>
+                                                <span className="font-mono text-slate-800 tabular-nums">
+                                                    {conflict.daaPersistenceCount}
                                                 </span>
                                             </div>
                                         )}
                                     {conflict.detectedAt && (
                                         <div>
-                                            <span className="text-[var(--color-text-muted)]">
-                                                {t("detectedLabel")}
-                                            </span>
-                                            <span className="text-slate-700 tabular-nums">
+                                            <span>{t("detectedLabel")}</span>
+                                            <span className="font-mono text-slate-800 tabular-nums">
                                                 {formatDateTime(conflict.detectedAt)}
                                             </span>
                                         </div>
                                     )}
                                 </div>
 
-                                {canResolve && (
+                                {(onViewDetail || canResolve) && (
                                     <div className="flex items-center gap-2 ml-auto">
-                                        {!isAcknowledged && !isResolving && (
+                                        {onViewDetail && (
+                                            <ChamferButton
+                                                size="xs"
+                                                variant="outline"
+                                                clip="xs"
+                                                onClick={() => onViewDetail(conflict)}
+                                            >
+                                                <span>{t("detailBtn")}</span>
+                                            </ChamferButton>
+                                        )}
+
+                                        {canResolve && !isAcknowledged && !isResolving && (
                                             <ChamferButton
                                                 size="xs"
                                                 variant="outline"
@@ -250,20 +290,28 @@ export function ActiveConflictsList({
                                                 onClick={() => onAcknowledge(conflict.id)}
                                                 disabled={isAcknowledging}
                                             >
-                                                <Check className="w-3.5 h-3.5 text-slate-600" />
+                                                <Check
+                                                    className="w-3.5 h-3.5 text-slate-600"
+                                                    aria-hidden="true"
+                                                />
                                                 <span>{t("acknowledgeBtn")}</span>
                                             </ChamferButton>
                                         )}
 
-                                        <ChamferButton
-                                            size="xs"
-                                            variant="dark"
-                                            clip="xs"
-                                            onClick={() => onResolve(conflict)}
-                                        >
-                                            <ShieldCheck className="w-3.5 h-3.5" />
-                                            <span>{t("resolveBtn")}</span>
-                                        </ChamferButton>
+                                        {canResolve && (
+                                            <ChamferButton
+                                                size="xs"
+                                                variant="dark"
+                                                clip="xs"
+                                                onClick={() => onResolve(conflict)}
+                                            >
+                                                <ShieldCheck
+                                                    className="w-3.5 h-3.5"
+                                                    aria-hidden="true"
+                                                />
+                                                <span>{t("resolveBtn")}</span>
+                                            </ChamferButton>
+                                        )}
                                     </div>
                                 )}
                             </div>

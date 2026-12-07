@@ -843,6 +843,9 @@ export const adviseResponse = zod.object({
             defaultMessage: zod.string().optional(),
         })
         .optional(),
+    encounterGeometry: zod.string().optional(),
+    giveWayFlightId: zod.string().optional(),
+    rightOfWayRule: zod.string().optional(),
 });
 
 /**

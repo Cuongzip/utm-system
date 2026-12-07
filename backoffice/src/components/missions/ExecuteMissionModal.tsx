@@ -280,7 +280,7 @@ function ExecuteMissionModalBody({
             {!autoAssign && !isRelayMode && (
                 <div className="form-group">
                     <label className="form-label" htmlFor="executeDroneSelect">
-                        {t("executeModal.assignedDrone")} <span className="text-red-500">*</span>
+                        {t("executeModal.assignedDrone")} <span className="text-red-600">*</span>
                     </label>
                     <CustomSelect
                         id="executeDroneSelect"

@@ -64,6 +64,25 @@ export interface ResolutionAdviceOption {
     rationaleMessage?: LocalizedMessageLike;
 }
 
+export const SERA_RULE_KEYS = [
+    "SERA_3210_MANNED_PRIORITY",
+    "SERA_3210_SPECIAL_OPS",
+    "SERA_3210_PRIORITY",
+    "SERA_3210_OVERTAKING_YIELDS",
+    "SERA_3210_HEAD_ON_BOTH_RIGHT",
+    "SERA_3210_CROSSING_RIGHT_YIELDS",
+    "SERA_3210_UNCLASSIFIED",
+    "AIRSPACE_COMPLIANCE",
+    "CONTINGENCY_COMPLIANCE",
+    "WEATHER_COMPLIANCE",
+] as const;
+
+export type SeraRuleKey = (typeof SERA_RULE_KEYS)[number];
+
+export function isSeraRuleKey(value?: string | null): value is SeraRuleKey {
+    return Boolean(value && (SERA_RULE_KEYS as readonly string[]).includes(value));
+}
+
 export interface ConflictResolutionAdvice {
     conflictId: string;
     primaryFlightId: string;
@@ -75,4 +94,7 @@ export interface ConflictResolutionAdvice {
     source?: string | null;
     summary?: string | null;
     summaryMessage?: LocalizedMessageLike | null;
+    encounterGeometry?: string | null;
+    giveWayFlightId?: string | null;
+    rightOfWayRule?: string | null;
 }

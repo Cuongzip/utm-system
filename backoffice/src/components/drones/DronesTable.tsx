@@ -183,32 +183,45 @@ export function DronesTable({
                                     }
                                     const specsTooltip = specsTooltipParts.join(" · ");
 
+                                    const idComplianceStatus = drone.cta2063Compliant
+                                        ? "cta2063_verified"
+                                        : drone.vnRegistrationCompliant
+                                          ? "vn_reg_verified"
+                                          : "id_unverified";
+
                                     return (
                                         <TableRow
                                             key={drone.id}
                                             onClick={canEdit ? () => onEditDrone(drone) : undefined}
                                         >
                                             <TableCell
-                                                mono
-                                                bold
-                                                truncate
-                                                className="min-w-[155px] max-w-[195px]"
+                                                className="min-w-[175px] max-w-[230px] whitespace-normal"
                                                 tooltip={regText}
                                             >
-                                                {canEdit ? (
-                                                    <button
-                                                        type="button"
-                                                        onClick={(e) => {
-                                                            e.stopPropagation();
-                                                            onEditDrone(drone);
-                                                        }}
-                                                        className="font-mono font-bold text-[var(--color-accent-hover)] hover:underline text-left truncate max-w-full block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] rounded"
-                                                    >
-                                                        {regText}
-                                                    </button>
-                                                ) : (
-                                                    regText
-                                                )}
+                                                <div className="flex flex-col items-start gap-0.5 min-w-0">
+                                                    {canEdit ? (
+                                                        <button
+                                                            type="button"
+                                                            onClick={(e) => {
+                                                                e.stopPropagation();
+                                                                onEditDrone(drone);
+                                                            }}
+                                                            className="font-mono font-bold text-[var(--color-accent-hover)] hover:underline text-left truncate max-w-full block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] rounded cursor-pointer"
+                                                        >
+                                                            {regText}
+                                                        </button>
+                                                    ) : (
+                                                        <span className="font-mono font-bold text-[var(--color-text-primary)] truncate max-w-full">
+                                                            {regText}
+                                                        </span>
+                                                    )}
+                                                    {drone.vnRegistrationId && (
+                                                        <span className="text-[11px] font-mono text-[var(--color-text-muted)] truncate max-w-full">
+                                                            {drone.vnRegistrationId}
+                                                        </span>
+                                                    )}
+                                                    <StatusBadge status={idComplianceStatus} />
+                                                </div>
                                             </TableCell>
                                             <TableCell
                                                 darkText
@@ -240,12 +253,31 @@ export function DronesTable({
                                                 />
                                             </TableCell>
                                             <TableCell
-                                                mono
-                                                darkText
-                                                truncate
+                                                className="whitespace-normal"
                                                 tooltip={specsTooltip}
                                             >
-                                                {primarySpecs}
+                                                <div className="flex flex-col items-start gap-1">
+                                                    <span className="font-mono font-semibold text-xs text-[var(--color-text-primary)] tabular-nums">
+                                                        {primarySpecs}
+                                                    </span>
+                                                    {(drone.mtowClass ||
+                                                        drone.registrationAuthority) && (
+                                                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+                                                            {drone.mtowClass && (
+                                                                <StatusBadge
+                                                                    status={drone.mtowClass}
+                                                                />
+                                                            )}
+                                                            {drone.registrationAuthority && (
+                                                                <StatusBadge
+                                                                    status={
+                                                                        drone.registrationAuthority
+                                                                    }
+                                                                />
+                                                            )}
+                                                        </div>
+                                                    )}
+                                                </div>
                                             </TableCell>
                                             {hasActions && (
                                                 <TableCell
@@ -299,6 +331,11 @@ export function DronesTable({
                                     hubMap,
                                     t("unassignedHub")
                                 );
+                                const idComplianceStatus = drone.cta2063Compliant
+                                    ? "cta2063_verified"
+                                    : drone.vnRegistrationCompliant
+                                      ? "vn_reg_verified"
+                                      : "id_unverified";
                                 return (
                                     <div
                                         key={drone.id}
@@ -322,12 +359,28 @@ export function DronesTable({
                                                 <StatusBadge
                                                     status={drone.status ?? DEFAULT_DRONE_STATUS}
                                                 />
+                                                <StatusBadge status={idComplianceStatus} />
                                             </div>
                                             <div className="text-xs text-[var(--color-text-secondary)] truncate">
                                                 {mfgText} · {modelText}
                                             </div>
+                                            {(drone.mtowClass || drone.registrationAuthority) && (
+                                                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+                                                    {drone.mtowClass && (
+                                                        <StatusBadge status={drone.mtowClass} />
+                                                    )}
+                                                    {drone.registrationAuthority && (
+                                                        <StatusBadge
+                                                            status={drone.registrationAuthority}
+                                                        />
+                                                    )}
+                                                </div>
+                                            )}
                                             <div className="text-[11px] font-mono text-[var(--color-text-muted)] truncate">
                                                 {hubText}
+                                                {drone.vnRegistrationId
+                                                    ? ` · ${drone.vnRegistrationId}`
+                                                    : ""}
                                             </div>
                                         </div>
                                         {hasActions && (

@@ -3,9 +3,17 @@
 import React, { useMemo, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Compass, Check, AlertTriangle } from "lucide-react";
-import { Modal, CustomSelect, FormInput, Skeleton, TacticalCallout } from "@/components/ui";
+import {
+    Modal,
+    CustomSelect,
+    FormInput,
+    Skeleton,
+    StatusBadge,
+    TacticalCallout,
+} from "@/components/ui";
+import { isSeraRuleKey } from "@/types/conflict";
 import { useConflictAdvice, useEntityCodeMap } from "@/hooks";
-import type { AppLocale } from "@/i18n";
+import { formatStatusFallback, type AppLocale } from "@/i18n";
 import { formatLocalizedMessage, localizeServerText, validateSchema } from "@/utils";
 import { resolveConflictBody } from "@/generated/conflict";
 import {
@@ -64,9 +72,7 @@ function ResolveConflictModalBody({
         () =>
             RESOLUTION_STRATEGIES.map((s) => ({
                 value: s,
-                label: t.has(`strategies.${s}`)
-                    ? t(`strategies.${s}`)
-                    : s.replace(/_/g, " ").toUpperCase(),
+                label: t.has(`strategies.${s}`) ? t(`strategies.${s}`) : formatStatusFallback(s),
             })),
         [t]
     );
@@ -87,7 +93,7 @@ function ResolveConflictModalBody({
         if ((knownKeys as readonly string[]).includes(normalized)) {
             return t(`strategies.${normalized as (typeof knownKeys)[number]}`);
         }
-        return raw.replace(/_/g, " ").toUpperCase();
+        return formatStatusFallback(raw);
     };
 
     const { data: advice, isLoading: adviceLoading } = useConflictAdvice(
@@ -129,8 +135,15 @@ function ResolveConflictModalBody({
     const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
         e.preventDefault();
 
+        const resolvedTargetFlightId =
+            (selectedRecommendedActions?.targetFlightId as string | undefined) ??
+            advice?.giveWayFlightId ??
+            conflict.giveWayFlightId ??
+            undefined;
+
         const actions: Record<string, unknown> = {
             ...(selectedRecommendedActions ?? {}),
+            ...(resolvedTargetFlightId ? { targetFlightId: resolvedTargetFlightId } : {}),
             notes: notes.trim() || undefined,
             appliedAt: new Date().toISOString(),
         };
@@ -158,7 +171,7 @@ function ResolveConflictModalBody({
         conflict.conflictType && t.has(`types.${conflict.conflictType}`)
             ? t(`types.${conflict.conflictType}`)
             : conflict.conflictType
-              ? conflict.conflictType.replace(/_/g, " ").toUpperCase()
+              ? formatStatusFallback(conflict.conflictType)
               : t("fallbackType");
 
     const adviceOptions = advice?.options
@@ -189,7 +202,7 @@ function ResolveConflictModalBody({
                         : undefined
                 }
                 rightSlot={
-                    <span className="text-[11px] font-mono text-slate-500 uppercase">
+                    <span className="text-[11px] font-mono text-[var(--color-text-muted)] uppercase">
                         CNF-{conflict.id.slice(0, 6).toUpperCase()}
                     </span>
                 }
@@ -198,12 +211,12 @@ function ResolveConflictModalBody({
             {(adviceLoading || adviceOptions.length > 0) && (
                 <div className="space-y-2">
                     <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5 font-mono text-[11px] font-bold uppercase tracking-wider text-slate-800">
+                        <div className="flex items-center gap-1.5 font-sans text-[11px] font-bold uppercase tracking-wider text-slate-800">
                             <Compass className="w-3.5 h-3.5 text-slate-600" />
                             <span>{t("modal.advisorTitle")}</span>
                             {advice && (
                                 <span
-                                    className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-bold tracking-wider ${
+                                    className={`px-1.5 py-0.5 rounded text-[10px] font-sans font-bold tracking-wide ${
                                         advice.source === "ai"
                                             ? "bg-[var(--color-accent-tint)] text-[var(--color-accent)] border border-[var(--color-border-strong)]"
                                             : "bg-slate-100 text-slate-600 border border-slate-200"
@@ -215,10 +228,66 @@ function ResolveConflictModalBody({
                                 </span>
                             )}
                         </div>
-                        <span className="font-mono text-[10px] text-slate-500 uppercase">
+                        <span className="font-sans font-medium text-[10px] text-[var(--color-text-muted)] uppercase">
                             {t("modal.selectManeuver")}
                         </span>
                     </div>
+                    {(advice?.encounterGeometry ||
+                        conflict.encounterGeometry ||
+                        advice?.giveWayFlightId ||
+                        conflict.giveWayFlightId ||
+                        advice?.rightOfWayRule ||
+                        conflict.rightOfWayRule) && (
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-sans text-slate-600 bg-white border border-slate-200 rounded px-2.5 py-1.5">
+                            {(() => {
+                                const rawGeometry =
+                                    advice?.encounterGeometry ?? conflict.encounterGeometry;
+                                const normalizedGeometry = rawGeometry
+                                    ? rawGeometry.toLowerCase()
+                                    : null;
+                                return normalizedGeometry &&
+                                    normalizedGeometry !== "unknown" &&
+                                    normalizedGeometry !== "airspace_or_single" ? (
+                                    <StatusBadge status={normalizedGeometry} />
+                                ) : null;
+                            })()}
+                            {(advice?.giveWayFlightId ?? conflict.giveWayFlightId) && (
+                                <span>
+                                    <span className="text-[var(--color-text-muted)]">
+                                        {t("giveWayLabel")}
+                                    </span>
+                                    <span className="font-mono font-semibold text-slate-900">
+                                        {entityMap.get(
+                                            advice?.giveWayFlightId ??
+                                                conflict.giveWayFlightId ??
+                                                ""
+                                        ) ||
+                                            (
+                                                advice?.giveWayFlightId ??
+                                                conflict.giveWayFlightId ??
+                                                ""
+                                            ).slice(0, 8)}
+                                    </span>
+                                </span>
+                            )}
+                            {(() => {
+                                const rowRule = advice?.rightOfWayRule ?? conflict.rightOfWayRule;
+                                if (!rowRule) return null;
+                                return (
+                                    <span>
+                                        <span className="text-[var(--color-text-muted)]">
+                                            {t("rowRuleLabel")}
+                                        </span>
+                                        <span className="text-slate-700">
+                                            {isSeraRuleKey(rowRule)
+                                                ? t(`seraRules.${rowRule}`)
+                                                : rowRule}
+                                        </span>
+                                    </span>
+                                );
+                            })()}
+                        </div>
+                    )}
                     {(advice?.summaryMessage || advice?.summary) && (
                         <p className="text-[11px] text-slate-600 leading-snug">
                             {formatLocalizedMessage(advice.summaryMessage, locale, {
@@ -266,7 +335,7 @@ function ResolveConflictModalBody({
                                         }`}
                                     >
                                         <div className="flex items-center justify-between gap-2">
-                                            <div className="flex items-center gap-1.5 font-mono font-bold text-slate-900">
+                                            <div className="flex items-center gap-1.5 font-sans font-bold text-slate-900">
                                                 {isSelected && (
                                                     <Check className="w-3.5 h-3.5 text-slate-900 shrink-0" />
                                                 )}
@@ -277,7 +346,7 @@ function ResolveConflictModalBody({
                                                     </span>
                                                 )}
                                             </div>
-                                            <span className="font-mono text-[11px] text-slate-500 shrink-0 tabular-nums">
+                                            <span className="font-mono text-[11px] text-[var(--color-text-muted)] shrink-0 tabular-nums">
                                                 {t("modal.sepGain", {
                                                     gain: Math.round(opt.expectedSeparationGainM),
                                                 })}
@@ -308,7 +377,7 @@ function ResolveConflictModalBody({
 
             <div className="form-group">
                 <label className="form-label" htmlFor="resolution-strategy">
-                    {t("modal.strategyLabel")} <span className="text-red-500">*</span>
+                    {t("modal.strategyLabel")} <span className="text-red-600">*</span>
                 </label>
                 <CustomSelect
                     id="resolution-strategy"

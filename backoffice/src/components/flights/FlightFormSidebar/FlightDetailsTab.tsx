@@ -235,7 +235,7 @@ export function FlightDetailsTab({
 
             <div className="form-group">
                 <label className="form-label" htmlFor="droneId">
-                    {t("details.assignedDrone")} <span className="text-red-500">*</span>
+                    {t("details.assignedDrone")} <span className="text-red-600">*</span>
                 </label>
                 <CustomSelect
                     value={formData.droneId}
@@ -246,7 +246,7 @@ export function FlightDetailsTab({
                     className={cn(fieldErrors.droneId && "form-input-error")}
                 />
                 {fieldErrors.droneId && (
-                    <span className="text-xs text-red-500 mt-1 block font-mono">
+                    <span className="text-xs text-red-600 mt-1 block font-sans">
                         {fieldErrors.droneId}
                     </span>
                 )}
@@ -255,7 +255,7 @@ export function FlightDetailsTab({
             <div className="form-group">
                 <div className="flex items-center justify-between gap-2">
                     <label className="form-label" htmlFor="departureHubId">
-                        {t("details.departureHub")} <span className="text-red-500">*</span>
+                        {t("details.departureHub")} <span className="text-red-600">*</span>
                     </label>
                     {showDroneHubQuickFill &&
                         selectedDrone?.currentHubId &&
@@ -299,7 +299,7 @@ export function FlightDetailsTab({
                     className={cn(fieldErrors.departureHubId && "form-input-error")}
                 />
                 {fieldErrors.departureHubId && (
-                    <span className="text-xs text-red-500 mt-1 block font-mono">
+                    <span className="text-xs text-red-600 mt-1 block font-sans">
                         {fieldErrors.departureHubId}
                     </span>
                 )}
@@ -307,7 +307,7 @@ export function FlightDetailsTab({
 
             <div className="form-group">
                 <label className="form-label" htmlFor="arrivalHubId">
-                    {t("details.arrivalHub")} <span className="text-red-500">*</span>
+                    {t("details.arrivalHub")} <span className="text-red-600">*</span>
                 </label>
                 <CustomSelect
                     value={formData.arrivalHubId}
@@ -318,7 +318,7 @@ export function FlightDetailsTab({
                     className={cn(fieldErrors.arrivalHubId && "form-input-error")}
                 />
                 {fieldErrors.arrivalHubId && (
-                    <span className="text-xs text-red-500 mt-1 block font-mono">
+                    <span className="text-xs text-red-600 mt-1 block font-sans">
                         {fieldErrors.arrivalHubId}
                     </span>
                 )}

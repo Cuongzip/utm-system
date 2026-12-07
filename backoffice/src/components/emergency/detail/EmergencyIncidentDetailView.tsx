@@ -31,7 +31,7 @@ import {
     useEntityCodeMap,
 } from "@/hooks";
 import { emergencyService } from "@/services/emergencyService";
-import { translateStatusLabel, useAppLocale } from "@/i18n";
+import { formatStatusFallback, translateStatusLabel, useAppLocale } from "@/i18n";
 import { formatDateTime, formatTime, localizeResponseAction } from "@/utils";
 import {
     INCIDENT_STATUS,
@@ -175,9 +175,26 @@ export function EmergencyIncidentDetailView({ id }: EmergencyIncidentDetailViewP
             <PageHeader
                 title={incidentCode}
                 badges={
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                         <StatusBadge status={incident.severity} />
                         <StatusBadge status={incident.status} />
+                        {incident.operationalIntentState && (
+                            <StatusBadge
+                                status={incident.operationalIntentState}
+                                dotShape="circle"
+                            />
+                        )}
+                        {incident.vnAuthorityTier && (
+                            <StatusBadge status={incident.vnAuthorityTier} />
+                        )}
+                        {incident.erpNotified && (
+                            <span className="px-2 py-0.5 rounded bg-[var(--color-surface-card)] border border-[var(--color-border-default)] font-sans text-[11px] font-semibold uppercase text-[var(--color-text-secondary)]">
+                                {t("activeList.erpBadge")}
+                            </span>
+                        )}
+                        {incident.estopSafetyGateTriggered && (
+                            <StatusBadge status="critical" label={t("detail.estopGateActive")} />
+                        )}
                     </div>
                 }
                 backAction={{
@@ -258,7 +275,7 @@ export function EmergencyIncidentDetailView({ id }: EmergencyIncidentDetailViewP
                         value: outcomeValue,
                         subValue:
                             translateStatusLabel(incident.status, locale) ??
-                            incident.status.replace(/_/g, " ").toUpperCase(),
+                            formatStatusFallback(incident.status),
                         icon: incident.actionSuccess ? CheckCircle2 : AlertTriangle,
                     },
                 ]}

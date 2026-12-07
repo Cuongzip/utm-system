@@ -122,6 +122,8 @@ export const viServerEvents: typeof enServerEvents = {
         WEATHER_CAUTION_PRECIPITATION: "Đang có mưa tại khu vực Hub ({condition})",
         WEATHER_NOGO_SIGMET: "SIGMET nguy hiểm đang hiệu lực trong FIR {firId} ({hazard})",
         WEATHER_CAUTION_SIGMET: "Khuyến cáo SIGMET đang hiệu lực trong FIR {firId} ({hazard})",
+        WEATHER_NOGO_CEILING: "Trần mây thấp nhất {ceilingFt} ft AGL dưới ngưỡng LIFR {limitFt} ft",
+        WEATHER_CAUTION_CEILING: "Trần mây thấp {ceilingFt} ft AGL (dưới chuẩn VFR {limitFt} ft)",
         FLEET_INELIGIBLE_BATTERY: "Mức pin không đủ cho ngưỡng dự phòng nhiệm vụ",
         FLEET_INELIGIBLE_CAPABILITIES: "Thiếu năng lực thiết bị bắt buộc của Drone",
         FLEET_INELIGIBLE_STATUS: "Trạng thái Drone hiện là {status}",

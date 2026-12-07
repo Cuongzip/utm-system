@@ -182,10 +182,26 @@ export function WeatherGoNoGoStrip({
                                     <span className="text-slate-300" aria-hidden="true">
                                         ·
                                     </span>
+                                    {data?.lowestCloudCeilingFtAgl != null && (
+                                        <>
+                                            <span>
+                                                {Math.round(data.lowestCloudCeilingFtAgl)}ft
+                                            </span>
+                                            <span className="text-slate-300" aria-hidden="true">
+                                                ·
+                                            </span>
+                                        </>
+                                    )}
                                     <span className="font-bold text-slate-800">
                                         {data?.flightCategory || "--"}
                                     </span>
                                 </div>
+
+                                {data?.convectiveActivity && (
+                                    <div className="pt-0.5">
+                                        <StatusBadge status="convective" />
+                                    </div>
+                                )}
 
                                 {alertReason && (
                                     <div

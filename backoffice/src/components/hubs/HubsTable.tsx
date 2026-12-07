@@ -120,7 +120,7 @@ export function HubsTable({
         return items;
     };
 
-    const columnCount = compact ? 5 : 6;
+    const columnCount = compact ? 5 : 7;
     const compactCellClass = compact ? "px-2.5 first:pl-3.5 last:pr-3" : undefined;
 
     return (
@@ -171,6 +171,9 @@ export function HubsTable({
                                 >
                                     {t("colAirspace")}
                                 </TableHead>
+                                {!compact && (
+                                    <TableHead className="w-[196px]">{t("colGeometry")}</TableHead>
+                                )}
                                 <TableHead
                                     className={cn(
                                         compact ? "w-[72px]" : "w-[76px]",
@@ -263,6 +266,16 @@ export function HubsTable({
                                             : loadRatio >= 70
                                               ? "bg-[var(--color-status-connecting-text)]"
                                               : "bg-[var(--color-accent)]";
+                                    const complianceStatus =
+                                        hub.geometryCompliant === true
+                                            ? "geometry_compliant"
+                                            : hub.geometryCompliant === false
+                                              ? "geometry_non_compliant"
+                                              : "geometry_unverified";
+                                    const padDimsLabel =
+                                        hub.tlofDiameterM != null || hub.fatoDiameterM != null
+                                            ? `${hub.tlofDiameterM ?? "--"}/${hub.fatoDiameterM ?? "--"} m`
+                                            : null;
 
                                     return (
                                         <TableRow
@@ -299,9 +312,21 @@ export function HubsTable({
                                                         {hub.name}
                                                     </span>
                                                     {compact && (
-                                                        <span className="text-[11px] font-mono tabular-nums text-[var(--color-text-muted)] whitespace-nowrap">
-                                                            {coords} · {altitude}
-                                                        </span>
+                                                        <>
+                                                            <span className="text-[11px] font-mono tabular-nums text-[var(--color-text-muted)] whitespace-nowrap">
+                                                                {coords} · {altitude}
+                                                            </span>
+                                                            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 pt-0.5">
+                                                                {hub.vertiportClass && (
+                                                                    <StatusBadge
+                                                                        status={hub.vertiportClass}
+                                                                    />
+                                                                )}
+                                                                <StatusBadge
+                                                                    status={complianceStatus}
+                                                                />
+                                                            </div>
+                                                        </>
                                                     )}
                                                 </div>
                                             </TableCell>
@@ -363,11 +388,29 @@ export function HubsTable({
                                                     <span className="text-xs font-semibold text-slate-900">
                                                         {radius}
                                                     </span>
-                                                    <span className="text-[11px] text-slate-500">
+                                                    <span className="text-[11px] text-[var(--color-text-muted)]">
                                                         {floor}–{ceiling} m
                                                     </span>
                                                 </div>
                                             </TableCell>
+
+                                            {!compact && (
+                                                <TableCell>
+                                                    <div className="flex flex-col items-start gap-1">
+                                                        {hub.vertiportClass && (
+                                                            <StatusBadge
+                                                                status={hub.vertiportClass}
+                                                            />
+                                                        )}
+                                                        <StatusBadge status={complianceStatus} />
+                                                        {padDimsLabel && (
+                                                            <span className="text-[11px] font-mono tabular-nums text-[var(--color-text-muted)]">
+                                                                TLOF/FATO {padDimsLabel}
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                </TableCell>
+                                            )}
 
                                             <TableCell
                                                 align="right"
@@ -427,6 +470,16 @@ export function HubsTable({
                                     activeFlights: 0,
                                     stationedDrones: 0,
                                 };
+                                const complianceStatus =
+                                    hub.geometryCompliant === true
+                                        ? "geometry_compliant"
+                                        : hub.geometryCompliant === false
+                                          ? "geometry_non_compliant"
+                                          : "geometry_unverified";
+                                const padDimsLabel =
+                                    hub.tlofDiameterM != null || hub.fatoDiameterM != null
+                                        ? `${hub.tlofDiameterM ?? "--"}/${hub.fatoDiameterM ?? "--"} m`
+                                        : null;
                                 return (
                                     <div
                                         key={hub.id}
@@ -449,6 +502,10 @@ export function HubsTable({
                                                 <StatusBadge
                                                     status={hub.status ?? ACTIVE_HUB_STATUS}
                                                 />
+                                                {hub.vertiportClass && (
+                                                    <StatusBadge status={hub.vertiportClass} />
+                                                )}
+                                                <StatusBadge status={complianceStatus} />
                                             </div>
                                             <div className="text-xs font-medium text-[var(--color-text-primary)] truncate">
                                                 {hub.name}
@@ -458,6 +515,7 @@ export function HubsTable({
                                                     {metrics.activeFlights}/{capacity}
                                                 </span>
                                                 <span>{radius}</span>
+                                                {padDimsLabel && <span>{padDimsLabel}</span>}
                                             </div>
                                         </button>
                                         <div className="shrink-0">

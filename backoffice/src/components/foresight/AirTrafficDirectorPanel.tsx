@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { useMutation } from "@tanstack/react-query";
 import { X, Loader2, AlertTriangle, Eye, RefreshCw } from "lucide-react";
-import { ChamferCard, Switch, Tooltip } from "@/components/ui";
+import { ChamferCard, StatusBadge, Switch, Tooltip } from "@/components/ui";
+import { isSeraRuleKey } from "@/types/conflict";
 import { intelligenceService } from "@/services";
 import { useAppLocale } from "@/i18n";
 import { cn } from "@/lib";
@@ -127,6 +128,7 @@ export function AirTrafficDirectorPanel({
     onClose,
 }: AirTrafficDirectorPanelProps) {
     const t = useTranslations("foresight");
+    const tConflicts = useTranslations("conflicts");
     const tCommon = useTranslations("common");
     const locale = useAppLocale();
     const [applyingIndex, setApplyingIndex] = useState<number | null>(null);
@@ -404,14 +406,48 @@ export function AirTrafficDirectorPanel({
                         >
                             {Array.from({ length: 3 }).map((_, idx) => (
                                 <div key={idx} className="px-3.5 py-3 flex flex-col gap-2">
-                                    <div className="h-3.5 w-40 rounded bg-slate-700/80 animate-pulse" />
-                                    <div className="h-3 w-full rounded bg-slate-700/50 animate-pulse" />
+                                    <div className="h-3.5 w-40 rounded bg-slate-700/80 animate-pulse motion-reduce:animate-none" />
+                                    <div className="h-3 w-full rounded bg-slate-700/50 animate-pulse motion-reduce:animate-none" />
                                 </div>
                             ))}
                             <span className="sr-only">{t("director.computingAria")}</span>
                         </div>
                     ) : advice ? (
                         <>
+                            {(advice.encounterGeometry ||
+                                advice.giveWayFlightId ||
+                                advice.rightOfWayRule) && (
+                                <div className="px-3.5 pt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-sans text-slate-300">
+                                    {(() => {
+                                        const normalizedGeom =
+                                            advice.encounterGeometry?.toLowerCase();
+                                        return normalizedGeom && normalizedGeom !== "unknown" ? (
+                                            <StatusBadge status={normalizedGeom} tone="dark" />
+                                        ) : null;
+                                    })()}
+                                    {advice.giveWayFlightId && (
+                                        <span>
+                                            <span className="text-slate-300">
+                                                {t("director.giveWayLabel")}:{" "}
+                                            </span>
+                                            <span className="font-mono font-semibold text-white">
+                                                {resolveTargetLabel(advice.giveWayFlightId)}
+                                            </span>
+                                        </span>
+                                    )}
+                                    {(() => {
+                                        const rowRule = advice.rightOfWayRule;
+                                        if (!rowRule) return null;
+                                        return (
+                                            <span className="text-slate-300">
+                                                {isSeraRuleKey(rowRule)
+                                                    ? tConflicts(`seraRules.${rowRule}`)
+                                                    : rowRule}
+                                            </span>
+                                        );
+                                    })()}
+                                </div>
+                            )}
                             <div className="px-3.5 pt-2.5 pb-1.5 text-[10px] font-sans font-semibold uppercase tracking-wide text-slate-300">
                                 {t("director.rankedOptions")}
                             </div>
@@ -453,7 +489,7 @@ export function AirTrafficDirectorPanel({
                                                         })}
                                                 </span>
                                                 {isRecommended && (
-                                                    <span className="px-1.5 py-0.5 rounded-[3px] bg-[#334155] border border-slate-500/80 text-slate-100 text-[10px] font-mono font-semibold tracking-wide shrink-0 leading-none">
+                                                    <span className="px-1.5 py-0.5 rounded-[3px] bg-[#334155] border border-slate-500/80 text-slate-100 text-[10px] font-sans font-semibold tracking-wide shrink-0 leading-none">
                                                         {t("director.recBadge")}
                                                     </span>
                                                 )}
@@ -469,7 +505,7 @@ export function AirTrafficDirectorPanel({
                                             >
                                                 <p
                                                     title={summaryLine}
-                                                    className="font-mono text-[10px] text-slate-300 truncate leading-normal min-w-0 flex-1"
+                                                    className="font-sans text-[11px] text-slate-300 truncate leading-normal min-w-0 flex-1 tabular-nums"
                                                 >
                                                     {summaryLine}
                                                 </p>

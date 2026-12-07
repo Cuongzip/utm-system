@@ -73,6 +73,27 @@ const optionalNumberOverrides = {
     ),
     airspaceFloor: zod.preprocess(normalizeOptionalNumber, createHubBody.shape.airspaceFloor),
     airspaceCeiling: zod.preprocess(normalizeOptionalNumber, createHubBody.shape.airspaceCeiling),
+    controllingDimensionDM: zod.preprocess(
+        normalizeOptionalNumber,
+        createHubBody.shape.controllingDimensionDM
+    ),
+    propulsionDimensionRdM: zod.preprocess(
+        normalizeOptionalNumber,
+        createHubBody.shape.propulsionDimensionRdM
+    ),
+    tlofDiameterM: zod.preprocess(normalizeOptionalNumber, createHubBody.shape.tlofDiameterM),
+    fatoDiameterM: zod.preprocess(normalizeOptionalNumber, createHubBody.shape.fatoDiameterM),
+    safetyAreaWidthM: zod.preprocess(normalizeOptionalNumber, createHubBody.shape.safetyAreaWidthM),
+    dcaRadiusM: zod.preprocess(normalizeOptionalNumber, createHubBody.shape.dcaRadiusM),
+    approachBearingDeg: zod.preprocess(
+        normalizeOptionalNumber,
+        createHubBody.shape.approachBearingDeg
+    ),
+    departureBearingDeg: zod.preprocess(
+        normalizeOptionalNumber,
+        createHubBody.shape.departureBearingDeg
+    ),
+    surfaceSlopePct: zod.preprocess(normalizeOptionalNumber, createHubBody.shape.surfaceSlopePct),
 };
 
 export function buildHubFormSchema(isEditMode: boolean, messages: HubBoundsValidationMessages) {

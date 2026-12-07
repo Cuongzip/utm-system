@@ -107,6 +107,12 @@ export const getMetarResponseItem = zod.object({
     altimeterHpa: zod.number().optional(),
     clouds: zod.array(zod.string()).optional(),
     observationTime: zod.iso.datetime({}).optional(),
+    qnhHpa: zod.number().optional(),
+    qnhArea: zod.string().optional(),
+    lowestCloudCeilingFtAgl: zod.number().optional(),
+    convectiveActivity: zod.boolean().optional(),
+    precipitationType: zod.string().optional(),
+    windVariable: zod.boolean().optional(),
 });
 export const getMetarResponse = zod.array(getMetarResponseItem);
 
@@ -154,6 +160,12 @@ export const getGoNoGoResponse = zod.object({
             altimeterHpa: zod.number().optional(),
             clouds: zod.array(zod.string()).optional(),
             observationTime: zod.iso.datetime({}).optional(),
+            qnhHpa: zod.number().optional(),
+            qnhArea: zod.string().optional(),
+            lowestCloudCeilingFtAgl: zod.number().optional(),
+            convectiveActivity: zod.boolean().optional(),
+            precipitationType: zod.string().optional(),
+            windVariable: zod.boolean().optional(),
         })
         .optional(),
     currentWeather: zod
@@ -177,6 +189,12 @@ export const getGoNoGoResponse = zod.object({
             flightCategory: zod.string().optional(),
             flightConditions: zod.string().optional(),
             observedAt: zod.iso.datetime({}).optional(),
+            qnhHpa: zod.number().optional(),
+            qnhArea: zod.string().optional(),
+            lowestCloudCeilingFtAgl: zod.number().optional(),
+            convectiveActivity: zod.boolean().optional(),
+            precipitationType: zod.string().optional(),
+            windVariable: zod.boolean().optional(),
         })
         .optional(),
     evaluatedAt: zod.iso.datetime({}).optional(),
@@ -194,6 +212,11 @@ export const getGoNoGoResponse = zod.object({
             })
         )
         .optional(),
+    qnhHpa: zod.number().optional(),
+    lowestCloudCeilingFtAgl: zod.number().optional(),
+    convectiveActivity: zod.boolean().optional(),
+    precipitationType: zod.string().optional(),
+    windVariable: zod.boolean().optional(),
 });
 
 /**
@@ -257,6 +280,12 @@ export const getCurrentWeatherResponse = zod.object({
     flightCategory: zod.string().optional(),
     flightConditions: zod.string().optional(),
     observedAt: zod.iso.datetime({}).optional(),
+    qnhHpa: zod.number().optional(),
+    qnhArea: zod.string().optional(),
+    lowestCloudCeilingFtAgl: zod.number().optional(),
+    convectiveActivity: zod.boolean().optional(),
+    precipitationType: zod.string().optional(),
+    windVariable: zod.boolean().optional(),
 });
 
 /**
@@ -356,6 +385,10 @@ export const getAirspacesResponse = zod.object({
  */
 export const getNotamsQueryParams = zod.object({
     icaos: zod.string().optional(),
+    uasTfrOnly: zod.boolean().optional(),
+    notamClass: zod.string().optional(),
+    minAltFt: zod.number().optional(),
+    maxAltFt: zod.number().optional(),
 });
 
 export const getNotamsResponse = zod.object({
@@ -382,6 +415,10 @@ export const getNotamsResponse = zod.object({
                 validFrom: zod.iso.datetime({}).optional(),
                 validTo: zod.iso.datetime({}).optional(),
                 text: zod.string().optional(),
+                notamClass: zod.string().optional(),
+                uasTfr: zod.boolean().optional(),
+                lowerLimitFt: zod.number().optional(),
+                upperLimitFt: zod.number().optional(),
             })
         )
         .optional(),

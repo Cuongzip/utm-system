@@ -2,7 +2,7 @@
 
 import { useLocale } from "next-intl";
 import { cn } from "@/lib";
-import { translateStatusLabel, type AppLocale } from "@/i18n";
+import { formatStatusFallback, translateStatusLabel, type AppLocale } from "@/i18n";
 
 type StatusType =
     | "online"
@@ -58,6 +58,11 @@ const DOT_COLOR_MAP: Record<string, string> = {
     green: "bg-emerald-600",
     approve: "bg-emerald-600",
     vfr: "bg-emerald-600",
+    geometry_compliant: "bg-emerald-600",
+    cta2063_verified: "bg-emerald-600",
+    vn_reg_verified: "bg-emerald-600",
+    mnd_exempt: "bg-emerald-600",
+    mps_exempt: "bg-emerald-600",
     safe: "bg-emerald-600",
     optimal: "bg-emerald-600",
     acceptable: "bg-emerald-600",
@@ -69,6 +74,14 @@ const DOT_COLOR_MAP: Record<string, string> = {
     failed: "bg-red-600",
     aborted: "bg-red-600",
     contingent: "bg-red-600",
+    cuc_tac_chien: "bg-red-600",
+    forced_landing: "bg-red-600",
+    permit_cancellation: "bg-red-600",
+    urgent_rescue_exempt: "bg-emerald-600",
+    geometry_non_compliant: "bg-red-600",
+    uas_tfr: "bg-red-600",
+    fdc_tfr: "bg-red-600",
+    cuc_a05: "bg-red-600",
     rid_emergency: "bg-red-600",
     conformance_timeout: "bg-red-600",
     cancelled: "bg-red-600",
@@ -121,6 +134,17 @@ const DOT_COLOR_MAP: Record<string, string> = {
     notified: "bg-amber-600",
     resolving: "bg-amber-600",
     pending_confirmation: "bg-amber-600",
+    bo_tu_lenh_quan_khu: "bg-amber-600",
+    bo_chqs_tinh: "bg-amber-600",
+    flight_suspension: "bg-amber-600",
+    fdc: "bg-amber-600",
+    convective: "bg-amber-600",
+    provincial_police: "bg-amber-600",
+    foreign_caa: "bg-amber-600",
+    head_on: "bg-red-600",
+    converging: "bg-amber-600",
+    overtaking: "bg-amber-600",
+    airspace_or_single: "bg-slate-500",
 
     connecting: "bg-amber-600",
     charging: "bg-indigo-600",
@@ -144,6 +168,21 @@ const DOT_COLOR_MAP: Record<string, string> = {
     acknowledged: "bg-slate-600",
     hub_corridor: "bg-slate-600",
     no_restriction: "bg-slate-600",
+    notam_d: "bg-slate-600",
+    international: "bg-[#334155]",
+    evtol_vertiport: "bg-[#334155]",
+    cargo_uas: "bg-[#334155]",
+    transport: "bg-[#334155]",
+    hospital: "bg-emerald-600",
+    general_aviation: "bg-slate-600",
+    commune_police: "bg-slate-600",
+    micro_under_250g: "bg-slate-500",
+    light_250g_2kg: "bg-slate-600",
+    medium_2kg_25kg: "bg-[#334155]",
+    heavy_25kg_150kg: "bg-amber-600",
+    large_over_150kg: "bg-red-600",
+    geometry_unverified: "bg-slate-500",
+    id_unverified: "bg-slate-500",
 
     offline: "bg-slate-500",
     inactive: "bg-slate-500",
@@ -172,8 +211,7 @@ export function StatusBadge({
     const displayLabel =
         label !== undefined
             ? label
-            : (translateStatusLabel(status, locale) ??
-              (status || "UNKNOWN").replace(/_/g, " ").toUpperCase());
+            : (translateStatusLabel(status, locale) ?? formatStatusFallback(status || "unknown"));
 
     const dotShapeClass =
         dotShape === "diamond" ? "rounded-[1px] rotate-45" : "rounded-full rotate-0";

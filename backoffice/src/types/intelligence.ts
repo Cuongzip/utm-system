@@ -45,6 +45,9 @@ export type ForesightAdvice = Omit<GeneratedForesightAdvice, "options"> & {
     summaryMessage?: LocalizedMessageLike;
     causeMessage?: LocalizedMessageLike;
     options?: ForesightResolutionOption[];
+    encounterGeometry?: string | null;
+    giveWayFlightId?: string | null;
+    rightOfWayRule?: string | null;
 };
 export type SimulateResolutionPayload = zod.infer<typeof simulateResolutionBody>;
 

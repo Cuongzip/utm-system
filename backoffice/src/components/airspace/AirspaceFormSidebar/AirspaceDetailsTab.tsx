@@ -184,7 +184,7 @@ export function AirspaceDetailsTab({
 
             <div className="form-group">
                 <label className="form-label" htmlFor="airspaceZoneType">
-                    {t("editor.typeLabel")} <span className="text-red-500">*</span>
+                    {t("editor.typeLabel")} <span className="text-red-600">*</span>
                 </label>
                 <CustomSelect
                     id="airspaceZoneType"

@@ -92,6 +92,14 @@ export const getAllConflictsResponseItem = zod
         lastModifiedOn: zod.iso.datetime({}).optional(),
         lastModifiedBy: zod.string().optional(),
         data: zod.record(zod.string(), zod.any()).optional(),
+        encounterGeometry: zod
+            .enum(["head_on", "converging", "overtaking", "airspace_or_single", "unknown"])
+            .optional(),
+        giveWayFlightId: zod.string().optional(),
+        rightOfWayRule: zod.string().optional(),
+        sumHorizontalPaddingM: zod.number().optional(),
+        sumVerticalPaddingM: zod.number().optional(),
+        daaPersistenceCount: zod.number().optional(),
     })
     .describe("Airspace Conflict Detail View Model");
 export const getAllConflictsResponse = zod.array(getAllConflictsResponseItem);
@@ -206,6 +214,14 @@ export const resolveConflictResponse = zod
         lastModifiedOn: zod.iso.datetime({}).optional(),
         lastModifiedBy: zod.string().optional(),
         data: zod.record(zod.string(), zod.any()).optional(),
+        encounterGeometry: zod
+            .enum(["head_on", "converging", "overtaking", "airspace_or_single", "unknown"])
+            .optional(),
+        giveWayFlightId: zod.string().optional(),
+        rightOfWayRule: zod.string().optional(),
+        sumHorizontalPaddingM: zod.number().optional(),
+        sumVerticalPaddingM: zod.number().optional(),
+        daaPersistenceCount: zod.number().optional(),
     })
     .describe("Airspace Conflict Detail View Model");
 
@@ -284,6 +300,14 @@ export const acknowledgeConflictResponse = zod
         lastModifiedOn: zod.iso.datetime({}).optional(),
         lastModifiedBy: zod.string().optional(),
         data: zod.record(zod.string(), zod.any()).optional(),
+        encounterGeometry: zod
+            .enum(["head_on", "converging", "overtaking", "airspace_or_single", "unknown"])
+            .optional(),
+        giveWayFlightId: zod.string().optional(),
+        rightOfWayRule: zod.string().optional(),
+        sumHorizontalPaddingM: zod.number().optional(),
+        sumVerticalPaddingM: zod.number().optional(),
+        daaPersistenceCount: zod.number().optional(),
     })
     .describe("Airspace Conflict Detail View Model");
 
@@ -537,6 +561,14 @@ export const getConflictByIdResponse = zod
         lastModifiedOn: zod.iso.datetime({}).optional(),
         lastModifiedBy: zod.string().optional(),
         data: zod.record(zod.string(), zod.any()).optional(),
+        encounterGeometry: zod
+            .enum(["head_on", "converging", "overtaking", "airspace_or_single", "unknown"])
+            .optional(),
+        giveWayFlightId: zod.string().optional(),
+        rightOfWayRule: zod.string().optional(),
+        sumHorizontalPaddingM: zod.number().optional(),
+        sumVerticalPaddingM: zod.number().optional(),
+        daaPersistenceCount: zod.number().optional(),
     })
     .describe("Airspace Conflict Detail View Model");
 
@@ -647,6 +679,20 @@ export const getResolutionAdviceResponse = zod
                 defaultMessage: zod.string().optional(),
             })
             .optional(),
+        encounterGeometry: zod
+            .string()
+            .optional()
+            .describe(
+                "SERA.3210 encounter geometry (head_on, converging, overtaking, airspace_or_single)"
+            ),
+        giveWayFlightId: zod
+            .string()
+            .optional()
+            .describe("Flight ID obliged to give way under SERA.3210 / priority hierarchy"),
+        rightOfWayRule: zod
+            .string()
+            .optional()
+            .describe("Applied SERA.3210 / priority right-of-way rule identifier"),
     })
     .describe("Tactical conflict resolution advisory with ranked deconfliction maneuvers");
 
@@ -773,6 +819,14 @@ export const getActiveConflictsResponseItem = zod
         lastModifiedOn: zod.iso.datetime({}).optional(),
         lastModifiedBy: zod.string().optional(),
         data: zod.record(zod.string(), zod.any()).optional(),
+        encounterGeometry: zod
+            .enum(["head_on", "converging", "overtaking", "airspace_or_single", "unknown"])
+            .optional(),
+        giveWayFlightId: zod.string().optional(),
+        rightOfWayRule: zod.string().optional(),
+        sumHorizontalPaddingM: zod.number().optional(),
+        sumVerticalPaddingM: zod.number().optional(),
+        daaPersistenceCount: zod.number().optional(),
     })
     .describe("Airspace Conflict Detail View Model");
 export const getActiveConflictsResponse = zod.array(getActiveConflictsResponseItem);

@@ -186,10 +186,13 @@ export function useWeatherSigmet(enabled = true) {
     });
 }
 
-export function useWeatherNotams(enabled = true) {
+export function useWeatherNotams(
+    enabled = true,
+    filters?: { icaos?: string; uasTfrOnly?: boolean; notamClass?: string }
+) {
     return useQuery({
-        queryKey: QUERY_KEYS.weatherNotams,
-        queryFn: () => weatherAisService.getNotams(),
+        queryKey: QUERY_KEYS.weatherNotams(filters),
+        queryFn: () => weatherAisService.getNotams(filters),
         staleTime: 1000 * 60 * 5,
         enabled,
     });

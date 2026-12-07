@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useMemo } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { FileWarning } from "lucide-react";
 import {
     ChamferCard,
@@ -14,6 +14,8 @@ import {
     Skeleton,
 } from "@/components/ui";
 import { useWeatherNotams } from "@/hooks";
+import { formatStatusFallback, translateStatusLabel, type AppLocale } from "@/i18n";
+import { NOTAM_CLASSES } from "@/types";
 import { formatDateTime } from "@/utils";
 
 const PAGE_SIZE = 8;
@@ -21,11 +23,25 @@ const PAGE_SIZE = 8;
 export function NotamBoard() {
     const t = useTranslations("weather");
     const tCommon = useTranslations("common");
-    const { data, isLoading } = useWeatherNotams();
+    const locale = useLocale() as AppLocale;
     const [search, setSearch] = useState("");
     const [icaoFilter, setIcaoFilter] = useState("all");
     const [severityFilter, setSeverityFilter] = useState("all");
+    const [notamClassFilter, setNotamClassFilter] = useState("all");
+    const [uasTfrOnly, setUasTfrOnly] = useState(false);
     const [page, setPage] = useState(1);
+
+    const notamFilters = useMemo(
+        () =>
+            uasTfrOnly || notamClassFilter !== "all"
+                ? {
+                      uasTfrOnly: uasTfrOnly || undefined,
+                      notamClass: notamClassFilter !== "all" ? notamClassFilter : undefined,
+                  }
+                : undefined,
+        [uasTfrOnly, notamClassFilter]
+    );
+    const { data, isLoading } = useWeatherNotams(true, notamFilters);
 
     const notams = useMemo(() => data?.notams ?? [], [data?.notams]);
 
@@ -42,7 +58,12 @@ export function NotamBoard() {
         ];
     }, [data?.icaos, notams, t]);
 
-    const hasFilters = Boolean(search.trim()) || icaoFilter !== "all" || severityFilter !== "all";
+    const hasFilters =
+        Boolean(search.trim()) ||
+        icaoFilter !== "all" ||
+        severityFilter !== "all" ||
+        notamClassFilter !== "all" ||
+        uasTfrOnly;
 
     const filtered = useMemo(() => {
         const q = search.trim().toLowerCase();
@@ -69,6 +90,8 @@ export function NotamBoard() {
         setSearch("");
         setIcaoFilter("all");
         setSeverityFilter("all");
+        setNotamClassFilter("all");
+        setUasTfrOnly(false);
         setPage(1);
     };
 
@@ -126,6 +149,41 @@ export function NotamBoard() {
                             className="lg:h-[34px] text-xs font-medium rounded-md"
                         />
                     </div>
+                    <div className="w-full sm:w-40">
+                        <CustomSelect
+                            ariaLabel={t("notam.filterClassAria")}
+                            value={notamClassFilter}
+                            onValueChange={(val) => {
+                                setNotamClassFilter(val);
+                                setPage(1);
+                            }}
+                            options={[
+                                { value: "all", label: t("notam.allClasses") },
+                                ...NOTAM_CLASSES.map((cls) => ({
+                                    value: cls,
+                                    label:
+                                        translateStatusLabel(cls, locale) ??
+                                        formatStatusFallback(cls),
+                                })),
+                            ]}
+                            className="lg:h-[34px] text-xs font-medium rounded-md"
+                        />
+                    </div>
+                    <button
+                        type="button"
+                        aria-pressed={uasTfrOnly}
+                        onClick={() => {
+                            setUasTfrOnly((prev) => !prev);
+                            setPage(1);
+                        }}
+                        className={`min-h-11 lg:min-h-0 lg:h-[34px] px-2.5 rounded-md border text-xs font-sans font-semibold transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] ${
+                            uasTfrOnly
+                                ? "bg-[var(--color-accent)] text-white border-[var(--color-accent)]"
+                                : "bg-white text-[var(--color-text-secondary)] border-[var(--color-border-control)] hover:bg-[var(--color-surface-card)]"
+                        }`}
+                    >
+                        {t("notam.uasTfrOnly")}
+                    </button>
                     {hasFilters && (
                         <ChamferButton
                             variant="outline"
@@ -193,8 +251,11 @@ export function NotamBoard() {
                                             </span>
                                         )}
                                         {n.qCode && (
-                                            <span className="text-[11px] font-mono text-slate-500">
-                                                {n.qCode}
+                                            <span className="text-[11px] font-sans text-[var(--color-text-muted)]">
+                                                {t("notam.qCodeLabel")}{" "}
+                                                <span className="font-mono text-[var(--color-text-secondary)]">
+                                                    {n.qCode}
+                                                </span>
                                             </span>
                                         )}
                                         {n.subject && (
@@ -203,15 +264,28 @@ export function NotamBoard() {
                                             </span>
                                         )}
                                     </div>
-                                    <StatusBadge status={n.severity ?? "info"} />
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        {n.notamClass && <StatusBadge status={n.notamClass} />}
+                                        <StatusBadge status={n.severity ?? "info"} />
+                                    </div>
                                 </div>
 
-                                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-mono text-slate-500">
+                                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-sans text-[var(--color-text-muted)]">
                                     <span>
                                         {t("notam.altLabel")}{" "}
-                                        {n.lowerLimitM != null || n.upperLimitM != null
-                                            ? `${n.lowerLimitM ?? 0}m – ${n.upperLimitM ?? "UNL"}m`
-                                            : "SFC – UNL"}
+                                        <span className="font-mono tabular-nums text-[var(--color-text-secondary)]">
+                                            {n.lowerLimitFt != null || n.upperLimitFt != null
+                                                ? t("notam.altFtRange", {
+                                                      low: n.lowerLimitFt ?? 0,
+                                                      high: n.upperLimitFt ?? "UNL",
+                                                  })
+                                                : n.lowerLimitM != null || n.upperLimitM != null
+                                                  ? `${n.lowerLimitM ?? 0}m - ${n.upperLimitM ?? "UNL"}m`
+                                                  : "SFC - UNL"}
+                                            {(n.lowerLimitFt != null || n.upperLimitFt != null) &&
+                                                (n.lowerLimitM != null || n.upperLimitM != null) &&
+                                                ` (${n.lowerLimitM ?? 0}-${n.upperLimitM ?? "UNL"}m)`}
+                                        </span>
                                     </span>
                                     {n.radiusNm != null && (
                                         <span>

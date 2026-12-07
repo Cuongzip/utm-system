@@ -92,7 +92,7 @@ export function AviationReportsCard() {
                                                 </span>
                                             )}
                                         </div>
-                                        <div className="flex items-center gap-3">
+                                        <div className="flex flex-wrap items-center gap-3">
                                             <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono text-slate-600 tabular-nums">
                                                 <span>
                                                     {t("aviation.temp")}{" "}
@@ -105,7 +105,7 @@ export function AviationReportsCard() {
                                                     {t("aviation.wind")}{" "}
                                                     <strong className="text-slate-900">
                                                         {m.windSpeedKt != null
-                                                            ? `${m.windDirectionDeg ?? "VRB"}° @ ${m.windSpeedKt}kt`
+                                                            ? `${m.windDirectionDeg ?? (m.windVariable ? "VRB" : "--")}° @ ${m.windSpeedKt}kt`
                                                             : "--"}
                                                     </strong>
                                                 </span>
@@ -120,15 +120,48 @@ export function AviationReportsCard() {
                                                 <span>
                                                     {t("aviation.qnh")}{" "}
                                                     <strong className="text-slate-900">
-                                                        {m.altimeterHpa != null
-                                                            ? `${Math.round(m.altimeterHpa)} hPa`
+                                                        {(m.qnhHpa ?? m.altimeterHpa) != null
+                                                            ? `${Math.round((m.qnhHpa ?? m.altimeterHpa)!)} hPa`
                                                             : "--"}
                                                     </strong>
                                                 </span>
                                             </div>
+                                            {m.convectiveActivity && (
+                                                <StatusBadge status="convective" />
+                                            )}
                                             <StatusBadge status={m.flightCategory ?? "unknown"} />
                                         </div>
                                     </div>
+
+                                    {(m.qnhArea ||
+                                        m.lowestCloudCeilingFtAgl != null ||
+                                        m.windVariable ||
+                                        m.precipitationType) && (
+                                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-sans text-[var(--color-text-muted)]">
+                                            {m.qnhArea && (
+                                                <span className="font-mono font-medium text-[var(--color-text-secondary)]">
+                                                    {m.qnhArea}
+                                                </span>
+                                            )}
+                                            <span>
+                                                {m.lowestCloudCeilingFtAgl != null
+                                                    ? t("hubDetail.ceilingLabel", {
+                                                          ft: Math.round(m.lowestCloudCeilingFtAgl),
+                                                      })
+                                                    : t("hubDetail.ceilingNone")}
+                                            </span>
+                                            {m.windVariable && (
+                                                <span>{t("hubDetail.vrbWindBadge")}</span>
+                                            )}
+                                            {m.precipitationType && (
+                                                <span>
+                                                    {t("hubDetail.precipTypePrefix", {
+                                                        type: m.precipitationType,
+                                                    })}
+                                                </span>
+                                            )}
+                                        </div>
+                                    )}
 
                                     {m.rawOb && (
                                         <div className="rounded border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] font-mono text-slate-700 whitespace-pre-wrap break-all">

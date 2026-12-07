@@ -14,16 +14,26 @@ import {
     DRONE_PHYSICS_DEFAULTS,
     DRONE_STATUSES,
     DEFAULT_DRONE_STATUS,
+    REGISTRATION_AUTHORITIES,
+    isRegistrationAuthority,
     type Drone,
     type CreateDronePayload,
     type UpdateDronePayload,
     type DroneFormPayload,
 } from "@/types";
 
+const AUTO_AUTHORITY_SENTINEL = "__auto__";
+
 const optionalNumberValueAs = (value: unknown) => {
     if (value === "" || value === null || value === undefined) return undefined;
     const num = Number(value);
     return Number.isNaN(num) ? undefined : num;
+};
+
+const optionalStringValueAs = (value: unknown) => {
+    if (typeof value !== "string") return undefined;
+    const trimmed = value.trim();
+    return trimmed.length > 0 ? trimmed : undefined;
 };
 
 function buildDroneFormValues(drone?: Drone | null): DroneFormPayload {
@@ -41,6 +51,15 @@ function buildDroneFormValues(drone?: Drone | null): DroneFormPayload {
         cruiseSpeedMs: drone?.cruiseSpeedMs ?? DRONE_PHYSICS_DEFAULTS.cruiseSpeedMs,
         batteryHealthPct: drone?.batteryHealthPct ?? DRONE_PHYSICS_DEFAULTS.batteryHealthPct,
         windToleranceMs: drone?.windToleranceMs ?? DRONE_PHYSICS_DEFAULTS.windToleranceMs,
+        cta2063SerialNumber: drone?.cta2063SerialNumber || undefined,
+        vnRegistrationId: drone?.vnRegistrationId || undefined,
+        mtowKg: drone?.mtowKg ?? undefined,
+        registrationAuthority: isRegistrationAuthority(drone?.registrationAuthority)
+            ? drone.registrationAuthority
+            : undefined,
+        trackingDeviceId: drone?.trackingDeviceId || undefined,
+        propulsionType: drone?.propulsionType || undefined,
+        radioFrequencyMhz: drone?.radioFrequencyMhz ?? undefined,
     };
 }
 
@@ -60,6 +79,7 @@ export function AddDroneModal({ isOpen, droneToEdit, onClose, onSubmit }: AddDro
     const { data: organizations = [] } = useOrganizationsAll(isOpen);
     const [loading, setLoading] = useState(false);
     const [showAdvanced, setShowAdvanced] = useState(false);
+    const [showRegulatory, setShowRegulatory] = useState(false);
 
     const {
         register,
@@ -102,8 +122,20 @@ export function AddDroneModal({ isOpen, droneToEdit, onClose, onSubmit }: AddDro
     );
     const isAdvancedExpanded = showAdvanced || hasAdvancedErrors;
 
+    const hasRegulatoryErrors = Boolean(
+        errors.cta2063SerialNumber ||
+        errors.vnRegistrationId ||
+        errors.mtowKg ||
+        errors.registrationAuthority ||
+        errors.trackingDeviceId ||
+        errors.propulsionType ||
+        errors.radioFrequencyMhz
+    );
+    const isRegulatoryExpanded = showRegulatory || hasRegulatoryErrors;
+
     const handleCloseModal = () => {
         setShowAdvanced(false);
+        setShowRegulatory(false);
         onClose();
     };
 
@@ -119,6 +151,17 @@ export function AddDroneModal({ isOpen, droneToEdit, onClose, onSubmit }: AddDro
                 cruiseSpeedMs: data.cruiseSpeedMs,
                 batteryHealthPct: data.batteryHealthPct,
                 windToleranceMs: data.windToleranceMs,
+                cta2063SerialNumber: data.cta2063SerialNumber?.trim()
+                    ? data.cta2063SerialNumber.trim().toUpperCase()
+                    : undefined,
+                vnRegistrationId: data.vnRegistrationId?.trim()
+                    ? data.vnRegistrationId.trim().toUpperCase()
+                    : undefined,
+                mtowKg: data.mtowKg,
+                registrationAuthority: data.registrationAuthority,
+                trackingDeviceId: data.trackingDeviceId?.trim() || undefined,
+                propulsionType: data.propulsionType?.trim() || undefined,
+                radioFrequencyMhz: data.radioFrequencyMhz,
             };
 
             if (droneToEdit) {
@@ -305,8 +348,9 @@ export function AddDroneModal({ isOpen, droneToEdit, onClose, onSubmit }: AddDro
             <div className="rounded-md border border-[var(--color-border-default)] bg-[var(--color-surface-subtle)]">
                 <button
                     type="button"
+                    aria-expanded={isAdvancedExpanded}
                     onClick={() => setShowAdvanced((prev) => !prev)}
-                    className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left rounded-md hover:bg-[var(--color-surface-card)]/70 transition-colors cursor-pointer"
+                    className="min-h-11 lg:min-h-0 w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left rounded-md hover:bg-[var(--color-surface-card)]/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] transition-colors cursor-pointer"
                 >
                     <span className="text-[13px] font-semibold text-[var(--color-text-primary)]">
                         {t("advancedTitle")}
@@ -390,6 +434,133 @@ export function AddDroneModal({ isOpen, droneToEdit, onClose, onSubmit }: AddDro
                                 })}
                             />
                         </div>
+                    </div>
+                )}
+            </div>
+
+            <div className="rounded-md border border-[var(--color-border-default)] bg-[var(--color-surface-subtle)]">
+                <button
+                    type="button"
+                    aria-expanded={isRegulatoryExpanded}
+                    onClick={() => setShowRegulatory((prev) => !prev)}
+                    className="min-h-11 lg:min-h-0 w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left rounded-md hover:bg-[var(--color-surface-card)]/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] transition-colors cursor-pointer"
+                >
+                    <span className="text-[13px] font-semibold text-[var(--color-text-primary)]">
+                        {t("regulatoryTitle")}
+                    </span>
+                    <div className="flex items-center gap-2 shrink-0">
+                        {isRegulatoryExpanded ? (
+                            <ChevronDown className="w-4 h-4 text-slate-500" aria-hidden="true" />
+                        ) : (
+                            <ChevronRight className="w-4 h-4 text-slate-500" aria-hidden="true" />
+                        )}
+                    </div>
+                </button>
+
+                {isRegulatoryExpanded && (
+                    <div className="px-3.5 pb-3.5 pt-3 border-t border-[var(--color-border-default)] flex flex-col gap-3.5 bg-[var(--color-surface-subtle)]">
+                        <div className="form-row-2">
+                            <FormInput
+                                id="cta2063SerialNumber"
+                                label={t("cta2063SerialNumber")}
+                                placeholder={t("cta2063Placeholder")}
+                                error={errors.cta2063SerialNumber?.message}
+                                {...register("cta2063SerialNumber", {
+                                    setValueAs: optionalStringValueAs,
+                                })}
+                            />
+                            <FormInput
+                                id="vnRegistrationId"
+                                label={t("vnRegistrationId")}
+                                placeholder={t("vnRegPlaceholder")}
+                                error={errors.vnRegistrationId?.message}
+                                {...register("vnRegistrationId", {
+                                    setValueAs: optionalStringValueAs,
+                                })}
+                            />
+                        </div>
+
+                        <div className="form-row-2">
+                            <FormInput
+                                id="mtowKg"
+                                label={t("mtowKg")}
+                                type="number"
+                                step="any"
+                                min={0.01}
+                                placeholder={t("mtowPlaceholder")}
+                                error={errors.mtowKg?.message}
+                                {...register("mtowKg", { setValueAs: optionalNumberValueAs })}
+                            />
+                            <div className="form-group">
+                                <label className="form-label" htmlFor="registrationAuthority">
+                                    {t("registrationAuthority")}
+                                </label>
+                                <Controller
+                                    name="registrationAuthority"
+                                    control={control}
+                                    render={({ field }) => (
+                                        <CustomSelect
+                                            id="registrationAuthority"
+                                            value={field.value ?? AUTO_AUTHORITY_SENTINEL}
+                                            onValueChange={(val: string) =>
+                                                field.onChange(
+                                                    val === AUTO_AUTHORITY_SENTINEL
+                                                        ? undefined
+                                                        : val
+                                                )
+                                            }
+                                            options={[
+                                                {
+                                                    label: t("registrationAuthorityAuto"),
+                                                    value: AUTO_AUTHORITY_SENTINEL,
+                                                },
+                                                ...REGISTRATION_AUTHORITIES.map((auth) => ({
+                                                    value: auth,
+                                                    label:
+                                                        translateStatusLabel(auth, locale) ??
+                                                        formatStatusFallback(auth),
+                                                })),
+                                            ]}
+                                            error={Boolean(errors.registrationAuthority)}
+                                        />
+                                    )}
+                                />
+                            </div>
+                        </div>
+
+                        <div className="form-row-2">
+                            <FormInput
+                                id="trackingDeviceId"
+                                label={t("trackingDeviceId")}
+                                placeholder={t("trackingDevicePlaceholder")}
+                                error={errors.trackingDeviceId?.message}
+                                {...register("trackingDeviceId", {
+                                    setValueAs: optionalStringValueAs,
+                                })}
+                            />
+                            <FormInput
+                                id="propulsionType"
+                                label={t("propulsionType")}
+                                placeholder={t("propulsionPlaceholder")}
+                                error={errors.propulsionType?.message}
+                                {...register("propulsionType", {
+                                    setValueAs: optionalStringValueAs,
+                                })}
+                            />
+                        </div>
+
+                        <FormInput
+                            id="radioFrequencyMhz"
+                            label={t("radioFrequencyMhz")}
+                            type="number"
+                            step="any"
+                            min={1}
+                            placeholder={t("radioFrequencyPlaceholder")}
+                            error={errors.radioFrequencyMhz?.message}
+                            {...register("radioFrequencyMhz", {
+                                setValueAs: optionalNumberValueAs,
+                            })}
+                        />
                     </div>
                 )}
             </div>

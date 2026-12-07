@@ -17,6 +17,7 @@ import {
     ActiveConflictsList,
     ResolvedConflictsTable,
     ResolveConflictModal,
+    ConflictDetailModal,
 } from "@/components/conflicts";
 import { conflictService } from "@/services/conflictService";
 import {
@@ -43,6 +44,7 @@ export function ConflictsClient() {
     const [showAirspace, setShowAirspace] = useState(true);
     const [selectedConflictId, setSelectedConflictId] = useState<string | null>(null);
     const [resolvingConflict, setResolvingConflict] = useState<Conflict | null>(null);
+    const [inspectingConflict, setInspectingConflict] = useState<Conflict | null>(null);
 
     const {
         data: activeConflicts = [],
@@ -237,6 +239,7 @@ export function ConflictsClient() {
                         conflicts={activeConflicts}
                         selectedConflictId={selectedConflictId}
                         onSelectConflict={(conflict) => setSelectedConflictId(conflict.id)}
+                        onViewDetail={setInspectingConflict}
                         onAcknowledge={(id) => acknowledgeMutation.mutate(id)}
                         onResolve={(conflict) => setResolvingConflict(conflict)}
                         isAcknowledging={acknowledgeMutation.isPending}
@@ -267,9 +270,23 @@ export function ConflictsClient() {
                     <ResolvedConflictsTable
                         conflicts={resolvedConflicts}
                         isLoading={isLoadingResolved}
+                        onSelectConflict={setInspectingConflict}
                     />
                 )}
             </div>
+
+            <ConflictDetailModal
+                isOpen={Boolean(inspectingConflict)}
+                conflict={inspectingConflict}
+                flights={flights}
+                airspaces={airspaces}
+                canResolve={canResolveConflict}
+                onClose={() => setInspectingConflict(null)}
+                onResolve={(conflict) => {
+                    setInspectingConflict(null);
+                    setResolvingConflict(conflict);
+                }}
+            />
 
             <ResolveConflictModal
                 isOpen={Boolean(resolvingConflict)}

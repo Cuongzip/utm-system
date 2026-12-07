@@ -11,6 +11,7 @@ import {
     ACTIVE_HUB_STATUS,
     HUB_AIRSPACE_DEFAULTS,
     HUB_STATUSES,
+    isVertiportClass,
     type CreateHubPayload,
     type Hub,
     type HubDraftPreview,
@@ -21,6 +22,7 @@ import { buildHubFormSchema } from "./editor/hubFormSchema";
 import { HubIdentitySection } from "./editor/HubIdentitySection";
 import { HubLocationSection } from "./editor/HubLocationSection";
 import { HubAirspaceSection } from "./editor/HubAirspaceSection";
+import { HubGeometrySection } from "./editor/HubGeometrySection";
 
 interface HubEditorPanelProps {
     hubToEdit: Hub | null;
@@ -81,6 +83,19 @@ export function HubEditorPanel({
             airspaceFloor: HUB_AIRSPACE_DEFAULTS.airspaceFloor,
             airspaceCeiling: HUB_AIRSPACE_DEFAULTS.airspaceCeiling,
             status: ACTIVE_HUB_STATUS,
+            vertiportClass: undefined,
+            controllingDimensionDM: undefined,
+            propulsionDimensionRdM: undefined,
+            tlofDiameterM: undefined,
+            fatoDiameterM: undefined,
+            safetyAreaWidthM: undefined,
+            dcaRadiusM: undefined,
+            approachBearingDeg: undefined,
+            departureBearingDeg: undefined,
+            surfaceSlopePct: undefined,
+            turbulenceHazardNotes: "",
+            emiHazardPresent: false,
+            windConeInstalled: true,
         },
     });
 
@@ -103,6 +118,21 @@ export function HubEditorPanel({
             airspaceFloor: hubToEdit?.airspaceFloor ?? HUB_AIRSPACE_DEFAULTS.airspaceFloor,
             airspaceCeiling: hubToEdit?.airspaceCeiling ?? HUB_AIRSPACE_DEFAULTS.airspaceCeiling,
             status: matchedStatus ?? ACTIVE_HUB_STATUS,
+            vertiportClass: isVertiportClass(hubToEdit?.vertiportClass)
+                ? hubToEdit.vertiportClass
+                : undefined,
+            controllingDimensionDM: hubToEdit?.controllingDimensionDM ?? undefined,
+            propulsionDimensionRdM: hubToEdit?.propulsionDimensionRdM ?? undefined,
+            tlofDiameterM: hubToEdit?.tlofDiameterM ?? undefined,
+            fatoDiameterM: hubToEdit?.fatoDiameterM ?? undefined,
+            safetyAreaWidthM: hubToEdit?.safetyAreaWidthM ?? undefined,
+            dcaRadiusM: hubToEdit?.dcaRadiusM ?? undefined,
+            approachBearingDeg: hubToEdit?.approachBearingDeg ?? undefined,
+            departureBearingDeg: hubToEdit?.departureBearingDeg ?? undefined,
+            surfaceSlopePct: hubToEdit?.surfaceSlopePct ?? undefined,
+            turbulenceHazardNotes: hubToEdit?.turbulenceHazardNotes ?? "",
+            emiHazardPresent: hubToEdit?.emiHazardPresent ?? false,
+            windConeInstalled: hubToEdit?.windConeInstalled ?? true,
         });
 
         requestAnimationFrame(() => {
@@ -196,6 +226,19 @@ export function HubEditorPanel({
                 maxSimultaneousDrones: values.maxSimultaneousDrones,
                 airspaceFloor: values.airspaceFloor,
                 airspaceCeiling: values.airspaceCeiling,
+                vertiportClass: values.vertiportClass,
+                controllingDimensionDM: values.controllingDimensionDM,
+                propulsionDimensionRdM: values.propulsionDimensionRdM,
+                tlofDiameterM: values.tlofDiameterM,
+                fatoDiameterM: values.fatoDiameterM,
+                safetyAreaWidthM: values.safetyAreaWidthM,
+                dcaRadiusM: values.dcaRadiusM,
+                approachBearingDeg: values.approachBearingDeg,
+                departureBearingDeg: values.departureBearingDeg,
+                surfaceSlopePct: values.surfaceSlopePct,
+                turbulenceHazardNotes: values.turbulenceHazardNotes?.trim() || undefined,
+                emiHazardPresent: Boolean(values.emiHazardPresent),
+                windConeInstalled: values.windConeInstalled ?? true,
             };
 
             if (hubToEdit) {
@@ -299,6 +342,14 @@ export function HubEditorPanel({
                     />
 
                     <HubAirspaceSection register={register} errors={errors} />
+
+                    <HubGeometrySection
+                        register={register}
+                        control={control}
+                        errors={errors}
+                        geometryCompliant={hubToEdit?.geometryCompliant}
+                        geometryViolations={hubToEdit?.geometryViolations}
+                    />
                 </div>
 
                 <div className="px-5 py-3.5 border-t border-[var(--color-border-default)] bg-[var(--color-surface-panel)] flex items-center justify-end gap-2.5 shrink-0">

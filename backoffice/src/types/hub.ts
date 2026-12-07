@@ -28,6 +28,20 @@ export const HUB_STATUS = {
 } as const satisfies Record<string, HubStatus>;
 
 export const ACTIVE_HUB_STATUS: HubStatus = HUB_STATUS.ACTIVE;
+
+export const VERTIPORT_CLASSES = [
+    "GENERAL_AVIATION",
+    "TRANSPORT",
+    "HOSPITAL",
+    "EVTOL_VERTIPORT",
+    "CARGO_UAS",
+] as const;
+
+export type VertiportClass = (typeof VERTIPORT_CLASSES)[number];
+
+export function isVertiportClass(value: unknown): value is VertiportClass {
+    return typeof value === "string" && (VERTIPORT_CLASSES as readonly string[]).includes(value);
+}
 export type HubFormPayload = CreateHubPayload & Pick<UpdateHubPayload, "status">;
 
 export type Hub = NonNullable<zod.infer<typeof getHubByIdResponse>> & {

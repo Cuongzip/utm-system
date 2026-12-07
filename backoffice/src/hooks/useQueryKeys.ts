@@ -71,7 +71,8 @@ export const QUERY_KEYS = {
     weatherMetar: ["weather", "metar"] as const,
     weatherTaf: ["weather", "taf"] as const,
     weatherSigmet: ["weather", "sigmet"] as const,
-    weatherNotams: ["weather", "notams"] as const,
+    weatherNotams: (filters?: { icaos?: string; uasTfrOnly?: boolean; notamClass?: string }) =>
+        filters ? (["weather", "notams", filters] as const) : (["weather", "notams"] as const),
     weatherAdsb: ["weather", "adsb"] as const,
     weatherHubCurrent: (hubId: string) => ["weather", "current", hubId] as const,
     weatherHubForecast: (hubId: string) => ["weather", "forecast", hubId] as const,

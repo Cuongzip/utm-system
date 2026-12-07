@@ -86,6 +86,34 @@ export const getDroneByIdResponse = zod
                 "retired",
             ])
             .optional(),
+        cta2063SerialNumber: zod.string().optional(),
+        vnRegistrationId: zod.string().optional(),
+        mtowKg: zod.number().optional(),
+        mtowClass: zod
+            .enum([
+                "MICRO_UNDER_250G",
+                "LIGHT_250G_2KG",
+                "MEDIUM_2KG_25KG",
+                "HEAVY_25KG_150KG",
+                "LARGE_OVER_150KG",
+            ])
+            .optional(),
+        registrationAuthority: zod
+            .enum([
+                "CUC_A05",
+                "PROVINCIAL_POLICE",
+                "COMMUNE_POLICE",
+                "MND_EXEMPT",
+                "MPS_EXEMPT",
+                "FOREIGN_CAA",
+            ])
+            .optional(),
+        trackingDeviceId: zod.string().optional(),
+        registrationExpiry: zod.iso.datetime({}).optional(),
+        propulsionType: zod.string().optional(),
+        radioFrequencyMhz: zod.number().optional(),
+        cta2063Compliant: zod.boolean().optional(),
+        vnRegistrationCompliant: zod.boolean().optional(),
         owner: zod
             .object({
                 id: zod.string().optional().describe("Organization UUID identifier"),
@@ -199,6 +227,32 @@ export const updateDroneBody = zod
         telemetryConfig: zod.record(zod.string(), zod.any()).optional(),
         lastMaintenance: zod.iso.datetime({}).optional(),
         nextMaintenance: zod.iso.datetime({}).optional(),
+        cta2063SerialNumber: zod.string().optional(),
+        vnRegistrationId: zod.string().optional(),
+        mtowKg: zod.number().optional(),
+        mtowClass: zod
+            .enum([
+                "MICRO_UNDER_250G",
+                "LIGHT_250G_2KG",
+                "MEDIUM_2KG_25KG",
+                "HEAVY_25KG_150KG",
+                "LARGE_OVER_150KG",
+            ])
+            .optional(),
+        registrationAuthority: zod
+            .enum([
+                "CUC_A05",
+                "PROVINCIAL_POLICE",
+                "COMMUNE_POLICE",
+                "MND_EXEMPT",
+                "MPS_EXEMPT",
+                "FOREIGN_CAA",
+            ])
+            .optional(),
+        trackingDeviceId: zod.string().optional(),
+        registrationExpiry: zod.iso.datetime({}).optional(),
+        propulsionType: zod.string().optional(),
+        radioFrequencyMhz: zod.number().optional(),
     })
     .describe("Request payload for updating an existing Drone / UAS");
 
@@ -264,6 +318,34 @@ export const updateDroneResponse = zod
                 "retired",
             ])
             .optional(),
+        cta2063SerialNumber: zod.string().optional(),
+        vnRegistrationId: zod.string().optional(),
+        mtowKg: zod.number().optional(),
+        mtowClass: zod
+            .enum([
+                "MICRO_UNDER_250G",
+                "LIGHT_250G_2KG",
+                "MEDIUM_2KG_25KG",
+                "HEAVY_25KG_150KG",
+                "LARGE_OVER_150KG",
+            ])
+            .optional(),
+        registrationAuthority: zod
+            .enum([
+                "CUC_A05",
+                "PROVINCIAL_POLICE",
+                "COMMUNE_POLICE",
+                "MND_EXEMPT",
+                "MPS_EXEMPT",
+                "FOREIGN_CAA",
+            ])
+            .optional(),
+        trackingDeviceId: zod.string().optional(),
+        registrationExpiry: zod.iso.datetime({}).optional(),
+        propulsionType: zod.string().optional(),
+        radioFrequencyMhz: zod.number().optional(),
+        cta2063Compliant: zod.boolean().optional(),
+        vnRegistrationCompliant: zod.boolean().optional(),
         owner: zod
             .object({
                 id: zod.string().optional().describe("Organization UUID identifier"),
@@ -404,6 +486,34 @@ export const updateDroneStatusResponse = zod
                 "retired",
             ])
             .optional(),
+        cta2063SerialNumber: zod.string().optional(),
+        vnRegistrationId: zod.string().optional(),
+        mtowKg: zod.number().optional(),
+        mtowClass: zod
+            .enum([
+                "MICRO_UNDER_250G",
+                "LIGHT_250G_2KG",
+                "MEDIUM_2KG_25KG",
+                "HEAVY_25KG_150KG",
+                "LARGE_OVER_150KG",
+            ])
+            .optional(),
+        registrationAuthority: zod
+            .enum([
+                "CUC_A05",
+                "PROVINCIAL_POLICE",
+                "COMMUNE_POLICE",
+                "MND_EXEMPT",
+                "MPS_EXEMPT",
+                "FOREIGN_CAA",
+            ])
+            .optional(),
+        trackingDeviceId: zod.string().optional(),
+        registrationExpiry: zod.iso.datetime({}).optional(),
+        propulsionType: zod.string().optional(),
+        radioFrequencyMhz: zod.number().optional(),
+        cta2063Compliant: zod.boolean().optional(),
+        vnRegistrationCompliant: zod.boolean().optional(),
         owner: zod
             .object({
                 id: zod.string().optional().describe("Organization UUID identifier"),
@@ -531,6 +641,34 @@ export const updateDroneHubResponse = zod
                 "retired",
             ])
             .optional(),
+        cta2063SerialNumber: zod.string().optional(),
+        vnRegistrationId: zod.string().optional(),
+        mtowKg: zod.number().optional(),
+        mtowClass: zod
+            .enum([
+                "MICRO_UNDER_250G",
+                "LIGHT_250G_2KG",
+                "MEDIUM_2KG_25KG",
+                "HEAVY_25KG_150KG",
+                "LARGE_OVER_150KG",
+            ])
+            .optional(),
+        registrationAuthority: zod
+            .enum([
+                "CUC_A05",
+                "PROVINCIAL_POLICE",
+                "COMMUNE_POLICE",
+                "MND_EXEMPT",
+                "MPS_EXEMPT",
+                "FOREIGN_CAA",
+            ])
+            .optional(),
+        trackingDeviceId: zod.string().optional(),
+        registrationExpiry: zod.iso.datetime({}).optional(),
+        propulsionType: zod.string().optional(),
+        radioFrequencyMhz: zod.number().optional(),
+        cta2063Compliant: zod.boolean().optional(),
+        vnRegistrationCompliant: zod.boolean().optional(),
         owner: zod
             .object({
                 id: zod.string().optional().describe("Organization UUID identifier"),
@@ -697,6 +835,34 @@ export const getDronesResponse = zod
                                 "retired",
                             ])
                             .optional(),
+                        cta2063SerialNumber: zod.string().optional(),
+                        vnRegistrationId: zod.string().optional(),
+                        mtowKg: zod.number().optional(),
+                        mtowClass: zod
+                            .enum([
+                                "MICRO_UNDER_250G",
+                                "LIGHT_250G_2KG",
+                                "MEDIUM_2KG_25KG",
+                                "HEAVY_25KG_150KG",
+                                "LARGE_OVER_150KG",
+                            ])
+                            .optional(),
+                        registrationAuthority: zod
+                            .enum([
+                                "CUC_A05",
+                                "PROVINCIAL_POLICE",
+                                "COMMUNE_POLICE",
+                                "MND_EXEMPT",
+                                "MPS_EXEMPT",
+                                "FOREIGN_CAA",
+                            ])
+                            .optional(),
+                        trackingDeviceId: zod.string().optional(),
+                        registrationExpiry: zod.iso.datetime({}).optional(),
+                        propulsionType: zod.string().optional(),
+                        radioFrequencyMhz: zod.number().optional(),
+                        cta2063Compliant: zod.boolean().optional(),
+                        vnRegistrationCompliant: zod.boolean().optional(),
                         owner: zod
                             .object({
                                 id: zod
@@ -828,6 +994,32 @@ export const createDroneBody = zod
         telemetryConfig: zod.record(zod.string(), zod.any()).optional(),
         lastMaintenance: zod.iso.datetime({}).optional(),
         nextMaintenance: zod.iso.datetime({}).optional(),
+        cta2063SerialNumber: zod.string().optional(),
+        vnRegistrationId: zod.string().optional(),
+        mtowKg: zod.number().optional(),
+        mtowClass: zod
+            .enum([
+                "MICRO_UNDER_250G",
+                "LIGHT_250G_2KG",
+                "MEDIUM_2KG_25KG",
+                "HEAVY_25KG_150KG",
+                "LARGE_OVER_150KG",
+            ])
+            .optional(),
+        registrationAuthority: zod
+            .enum([
+                "CUC_A05",
+                "PROVINCIAL_POLICE",
+                "COMMUNE_POLICE",
+                "MND_EXEMPT",
+                "MPS_EXEMPT",
+                "FOREIGN_CAA",
+            ])
+            .optional(),
+        trackingDeviceId: zod.string().optional(),
+        registrationExpiry: zod.iso.datetime({}).optional(),
+        propulsionType: zod.string().optional(),
+        radioFrequencyMhz: zod.number().optional(),
     })
     .describe("Request payload for registering a new Drone / UAS");
 

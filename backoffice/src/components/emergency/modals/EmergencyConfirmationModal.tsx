@@ -2,9 +2,9 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
-import { Check } from "lucide-react";
-import { Modal, ChamferButton, StatusBadge } from "@/components/ui";
-import { useAppLocale } from "@/i18n";
+import { AlertTriangle, Check } from "lucide-react";
+import { Modal, ChamferButton, StatusBadge, TacticalCallout } from "@/components/ui";
+import { formatStatusFallback, translateStatusLabel, useAppLocale } from "@/i18n";
 import { cn } from "@/lib";
 import { useDronesAll, useEntityCodeMap, useFlightsAll } from "@/hooks";
 import { formatDuration, localizeServerText } from "@/utils";
@@ -212,6 +212,75 @@ export function EmergencyConfirmationModal({
                         </dd>
                     </div>
                 </dl>
+
+                {(incident.operationalIntentState ||
+                    incident.vnAuthorityTier ||
+                    (incident.interdictionOrderLevel &&
+                        incident.interdictionOrderLevel !== "none") ||
+                    incident.groundRiskBufferM != null) && (
+                    <dl className="mt-2.5 grid grid-cols-2 gap-px bg-[var(--color-border-default)] border border-[var(--color-border-default)] rounded-md overflow-hidden text-xs font-sans">
+                        {incident.operationalIntentState && (
+                            <div className="bg-[var(--color-surface-panel)] px-3 py-2">
+                                <dt className="text-[10px] uppercase text-[var(--color-text-muted)]">
+                                    {t("modals.confirm.oiState")}
+                                </dt>
+                                <dd className="font-semibold text-[var(--color-text-primary)] mt-0.5">
+                                    {translateStatusLabel(
+                                        incident.operationalIntentState,
+                                        locale
+                                    ) ?? formatStatusFallback(incident.operationalIntentState)}
+                                </dd>
+                            </div>
+                        )}
+                        {incident.groundRiskBufferM != null && (
+                            <div className="bg-[var(--color-surface-panel)] px-3 py-2">
+                                <dt className="text-[10px] uppercase text-[var(--color-text-muted)]">
+                                    {t("detail.groundRiskBuffer")}
+                                </dt>
+                                <dd className="font-mono font-semibold text-[var(--color-text-primary)] mt-0.5 tabular-nums">
+                                    {incident.groundRiskBufferM.toFixed(1)} m
+                                </dd>
+                            </div>
+                        )}
+                        {incident.vnAuthorityTier && (
+                            <div className="bg-[var(--color-surface-panel)] px-3 py-2">
+                                <dt className="text-[10px] uppercase text-[var(--color-text-muted)]">
+                                    {t("modals.confirm.vnAuthorityTier")}
+                                </dt>
+                                <dd className="font-semibold text-[var(--color-text-primary)] mt-0.5">
+                                    {translateStatusLabel(incident.vnAuthorityTier, locale) ??
+                                        formatStatusFallback(incident.vnAuthorityTier)}
+                                </dd>
+                            </div>
+                        )}
+                        {incident.interdictionOrderLevel &&
+                            incident.interdictionOrderLevel !== "none" && (
+                                <div className="bg-[var(--color-surface-panel)] px-3 py-2">
+                                    <dt className="text-[10px] uppercase text-[var(--color-text-muted)]">
+                                        {t("modals.confirm.interdictionOrder")}
+                                    </dt>
+                                    <dd className="font-semibold text-[var(--color-text-primary)] mt-0.5">
+                                        {translateStatusLabel(
+                                            incident.interdictionOrderLevel,
+                                            locale
+                                        ) ?? formatStatusFallback(incident.interdictionOrderLevel)}
+                                    </dd>
+                                </div>
+                            )}
+                    </dl>
+                )}
+
+                {incident.estopSafetyGateTriggered && (
+                    <TacticalCallout
+                        tone="critical"
+                        icon={AlertTriangle}
+                        title={t("modals.confirm.estopGateWarning", {
+                            grb: (incident.groundRiskBufferM ?? 0).toFixed(0),
+                        })}
+                        description={t("modals.confirm.estopTimeoutLandNotice")}
+                        className="mt-2.5"
+                    />
+                )}
 
                 <div className="mt-3.5 rounded-md border border-[var(--color-border-default)] bg-[var(--color-surface-panel)] overflow-hidden">
                     <div className="px-3.5 py-3 flex items-center justify-between gap-4">

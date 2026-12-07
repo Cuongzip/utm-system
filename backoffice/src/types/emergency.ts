@@ -172,3 +172,29 @@ export type EmergencyProtocolVm = NonNullable<zod.infer<typeof getProtocolsRespo
 export type IncidentQueryParams = Partial<zod.infer<typeof getIncidentsQueryParams>>;
 export type EmergencyStatsQueryParams = Partial<zod.infer<typeof getStatsQueryParams>>;
 export type EmergencyTrendsQueryParams = Partial<zod.infer<typeof getTrendsQueryParams>>;
+
+export const VN_AUTHORITY_TIERS = [
+    "cuc_tac_chien",
+    "bo_tu_lenh_quan_khu",
+    "bo_chqs_tinh",
+    "urgent_rescue_exempt",
+] as const;
+
+export type VnAuthorityTier = (typeof VN_AUTHORITY_TIERS)[number];
+
+export function isVnAuthorityTier(value: string): value is VnAuthorityTier {
+    return (VN_AUTHORITY_TIERS as readonly string[]).includes(value);
+}
+
+export const INTERDICTION_ORDER_LEVELS = [
+    "none",
+    "permit_cancellation",
+    "flight_suspension",
+    "forced_landing",
+] as const;
+
+export type InterdictionOrderLevel = (typeof INTERDICTION_ORDER_LEVELS)[number];
+
+export function isInterdictionOrderLevel(value: string): value is InterdictionOrderLevel {
+    return (INTERDICTION_ORDER_LEVELS as readonly string[]).includes(value);
+}

@@ -318,6 +318,18 @@ export const getFlightByIdResponse = zod
             .describe(
                 "JARUS SORA v2.5 operational risk assessment and Vietnam statutory tier snapshot"
             ),
+        contingencyRoute: zod
+            .object({
+                type: zod.string().min(1).describe("GeoJSON geometry type"),
+                coordinates: zod
+                    .array(zod.array(zod.number()))
+                    .min(1)
+                    .describe(
+                        "Array of trajectory coordinate points, where each point is [longitude, latitude] or [longitude, latitude, altitude]"
+                    ),
+            })
+            .optional()
+            .describe("GeoJSON LineString representation for 2D/3D flight route coordinates"),
     })
     .describe("Detailed profile and telemetry status of a Flight Plan / Operation");
 
@@ -849,6 +861,18 @@ export const updateFlightResponse = zod
             .describe(
                 "JARUS SORA v2.5 operational risk assessment and Vietnam statutory tier snapshot"
             ),
+        contingencyRoute: zod
+            .object({
+                type: zod.string().min(1).describe("GeoJSON geometry type"),
+                coordinates: zod
+                    .array(zod.array(zod.number()))
+                    .min(1)
+                    .describe(
+                        "Array of trajectory coordinate points, where each point is [longitude, latitude] or [longitude, latitude, altitude]"
+                    ),
+            })
+            .optional()
+            .describe("GeoJSON LineString representation for 2D/3D flight route coordinates"),
     })
     .describe("Detailed profile and telemetry status of a Flight Plan / Operation");
 
@@ -1250,6 +1274,20 @@ export const getFlightsResponse = zod
                             .optional()
                             .describe(
                                 "JARUS SORA v2.5 operational risk assessment and Vietnam statutory tier snapshot"
+                            ),
+                        contingencyRoute: zod
+                            .object({
+                                type: zod.string().min(1).describe("GeoJSON geometry type"),
+                                coordinates: zod
+                                    .array(zod.array(zod.number()))
+                                    .min(1)
+                                    .describe(
+                                        "Array of trajectory coordinate points, where each point is [longitude, latitude] or [longitude, latitude, altitude]"
+                                    ),
+                            })
+                            .optional()
+                            .describe(
+                                "GeoJSON LineString representation for 2D/3D flight route coordinates"
                             ),
                     })
                     .describe("Detailed profile and telemetry status of a Flight Plan / Operation")
@@ -1793,6 +1831,18 @@ export const startFlightResponse = zod
             .describe(
                 "JARUS SORA v2.5 operational risk assessment and Vietnam statutory tier snapshot"
             ),
+        contingencyRoute: zod
+            .object({
+                type: zod.string().min(1).describe("GeoJSON geometry type"),
+                coordinates: zod
+                    .array(zod.array(zod.number()))
+                    .min(1)
+                    .describe(
+                        "Array of trajectory coordinate points, where each point is [longitude, latitude] or [longitude, latitude, altitude]"
+                    ),
+            })
+            .optional()
+            .describe("GeoJSON LineString representation for 2D/3D flight route coordinates"),
     })
     .describe("Detailed profile and telemetry status of a Flight Plan / Operation");
 
@@ -2183,6 +2233,18 @@ export const rejectFlightResponse = zod
             .describe(
                 "JARUS SORA v2.5 operational risk assessment and Vietnam statutory tier snapshot"
             ),
+        contingencyRoute: zod
+            .object({
+                type: zod.string().min(1).describe("GeoJSON geometry type"),
+                coordinates: zod
+                    .array(zod.array(zod.number()))
+                    .min(1)
+                    .describe(
+                        "Array of trajectory coordinate points, where each point is [longitude, latitude] or [longitude, latitude, altitude]"
+                    ),
+            })
+            .optional()
+            .describe("GeoJSON LineString representation for 2D/3D flight route coordinates"),
     })
     .describe("Detailed profile and telemetry status of a Flight Plan / Operation");
 
@@ -2504,6 +2566,18 @@ export const completeFlightResponse = zod
             .describe(
                 "JARUS SORA v2.5 operational risk assessment and Vietnam statutory tier snapshot"
             ),
+        contingencyRoute: zod
+            .object({
+                type: zod.string().min(1).describe("GeoJSON geometry type"),
+                coordinates: zod
+                    .array(zod.array(zod.number()))
+                    .min(1)
+                    .describe(
+                        "Array of trajectory coordinate points, where each point is [longitude, latitude] or [longitude, latitude, altitude]"
+                    ),
+            })
+            .optional()
+            .describe("GeoJSON LineString representation for 2D/3D flight route coordinates"),
     })
     .describe("Detailed profile and telemetry status of a Flight Plan / Operation");
 
@@ -2818,6 +2892,18 @@ export const authorizeFlightResponse = zod
             .describe(
                 "JARUS SORA v2.5 operational risk assessment and Vietnam statutory tier snapshot"
             ),
+        contingencyRoute: zod
+            .object({
+                type: zod.string().min(1).describe("GeoJSON geometry type"),
+                coordinates: zod
+                    .array(zod.array(zod.number()))
+                    .min(1)
+                    .describe(
+                        "Array of trajectory coordinate points, where each point is [longitude, latitude] or [longitude, latitude, altitude]"
+                    ),
+            })
+            .optional()
+            .describe("GeoJSON LineString representation for 2D/3D flight route coordinates"),
     })
     .describe("Detailed profile and telemetry status of a Flight Plan / Operation");
 
@@ -3141,6 +3227,18 @@ export const abortFlightResponse = zod
             .describe(
                 "JARUS SORA v2.5 operational risk assessment and Vietnam statutory tier snapshot"
             ),
+        contingencyRoute: zod
+            .object({
+                type: zod.string().min(1).describe("GeoJSON geometry type"),
+                coordinates: zod
+                    .array(zod.array(zod.number()))
+                    .min(1)
+                    .describe(
+                        "Array of trajectory coordinate points, where each point is [longitude, latitude] or [longitude, latitude, altitude]"
+                    ),
+            })
+            .optional()
+            .describe("GeoJSON LineString representation for 2D/3D flight route coordinates"),
     })
     .describe("Detailed profile and telemetry status of a Flight Plan / Operation");
 
@@ -3465,6 +3563,18 @@ export const overrideFeasibilityResponse = zod
             .describe(
                 "JARUS SORA v2.5 operational risk assessment and Vietnam statutory tier snapshot"
             ),
+        contingencyRoute: zod
+            .object({
+                type: zod.string().min(1).describe("GeoJSON geometry type"),
+                coordinates: zod
+                    .array(zod.array(zod.number()))
+                    .min(1)
+                    .describe(
+                        "Array of trajectory coordinate points, where each point is [longitude, latitude] or [longitude, latitude, altitude]"
+                    ),
+            })
+            .optional()
+            .describe("GeoJSON LineString representation for 2D/3D flight route coordinates"),
     })
     .describe("Detailed profile and telemetry status of a Flight Plan / Operation");
 

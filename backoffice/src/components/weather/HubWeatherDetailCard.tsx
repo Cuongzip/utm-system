@@ -92,7 +92,8 @@ export function HubWeatherDetailCard({ hub }: HubWeatherDetailCardProps) {
                                 </p>
                             ) : null}
                         </div>
-                        <div className="flex items-center gap-2.5">
+                        <div className="flex flex-wrap items-center gap-2.5">
+                            {current?.convectiveActivity && <StatusBadge status="convective" />}
                             {current?.flightCategory && (
                                 <StatusBadge status={current.flightCategory} />
                             )}
@@ -143,18 +144,23 @@ export function HubWeatherDetailCard({ hub }: HubWeatherDetailCardProps) {
                                         ? `${current.windSpeedMs.toFixed(1)} m/s`
                                         : "--"}
                                 </dd>
-                                <div className="text-[10px] font-mono text-[var(--color-text-muted)]">
-                                    {current?.windDirectionDeg != null
-                                        ? `${Math.round(current.windDirectionDeg)}°`
-                                        : "--"}
-                                    {current?.windGustMs != null
-                                        ? ` · G ${current.windGustMs.toFixed(1)}`
-                                        : ""}
+                                <div className="text-[11px] font-sans text-[var(--color-text-muted)]">
+                                    <span className="font-mono tabular-nums">
+                                        {current?.windDirectionDeg != null
+                                            ? `${Math.round(current.windDirectionDeg)}°`
+                                            : "--"}
+                                        {current?.windGustMs != null
+                                            ? ` · G ${current.windGustMs.toFixed(1)}`
+                                            : ""}
+                                    </span>
+                                    {current?.windVariable && (
+                                        <span> · {t("hubDetail.vrbWindBadge")}</span>
+                                    )}
                                 </div>
                             </div>
 
                             <div className="bg-[var(--color-surface-panel)] px-3.5 py-3">
-                                <dt className="text-[10px] font-mono uppercase tracking-wider text-[var(--color-text-muted)]">
+                                <dt className="text-[10px] font-sans font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
                                     {t("hubDetail.visibility")}
                                 </dt>
                                 <dd className="font-mono text-xl font-bold text-slate-900 tabular-nums mt-0.5">
@@ -162,13 +168,29 @@ export function HubWeatherDetailCard({ hub }: HubWeatherDetailCardProps) {
                                         ? `${(current.visibilityM / 1000).toFixed(1)} km`
                                         : "--"}
                                 </dd>
-                                <div className="text-[10px] font-mono text-[var(--color-text-muted)]">
-                                    {t("hubDetail.cloudPct", { pct: current?.cloudCoverPct ?? 0 })}
+                                <div className="text-[11px] font-sans text-[var(--color-text-muted)]">
+                                    <span>
+                                        {t("hubDetail.cloudPct", {
+                                            pct: current?.cloudCoverPct ?? 0,
+                                        })}
+                                    </span>
+                                    {current && (
+                                        <span>
+                                            {" · "}
+                                            {current.lowestCloudCeilingFtAgl != null
+                                                ? t("hubDetail.ceilingLabel", {
+                                                      ft: Math.round(
+                                                          current.lowestCloudCeilingFtAgl
+                                                      ),
+                                                  })
+                                                : t("hubDetail.ceilingNone")}
+                                        </span>
+                                    )}
                                 </div>
                             </div>
 
                             <div className="bg-[var(--color-surface-panel)] px-3.5 py-3">
-                                <dt className="text-[10px] font-mono uppercase tracking-wider text-[var(--color-text-muted)]">
+                                <dt className="text-[10px] font-sans font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
                                     {t("hubDetail.humidity")}
                                 </dt>
                                 <dd className="font-mono text-xl font-bold text-slate-900 tabular-nums mt-0.5">
@@ -179,7 +201,7 @@ export function HubWeatherDetailCard({ hub }: HubWeatherDetailCardProps) {
                             </div>
 
                             <div className="bg-[var(--color-surface-panel)] px-3.5 py-3">
-                                <dt className="text-[10px] font-mono uppercase tracking-wider text-[var(--color-text-muted)]">
+                                <dt className="text-[10px] font-sans font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
                                     {t("hubDetail.precip")}
                                 </dt>
                                 <dd className="font-mono text-xl font-bold text-slate-900 tabular-nums mt-0.5">
@@ -187,17 +209,35 @@ export function HubWeatherDetailCard({ hub }: HubWeatherDetailCardProps) {
                                         ? `${current.precipitationMm.toFixed(1)} mm`
                                         : "0.0 mm"}
                                 </dd>
+                                {current?.precipitationType && (
+                                    <div className="text-[11px] font-sans text-[var(--color-text-muted)]">
+                                        {t("hubDetail.precipTypePrefix", {
+                                            type: current.precipitationType,
+                                        })}
+                                    </div>
+                                )}
                             </div>
 
                             <div className="bg-[var(--color-surface-panel)] px-3.5 py-3">
-                                <dt className="text-[10px] font-mono uppercase tracking-wider text-[var(--color-text-muted)]">
+                                <dt className="text-[10px] font-sans font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
                                     {t("hubDetail.pressure")}
                                 </dt>
                                 <dd className="font-mono text-xl font-bold text-slate-900 tabular-nums mt-0.5">
-                                    {current?.pressureHpa != null
-                                        ? `${Math.round(current.pressureHpa)} hPa`
+                                    {(current?.qnhHpa ?? current?.pressureHpa) != null
+                                        ? `${Math.round((current?.qnhHpa ?? current?.pressureHpa)!)} hPa`
                                         : "--"}
                                 </dd>
+                                {current?.qnhArea &&
+                                    (current?.qnhHpa ?? current?.pressureHpa) != null && (
+                                        <div className="text-[11px] font-sans text-[var(--color-text-muted)]">
+                                            {t("hubDetail.qnhArea", {
+                                                qnh: Math.round(
+                                                    (current.qnhHpa ?? current.pressureHpa)!
+                                                ),
+                                                area: current.qnhArea,
+                                            })}
+                                        </div>
+                                    )}
                             </div>
                         </dl>
                     )}

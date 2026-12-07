@@ -3,7 +3,7 @@
 import { useTranslations } from "next-intl";
 import { AlertTriangle } from "lucide-react";
 import { StatusBadge, TacticalCallout } from "@/components/ui";
-import { translateStatusLabel, useAppLocale } from "@/i18n";
+import { formatStatusFallback, translateStatusLabel, useAppLocale } from "@/i18n";
 import {
     formatDateTime,
     formatTime,
@@ -40,14 +40,18 @@ export function IncidentOverviewTab({
         incident.emergencyType &&
         (EMERGENCY_TYPES as readonly string[]).includes(incident.emergencyType)
             ? t(`types.${incident.emergencyType as EmergencyType}`)
-            : incident.emergencyType?.replace(/_/g, " ").toUpperCase();
+            : incident.emergencyType
+              ? formatStatusFallback(incident.emergencyType)
+              : undefined;
 
-    const detailRows = [
-        { label: t("modals.confirm.aircraft"), value: droneLabel },
-        { label: t("modals.confirm.flight"), value: flightLabel || "--" },
+    const detailRows: Array<{ label: string; value: string; mono?: boolean }> = [
+        { label: t("modals.confirm.aircraft"), value: droneLabel, mono: true },
+        { label: t("modals.confirm.flight"), value: flightLabel || "--", mono: true },
         {
             label: t("modals.details.severity"),
-            value: translateStatusLabel(incident.severity ?? "critical", locale) ?? "CRITICAL",
+            value:
+                translateStatusLabel(incident.severity ?? "critical", locale) ??
+                formatStatusFallback("critical"),
         },
         {
             label: t("modals.details.actionRequired"),
@@ -55,13 +59,77 @@ export function IncidentOverviewTab({
                 ? localizeResponseAction(incident.responseAction, locale, true)
                 : t("modals.details.operatorInspection"),
         },
-        { label: t("modals.details.detectedAt"), value: formatDateTime(incident.detectedAt) },
+        {
+            label: t("modals.details.detectedAt"),
+            value: formatDateTime(incident.detectedAt),
+            mono: true,
+        },
         {
             label: t("modals.details.currentStatus"),
             value:
                 translateStatusLabel(incident.status ?? "active", locale) ??
-                (incident.status ? incident.status.replace(/_/g, " ").toUpperCase() : "ACTIVE"),
+                formatStatusFallback(incident.status ?? "active"),
         },
+        ...(incident.operationalIntentState
+            ? [
+                  {
+                      label: t("detail.oiState"),
+                      value:
+                          translateStatusLabel(incident.operationalIntentState, locale) ??
+                          formatStatusFallback(incident.operationalIntentState),
+                  },
+              ]
+            : []),
+        ...(incident.diversionEnergyMarginPct != null || incident.diversionAirspaceVerified != null
+            ? [
+                  {
+                      label: t("detail.diversionCheck"),
+                      value: [
+                          incident.diversionAirspaceVerified != null
+                              ? incident.diversionAirspaceVerified
+                                  ? t("detail.airspaceVerified")
+                                  : t("detail.airspaceUnverified")
+                              : null,
+                          incident.diversionEnergyMarginPct != null
+                              ? t("detail.energyMarginValue", {
+                                    pct: incident.diversionEnergyMarginPct.toFixed(1),
+                                })
+                              : null,
+                      ]
+                          .filter(Boolean)
+                          .join(" / "),
+                  },
+              ]
+            : []),
+        ...(incident.groundRiskBufferM != null
+            ? [
+                  {
+                      label: t("detail.groundRiskBuffer"),
+                      value: `${incident.groundRiskBufferM.toFixed(1)} m`,
+                      mono: true,
+                  },
+              ]
+            : []),
+        ...(incident.vnAuthorityTier
+            ? [
+                  {
+                      label: t("detail.vnAuthorityTier"),
+                      value:
+                          translateStatusLabel(incident.vnAuthorityTier, locale) ??
+                          formatStatusFallback(incident.vnAuthorityTier),
+                  },
+              ]
+            : []),
+        ...(incident.interdictionOrderLevel && incident.interdictionOrderLevel !== "none"
+            ? [
+                  {
+                      label: t("detail.interdictionOrder"),
+                      value:
+                          translateStatusLabel(incident.interdictionOrderLevel, locale) ??
+                          formatStatusFallback(incident.interdictionOrderLevel),
+                  },
+              ]
+            : []),
     ];
 
     return (
@@ -98,10 +166,14 @@ export function IncidentOverviewTab({
                         key={item.label}
                         className="bg-[var(--color-surface-panel)] px-3.5 py-2.5 flex flex-col gap-0.5 min-w-0"
                     >
-                        <dt className="text-[10px] font-mono font-bold uppercase tracking-wider text-[var(--color-text-muted)]">
+                        <dt className="text-[10px] font-sans font-bold uppercase tracking-wider text-[var(--color-text-muted)]">
                             {item.label}
                         </dt>
-                        <dd className="text-xs font-mono font-semibold text-[var(--color-text-primary)] truncate">
+                        <dd
+                            className={`text-xs font-semibold text-[var(--color-text-primary)] truncate ${
+                                item.mono ? "font-mono tabular-nums" : "font-sans"
+                            }`}
+                        >
                             {item.value}
                         </dd>
                     </div>
@@ -110,7 +182,7 @@ export function IncidentOverviewTab({
 
             {incident.timeline && incident.timeline.length > 0 && (
                 <div className="flex flex-col gap-1.5">
-                    <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">
+                    <span className="text-[10px] font-sans font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">
                         {t("modals.details.incidentTimeline")}
                     </span>
                     <div className="border border-[var(--color-border-default)] rounded-md divide-y divide-[var(--color-border-default)] max-h-36 overflow-y-auto utm-scroll bg-[var(--color-surface-panel)]">
@@ -131,7 +203,7 @@ export function IncidentOverviewTab({
                                         </span>
                                     </div>
                                     {metaText && (
-                                        <span className="text-[11px] font-mono text-[var(--color-text-muted)] truncate">
+                                        <span className="text-[11px] font-sans text-[var(--color-text-muted)] truncate">
                                             {metaText}
                                         </span>
                                     )}

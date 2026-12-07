@@ -44,8 +44,23 @@ export const weatherAisService = {
         return apiClient<HubGoNoGo>(API_ENDPOINTS.WEATHER_AIS.GO_NO_GO(hubId));
     },
 
-    getNotams: async (icaos?: string): Promise<NotamResponse> => {
-        const url = buildUrl(API_ENDPOINTS.WEATHER_AIS.NOTAM, icaos ? { icaos } : undefined);
+    getNotams: async (params?: {
+        icaos?: string;
+        uasTfrOnly?: boolean;
+        notamClass?: string;
+        minAltFt?: number;
+        maxAltFt?: number;
+    }): Promise<NotamResponse> => {
+        const cleanParams: Record<string, string | number | boolean> = {};
+        if (params?.icaos) cleanParams.icaos = params.icaos;
+        if (params?.uasTfrOnly) cleanParams.uasTfrOnly = true;
+        if (params?.notamClass) cleanParams.notamClass = params.notamClass;
+        if (params?.minAltFt != null) cleanParams.minAltFt = params.minAltFt;
+        if (params?.maxAltFt != null) cleanParams.maxAltFt = params.maxAltFt;
+        const url = buildUrl(
+            API_ENDPOINTS.WEATHER_AIS.NOTAM,
+            Object.keys(cleanParams).length > 0 ? cleanParams : undefined
+        );
         return apiClient<NotamResponse>(url);
     },
 

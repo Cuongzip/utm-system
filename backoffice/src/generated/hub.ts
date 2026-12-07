@@ -58,6 +58,23 @@ export const getHubByIdResponse = zod
         capabilities: zod.record(zod.string(), zod.any()).optional(),
         contactInfo: zod.record(zod.string(), zod.any()).optional(),
         status: zod.enum(["active", "inactive", "maintenance", "offline"]).optional(),
+        vertiportClass: zod
+            .enum(["GENERAL_AVIATION", "TRANSPORT", "HOSPITAL", "EVTOL_VERTIPORT", "CARGO_UAS"])
+            .optional(),
+        controllingDimensionDM: zod.number().optional(),
+        propulsionDimensionRdM: zod.number().optional(),
+        tlofDiameterM: zod.number().optional(),
+        fatoDiameterM: zod.number().optional(),
+        safetyAreaWidthM: zod.number().optional(),
+        dcaRadiusM: zod.number().optional(),
+        approachBearingDeg: zod.number().optional(),
+        departureBearingDeg: zod.number().optional(),
+        surfaceSlopePct: zod.number().optional(),
+        turbulenceHazardNotes: zod.string().optional(),
+        emiHazardPresent: zod.boolean().optional(),
+        windConeInstalled: zod.boolean().optional(),
+        geometryCompliant: zod.boolean().optional(),
+        geometryViolations: zod.array(zod.string()).optional(),
         createdOn: zod.iso.datetime({}).optional(),
         createdBy: zod.string().optional(),
         lastModifiedOn: zod.iso.datetime({}).optional(),
@@ -106,6 +123,21 @@ export const updateHubBody = zod
         timezone: zod.string().optional(),
         capabilities: zod.record(zod.string(), zod.any()).optional(),
         contactInfo: zod.record(zod.string(), zod.any()).optional(),
+        vertiportClass: zod
+            .enum(["GENERAL_AVIATION", "TRANSPORT", "HOSPITAL", "EVTOL_VERTIPORT", "CARGO_UAS"])
+            .optional(),
+        controllingDimensionDM: zod.number().optional(),
+        propulsionDimensionRdM: zod.number().optional(),
+        tlofDiameterM: zod.number().optional(),
+        fatoDiameterM: zod.number().optional(),
+        safetyAreaWidthM: zod.number().optional(),
+        dcaRadiusM: zod.number().optional(),
+        approachBearingDeg: zod.number().optional(),
+        departureBearingDeg: zod.number().optional(),
+        surfaceSlopePct: zod.number().optional(),
+        turbulenceHazardNotes: zod.string().optional(),
+        emiHazardPresent: zod.boolean().optional(),
+        windConeInstalled: zod.boolean().optional(),
     })
     .describe("Request payload for updating an existing Hub / Vertiport");
 
@@ -152,6 +184,23 @@ export const updateHubResponse = zod
         capabilities: zod.record(zod.string(), zod.any()).optional(),
         contactInfo: zod.record(zod.string(), zod.any()).optional(),
         status: zod.enum(["active", "inactive", "maintenance", "offline"]).optional(),
+        vertiportClass: zod
+            .enum(["GENERAL_AVIATION", "TRANSPORT", "HOSPITAL", "EVTOL_VERTIPORT", "CARGO_UAS"])
+            .optional(),
+        controllingDimensionDM: zod.number().optional(),
+        propulsionDimensionRdM: zod.number().optional(),
+        tlofDiameterM: zod.number().optional(),
+        fatoDiameterM: zod.number().optional(),
+        safetyAreaWidthM: zod.number().optional(),
+        dcaRadiusM: zod.number().optional(),
+        approachBearingDeg: zod.number().optional(),
+        departureBearingDeg: zod.number().optional(),
+        surfaceSlopePct: zod.number().optional(),
+        turbulenceHazardNotes: zod.string().optional(),
+        emiHazardPresent: zod.boolean().optional(),
+        windConeInstalled: zod.boolean().optional(),
+        geometryCompliant: zod.boolean().optional(),
+        geometryViolations: zod.array(zod.string()).optional(),
         createdOn: zod.iso.datetime({}).optional(),
         createdBy: zod.string().optional(),
         lastModifiedOn: zod.iso.datetime({}).optional(),
@@ -236,6 +285,29 @@ export const getHubsResponse = zod
                         status: zod
                             .enum(["active", "inactive", "maintenance", "offline"])
                             .optional(),
+                        vertiportClass: zod
+                            .enum([
+                                "GENERAL_AVIATION",
+                                "TRANSPORT",
+                                "HOSPITAL",
+                                "EVTOL_VERTIPORT",
+                                "CARGO_UAS",
+                            ])
+                            .optional(),
+                        controllingDimensionDM: zod.number().optional(),
+                        propulsionDimensionRdM: zod.number().optional(),
+                        tlofDiameterM: zod.number().optional(),
+                        fatoDiameterM: zod.number().optional(),
+                        safetyAreaWidthM: zod.number().optional(),
+                        dcaRadiusM: zod.number().optional(),
+                        approachBearingDeg: zod.number().optional(),
+                        departureBearingDeg: zod.number().optional(),
+                        surfaceSlopePct: zod.number().optional(),
+                        turbulenceHazardNotes: zod.string().optional(),
+                        emiHazardPresent: zod.boolean().optional(),
+                        windConeInstalled: zod.boolean().optional(),
+                        geometryCompliant: zod.boolean().optional(),
+                        geometryViolations: zod.array(zod.string()).optional(),
                         createdOn: zod.iso.datetime({}).optional(),
                         createdBy: zod.string().optional(),
                         lastModifiedOn: zod.iso.datetime({}).optional(),
@@ -295,6 +367,21 @@ export const createHubBody = zod
         timezone: zod.string().optional(),
         capabilities: zod.record(zod.string(), zod.any()).optional(),
         contactInfo: zod.record(zod.string(), zod.any()).optional(),
+        vertiportClass: zod
+            .enum(["GENERAL_AVIATION", "TRANSPORT", "HOSPITAL", "EVTOL_VERTIPORT", "CARGO_UAS"])
+            .optional(),
+        controllingDimensionDM: zod.number().optional(),
+        propulsionDimensionRdM: zod.number().optional(),
+        tlofDiameterM: zod.number().optional(),
+        fatoDiameterM: zod.number().optional(),
+        safetyAreaWidthM: zod.number().optional(),
+        dcaRadiusM: zod.number().optional(),
+        approachBearingDeg: zod.number().optional(),
+        departureBearingDeg: zod.number().optional(),
+        surfaceSlopePct: zod.number().optional(),
+        turbulenceHazardNotes: zod.string().optional(),
+        emiHazardPresent: zod.boolean().optional(),
+        windConeInstalled: zod.boolean().optional(),
     })
     .describe("Request payload for registering a new Hub / Vertiport");
 

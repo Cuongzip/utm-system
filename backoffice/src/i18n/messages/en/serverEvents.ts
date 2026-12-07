@@ -121,6 +121,10 @@ export const enServerEvents = {
         WEATHER_CAUTION_PRECIPITATION: "Active precipitation at hub ({condition})",
         WEATHER_NOGO_SIGMET: "Active severe SIGMET in FIR {firId} ({hazard})",
         WEATHER_CAUTION_SIGMET: "Active SIGMET advisory in FIR {firId} ({hazard})",
+        WEATHER_NOGO_CEILING:
+            "Lowest cloud ceiling {ceilingFt} ft AGL is below {limitFt} ft LIFR minimum",
+        WEATHER_CAUTION_CEILING:
+            "Low broken/overcast cloud ceiling {ceilingFt} ft AGL (< {limitFt} ft VFR)",
         FLEET_INELIGIBLE_BATTERY: "Insufficient battery level for mission reserve",
         FLEET_INELIGIBLE_CAPABILITIES: "Missing required drone capabilities",
         FLEET_INELIGIBLE_STATUS: "Drone status is {status}",

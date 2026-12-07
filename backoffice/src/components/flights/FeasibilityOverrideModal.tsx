@@ -213,7 +213,7 @@ export function FeasibilityOverrideModal({
 
             <div className="form-group">
                 <label className="form-label" htmlFor="atcOverrideReason">
-                    {t("overrideModal.reasonLabel")} <span className="text-red-500">*</span>
+                    {t("overrideModal.reasonLabel")} <span className="text-red-600">*</span>
                 </label>
                 <textarea
                     id="atcOverrideReason"

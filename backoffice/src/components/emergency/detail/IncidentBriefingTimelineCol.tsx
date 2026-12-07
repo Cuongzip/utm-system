@@ -2,8 +2,9 @@
 
 import { useTranslations } from "next-intl";
 import { ChamferCard, TacticalCallout } from "@/components/ui";
-import { useAppLocale } from "@/i18n";
+import { formatStatusFallback, translateStatusLabel, useAppLocale } from "@/i18n";
 import {
+    localizeResponseAction,
     formatCoordinates,
     formatAltitude,
     formatDateTime,
@@ -32,7 +33,7 @@ export function IncidentBriefingTimelineCol({
         <div className="xl:col-span-5 flex flex-col gap-6">
             <ChamferCard size="lg" className="w-full">
                 <div className="p-5 flex flex-col gap-3.5">
-                    <div className="text-xs font-mono font-bold uppercase tracking-wider text-slate-900 border-b border-slate-100 pb-2.5">
+                    <div className="text-xs font-sans font-bold uppercase tracking-wider text-slate-900 border-b border-slate-100 pb-2.5">
                         {t("detail.briefingHeading")}
                     </div>
 
@@ -45,7 +46,7 @@ export function IncidentBriefingTimelineCol({
                             : typeLabel}
                     </p>
 
-                    <dl className="grid grid-cols-2 gap-px bg-[var(--color-border-default)] border border-[var(--color-border-default)] rounded-md overflow-hidden text-xs font-mono">
+                    <dl className="grid grid-cols-2 gap-px bg-[var(--color-border-default)] border border-[var(--color-border-default)] rounded-md overflow-hidden text-xs font-sans">
                         <div className="bg-[var(--color-surface-panel)] p-3">
                             <dt className="text-[10px] uppercase text-[var(--color-text-muted)]">
                                 {t("detail.emergencyType")}
@@ -58,7 +59,7 @@ export function IncidentBriefingTimelineCol({
                             <dt className="text-[10px] uppercase text-[var(--color-text-muted)]">
                                 {t("detail.coordinates")}
                             </dt>
-                            <dd className="font-semibold text-[var(--color-text-primary)] mt-0.5">
+                            <dd className="font-mono font-semibold text-[var(--color-text-primary)] mt-0.5 tabular-nums">
                                 {formatCoordinates({
                                     latitude: incident.latitude,
                                     longitude: incident.longitude,
@@ -69,7 +70,7 @@ export function IncidentBriefingTimelineCol({
                             <dt className="text-[10px] uppercase text-[var(--color-text-muted)]">
                                 {t("detail.altitudeMsl")}
                             </dt>
-                            <dd className="font-semibold text-[var(--color-text-primary)] mt-0.5">
+                            <dd className="font-mono font-semibold text-[var(--color-text-primary)] mt-0.5 tabular-nums">
                                 {formatAltitude(incident.altitude)}
                             </dd>
                         </div>
@@ -77,10 +78,121 @@ export function IncidentBriefingTimelineCol({
                             <dt className="text-[10px] uppercase text-[var(--color-text-muted)]">
                                 {t("detail.resolvedAt")}
                             </dt>
-                            <dd className="font-semibold text-[var(--color-text-primary)] mt-0.5">
+                            <dd className="font-mono font-semibold text-[var(--color-text-primary)] mt-0.5 tabular-nums">
                                 {incident.resolvedAt ? formatDateTime(incident.resolvedAt) : "--"}
                             </dd>
                         </div>
+                        {incident.operationalIntentState && (
+                            <div className="bg-[var(--color-surface-panel)] p-3">
+                                <dt className="text-[10px] uppercase text-[var(--color-text-muted)]">
+                                    {t("detail.oiState")}
+                                </dt>
+                                <dd className="font-semibold text-[var(--color-text-primary)] mt-0.5">
+                                    {translateStatusLabel(
+                                        incident.operationalIntentState,
+                                        locale
+                                    ) ?? formatStatusFallback(incident.operationalIntentState)}
+                                </dd>
+                            </div>
+                        )}
+                        {(incident.erpNotified != null || incident.contingentDeclaredAt) && (
+                            <div className="bg-[var(--color-surface-panel)] p-3">
+                                <dt className="text-[10px] uppercase text-[var(--color-text-muted)]">
+                                    {t("detail.erpSla")}
+                                </dt>
+                                <dd className="font-semibold text-[var(--color-text-primary)] mt-0.5">
+                                    {incident.erpNotified
+                                        ? incident.contingentDeclaredAt &&
+                                          incident.contingentNotifiedAt
+                                            ? t("detail.erpSentMs", {
+                                                  ms: Math.max(
+                                                      0,
+                                                      new Date(
+                                                          incident.contingentNotifiedAt
+                                                      ).getTime() -
+                                                          new Date(
+                                                              incident.contingentDeclaredAt
+                                                          ).getTime()
+                                                  ),
+                                              })
+                                            : t("detail.erpSent")
+                                        : t("detail.erpPending")}
+                                </dd>
+                            </div>
+                        )}
+                        {incident.lostC2ProcedureApplied && (
+                            <div className="bg-[var(--color-surface-panel)] p-3">
+                                <dt className="text-[10px] uppercase text-[var(--color-text-muted)]">
+                                    {t("detail.lostC2Procedure")}
+                                </dt>
+                                <dd className="font-semibold text-[var(--color-text-primary)] mt-0.5">
+                                    {localizeResponseAction(
+                                        incident.lostC2ProcedureApplied,
+                                        locale,
+                                        true
+                                    )}
+                                </dd>
+                            </div>
+                        )}
+                        {(incident.diversionAirspaceVerified != null ||
+                            incident.diversionEnergyMarginPct != null) && (
+                            <div className="bg-[var(--color-surface-panel)] p-3">
+                                <dt className="text-[10px] uppercase text-[var(--color-text-muted)]">
+                                    {t("detail.diversionCheck")}
+                                </dt>
+                                <dd className="font-semibold text-[var(--color-text-primary)] mt-0.5">
+                                    {[
+                                        incident.diversionAirspaceVerified != null
+                                            ? incident.diversionAirspaceVerified
+                                                ? t("detail.airspaceVerified")
+                                                : t("detail.airspaceUnverified")
+                                            : null,
+                                        incident.diversionEnergyMarginPct != null
+                                            ? t("detail.energyMarginValue", {
+                                                  pct: incident.diversionEnergyMarginPct.toFixed(1),
+                                              })
+                                            : null,
+                                    ]
+                                        .filter(Boolean)
+                                        .join(" / ")}
+                                </dd>
+                            </div>
+                        )}
+                        {incident.groundRiskBufferM != null && (
+                            <div className="bg-[var(--color-surface-panel)] p-3">
+                                <dt className="text-[10px] uppercase text-[var(--color-text-muted)]">
+                                    {t("detail.groundRiskBuffer")}
+                                </dt>
+                                <dd className="font-mono font-semibold text-[var(--color-text-primary)] mt-0.5 tabular-nums">
+                                    {incident.groundRiskBufferM.toFixed(1)} m
+                                </dd>
+                            </div>
+                        )}
+                        {incident.vnAuthorityTier && (
+                            <div className="bg-[var(--color-surface-panel)] p-3">
+                                <dt className="text-[10px] uppercase text-[var(--color-text-muted)]">
+                                    {t("detail.vnAuthorityTier")}
+                                </dt>
+                                <dd className="font-semibold text-[var(--color-text-primary)] mt-0.5">
+                                    {translateStatusLabel(incident.vnAuthorityTier, locale) ??
+                                        formatStatusFallback(incident.vnAuthorityTier)}
+                                </dd>
+                            </div>
+                        )}
+                        {incident.interdictionOrderLevel &&
+                            incident.interdictionOrderLevel !== "none" && (
+                                <div className="bg-[var(--color-surface-panel)] p-3">
+                                    <dt className="text-[10px] uppercase text-[var(--color-text-muted)]">
+                                        {t("detail.interdictionOrder")}
+                                    </dt>
+                                    <dd className="font-semibold text-[var(--color-text-primary)] mt-0.5">
+                                        {translateStatusLabel(
+                                            incident.interdictionOrderLevel,
+                                            locale
+                                        ) ?? formatStatusFallback(incident.interdictionOrderLevel)}
+                                    </dd>
+                                </div>
+                            )}
                     </dl>
 
                     {incident.resolutionNotes && (
@@ -97,12 +209,12 @@ export function IncidentBriefingTimelineCol({
 
             <ChamferCard size="lg" className="w-full">
                 <div className="p-5 flex flex-col gap-4">
-                    <div className="text-xs font-mono font-bold uppercase tracking-wider text-slate-900 border-b border-slate-100 pb-2.5">
+                    <div className="text-xs font-sans font-bold uppercase tracking-wider text-slate-900 border-b border-slate-100 pb-2.5">
                         {t("detail.timelineHeading")}
                     </div>
 
                     {!incident.timeline || incident.timeline.length === 0 ? (
-                        <p className="text-xs font-mono text-[var(--color-text-muted)] py-2">
+                        <p className="text-xs font-sans text-[var(--color-text-muted)] py-2">
                             {t("detail.noTimeline")}
                         </p>
                     ) : (
@@ -133,7 +245,7 @@ export function IncidentBriefingTimelineCol({
                                                 </span>
                                             </div>
                                             {metaText && (
-                                                <p className="text-[11px] font-mono text-slate-500 mt-0.5 break-words">
+                                                <p className="text-[11px] font-sans text-[var(--color-text-muted)] mt-0.5 break-words">
                                                     {metaText}
                                                 </p>
                                             )}
