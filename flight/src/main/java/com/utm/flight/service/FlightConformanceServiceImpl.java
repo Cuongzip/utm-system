@@ -16,11 +16,15 @@ import com.utm.flight.repository.FlightRepository;
 import com.utm.flight.service.client.ConflictClientService;
 import com.utm.flight.service.client.DroneClientService;
 import com.utm.flight.service.client.EmergencyClientService;
+import com.utm.flight.service.client.HubClientService;
 import com.utm.flight.service.client.TelemetryClientService;
+import com.utm.flight.viewmodel.client.HubBriefVm;
 import com.utm.flight.viewmodel.client.TelemetryBriefVm;
+import com.utm.flight.viewmodel.flight.FlightAbortVm;
 import com.utm.flight.viewmodel.flight.FlightConformanceVm;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -71,6 +75,15 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
     private static final double TIME_SYNC_MAX_DIFFERENTIAL_SEC = 5.0;
     private static final long MIN_EVALUATED_SECONDS_FOR_RATE_BREACH = 20L;
     private static final long MAX_EVAL_DELTA_SEC = 300L;
+    private static final long DEFAULT_CONTINGENCY_TRANSITION_GRACE_SEC = 15L;
+    private static final double CONTINGENCY_TRANSITION_ARC_BUFFER_M = 60.0;
+    private static final double AIRBORNE_LIFTOFF_ALT_M = 3.0;
+    private static final double TOUCHDOWN_MAX_ALT_AGL_M = 1.5;
+    private static final double TOUCHDOWN_MAX_GROUND_SPEED_MPS = 0.5;
+    private static final double TOUCHDOWN_MAX_VERT_SPEED_MPS = 0.5;
+    private static final long DEFAULT_TOUCHDOWN_CONFIRM_SEC = 4L;
+    private static final double HUB_TOUCHDOWN_RADIUS_M = 100.0;
+    private static final long RESTART_TOUCHDOWN_MIN_FLIGHT_AGE_SEC = 20L;
 
     @Value("${utm.conformance.telemetry-warning-timeout-sec:10}")
     private long telemetryTimeoutNonConformingSec = DEFAULT_TELEMETRY_TIMEOUT_NON_CONFORMING_SEC;
@@ -80,6 +93,9 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
 
     @Value("${utm.conformance.min-safe-altitude-m:25.0}")
     private double minSafeAltitudeM = DEFAULT_MIN_SAFE_ALTITUDE_M;
+
+    private long contingencyTransitionGraceSec = DEFAULT_CONTINGENCY_TRANSITION_GRACE_SEC;
+    private long touchdownConfirmSec = DEFAULT_TOUCHDOWN_CONFIRM_SEC;
 
     private final FlightRepository flightRepository;
     private final FlightConformanceRepository conformanceRepository;
@@ -96,11 +112,39 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
     private final Map<String, Double> lastKnownBatteryPct = new ConcurrentHashMap<>();
     private final Map<String, AltitudeOverrideState> commandedAltitudeOverrides = new ConcurrentHashMap<>();
     private final Map<String, List<List<Double>>> contingencyCorridors = new ConcurrentHashMap<>();
+    private final Map<String, Instant> contingencyTransitionGraceUntil = new ConcurrentHashMap<>();
     private final Map<String, CompiledRoute> compiledRoutes = new ConcurrentHashMap<>();
     private final Map<String, Integer> lastMatchedSegmentIndex = new ConcurrentHashMap<>();
     private final Map<String, BreachHysteresisState> breachHysteresisStates = new ConcurrentHashMap<>();
     private final Map<String, ExcursionWindow> excursionWindows = new ConcurrentHashMap<>();
+    private final Set<String> airborneObservedFlights = ConcurrentHashMap.newKeySet();
+    private final Map<String, Instant> externalTouchdownSince = new ConcurrentHashMap<>();
+    private final Set<String> landingCompletionInFlight = ConcurrentHashMap.newKeySet();
     private final ExecutorService notificationExecutor = Executors.newVirtualThreadPerTaskExecutor();
+
+    @Autowired(required = false)
+    private ObjectProvider<FlightService> flightServiceProvider;
+
+    @Autowired(required = false)
+    private HubClientService hubClientService;
+
+    private FlightService directFlightService;
+
+    void setFlightService(FlightService flightService) {
+        this.directFlightService = flightService;
+    }
+
+    void setHubClientService(HubClientService hubClientService) {
+        this.hubClientService = hubClientService;
+    }
+
+    void setContingencyTransitionGraceSeconds(long graceSeconds) {
+        this.contingencyTransitionGraceSec = Math.max(0L, graceSeconds);
+    }
+
+    void setTouchdownConfirmSeconds(long confirmSeconds) {
+        this.touchdownConfirmSec = Math.max(0L, confirmSeconds);
+    }
 
     @PreDestroy
     void shutdownNotificationExecutor() {
@@ -235,10 +279,13 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
             lastKnownBatteryPct.clear();
             commandedAltitudeOverrides.clear();
             contingencyCorridors.clear();
+            contingencyTransitionGraceUntil.clear();
             compiledRoutes.clear();
             lastMatchedSegmentIndex.clear();
             breachHysteresisStates.clear();
             excursionWindows.clear();
+            airborneObservedFlights.clear();
+            externalTouchdownSince.clear();
             return;
         }
 
@@ -253,10 +300,13 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
         lastKnownBatteryPct.keySet().retainAll(activeIds);
         commandedAltitudeOverrides.keySet().retainAll(activeIds);
         contingencyCorridors.keySet().retainAll(activeIds);
+        contingencyTransitionGraceUntil.keySet().retainAll(activeIds);
         compiledRoutes.keySet().retainAll(activeIds);
         lastMatchedSegmentIndex.keySet().retainAll(activeIds);
         breachHysteresisStates.keySet().retainAll(activeIds);
         excursionWindows.keySet().retainAll(activeIds);
+        airborneObservedFlights.retainAll(activeIds);
+        externalTouchdownSince.keySet().retainAll(activeIds);
 
         Map<String, TelemetryBriefVm> activeTelemetry = telemetryClientService.getActiveTelemetryByFlight();
         log.debug("Running 4D conformance watchdog for {} active/diverted flight(s)", activeFlights.size());
@@ -334,6 +384,12 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
         if (sanitized.size() >= 2) {
             String key = flightId.trim();
             contingencyCorridors.put(key, List.copyOf(sanitized));
+            if (contingencyTransitionGraceSec > 0L) {
+                contingencyTransitionGraceUntil.put(key, Instant.now().plusSeconds(contingencyTransitionGraceSec));
+            } else {
+                contingencyTransitionGraceUntil.remove(key);
+            }
+            breachHysteresisStates.remove(key);
             compiledRoutes.remove(key);
             lastMatchedSegmentIndex.remove(key);
         }
@@ -346,6 +402,8 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
         }
         String key = flightId.trim();
         contingencyCorridors.remove(key);
+        contingencyTransitionGraceUntil.remove(key);
+        breachHysteresisStates.remove(key);
         compiledRoutes.remove(key);
         lastMatchedSegmentIndex.remove(key);
     }
@@ -444,7 +502,9 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
         }
 
         String modeUpper = telemetry.flightMode() != null ? telemetry.flightMode().trim().toUpperCase() : "";
-        boolean isTakeoffOrLandingPhase = "TAKEOFF".equals(modeUpper)
+        boolean isOnGroundStatus = "GROUND".equals(normalizedOpStatus);
+        boolean isTakeoffOrLandingPhase = isOnGroundStatus
+                || "TAKEOFF".equals(modeUpper)
                 || "AUTO_TAKEOFF".equals(modeUpper)
                 || "LANDING".equals(modeUpper)
                 || "AUTO_LAND".equals(modeUpper)
@@ -589,6 +649,25 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
                 corridorRadiusM,
                 altitudeBufferM);
 
+        // Per JARUS SORA v2.5 (Operational Volume) and ASTM F3548-21 (volume adjustment during contingency),
+        // an aircraft decelerating and turning from plannedRoute onto a newly issued contingencyRoute remains
+        // conformant while inside either approved corridor or the bounded physical turn-around envelope.
+        boolean inContingencyTransition = executingDivergenceCorridor && isInContingencyTransitionGrace(flight.getId());
+        if (inContingencyTransition && !routeCoordinates.isEmpty() && result.crossTrackDistanceM() > corridorRadiusM) {
+            CrossTrackResult plannedResult = calculateCrossTrackError(
+                    null,
+                    telemetry.latitude(),
+                    telemetry.longitude(),
+                    effectiveAlt,
+                    routeCoordinates,
+                    cruisingAltitude,
+                    corridorRadiusM,
+                    altitudeBufferM);
+            if (plannedResult.crossTrackDistanceM() < result.crossTrackDistanceM()) {
+                result = plannedResult;
+            }
+        }
+
         double effectiveVerticalErrorM = computeEffectiveVerticalErrorM(
                 flight, effectiveAlt, isTakeoffOrLandingPhase, result, altitudeBufferM);
 
@@ -606,6 +685,11 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
 
         double lateralContingentThresholdM = Math.max(2.0 * corridorRadiusM, corridorRadiusM + 15.0);
         double lateralEmergencyThresholdM = Math.max(3.0 * corridorRadiusM, corridorRadiusM + 35.0);
+        if (inContingencyTransition) {
+            lateralLimitM = Math.max(lateralLimitM, CONTINGENCY_TRANSITION_ARC_BUFFER_M);
+            lateralContingentThresholdM = Math.max(lateralContingentThresholdM, CONTINGENCY_TRANSITION_ARC_BUFFER_M * 1.5);
+            lateralEmergencyThresholdM = Math.max(lateralEmergencyThresholdM, CONTINGENCY_TRANSITION_ARC_BUFFER_M * 2.0);
+        }
         double verticalContingentThresholdM = Math.max(VERTICAL_CONTINGENT_THRESHOLD_M, 2.0 * altitudeBufferM);
         double verticalEmergencyThresholdM = Math.max(VERTICAL_EMERGENCY_THRESHOLD_M, 3.0 * altitudeBufferM);
 
@@ -727,10 +811,14 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
             reportedEmergencyTypes.remove(flight.getId());
         }
 
+        ExternalLandingCompletion landingCompletion = evaluateExternalTouchdownCompletion(
+                flight, conformance, telemetry, normalizedOpStatus, modeUpper, effectiveAlt,
+                routeCoordinates, activeContingency, now);
+
         updateFlightStatusAndSave(flight, conformance);
         FlightConformance saved = conformanceRepository.save(conformance);
         return new EvaluationOutcome(flight, saved, conflictNotices, emergencyNotices,
-                reachedWaypointIdx, holdForConfirmation, recoveredToConformant);
+                reachedWaypointIdx, holdForConfirmation, recoveredToConformant, landingCompletion);
     }
 
     private void dispatchPostTxNotificationsAsync(EvaluationOutcome outcome) {
@@ -799,6 +887,262 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
                 }
             }
         }
+        if (outcome.landingCompletion() != null) {
+            finalizeExternalLanding(outcome.landingCompletion());
+        }
+    }
+
+    private boolean isInContingencyTransitionGrace(String flightId) {
+        if (flightId == null) {
+            return false;
+        }
+        Instant graceUntil = contingencyTransitionGraceUntil.get(flightId);
+        if (graceUntil == null) {
+            return false;
+        }
+        if (Instant.now().isBefore(graceUntil)) {
+            return true;
+        }
+        contingencyTransitionGraceUntil.remove(flightId, graceUntil);
+        return false;
+    }
+
+    private ExternalLandingCompletion evaluateExternalTouchdownCompletion(
+            Flight flight,
+            FlightConformance conformance,
+            TelemetryBriefVm telemetry,
+            String normalizedOpStatus,
+            String modeUpper,
+            Double effectiveAlt,
+            List<List<Double>> plannedCoords,
+            List<List<Double>> contingencyCoords,
+            ZonedDateTime now) {
+        if (flight == null || flight.getId() == null || telemetry == null || !telemetry.isExternalSource()) {
+            return null;
+        }
+        if (flight.getStatus() != FlightStatus.ACTIVE && flight.getStatus() != FlightStatus.DIVERTED) {
+            return null;
+        }
+        String flightId = flight.getId();
+        boolean isAirborneNow = (effectiveAlt != null && effectiveAlt >= AIRBORNE_LIFTOFF_ALT_M)
+                || "AIRBORNE".equals(normalizedOpStatus);
+        if (isAirborneNow) {
+            airborneObservedFlights.add(flightId);
+            externalTouchdownSince.remove(flightId);
+            return null;
+        }
+
+        boolean looksLanded = isExternalTouchdownSample(
+                normalizedOpStatus, modeUpper, effectiveAlt, telemetry.speed(), telemetry.verticalSpeed());
+        if (!looksLanded) {
+            externalTouchdownSince.remove(flightId);
+            return null;
+        }
+
+        boolean previouslyAirborne = airborneObservedFlights.contains(flightId)
+                || isPostRestartLandedFlight(flight, conformance, telemetry, plannedCoords, now);
+        if (!previouslyAirborne) {
+            return null;
+        }
+
+        Instant nowInstant = now.toInstant();
+        Instant firstTouchdown = externalTouchdownSince.computeIfAbsent(flightId, k -> nowInstant);
+        long landedSec = Math.max(0L, Duration.between(firstTouchdown, nowInstant).getSeconds());
+        if (landedSec < touchdownConfirmSec) {
+            return null;
+        }
+
+        return new ExternalLandingCompletion(
+                flightId,
+                flight.getStatus(),
+                flight.getDepartureHubId(),
+                flight.getArrivalHubId(),
+                telemetry.latitude(),
+                telemetry.longitude(),
+                plannedCoords,
+                contingencyCoords);
+    }
+
+    private boolean isExternalTouchdownSample(
+            String normalizedOpStatus,
+            String modeUpper,
+            Double effectiveAlt,
+            Double speedMps,
+            Double verticalSpeedMps) {
+        if (effectiveAlt == null || effectiveAlt > TOUCHDOWN_MAX_ALT_AGL_M) {
+            return false;
+        }
+        if (speedMps != null && Math.abs(speedMps) > TOUCHDOWN_MAX_GROUND_SPEED_MPS) {
+            return false;
+        }
+        if (verticalSpeedMps != null && Math.abs(verticalSpeedMps) > TOUCHDOWN_MAX_VERT_SPEED_MPS) {
+            return false;
+        }
+        return "GROUND".equals(normalizedOpStatus)
+                || "LANDED".equals(modeUpper)
+                || "STANDBY".equals(modeUpper)
+                || "AUTO_READY".equals(modeUpper)
+                || "DISARMED".equals(modeUpper)
+                || effectiveAlt <= 0.5;
+    }
+
+    private boolean isPostRestartLandedFlight(
+            Flight flight,
+            FlightConformance conformance,
+            TelemetryBriefVm telemetry,
+            List<List<Double>> plannedCoords,
+            ZonedDateTime now) {
+        if (flight.getActualDeparture() == null) {
+            return false;
+        }
+        long elapsedSinceDepartureSec = Math.max(0L, Duration.between(flight.getActualDeparture(), now).getSeconds());
+        if (elapsedSinceDepartureSec < RESTART_TOUCHDOWN_MIN_FLIGHT_AGE_SEC) {
+            return false;
+        }
+        if (flight.getStatus() == FlightStatus.DIVERTED) {
+            return true;
+        }
+        if (telemetry.latitude() != null && telemetry.longitude() != null
+                && plannedCoords != null && plannedCoords.size() >= 2) {
+            List<Double> firstPt = plannedCoords.getFirst();
+            List<Double> lastPt = plannedCoords.getLast();
+            if (lastPt != null && lastPt.size() >= 2 && lastPt.get(0) != null && lastPt.get(1) != null) {
+                double distToArrival = haversineMeters(
+                        telemetry.latitude(), telemetry.longitude(), lastPt.get(1), lastPt.get(0));
+                if (distToArrival <= HUB_TOUCHDOWN_RADIUS_M) {
+                    if (firstPt == null || firstPt.size() < 2 || firstPt.get(0) == null || firstPt.get(1) == null) {
+                        return true;
+                    }
+                    double distToDeparture = haversineMeters(
+                            telemetry.latitude(), telemetry.longitude(), firstPt.get(1), firstPt.get(0));
+                    return distToDeparture > HUB_TOUCHDOWN_RADIUS_M;
+                }
+            }
+        }
+        return false;
+    }
+
+    private void finalizeExternalLanding(ExternalLandingCompletion completion) {
+        FlightService flightService = resolveFlightService();
+        if (flightService == null || completion == null || completion.flightId() == null) {
+            return;
+        }
+        String flightId = completion.flightId();
+        if (!landingCompletionInFlight.add(flightId)) {
+            return;
+        }
+        try {
+            String landingHubId = resolveLandingHubId(completion);
+            if (landingHubId != null) {
+                flightService.completeFlight(flightId, landingHubId);
+                log.info("Auto-completed external flight '{}' upon sustained touchdown at hub '{}'",
+                        flightId, landingHubId);
+            } else {
+                flightService.abortFlight(flightId,
+                        new FlightAbortVm("External aircraft completed off-hub landing at ground level"));
+                log.warn("Auto-transitioned external flight '{}' to EMERGENCY_LANDING after off-hub touchdown",
+                        flightId);
+            }
+            airborneObservedFlights.remove(flightId);
+            externalTouchdownSince.remove(flightId);
+        } catch (Exception ex) {
+            log.warn("Failed to auto-finalize external landing for flight '{}': {}", flightId, ex.getMessage());
+        } finally {
+            landingCompletionInFlight.remove(flightId);
+        }
+    }
+
+    private FlightService resolveFlightService() {
+        if (directFlightService != null) {
+            return directFlightService;
+        }
+        return flightServiceProvider != null ? flightServiceProvider.getIfAvailable() : null;
+    }
+
+    private String resolveLandingHubId(ExternalLandingCompletion completion) {
+        Double lat = completion.latitude();
+        Double lon = completion.longitude();
+        if (lat == null || lon == null) {
+            return completion.status() == FlightStatus.DIVERTED
+                    ? completion.departureHubId()
+                    : completion.arrivalHubId();
+        }
+        List<Double> depFallbackPt = completion.plannedCoords() != null && !completion.plannedCoords().isEmpty()
+                ? completion.plannedCoords().getFirst()
+                : null;
+        double distToDep = distanceToHubMeters(lat, lon, completion.departureHubId(), depFallbackPt);
+
+        List<Double> arrivalFallbackPt = completion.plannedCoords() != null && !completion.plannedCoords().isEmpty()
+                ? completion.plannedCoords().getLast()
+                : null;
+        if (completion.status() == FlightStatus.DIVERTED
+                && completion.contingencyCoords() != null && !completion.contingencyCoords().isEmpty()) {
+            List<Double> contLast = completion.contingencyCoords().getLast();
+            if (contLast != null && contLast.size() >= 2 && contLast.get(0) != null && contLast.get(1) != null) {
+                boolean contEndsAtDep = depFallbackPt != null && depFallbackPt.size() >= 2
+                        && depFallbackPt.get(0) != null && depFallbackPt.get(1) != null
+                        && haversineMeters(contLast.get(1), contLast.get(0), depFallbackPt.get(1), depFallbackPt.get(0))
+                                <= HUB_TOUCHDOWN_RADIUS_M;
+                if (!contEndsAtDep) {
+                    arrivalFallbackPt = contLast;
+                }
+            }
+        }
+        double distToArr = distanceToHubMeters(lat, lon, completion.arrivalHubId(), arrivalFallbackPt);
+
+        boolean atDep = completion.departureHubId() != null && distToDep <= HUB_TOUCHDOWN_RADIUS_M;
+        boolean atArr = completion.arrivalHubId() != null && distToArr <= HUB_TOUCHDOWN_RADIUS_M;
+
+        if (atDep && atArr) {
+            if (completion.status() == FlightStatus.DIVERTED) {
+                return distToDep <= distToArr ? completion.departureHubId() : completion.arrivalHubId();
+            }
+            return distToArr <= distToDep ? completion.arrivalHubId() : completion.departureHubId();
+        }
+        if (completion.status() == FlightStatus.DIVERTED) {
+            if (atDep) {
+                return completion.departureHubId();
+            }
+            if (atArr) {
+                return completion.arrivalHubId();
+            }
+        } else {
+            if (atArr) {
+                return completion.arrivalHubId();
+            }
+            if (atDep) {
+                return completion.departureHubId();
+            }
+        }
+        return null;
+    }
+
+    private double distanceToHubMeters(double lat, double lon, String hubId, List<Double> fallbackCoord) {
+        if (hubId != null && !hubId.isBlank() && hubClientService != null) {
+            try {
+                Optional<HubBriefVm> hubOpt = hubClientService.getHubById(hubId.trim());
+                if (hubOpt.isPresent() && hubOpt.get().location() != null
+                        && hubOpt.get().location().lat() != null && hubOpt.get().location().lng() != null) {
+                    return haversineMeters(lat, lon, hubOpt.get().location().lat(), hubOpt.get().location().lng());
+                }
+            } catch (Exception ex) {
+                log.debug("Could not fetch hub {} coordinates during landing check: {}", hubId, ex.getMessage());
+            }
+        }
+        if (fallbackCoord != null && fallbackCoord.size() >= 2
+                && fallbackCoord.get(0) != null && fallbackCoord.get(1) != null) {
+            return haversineMeters(lat, lon, fallbackCoord.get(1), fallbackCoord.get(0));
+        }
+        return Double.POSITIVE_INFINITY;
+    }
+
+    private static double haversineMeters(double lat1, double lon1, double lat2, double lon2) {
+        double dLat = Math.toRadians(lat2 - lat1);
+        double dLon = Math.toRadians(lon2 - lon1);
+        double a = Math.sin(dLat / 2.0) * Math.sin(dLat / 2.0)
+                + Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2))
+                        * Math.sin(dLon / 2.0) * Math.sin(dLon / 2.0);
+        return EARTH_RADIUS_M * 2.0 * Math.atan2(Math.sqrt(a), Math.sqrt(1.0 - a));
     }
 
     private record ReachedWaypointInfo(int waypointSequence, boolean waitForConfirmation) {
@@ -1634,13 +1978,25 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
             TelemetryBriefVm telemetry, Map<String, Object> detectionData) {
     }
 
+    private record ExternalLandingCompletion(
+            String flightId,
+            FlightStatus status,
+            String departureHubId,
+            String arrivalHubId,
+            Double latitude,
+            Double longitude,
+            List<List<Double>> plannedCoords,
+            List<List<Double>> contingencyCoords) {
+    }
+
     private record EvaluationOutcome(Flight flight, FlightConformance conformance,
             List<ConflictNotice> conflictNotices, List<EmergencyNotice> emergencyNotices,
-            Integer reachedWaypointIndex, boolean waitForConfirmation, boolean recoveredToConformant) {
+            Integer reachedWaypointIndex, boolean waitForConfirmation, boolean recoveredToConformant,
+            ExternalLandingCompletion landingCompletion) {
         EvaluationOutcome(Flight flight, FlightConformance conformance,
                 List<ConflictNotice> conflictNotices, List<EmergencyNotice> emergencyNotices,
                 Integer reachedWaypointIndex) {
-            this(flight, conformance, conflictNotices, emergencyNotices, reachedWaypointIndex, false, false);
+            this(flight, conformance, conflictNotices, emergencyNotices, reachedWaypointIndex, false, false, null);
         }
     }
 }

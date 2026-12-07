@@ -1183,4 +1183,192 @@ class FlightConformanceServiceImplTest {
         verify(emergencyClientService, never()).reportIncident(
                 any(), eq("conformance_timeout"), any(), any(), any(), any());
     }
+
+    @Test
+    @DisplayName("evaluateFlightConformance - diverted RTH braking overshoot along plannedRoute stays CONFORMANT during transition grace")
+    void evaluateFlightConformance_divertedRthBrakingOvershootDuringGrace_staysConformantWithoutFalseBreach() {
+        List<List<Double>> plannedCoords = List.of(
+                List.of(106.7009, 10.7769, 120.0),
+                List.of(106.6660, 10.7900, 120.0));
+        List<List<Double>> contingencyCoords = List.of(
+                List.of(106.6900, 10.7810, 120.0),
+                List.of(106.7009, 10.7769, 120.0),
+                List.of(106.7009, 10.7769, 0.0));
+        testFlight.setStatus(FlightStatus.DIVERTED);
+        testFlight.setOperationalIntentState(com.utm.flight.model.enumeration.OperationalIntentState.CONTINGENT);
+        testFlight.setCruisingAltitudeM(120.0);
+        testFlight.setPlannedRoute(GeoJsonLineString.of(plannedCoords));
+        testFlight.setContingencyRoute(GeoJsonLineString.of(contingencyCoords));
+        conformanceService.recordContingencyCorridor(FLIGHT_ID, contingencyCoords);
+
+        TelemetryBriefVm brakingOvershootTel = new TelemetryBriefVm(
+                10.78117, 106.68955, 133.0, 12.0, 290.0, 95.0, ZonedDateTime.now(),
+                "AUTO_RTL", 0.0, 120.0, "mavlink", "airborne", null, null, null, "ground_level", 0.1);
+
+        when(flightRepository.findById(FLIGHT_ID)).thenReturn(Optional.of(testFlight));
+        when(conformanceRepository.findByFlightId(FLIGHT_ID)).thenReturn(Optional.of(testConformance));
+        when(telemetryClientService.getLatestFlightTelemetry(FLIGHT_ID)).thenReturn(Optional.of(brakingOvershootTel));
+        when(conformanceRepository.save(testConformance)).thenReturn(testConformance);
+        when(conformanceMapper.toVm(testConformance)).thenReturn(testConformanceVm);
+
+        conformanceService.evaluateFlightConformance(FLIGHT_ID);
+
+        assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONFORMANT);
+        assertThat(testConformance.getCrossTrackErrorM()).isLessThan(15.0);
+        verify(conflictClientService, never()).reportConformanceConflict(any(), any(), any(), any(), any(), any());
+        verify(emergencyClientService, never()).reportIncident(any(), eq("geofence_breach"), any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("evaluateFlightConformance - diverted flight off corridor after transition grace expires triggers geofence_breach")
+    void evaluateFlightConformance_divertedOffCorridorAfterGraceExpires_triggersGeofenceBreach() {
+        List<List<Double>> contingencyCoords = List.of(
+                List.of(106.6900, 10.7810, 120.0),
+                List.of(106.7009, 10.7769, 120.0));
+        testFlight.setStatus(FlightStatus.DIVERTED);
+        testFlight.setOperationalIntentState(com.utm.flight.model.enumeration.OperationalIntentState.CONTINGENT);
+        testFlight.setCruisingAltitudeM(120.0);
+        testFlight.setContingencyRoute(GeoJsonLineString.of(contingencyCoords));
+        conformanceService.setContingencyTransitionGraceSeconds(0L);
+        conformanceService.recordContingencyCorridor(FLIGHT_ID, contingencyCoords);
+
+        TelemetryBriefVm flyawayTel = new TelemetryBriefVm(
+                10.7825, 106.6950, 133.0, 15.0, 45.0, 92.0, ZonedDateTime.now(),
+                "AUTO_RTL", 0.0, 120.0, "mavlink", "airborne", null, null, null, "ground_level", 0.1);
+
+        when(flightRepository.findById(FLIGHT_ID)).thenReturn(Optional.of(testFlight));
+        when(conformanceRepository.findByFlightId(FLIGHT_ID)).thenReturn(Optional.of(testConformance));
+        when(telemetryClientService.getLatestFlightTelemetry(FLIGHT_ID)).thenReturn(Optional.of(flyawayTel));
+        when(conformanceRepository.save(testConformance)).thenReturn(testConformance);
+        when(conformanceMapper.toVm(testConformance)).thenReturn(testConformanceVm);
+
+        conformanceService.evaluateFlightConformance(FLIGHT_ID);
+
+        assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONTINGENT);
+        verify(emergencyClientService).reportIncident(
+                eq(testFlight), eq("geofence_breach"), eq("critical"), anyString(), any(), any());
+    }
+
+    @Test
+    @DisplayName("evaluateFlightConformance - external MAVLink RTH touchdown at departure hub auto-completes flight without floor breach")
+    void evaluateFlightConformance_externalMavlinkRthTouchdownAtDepartureHub_autoCompletesFlight() {
+        FlightService mockFlightService = org.mockito.Mockito.mock(FlightService.class);
+        com.utm.flight.service.client.HubClientService mockHubClient =
+                org.mockito.Mockito.mock(com.utm.flight.service.client.HubClientService.class);
+        conformanceService.setFlightService(mockFlightService);
+        conformanceService.setHubClientService(mockHubClient);
+        conformanceService.setTouchdownConfirmSeconds(0L);
+
+        testFlight.setStatus(FlightStatus.DIVERTED);
+        testFlight.setOperationalIntentState(com.utm.flight.model.enumeration.OperationalIntentState.CONTINGENT);
+        testFlight.setDepartureHubId("hub-dep");
+        testFlight.setArrivalHubId("hub-arr");
+        testFlight.setCruisingAltitudeM(120.0);
+        testFlight.setPlannedRoute(GeoJsonLineString.of(List.of(
+                List.of(106.7009, 10.7769, 0.0),
+                List.of(106.6598, 10.7554, 0.0))));
+        testFlight.setContingencyRoute(GeoJsonLineString.of(List.of(
+                List.of(106.6900, 10.7810, 120.0),
+                List.of(106.7009, 10.7769, 0.0))));
+
+        when(flightRepository.findById(FLIGHT_ID)).thenReturn(Optional.of(testFlight));
+        when(conformanceRepository.findByFlightId(FLIGHT_ID)).thenReturn(Optional.of(testConformance));
+        when(conformanceRepository.save(testConformance)).thenReturn(testConformance);
+        when(conformanceMapper.toVm(testConformance)).thenReturn(testConformanceVm);
+        when(mockHubClient.getHubById("hub-dep")).thenReturn(Optional.of(new com.utm.flight.viewmodel.client.HubBriefVm(
+                "hub-dep", "HUB-SGN-D1", "Hub D1",
+                new com.utm.flight.viewmodel.flight.LocationVm(10.7769, 106.7009), 12.0)));
+        when(mockHubClient.getHubById("hub-arr")).thenReturn(Optional.of(new com.utm.flight.viewmodel.client.HubBriefVm(
+                "hub-arr", "HUB-SGN-TSN", "Hub TSN",
+                new com.utm.flight.viewmodel.flight.LocationVm(10.7554, 106.6598), 10.0)));
+
+        TelemetryBriefVm airborneTel = new TelemetryBriefVm(
+                10.7810, 106.6900, 132.0, 14.0, 140.0, 96.0, ZonedDateTime.now(),
+                "AUTO_RTL", 0.0, 120.0, "mavlink", "airborne", null, null, null, "ground_level", 0.1);
+        when(telemetryClientService.getLatestFlightTelemetry(FLIGHT_ID)).thenReturn(Optional.of(airborneTel));
+        conformanceService.evaluateFlightConformance(FLIGHT_ID);
+        verify(mockFlightService, never()).completeFlight(any(), any());
+
+        TelemetryBriefVm landedTel = new TelemetryBriefVm(
+                10.7769, 106.7009, 12.0, 0.0, 166.0, 95.0, ZonedDateTime.now(),
+                "AUTO_MISSION", 0.0, -0.03, "mavlink", "ground", null, null, null, "ground_level", 0.1);
+        when(telemetryClientService.getLatestFlightTelemetry(FLIGHT_ID)).thenReturn(Optional.of(landedTel));
+        conformanceService.evaluateFlightConformance(FLIGHT_ID);
+
+        assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONFORMANT);
+        verify(mockFlightService).completeFlight(FLIGHT_ID, "hub-dep");
+        verify(mockFlightService, never()).abortFlight(any(), any());
+    }
+
+    @Test
+    @DisplayName("evaluateFlightConformance - external MAVLink drone waiting on departure pad before liftoff does not prematurely complete")
+    void evaluateFlightConformance_externalMavlinkPreLiftoffOnPad_doesNotPrematurelyComplete() {
+        FlightService mockFlightService = org.mockito.Mockito.mock(FlightService.class);
+        conformanceService.setFlightService(mockFlightService);
+        conformanceService.setTouchdownConfirmSeconds(0L);
+
+        testFlight.setStatus(FlightStatus.ACTIVE);
+        testFlight.setDepartureHubId("hub-dep");
+        testFlight.setArrivalHubId("hub-arr");
+        testFlight.setActualDeparture(ZonedDateTime.now().minusSeconds(30));
+        testFlight.setPlannedRoute(GeoJsonLineString.of(List.of(
+                List.of(106.7009, 10.7769, 0.0),
+                List.of(106.6598, 10.7554, 0.0))));
+
+        TelemetryBriefVm preLiftoffTel = new TelemetryBriefVm(
+                10.7769, 106.7009, 12.0, 0.0, 0.0, 100.0, ZonedDateTime.now(),
+                "STANDBY", 0.0, 0.0, "mavlink", "ground", null, null, null, "ground_level", 0.1);
+
+        when(flightRepository.findById(FLIGHT_ID)).thenReturn(Optional.of(testFlight));
+        when(conformanceRepository.findByFlightId(FLIGHT_ID)).thenReturn(Optional.of(testConformance));
+        when(telemetryClientService.getLatestFlightTelemetry(FLIGHT_ID)).thenReturn(Optional.of(preLiftoffTel));
+        when(conformanceRepository.save(testConformance)).thenReturn(testConformance);
+        when(conformanceMapper.toVm(testConformance)).thenReturn(testConformanceVm);
+
+        conformanceService.evaluateFlightConformance(FLIGHT_ID);
+
+        verify(mockFlightService, never()).completeFlight(any(), any());
+        verify(mockFlightService, never()).abortFlight(any(), any());
+    }
+
+    @Test
+    @DisplayName("evaluateFlightConformance - external MAVLink off-hub touchdown transitions flight to EMERGENCY_LANDING")
+    void evaluateFlightConformance_externalMavlinkOffHubTouchdown_transitionsToEmergencyLanding() {
+        FlightService mockFlightService = org.mockito.Mockito.mock(FlightService.class);
+        com.utm.flight.service.client.HubClientService mockHubClient =
+                org.mockito.Mockito.mock(com.utm.flight.service.client.HubClientService.class);
+        conformanceService.setFlightService(mockFlightService);
+        conformanceService.setHubClientService(mockHubClient);
+        conformanceService.setTouchdownConfirmSeconds(0L);
+
+        testFlight.setStatus(FlightStatus.ACTIVE);
+        testFlight.setDepartureHubId("hub-dep");
+        testFlight.setArrivalHubId("hub-arr");
+
+        when(flightRepository.findById(FLIGHT_ID)).thenReturn(Optional.of(testFlight));
+        when(conformanceRepository.findByFlightId(FLIGHT_ID)).thenReturn(Optional.of(testConformance));
+        when(conformanceRepository.save(testConformance)).thenReturn(testConformance);
+        when(conformanceMapper.toVm(testConformance)).thenReturn(testConformanceVm);
+        when(mockHubClient.getHubById("hub-dep")).thenReturn(Optional.of(new com.utm.flight.viewmodel.client.HubBriefVm(
+                "hub-dep", "HUB-SGN-D1", "Hub D1",
+                new com.utm.flight.viewmodel.flight.LocationVm(10.7769, 106.7009), 12.0)));
+        when(mockHubClient.getHubById("hub-arr")).thenReturn(Optional.of(new com.utm.flight.viewmodel.client.HubBriefVm(
+                "hub-arr", "HUB-SGN-TSN", "Hub TSN",
+                new com.utm.flight.viewmodel.flight.LocationVm(10.7554, 106.6598), 10.0)));
+
+        TelemetryBriefVm airborneTel = new TelemetryBriefVm(
+                10.7700, 106.6900, 112.0, 12.0, 225.0, 60.0, ZonedDateTime.now(),
+                "AUTO_MISSION", 0.0, 100.0, "mavlink", "airborne", null, null, null, "ground_level", 0.1);
+        when(telemetryClientService.getLatestFlightTelemetry(FLIGHT_ID)).thenReturn(Optional.of(airborneTel));
+        conformanceService.evaluateFlightConformance(FLIGHT_ID);
+
+        TelemetryBriefVm offHubLandedTel = new TelemetryBriefVm(
+                10.7680, 106.6850, 12.0, 0.0, 225.0, 58.0, ZonedDateTime.now(),
+                "AUTO_LAND", 0.0, 0.02, "mavlink", "ground", null, null, null, "ground_level", 0.1);
+        when(telemetryClientService.getLatestFlightTelemetry(FLIGHT_ID)).thenReturn(Optional.of(offHubLandedTel));
+        conformanceService.evaluateFlightConformance(FLIGHT_ID);
+
+        verify(mockFlightService).abortFlight(eq(FLIGHT_ID), any());
+        verify(mockFlightService, never()).completeFlight(any(), any());
+    }
 }

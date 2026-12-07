@@ -222,7 +222,11 @@ export const FlightControl = memo(function FlightControl({
             if (isPhysicallyAirborne) {
                 return t("disabledReasons.alreadyAirborne");
             }
-            if (flightStatus && flightStatus !== FLIGHT_STATUS.AUTHORIZED && !isFlightActive) {
+            if (
+                flightStatus &&
+                flightStatus !== FLIGHT_STATUS.AUTHORIZED &&
+                flightStatus !== FLIGHT_STATUS.ACTIVE
+            ) {
                 return t("disabledReasons.notDeparted");
             }
             return null;

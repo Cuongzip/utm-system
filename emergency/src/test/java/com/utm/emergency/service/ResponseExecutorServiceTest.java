@@ -883,5 +883,38 @@ class ResponseExecutorServiceTest {
             assertThat(tailwindRes.safe()).isTrue();
             assertThat(tailwindInc.getDiversionEnergyMarginPct()).isGreaterThan(headwindInc.getDiversionEnergyMarginPct());
         }
+
+        @Test
+        @DisplayName("executeResponse syncs JPA optimistic-lock @Version across detached saves to prevent StaleObjectStateException")
+        void executeResponse_syncsOptimisticLockVersionAcrossBothSaves() {
+            EmergencyIncident incident = EmergencyIncident.builder()
+                    .id("inc-ver")
+                    .droneId("drone-ver")
+                    .flightId("flight-ver")
+                    .status(IncidentStatus.ACTIVE)
+                    .version(0L)
+                    .detectedAt(ZonedDateTime.now(ZoneOffset.UTC))
+                    .build();
+
+            java.util.List<Long> observedVersions = new java.util.ArrayList<>();
+            when(incidentRepo.save(any(EmergencyIncident.class))).thenAnswer(inv -> {
+                EmergencyIncident arg = inv.getArgument(0);
+                observedVersions.add(arg.getVersion());
+                long nextVer = (arg.getVersion() != null ? arg.getVersion() : 0L) + 1L;
+                return EmergencyIncident.builder()
+                        .id(arg.getId())
+                        .droneId(arg.getDroneId())
+                        .flightId(arg.getFlightId())
+                        .status(arg.getStatus())
+                        .version(nextVer)
+                        .build();
+            });
+            when(droneClient.sendEmergencyCommand("drone-ver", "LAND", "flight-ver", "inc-ver")).thenReturn(true);
+
+            responseExecutorService.executeResponse(incident, ResponseAction.LAND, null);
+
+            assertThat(observedVersions).containsExactly(0L, 1L);
+            assertThat(incident.getVersion()).isEqualTo(2L);
+        }
     }
 }

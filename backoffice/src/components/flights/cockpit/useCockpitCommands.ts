@@ -96,11 +96,12 @@ export function useCockpitCommands({
             flight.status === FLIGHT_STATUS.CANCELLED)
     );
     const isFlightActive = Boolean(flight.status && ACTIVE_FLIGHT_STATUSES.includes(flight.status));
+    const isAuthorizedPreTakeoff = (flight.status ?? "").toLowerCase() === FLIGHT_STATUS.AUTHORIZED;
     const effectiveAltAgl = telemetry?.altitudeAgl ?? telemetry?.altitude;
     const isPhysicallyAirborne = Boolean(effectiveAltAgl != null && effectiveAltAgl > 1.5);
     const isAirborne = isFlightActive || isPhysicallyAirborne;
     const c2Enabled = Boolean(droneId) && isControllableStatus;
-    const showPreTakeoffBar = c2Enabled && !isPhysicallyAirborne;
+    const showPreTakeoffBar = c2Enabled && isAuthorizedPreTakeoff && !isPhysicallyAirborne;
 
     const [altitudeInput, setAltitudeInput] = useState<string>(() =>
         String(Math.round(flight.cruisingAltitudeM ?? 120))

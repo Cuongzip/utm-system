@@ -101,7 +101,9 @@ export function reconcileDroneTracks({
             const isSelected = selectedFlightId === flight.id;
             const effectiveAlt = telemetry.altitudeAgl ?? telemetry.altitude;
             const droneAlt =
-                typeof effectiveAlt === "number" && effectiveAlt >= 0 ? effectiveAlt : 120;
+                typeof effectiveAlt === "number" && Number.isFinite(effectiveAlt)
+                    ? Math.max(0, effectiveAlt)
+                    : 120;
             const droneHeading = telemetry.heading ?? 0;
             const parsedTs = telemetry.timestamp ? Date.parse(telemetry.timestamp) : Number.NaN;
             const currentTimestampMs = Number.isFinite(parsedTs) ? parsedTs : undefined;

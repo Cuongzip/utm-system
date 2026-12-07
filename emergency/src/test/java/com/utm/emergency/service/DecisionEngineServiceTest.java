@@ -905,5 +905,80 @@ class DecisionEngineServiceTest {
                 engine.destroy();
             }
         }
+
+        @Test
+        @DisplayName("processEmergency suppresses duplicate RTH when flight is already DIVERTED while preserving collision overrides")
+        void processEmergency_divertedFlightSuppressesDuplicateRthButAllowsCollisionOverride() {
+            FlightClientService mockFlightClient = org.mockito.Mockito.mock(FlightClientService.class);
+            DecisionEngineServiceImpl engine = new DecisionEngineServiceImpl(
+                    incidentRepo, protocolRepo, configRepo, configMapper, incidentMapper,
+                    protocolMapper, alertClient, messagingTemplate, responseExecutorService,
+                    null, null, mockFlightClient);
+            try {
+                engine.setMode(OperationMode.AUTO);
+                EmergencyProtocol geofenceRth = EmergencyProtocol.builder()
+                        .id("proto-geo-rth")
+                        .name("Geofence Breach RTH")
+                        .emergencyType(EmergencyType.GEOFENCE_BREACH)
+                        .severity(EmergencySeverity.CRITICAL)
+                        .responseAction(ResponseAction.RTH)
+                        .fallbackAction(ResponseAction.LAND)
+                        .requiresConfirmation(false)
+                        .priority(2)
+                        .build();
+                EmergencyProtocol collisionRth = EmergencyProtocol.builder()
+                        .id("proto-col-rth")
+                        .name("Collision Avoidance RTH")
+                        .emergencyType(EmergencyType.COLLISION_AIRCRAFT)
+                        .severity(EmergencySeverity.CRITICAL)
+                        .responseAction(ResponseAction.RTH)
+                        .fallbackAction(ResponseAction.LAND)
+                        .requiresConfirmation(false)
+                        .priority(1)
+                        .build();
+                when(protocolRepo.findByIsActiveOrderByPriorityAscEmergencyTypeAsc(true))
+                        .thenReturn(List.of(collisionRth, geofenceRth));
+                engine.reloadProtocols();
+
+                when(mockFlightClient.getFlightById("fl-diverted")).thenReturn(Optional.of(
+                        new FlightSummaryVm("fl-diverted", "FLT-DIV-1", "dr-diverted", "hub-1", "hub-2", "diverted")));
+
+                EmergencyIncident duplicateGeo = EmergencyIncident.builder()
+                        .id("inc-dup-rth")
+                        .droneId("dr-diverted")
+                        .flightId("fl-diverted")
+                        .emergencyType(EmergencyType.GEOFENCE_BREACH)
+                        .severity(EmergencySeverity.CRITICAL)
+                        .message("Transient geofence overshoot during RTH")
+                        .detectedAt(ZonedDateTime.now(ZoneOffset.UTC))
+                        .build();
+
+                engine.processEmergency(duplicateGeo);
+
+                assertThat(duplicateGeo.getStatus()).isEqualTo(IncidentStatus.ACTIVE);
+                assertThat(duplicateGeo.getResponseAction()).isEqualTo(ResponseAction.NONE);
+                assertThat(duplicateGeo.isWasAutoExecuted()).isFalse();
+                verify(responseExecutorService, never()).executeResponse(eq(duplicateGeo), any(), any());
+                verify(alertClient).publishAlert(alertPostCaptor.capture());
+                assertThat(alertPostCaptor.getValue().alertType()).isEqualTo("GEOFENCE_BREACH");
+                assertThat(alertPostCaptor.getValue().detailsJson()).containsEntry("messageKey", "ALERT_MANEUVER_RETAINED");
+
+                EmergencyIncident collisionOverride = EmergencyIncident.builder()
+                        .id("inc-col-override")
+                        .droneId("dr-diverted")
+                        .flightId("fl-diverted")
+                        .emergencyType(EmergencyType.COLLISION_AIRCRAFT)
+                        .severity(EmergencySeverity.CRITICAL)
+                        .message("Manned aircraft intrusion during RTH")
+                        .detectedAt(ZonedDateTime.now(ZoneOffset.UTC))
+                        .build();
+
+                engine.processEmergency(collisionOverride);
+
+                verify(responseExecutorService).executeResponse(collisionOverride, ResponseAction.RTH, ResponseAction.LAND);
+            } finally {
+                engine.destroy();
+            }
+        }
     }
 }

@@ -28,7 +28,7 @@ function setPolylinePositions(
 
 function resolveTelemetryAlt(rec: TelemetryRecord, fallback = 50): number {
     const alt = rec.altitudeAgl ?? rec.altitude;
-    return typeof alt === "number" && Number.isFinite(alt) ? alt : fallback;
+    return typeof alt === "number" && Number.isFinite(alt) ? Math.max(0, alt) : fallback;
 }
 
 function sampleKey(rec: TelemetryRecord | undefined): string {

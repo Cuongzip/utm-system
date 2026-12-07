@@ -271,7 +271,10 @@ export function buildHydratedTrail(
             const candidate: TrailSample = {
                 lng: item.rec.longitude,
                 lat: item.rec.latitude,
-                alt: typeof recAlt === "number" && recAlt >= 0 ? recAlt : fallbackSample.alt,
+                alt:
+                    typeof recAlt === "number" && Number.isFinite(recAlt)
+                        ? Math.max(0, recAlt)
+                        : fallbackSample.alt,
                 tsMs: item.tsMs,
             };
             const prev = merged[merged.length - 1];

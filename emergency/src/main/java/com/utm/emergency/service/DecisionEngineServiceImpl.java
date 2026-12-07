@@ -473,6 +473,9 @@ public class DecisionEngineServiceImpl implements DecisionEngineService {
         if (isSupersededByActiveManeuver(incident, primaryAction, protocol)) {
             return;
         }
+        if (isRedundantRthForDivertedFlight(incident, primaryAction, protocol, flight)) {
+            return;
+        }
         cancelLowerRankPendingConfirmations(incident, primaryAction);
 
         if (protocol == null && !estopGateTriggered) {
@@ -738,6 +741,62 @@ public class DecisionEngineServiceImpl implements DecisionEngineService {
                         "ALERT_MANEUVER_RETAINED",
                         Map.of(
                                 "activeAction", dominantExecuting.getResponseAction().name(),
+                                "suppressedAction", primaryAction.name()));
+        alertClient.publishAlert(alert);
+        broadcastIncident(incident);
+        return true;
+    }
+
+    private boolean isRedundantRthForDivertedFlight(
+            EmergencyIncident incident,
+            ResponseAction primaryAction,
+            EmergencyProtocol protocol,
+            FlightSummaryVm flight) {
+        if (incident == null || primaryAction != ResponseAction.RTH || flight == null
+                || flight.status() == null || !"diverted".equalsIgnoreCase(flight.status().trim())) {
+            return false;
+        }
+        EmergencyType type = incident.getEmergencyType();
+        if (type == EmergencyType.COLLISION_AIRCRAFT
+                || type == EmergencyType.COLLISION_OBSTACLE
+                || type == EmergencyType.MOTOR_FAILURE
+                || type == EmergencyType.BATTERY_CRITICAL
+                || type == EmergencyType.RID_EMERGENCY) {
+            return false;
+        }
+
+        log.info("Suppressing redundant RTH ({}) for flight {}: flight is already executing active DIVERTED contingency",
+                type, flight.id());
+        if (protocol != null) {
+            incident.setProtocolId(protocol.getId());
+        }
+        incident.setStatus(IncidentStatus.ACTIVE);
+        incident.setResponseAction(ResponseAction.NONE);
+        incident.setConfirmationRequired(false);
+        incident.setWasAutoExecuted(false);
+        appendTimeline(incident, "superseded_by_active_contingency", Map.of(
+                "flightId", flight.id() != null ? flight.id() : "",
+                "flightStatus", flight.status(),
+                "suppressedAction", primaryAction.name()));
+        markContingentNotified(incident);
+        runInTransaction(() -> incidentRepo.save(incident));
+
+        AlertPostVm alert = protocol != null
+                ? buildAlertPayload(
+                        incident,
+                        protocol,
+                        "ACTIVE CONTINGENCY RETAINED: Flight is already executing RTH/diversion; suppressed duplicate RTH for "
+                                + (type != null ? type.getValue() : "emergency"),
+                        "ALERT_MANEUVER_RETAINED",
+                        Map.of(
+                                "activeAction", "RTH",
+                                "suppressedAction", primaryAction.name()))
+                : buildFallbackAlertPayload(
+                        incident,
+                        "ACTIVE CONTINGENCY RETAINED: Suppressed duplicate RTH while flight is diverted",
+                        "ALERT_MANEUVER_RETAINED",
+                        Map.of(
+                                "activeAction", "RTH",
                                 "suppressedAction", primaryAction.name()));
         alertClient.publishAlert(alert);
         broadcastIncident(incident);

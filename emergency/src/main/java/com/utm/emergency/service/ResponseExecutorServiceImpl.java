@@ -348,7 +348,7 @@ public class ResponseExecutorServiceImpl implements ResponseExecutorService {
         incident.setResponseAction(actionToExecute);
         incident.setActionStartedAt(ZonedDateTime.now());
         appendTimeline(incident, "action_executing", Map.of("action", actionToExecute.name()));
-        runInTransaction(() -> incidentRepo.save(incident));
+        saveIncidentAndSyncVersion(incident);
         broadcastIncident(incident);
 
         Map<String, Object> extraParams = buildCommandParameters(incident, actionToExecute, cache);
@@ -376,11 +376,18 @@ public class ResponseExecutorServiceImpl implements ResponseExecutorService {
         }
         appendTimeline(incident, dispatched ? "command_dispatched" : "action_dispatch_failed",
                 Map.of("action", actionToExecute.name()));
-        runInTransaction(() -> incidentRepo.save(incident));
+        saveIncidentAndSyncVersion(incident);
         broadcastIncident(incident);
 
         log.info("Failsafe action {} dispatched (success: {}) for incident {}", actionToExecute, dispatched,
                 incident.getId());
+    }
+
+    private void saveIncidentAndSyncVersion(EmergencyIncident incident) {
+        EmergencyIncident persisted = runInTransaction(() -> incidentRepo.save(incident));
+        if (persisted != null && persisted != incident && persisted.getVersion() != null) {
+            incident.setVersion(persisted.getVersion());
+        }
     }
 
     @Override
