@@ -1327,4 +1327,235 @@ class SimulationCommandReactionTest {
                 org.mockito.ArgumentMatchers.contains("LAND failsafe"), eq("HIGH"), any());
         assertThat(entity.getCurrentAlt()).isEqualTo(0.0);
     }
+
+    @Test
+    @DisplayName("RTL and hub-divert GOTO from >= 80m execute two-phase TOD slant descent to 20m over pad then vertical 0m touchdown")
+    void handleDroneCommand_rtlAndDivertFromCruise_useTwoPhaseTodSlantDescent() {
+        String sessionId = "sim-tod-descent";
+        String flightId = "flt-tod-descent";
+        String droneId = "drn-tod-descent";
+
+        GeoJsonLineStringVm route = new GeoJsonLineStringVm("LineString", List.of(
+                List.of(106.7000, 10.7700, 0.0),
+                List.of(106.7000, 10.7700, 20.0),
+                List.of(106.7030, 10.7700, 100.0),
+                List.of(106.7150, 10.7700, 100.0),
+                List.of(106.7150, 10.7700, 0.0)));
+        FlightDetailVm activeFlight = new FlightDetailVm(
+                flightId, "FLT-TOD-01", droneId, "hub-dep", "hub-arr", 100.0, route, 5,
+                Collections.emptyList(), "active");
+        SimulationSession entity = SimulationSession.builder()
+                .id(sessionId)
+                .flightId(flightId)
+                .droneId(droneId)
+                .status(SimulationStatus.RUNNING)
+                .speed(20.0)
+                .timeScale(1.0)
+                .currentBattery(90.0)
+                .build();
+        SimulationSessionVm vm = new SimulationSessionVm(
+                sessionId, flightId, droneId, SimulationStatus.RUNNING, 20.0, 1.0,
+                10.7700, 106.7000, 0.0, 90.0, 90.0, 0.0, 1700.0, 0.0, 0, null,
+                ZonedDateTime.now(), ZonedDateTime.now());
+        SimulationSessionCreateVm createVm = new SimulationSessionCreateVm(flightId, 20.0, 1.0, 90.0);
+
+        when(flightClientService.getFlightDetail(flightId)).thenReturn(activeFlight);
+        when(sessionRepository.existsByDroneIdAndStatusIn(eq(droneId), anyList())).thenReturn(false);
+        when(sessionRepository.existsByFlightIdAndStatusIn(eq(flightId), anyList())).thenReturn(false);
+        when(simulationMapper.toEntity(createVm)).thenReturn(entity);
+        when(sessionRepository.saveAndFlush(entity)).thenReturn(entity);
+        when(simulationMapper.toVm(entity)).thenReturn(vm);
+        when(sessionRepository.findById(sessionId)).thenReturn(Optional.of(entity));
+        when(sessionRepository.save(entity)).thenReturn(entity);
+        when(simulationMapper.toEventEntity(eq(sessionId), anyString(), any(), anyString(), anyString(), any()))
+                .thenReturn(SimulationEvent.builder().id("evt-tod").sessionId(sessionId).build());
+        when(eventRepository.save(any(SimulationEvent.class)))
+                .thenReturn(SimulationEvent.builder().id("evt-tod").sessionId(sessionId).build());
+
+        simulationService.createSession(createVm);
+        for (int i = 0; i < 45; i++) {
+            simulationService.stepSessionOnce(sessionId);
+        }
+        assertThat(entity.getCurrentAlt()).isGreaterThan(90.0);
+        assertThat(entity.getCurrentLon()).isGreaterThan(106.7050);
+
+        org.mockito.Mockito.clearInvocations(telemetryClientService);
+        simulationService.handleDroneCommand(new DroneCommandEvent(
+                "cmd-divert-tod", droneId, flightId, "GOTO", 1,
+                "{\"latitude\": 10.7760, \"longitude\": 106.7060, \"targetHubId\": \"hub-alt\"}",
+                "PENDING", ZonedDateTime.now()));
+
+        boolean observedSlantDescent = false;
+        for (int i = 0; i < 120 && entity.getStatus() == SimulationStatus.RUNNING; i++) {
+            simulationService.stepSessionOnce(sessionId);
+            double distToAlt = Math.hypot(
+                    (entity.getCurrentLat() - 10.7760) * 111320.0,
+                    (entity.getCurrentLon() - 106.7060) * 111320.0 * Math.cos(Math.toRadians(10.7760)));
+            if (distToAlt > 25.0 && entity.getCurrentAlt() > 25.0 && entity.getCurrentAlt() < 92.0) {
+                observedSlantDescent = true;
+            }
+        }
+        assertThat(observedSlantDescent).isTrue();
+        assertThat(entity.getStatus()).isEqualTo(SimulationStatus.COMPLETED);
+        assertThat(entity.getCurrentAlt()).isEqualTo(0.0);
+    }
+
+    @Test
+    @DisplayName("RTL from detour leg backtracks via detour waypoint and descends directly along plannedRoute TOC slant")
+    void handleDroneCommand_rtlFromDetourLeg_backtracksViaDetourAndPlannedTocSlant() {
+        String sessionId = "sim-rtl-detour";
+        String flightId = "flt-rtl-detour";
+        String droneId = "drn-rtl-detour";
+
+        // L-shaped route: Dep (106.7000, 10.7700) -> TOC (106.7030, 10.7700, 120m) -> WP2 (106.7060, 10.7700, 120m)
+        // -> north to Arr (106.7060, 10.7760)
+        GeoJsonLineStringVm route = new GeoJsonLineStringVm("LineString", List.of(
+                List.of(106.7000, 10.7700, 0.0),
+                List.of(106.7000, 10.7700, 20.0),
+                List.of(106.7030, 10.7700, 120.0),
+                List.of(106.7060, 10.7700, 120.0),
+                List.of(106.7060, 10.7760, 120.0),
+                List.of(106.7060, 10.7760, 0.0)));
+        FlightDetailVm activeFlight = new FlightDetailVm(
+                flightId, "FLT-BT-01", droneId, "hub-dep", "hub-arr", 120.0, route, 6,
+                Collections.emptyList(), "active");
+        SimulationSession entity = SimulationSession.builder()
+                .id(sessionId)
+                .flightId(flightId)
+                .droneId(droneId)
+                .status(SimulationStatus.RUNNING)
+                .speed(20.0)
+                .timeScale(2.0)
+                .currentBattery(90.0)
+                .build();
+        SimulationSessionVm vm = new SimulationSessionVm(
+                sessionId, flightId, droneId, SimulationStatus.RUNNING, 20.0, 2.0,
+                10.7700, 106.7000, 0.0, 90.0, 90.0, 0.0, 1300.0, 0.0, 0, null,
+                ZonedDateTime.now(), ZonedDateTime.now());
+        SimulationSessionCreateVm createVm = new SimulationSessionCreateVm(flightId, 20.0, 2.0, 90.0);
+
+        when(flightClientService.getFlightDetail(flightId)).thenReturn(activeFlight);
+        when(sessionRepository.existsByDroneIdAndStatusIn(eq(droneId), anyList())).thenReturn(false);
+        when(sessionRepository.existsByFlightIdAndStatusIn(eq(flightId), anyList())).thenReturn(false);
+        when(simulationMapper.toEntity(createVm)).thenReturn(entity);
+        when(sessionRepository.saveAndFlush(entity)).thenReturn(entity);
+        when(simulationMapper.toVm(entity)).thenReturn(vm);
+        when(sessionRepository.findById(sessionId)).thenReturn(Optional.of(entity));
+        when(sessionRepository.save(entity)).thenReturn(entity);
+        when(simulationMapper.toEventEntity(eq(sessionId), anyString(), any(), anyString(), anyString(), any()))
+                .thenReturn(SimulationEvent.builder().id("evt-bt").sessionId(sessionId).build());
+        when(eventRepository.save(any(SimulationEvent.class)))
+                .thenReturn(SimulationEvent.builder().id("evt-bt").sessionId(sessionId).build());
+
+        simulationService.createSession(createVm);
+        for (int i = 0; i < 35 && entity.getCurrentLat() < 10.7720; i++) {
+            simulationService.stepSessionOnce(sessionId);
+        }
+        assertThat(entity.getCurrentLat()).isGreaterThan(10.7715);
+        assertThat(entity.getCurrentLon()).isGreaterThan(106.7055);
+
+        simulationService.handleDroneCommand(new DroneCommandEvent(
+                "cmd-rtl-detour", droneId, flightId, "RTL", 1,
+                "{\"latitude\": 10.7700, \"longitude\": 106.7000, \"altitude\": 120, \"targetHubId\": \"hub-dep\"}",
+                "PENDING", ZonedDateTime.now()));
+
+        boolean passedCornerWp2 = false;
+        boolean descendedOnTocSlant = false;
+        for (int i = 0; i < 120 && entity.getStatus() == SimulationStatus.RUNNING; i++) {
+            simulationService.stepSessionOnce(sessionId);
+            if (Math.abs(entity.getCurrentLat() - 10.7700) < 0.0004
+                    && Math.abs(entity.getCurrentLon() - 106.7060) < 0.0004) {
+                passedCornerWp2 = true;
+            }
+            if (entity.getCurrentLon() > 106.7010 && entity.getCurrentLon() < 106.7028
+                    && entity.getCurrentAlt() > 30.0 && entity.getCurrentAlt() < 110.0) {
+                descendedOnTocSlant = true;
+            }
+        }
+        assertThat(passedCornerWp2).isTrue();
+        assertThat(descendedOnTocSlant).isTrue();
+        assertThat(entity.getStatus()).isEqualTo(SimulationStatus.COMPLETED);
+        assertThat(entity.getCurrentAlt()).isEqualTo(0.0);
+    }
+
+    @Test
+    @DisplayName("RTL with complete commanded waypoints from flight-service executes corridor verbatim including +20m offset and 0m touchdown")
+    void handleDroneCommand_rtlWithCompleteCommandedWaypoints_followsExactCorridorVerbatim() {
+        String sessionId = "sim-rtl-exact";
+        String flightId = "flt-rtl-exact";
+        String droneId = "drn-rtl-exact";
+
+        GeoJsonLineStringVm route = new GeoJsonLineStringVm("LineString", List.of(
+                List.of(106.7000, 10.7700, 0.0),
+                List.of(106.7000, 10.7700, 20.0),
+                List.of(106.7030, 10.7700, 100.0),
+                List.of(106.7100, 10.7700, 100.0),
+                List.of(106.7100, 10.7750, 0.0)));
+        FlightDetailVm activeFlight = new FlightDetailVm(
+                flightId, "FLT-EXACT-01", droneId, "hub-dep", "hub-arr", 100.0, route, 5,
+                Collections.emptyList(), "active");
+        SimulationSession entity = SimulationSession.builder()
+                .id(sessionId)
+                .flightId(flightId)
+                .droneId(droneId)
+                .status(SimulationStatus.RUNNING)
+                .speed(20.0)
+                .timeScale(2.0)
+                .currentBattery(90.0)
+                .build();
+        SimulationSessionVm vm = new SimulationSessionVm(
+                sessionId, flightId, droneId, SimulationStatus.RUNNING, 20.0, 2.0,
+                10.7700, 106.7000, 0.0, 90.0, 90.0, 0.0, 1500.0, 0.0, 0, null,
+                ZonedDateTime.now(), ZonedDateTime.now());
+        SimulationSessionCreateVm createVm = new SimulationSessionCreateVm(flightId, 20.0, 2.0, 90.0);
+
+        when(flightClientService.getFlightDetail(flightId)).thenReturn(activeFlight);
+        when(sessionRepository.existsByDroneIdAndStatusIn(eq(droneId), anyList())).thenReturn(false);
+        when(sessionRepository.existsByFlightIdAndStatusIn(eq(flightId), anyList())).thenReturn(false);
+        when(simulationMapper.toEntity(createVm)).thenReturn(entity);
+        when(sessionRepository.saveAndFlush(entity)).thenReturn(entity);
+        when(simulationMapper.toVm(entity)).thenReturn(vm);
+        when(sessionRepository.findById(sessionId)).thenReturn(Optional.of(entity));
+        when(sessionRepository.save(entity)).thenReturn(entity);
+        when(simulationMapper.toEventEntity(eq(sessionId), anyString(), any(), anyString(), anyString(), any()))
+                .thenReturn(SimulationEvent.builder().id("evt-exact").sessionId(sessionId).build());
+        when(eventRepository.save(any(SimulationEvent.class)))
+                .thenReturn(SimulationEvent.builder().id("evt-exact").sessionId(sessionId).build());
+
+        simulationService.createSession(createVm);
+        for (int i = 0; i < 30; i++) {
+            simulationService.stepSessionOnce(sessionId);
+        }
+
+        String commandedParams = """
+                {
+                  "source": "flight-rth",
+                  "rthMode": "BACKTRACK",
+                  "targetHubId": "hub-dep",
+                  "latitude": 10.7700,
+                  "longitude": 106.7000,
+                  "altitude": 120.0,
+                  "waypoints": [
+                    {"lat": 10.7720, "lon": 106.7100, "alt": 120.0},
+                    {"lat": 10.7700, "lon": 106.7100, "alt": 120.0},
+                    {"lat": 10.7700, "lon": 106.7030, "alt": 120.0},
+                    {"lat": 10.7700, "lon": 106.7000, "alt": 20.0},
+                    {"lat": 10.7700, "lon": 106.7000, "alt": 0.0}
+                  ]
+                }
+                """;
+        simulationService.handleDroneCommand(new DroneCommandEvent(
+                "cmd-rtl-exact", droneId, flightId, "RTL", 1, commandedParams, "PENDING", ZonedDateTime.now()));
+
+        boolean reachedDeconflictedAlt = false;
+        for (int i = 0; i < 120 && entity.getStatus() == SimulationStatus.RUNNING; i++) {
+            simulationService.stepSessionOnce(sessionId);
+            if (entity.getCurrentAlt() >= 118.0) {
+                reachedDeconflictedAlt = true;
+            }
+        }
+        assertThat(reachedDeconflictedAlt).isTrue();
+        assertThat(entity.getStatus()).isEqualTo(SimulationStatus.COMPLETED);
+        assertThat(entity.getCurrentAlt()).isEqualTo(0.0);
+    }
 }

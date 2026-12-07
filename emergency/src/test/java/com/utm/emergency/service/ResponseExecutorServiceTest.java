@@ -759,5 +759,52 @@ class ResponseExecutorServiceTest {
             assertThat(result.safe()).isTrue();
             assertThat(incident.getDiversionHubId()).isEqualTo("hub-clean");
         }
+
+        @Test
+        @DisplayName("validateAction RTH prioritizes SORA backtrack corridor along plannedRoute and attaches touchdown waypoints")
+        void validateAction_rthWithPlannedRoute_prioritizesBacktrackCorridor() {
+            AirspaceClientService airspaceClient = org.mockito.Mockito.mock(AirspaceClientService.class);
+            ResponseExecutorServiceImpl executorWithAirspace = new ResponseExecutorServiceImpl(
+                    incidentRepo, blackboxRepo, droneClient, flightClient, hubClient,
+                    telemetryClient, incidentMapper, blackboxMapper, messagingTemplate, null, airspaceClient);
+
+            EmergencyIncident incident = EmergencyIncident.builder()
+                    .id("inc-rth-sora-bt")
+                    .droneId("dr-bt")
+                    .flightId("fl-bt")
+                    .latitude(10.7760)
+                    .longitude(106.7120)
+                    .altitude(120.0)
+                    .detectionData(Map.of("batteryPercentage", 85.0))
+                    .build();
+
+            var plannedRoute = new com.utm.emergency.viewmodel.client.GeoJsonLineStringClientVm(
+                    "LineString",
+                    List.of(
+                            List.of(106.7000, 10.7700, 0.0),
+                            List.of(106.7000, 10.7700, 20.0),
+                            List.of(106.7030, 10.7700, 120.0),
+                            List.of(106.7120, 10.7700, 120.0),
+                            List.of(106.7120, 10.7820, 0.0)));
+            when(flightClient.getFlightById("fl-bt")).thenReturn(Optional.of(
+                    new FlightSummaryVm("fl-bt", "FL-BT", "dr-bt", "hub-dep", "hub-arr", "active",
+                            "RETURN_TO_HOME", "SUBURBAN_UNDER_500", 120.0, "SAIL_II", "SPECIFIC", 120.0, "DELIVERY", plannedRoute)));
+            when(hubClient.getHubById("hub-dep")).thenReturn(Optional.of(
+                    new HubLocationVm("hub-dep", "DEP", "Departure Hub", 10.7700, 106.7000, "active")));
+            when(airspaceClient.checkPath(any()))
+                    .thenReturn(Optional.of(new AirspaceCheckPathResponseVm(true, List.of())));
+
+            var result = executorWithAirspace.validateAction(incident, ResponseAction.RTH);
+
+            assertThat(result.safe()).isTrue();
+            assertThat(result.reason()).contains("backtrack");
+            assertThat(incident.getDetectionData().get("rthMode")).isEqualTo("BACKTRACK");
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> wps = (List<Map<String, Object>>) incident.getDetectionData().get("backtrackWaypoints");
+            assertThat(wps).hasSize(5);
+            assertThat(((Number) wps.get(1).get("lat")).doubleValue()).isEqualTo(10.7700);
+            assertThat(((Number) wps.get(1).get("lon")).doubleValue()).isEqualTo(106.7120);
+            assertThat(((Number) wps.getLast().get("alt")).doubleValue()).isEqualTo(0.0);
+        }
     }
 }

@@ -24,7 +24,16 @@ public record HubBriefVm(
         Double altitudeMsl,
 
         @Schema(description = "Maximum simultaneous active drones allowed at hub", example = "10")
-        Integer maxSimultaneousDrones
+        Integer maxSimultaneousDrones,
+
+        @Schema(description = "Operational status of the hub", example = "active")
+        String status,
+
+        @Schema(description = "Whether an electromagnetic interference hazard is flagged at the vertiport")
+        Boolean emiHazardPresent,
+
+        @Schema(description = "Whether the vertiport satisfies FAA/EASA geometry minimums")
+        Boolean geometryCompliant
 ) {
     public HubBriefVm(
             String id,
@@ -33,7 +42,18 @@ public record HubBriefVm(
             LocationVm location,
             Double altitudeMsl
     ) {
-        this(id, code, name, location, altitudeMsl, null);
+        this(id, code, name, location, altitudeMsl, null, null, null, null);
+    }
+
+    public HubBriefVm(
+            String id,
+            String code,
+            String name,
+            LocationVm location,
+            Double altitudeMsl,
+            Integer maxSimultaneousDrones
+    ) {
+        this(id, code, name, location, altitudeMsl, maxSimultaneousDrones, null, null, null);
     }
 }
 

@@ -8,6 +8,7 @@ import com.utm.commonlibrary.generator.BusinessCodeGenerator;
 import com.utm.commonlibrary.generator.CodePatternRule;
 import com.utm.commonlibrary.kafka.event.FlightLifecycleEvent;
 import com.utm.commonlibrary.utils.AuthenticationUtils;
+import com.utm.commonlibrary.viewmodel.common.LocalizedMessageVm;
 import com.utm.flight.config.FeasibilityConfig;
 import com.utm.flight.kafka.FlightEventPublisher;
 import com.utm.flight.mapper.FlightMapper;
@@ -34,9 +35,11 @@ import com.utm.flight.service.client.HubClientService;
 import com.utm.flight.service.client.MissionClientService;
 import com.utm.flight.service.client.TelemetryClientService;
 import com.utm.flight.service.client.WeatherAisClientService;
+import com.utm.flight.viewmodel.client.AirspacePathCheckResultVm;
 import com.utm.flight.viewmodel.client.DroneBriefVm;
 import com.utm.flight.viewmodel.client.HubBriefVm;
 import com.utm.flight.viewmodel.client.TelemetryBriefVm;
+import com.utm.flight.viewmodel.client.TrajectoryConflictCheckResultClientVm;
 import com.utm.flight.viewmodel.feasibility.DroneEnergySpecVm;
 import com.utm.flight.viewmodel.feasibility.EnergyCalculationResultVm;
 import com.utm.flight.viewmodel.feasibility.EnvConditionsVm;
@@ -44,10 +47,13 @@ import com.utm.flight.viewmodel.feasibility.FeasibilityCheckPostVm;
 import com.utm.flight.viewmodel.feasibility.FeasibilityResultVm;
 import com.utm.flight.viewmodel.feasibility.MissionProfileVm;
 import com.utm.flight.viewmodel.flight.FlightAbortVm;
+import com.utm.flight.viewmodel.flight.FlightContingencyActionVm;
+import com.utm.flight.viewmodel.flight.FlightDivertPostVm;
 import com.utm.flight.viewmodel.flight.FlightListVm;
 import com.utm.flight.viewmodel.flight.FlightPostVm;
 import com.utm.flight.viewmodel.flight.FlightPutVm;
 import com.utm.flight.viewmodel.flight.FlightRejectVm;
+import com.utm.flight.viewmodel.flight.FlightRthPostVm;
 import com.utm.flight.viewmodel.flight.FlightVm;
 import com.utm.flight.viewmodel.flight.FlightWaypointVm;
 import com.utm.flight.viewmodel.flight.GeoJsonLineStringVm;
@@ -67,7 +73,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.Duration;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -1102,7 +1110,22 @@ public class FlightServiceImpl implements FlightService {
                 }
                 if (rthCorridor.size() >= 2 && rthCorridor.getLast().get(2) > 2.0) {
                     List<Double> lastPt = rthCorridor.getLast();
-                    double hSafe = Math.min(TAKEOFF_SAFE_CLEARANCE_M, lastPt.get(2));
+                    List<Double> prevPt = rthCorridor.get(rthCorridor.size() - 2);
+                    double lastAlt = lastPt.get(2);
+                    double hSafe = Math.min(TAKEOFF_SAFE_CLEARANCE_M, lastAlt);
+                    double horizM = haversineMeters(prevPt.get(1), prevPt.get(0), lastPt.get(1), lastPt.get(0));
+                    if (horizM >= MIN_SLANT_LEG_DISTANCE_M && lastAlt > hSafe + 0.5) {
+                        double desiredSlantM = (lastAlt - hSafe) / SLANT_CLIMB_GRADIENT;
+                        rthCorridor.removeLast();
+                        if (horizM > desiredSlantM + 5.0) {
+                            double fracFromDest = desiredSlantM / horizM;
+                            double todLon = roundCoord(lastPt.get(0) + fracFromDest * (prevPt.get(0) - lastPt.get(0)));
+                            double todLat = roundCoord(lastPt.get(1) + fracFromDest * (prevPt.get(1) - lastPt.get(1)));
+                            if (haversineMeters(prevPt.get(1), prevPt.get(0), todLat, todLon) > 2.0) {
+                                rthCorridor.add(List.of(todLon, todLat, lastAlt));
+                            }
+                        }
+                    }
                     rthCorridor.add(List.of(lastPt.get(0), lastPt.get(1), hSafe));
                     rthCorridor.add(List.of(lastPt.get(0), lastPt.get(1), 0.0));
                 }
@@ -1127,7 +1150,8 @@ public class FlightServiceImpl implements FlightService {
                 double safeRtlAlt = Math.max(curAlt, Math.max(baseCruiseAlt, 40.0));
 
                 if (depLat != null && depLon != null && curLat != null && curLon != null) {
-                    rthCorridor.addAll(buildTwoPhaseContingencyCorridor(curLat, curLon, safeRtlAlt, depLat, depLon));
+                    rthCorridor.addAll(buildBacktrackRthCorridor(
+                            existingCoords, curLat, curLon, curAlt, safeRtlAlt, depLat, depLon));
                 }
             }
             if (rthCorridor.size() >= 2) {
@@ -1155,6 +1179,393 @@ public class FlightServiceImpl implements FlightService {
         log.info("Flight ID: {} transitioned to RTH corridor toward departure hub {}", id,
                 savedFlight.getDepartureHubId());
         return flightMapper.toVm(savedFlight);
+    }
+
+    @Override
+    public FlightContingencyActionVm executeReturnToHome(String id, FlightRthPostVm request) {
+        Flight flight = flightRepository.findById(id)
+                .orElseThrow(() -> new NotFoundException(MessageCode.FLIGHT_NOT_FOUND, "id", id));
+        if (flight.getStatus() != FlightStatus.ACTIVE && flight.getStatus() != FlightStatus.DIVERTED) {
+            throw new BadRequestException(MessageCode.INVALID_FLIGHT_STATE,
+                    "Only active or diverted flights can initiate return-to-home");
+        }
+
+        boolean allowSafeFallback = request == null || request.isSafeFallbackAllowed();
+        String reason = request != null && request.reason() != null && !request.reason().isBlank()
+                ? request.reason().trim()
+                : "Operator initiated standards-compliant RTH";
+        String declaredProcedure = flight.getLostC2LinkProcedure() != null
+                ? flight.getLostC2LinkProcedure().getValue()
+                : null;
+
+        Optional<TelemetryBriefVm> latestTelOpt = resolveLiveTelemetry(flight);
+        Optional<DroneBriefVm> droneOpt = resolveDroneBrief(flight.getDroneId());
+        Optional<HubBriefVm> depHubOpt = resolveHubBrief(flight.getDepartureHubId());
+        List<List<Double>> plannedCoords = parseRouteCoordinates(flight.getPlannedRoute());
+
+        double baseCruiseAlt = flight.getCruisingAltitudeM() != null && flight.getCruisingAltitudeM() > 0
+                ? flight.getCruisingAltitudeM()
+                : DEFAULT_CRUISING_ALT_AGL;
+        double speedMps = droneOpt.map(DroneBriefVm::cruiseSpeedMs)
+                .filter(s -> s != null && s > 0.5)
+                .orElse(FeasibilityConfig.DEFAULT_CRUISE_SPEED_MS);
+        Double windSpeedMs = resolveHubWindSpeedMs(flight.getDepartureHubId());
+
+        Double depLat = depHubOpt.filter(this::hasValidCoordinates).map(h -> h.location().lat()).orElse(null);
+        Double depLon = depHubOpt.filter(this::hasValidCoordinates).map(h -> h.location().lng()).orElse(null);
+        if ((depLat == null || depLon == null) && !plannedCoords.isEmpty() && plannedCoords.getFirst().size() >= 2) {
+            depLon = plannedCoords.getFirst().get(0);
+            depLat = plannedCoords.getFirst().get(1);
+        }
+
+        Double curLat = latestTelOpt.map(TelemetryBriefVm::latitude).orElse(depLat);
+        Double curLon = latestTelOpt.map(TelemetryBriefVm::longitude).orElse(depLon);
+        double curAlt = latestTelOpt.map(TelemetryBriefVm::getEffectiveAltitudeAgl)
+                .filter(a -> a != null && a > 0.0)
+                .orElse(baseCruiseAlt);
+        double safeRtlAlt = Math.max(curAlt, Math.max(baseCruiseAlt, 40.0));
+        ZonedDateTime now = ZonedDateTime.now();
+
+        String depHubCode = depHubOpt
+                .map(h -> h.code() != null && !h.code().isBlank() ? h.code() : h.name())
+                .orElse(flight.getDepartureHubId() != null ? flight.getDepartureHubId() : "HOME");
+
+        List<List<Double>> selectedCorridor = null;
+        String selectedRouteMode = "backtrack";
+        boolean rthAirspaceVerified = false;
+        boolean reroutedFromBacktrack = false;
+        String airspaceBlockedZones = null;
+        FlightContingencyPlanner.EnergyCheck energyCheck = new FlightContingencyPlanner.EnergyCheck(true, null, null, null);
+
+        if (depLat != null && depLon != null && curLat != null && curLon != null) {
+            FlightContingencyPlanner.PlannedCorridor primary = FlightContingencyPlanner.buildBacktrackRthCorridor(
+                    plannedCoords, curLat, curLon, curAlt, safeRtlAlt, depLat, depLon);
+            AirspaceEval primaryAirspace = evaluateCorridorAirspace(primary.coordinates(), safeRtlAlt, now, speedMps);
+            if (primaryAirspace.clear()) {
+                selectedCorridor = primary.coordinates();
+                selectedRouteMode = primary.backtracked() ? "backtrack" : "direct";
+                rthAirspaceVerified = primaryAirspace.verified();
+            } else {
+                airspaceBlockedZones = primaryAirspace.blockingZones();
+                if (primary.backtracked()) {
+                    List<List<Double>> directCorridor = FlightContingencyPlanner.buildTwoPhaseContingencyCorridor(
+                            curLat, curLon, safeRtlAlt, depLat, depLon);
+                    AirspaceEval directAirspace = evaluateCorridorAirspace(directCorridor, safeRtlAlt, now, speedMps);
+                    if (directAirspace.clear()) {
+                        selectedCorridor = directCorridor;
+                        selectedRouteMode = "direct";
+                        rthAirspaceVerified = directAirspace.verified();
+                        reroutedFromBacktrack = true;
+                    }
+                }
+            }
+
+            if (selectedCorridor != null) {
+                double distM = FlightContingencyPlanner.calculateCorridorDistanceMeters(selectedCorridor);
+                energyCheck = FlightContingencyPlanner.evaluateContingencyEnergy(
+                        energyModelService, flight, droneOpt.orElse(null), latestTelOpt.orElse(null), distM, windSpeedMs);
+            }
+        }
+
+        if (selectedCorridor != null && energyCheck.feasible()) {
+            DeconflictionResult deconflicted = deconflictCorridorVertically(
+                    flight, selectedCorridor, safeRtlAlt, droneOpt.orElse(null), now, speedMps);
+            List<List<Double>> finalCorridor = deconflicted.corridor();
+            double effectiveCruiseAlt = Math.max(40.0, safeRtlAlt + deconflicted.altitudeOffsetM());
+            String note = "RTH (" + selectedRouteMode
+                    + (Math.abs(deconflicted.altitudeOffsetM()) >= 0.1
+                            ? ", altOffset=" + FlightContingencyPlanner.formatSignedOffset(deconflicted.altitudeOffsetM()) + "m"
+                            : "")
+                    + "): " + reason;
+
+            Flight savedFlight = persistContingencyCorridor(
+                    id, flight, null, finalCorridor, note, flight.getDepartureHubId(), reason);
+
+            String cmdPayload = FlightContingencyPlanner.serializeContingencyCommandPayload(
+                    "flight-rth",
+                    "backtrack".equals(selectedRouteMode) ? "BACKTRACK" : "DIRECT",
+                    flight.getDepartureHubId(),
+                    depLat,
+                    depLon,
+                    effectiveCruiseAlt,
+                    deconflicted.altitudeOffsetM(),
+                    finalCorridor,
+                    reason);
+            boolean dispatched = dispatchContingencyCommand(flight, "rtl", cmdPayload);
+
+            String marginText = FlightContingencyPlanner.formatSignedMargin(energyCheck.marginPct());
+            LocalizedMessageVm msg;
+            if (reroutedFromBacktrack) {
+                String def = "Planned return segment blocked by dynamic airspace; executing direct 2-phase RTH to "
+                        + depHubCode + " (battery margin " + marginText + "%)";
+                msg = new LocalizedMessageVm(
+                        "CONTINGENCY_RTH_DIRECT_AIRSPACE_REROUTE",
+                        Map.of("hub", depHubCode, "margin", marginText),
+                        def);
+            } else if ("backtrack".equals(selectedRouteMode) && Math.abs(deconflicted.altitudeOffsetM()) >= 0.1) {
+                String offsetText = FlightContingencyPlanner.formatSignedOffset(deconflicted.altitudeOffsetM());
+                String def = "Return-to-Home active along planned corridor toward " + depHubCode
+                        + " with " + offsetText + "m vertical separation (battery margin " + marginText + "%)";
+                msg = new LocalizedMessageVm(
+                        "CONTINGENCY_RTH_BACKTRACK_DECONFLICTED",
+                        Map.of("hub", depHubCode, "offset", offsetText, "margin", marginText),
+                        def);
+            } else if ("backtrack".equals(selectedRouteMode)) {
+                String def = "Return-to-Home active along approved planned corridor toward " + depHubCode
+                        + " (battery margin " + marginText + "%)";
+                msg = new LocalizedMessageVm(
+                        "CONTINGENCY_RTH_BACKTRACK",
+                        Map.of("hub", depHubCode, "margin", marginText),
+                        def);
+            } else {
+                String def = "Executing 2-phase Return-to-Home corridor toward " + depHubCode
+                        + " (battery margin " + marginText + "%)";
+                msg = new LocalizedMessageVm(
+                        "CONTINGENCY_RTH_DIRECT",
+                        Map.of("hub", depHubCode, "margin", marginText),
+                        def);
+            }
+
+            return new FlightContingencyActionVm(
+                    flightMapper.toVm(savedFlight),
+                    "rth",
+                    selectedRouteMode,
+                    flight.getDepartureHubId(),
+                    depHubCode,
+                    rthAirspaceVerified,
+                    deconflicted.clear(),
+                    deconflicted.altitudeOffsetM(),
+                    energyCheck.marginPct(),
+                    declaredProcedure,
+                    dispatched,
+                    msg.defaultMessage(),
+                    msg);
+        }
+
+        boolean blockedByAirspace = selectedCorridor == null && airspaceBlockedZones != null;
+        if (!allowSafeFallback) {
+            if (blockedByAirspace) {
+                throw new BadRequestException(MessageCode.AIRSPACE_VIOLATION, "zones", airspaceBlockedZones);
+            }
+            throw new BadRequestException(MessageCode.INSUFFICIENT_BATTERY_FOR_FLIGHT,
+                    "required", energyCheck.requiredPct() != null ? String.valueOf(energyCheck.requiredPct()) : "N/A",
+                    "available", energyCheck.liveBatteryPct() != null ? String.valueOf(energyCheck.liveBatteryPct()) : "N/A");
+        }
+
+        if (curLat != null && curLon != null) {
+            Optional<AlternateHubCandidate> altOpt = findSafeAlternateHub(
+                    flight, flight.getDepartureHubId(), curLat, curLon, safeRtlAlt,
+                    droneOpt.orElse(null), latestTelOpt.orElse(null), now, speedMps);
+            if (altOpt.isPresent()) {
+                AlternateHubCandidate alt = altOpt.get();
+                HubBriefVm altHub = alt.hub();
+                String altCode = altHub.code() != null && !altHub.code().isBlank() ? altHub.code() : altHub.name();
+                DeconflictionResult deconflicted = deconflictCorridorVertically(
+                        flight, alt.corridor(), safeRtlAlt, droneOpt.orElse(null), now, speedMps);
+                List<List<Double>> finalCorridor = deconflicted.corridor();
+                double effectiveCruiseAlt = Math.max(40.0, safeRtlAlt + deconflicted.altitudeOffsetM());
+                String fallbackCause = blockedByAirspace
+                        ? "RTH airspace blocked (" + airspaceBlockedZones + ")"
+                        : "Insufficient battery for RTH to departure hub";
+                String note = "RTH safe fallback -> DIVERT to " + altCode + " (" + fallbackCause + "): " + reason;
+
+                Flight savedFlight = persistContingencyCorridor(
+                        id, flight, altHub.id(), finalCorridor, note, altHub.id(), note);
+
+                String cmdPayload = FlightContingencyPlanner.serializeContingencyCommandPayload(
+                        "flight-rth-fallback",
+                        "DIVERT",
+                        altHub.id(),
+                        altHub.location().lat(),
+                        altHub.location().lng(),
+                        effectiveCruiseAlt,
+                        deconflicted.altitudeOffsetM(),
+                        finalCorridor,
+                        fallbackCause);
+                boolean dispatched = dispatchContingencyCommand(flight, "goto", cmdPayload);
+
+                String marginText = FlightContingencyPlanner.formatSignedMargin(alt.energy().marginPct());
+                LocalizedMessageVm msg = blockedByAirspace
+                        ? new LocalizedMessageVm(
+                                "CONTINGENCY_RTH_FALLBACK_DIVERT_AIRSPACE",
+                                Map.of("zones", airspaceBlockedZones, "hub", altCode, "margin", marginText),
+                                "Return-to-Home blocked by dynamic airspace (" + airspaceBlockedZones
+                                        + "); automatically diverted to alternate vertiport " + altCode
+                                        + " (battery margin " + marginText + "%)")
+                        : new LocalizedMessageVm(
+                                "CONTINGENCY_RTH_FALLBACK_DIVERT_BATTERY",
+                                Map.of("hub", altCode, "margin", marginText),
+                                "Insufficient battery to reach departure hub; automatically diverted to nearer vertiport "
+                                        + altCode + " (battery margin " + marginText + "%)");
+
+                return new FlightContingencyActionVm(
+                        flightMapper.toVm(savedFlight),
+                        "divert",
+                        "divert",
+                        altHub.id(),
+                        altCode,
+                        alt.airspaceVerified(),
+                        deconflicted.clear(),
+                        deconflicted.altitudeOffsetM(),
+                        alt.energy().marginPct(),
+                        declaredProcedure,
+                        dispatched,
+                        msg.defaultMessage(),
+                        msg);
+            }
+        }
+
+        List<List<Double>> landCorridor = (curLat != null && curLon != null)
+                ? List.of(
+                        List.of(curLon, curLat, curAlt),
+                        List.of(curLon, curLat, 0.0))
+                : List.of();
+        String landReason = blockedByAirspace
+                ? "dynamic airspace restriction (" + airspaceBlockedZones + ")"
+                : "insufficient battery for return or diversion";
+        String note = "RTH safe fallback -> LAND (" + landReason + "): " + reason;
+        Flight savedFlight = persistContingencyCorridor(
+                id, flight, null, landCorridor, note, null, note);
+        String cmdPayload = FlightContingencyPlanner.serializeContingencyCommandPayload(
+                "flight-rth-fallback", "LAND", null, curLat, curLon, curAlt, 0.0, landCorridor, landReason);
+        boolean dispatched = dispatchContingencyCommand(flight, "land", cmdPayload);
+        LocalizedMessageVm msg = new LocalizedMessageVm(
+                "CONTINGENCY_RTH_FALLBACK_LAND",
+                Map.of("reason", landReason),
+                "No safe return or alternate vertiport reachable (" + landReason
+                        + "); executing controlled immediate landing");
+
+        return new FlightContingencyActionVm(
+                flightMapper.toVm(savedFlight),
+                "land",
+                "land",
+                null,
+                null,
+                false,
+                true,
+                0.0,
+                energyCheck.marginPct(),
+                declaredProcedure,
+                dispatched,
+                msg.defaultMessage(),
+                msg);
+    }
+
+    @Override
+    public FlightContingencyActionVm executeDivert(String id, FlightDivertPostVm request) {
+        Flight flight = flightRepository.findById(id)
+                .orElseThrow(() -> new NotFoundException(MessageCode.FLIGHT_NOT_FOUND, "id", id));
+        if (flight.getStatus() != FlightStatus.ACTIVE && flight.getStatus() != FlightStatus.DIVERTED) {
+            throw new BadRequestException(MessageCode.INVALID_FLIGHT_STATE,
+                    "Only active or diverted flights can be diverted");
+        }
+        String targetHubId = request.targetHubId().trim();
+        HubBriefVm targetHub = resolveHubBrief(targetHubId)
+                .filter(this::hasValidCoordinates)
+                .orElseThrow(() -> new NotFoundException(MessageCode.HUB_NOT_FOUND, "id", targetHubId));
+
+        String reason = request.reason() != null && !request.reason().isBlank()
+                ? request.reason().trim()
+                : "Operator initiated alternate-hub diversion";
+        String declaredProcedure = flight.getLostC2LinkProcedure() != null
+                ? flight.getLostC2LinkProcedure().getValue()
+                : null;
+
+        Optional<TelemetryBriefVm> latestTelOpt = resolveLiveTelemetry(flight);
+        Optional<DroneBriefVm> droneOpt = resolveDroneBrief(flight.getDroneId());
+        List<List<Double>> plannedCoords = parseRouteCoordinates(flight.getPlannedRoute());
+
+        double baseCruiseAlt = flight.getCruisingAltitudeM() != null && flight.getCruisingAltitudeM() > 0
+                ? flight.getCruisingAltitudeM()
+                : DEFAULT_CRUISING_ALT_AGL;
+        double speedMps = droneOpt.map(DroneBriefVm::cruiseSpeedMs)
+                .filter(s -> s != null && s > 0.5)
+                .orElse(FeasibilityConfig.DEFAULT_CRUISE_SPEED_MS);
+        Double windSpeedMs = resolveHubWindSpeedMs(targetHubId);
+
+        Double fallbackLon = !plannedCoords.isEmpty() && plannedCoords.getFirst().size() >= 2
+                ? plannedCoords.getFirst().get(0)
+                : targetHub.location().lng();
+        Double fallbackLat = !plannedCoords.isEmpty() && plannedCoords.getFirst().size() >= 2
+                ? plannedCoords.getFirst().get(1)
+                : targetHub.location().lat();
+        double curLat = latestTelOpt.map(TelemetryBriefVm::latitude).orElse(fallbackLat);
+        double curLon = latestTelOpt.map(TelemetryBriefVm::longitude).orElse(fallbackLon);
+        double curAlt = latestTelOpt.map(TelemetryBriefVm::getEffectiveAltitudeAgl)
+                .filter(a -> a != null && a > 0.0)
+                .orElse(baseCruiseAlt);
+        double safeDivertAlt = Math.max(curAlt, Math.max(baseCruiseAlt, 40.0));
+        ZonedDateTime now = ZonedDateTime.now();
+
+        List<List<Double>> corridor = FlightContingencyPlanner.buildTwoPhaseContingencyCorridor(
+                curLat, curLon, safeDivertAlt, targetHub.location().lat(), targetHub.location().lng());
+        AirspaceEval airspaceEval = evaluateCorridorAirspace(corridor, safeDivertAlt, now, speedMps);
+        if (!airspaceEval.clear()) {
+            throw new BadRequestException(MessageCode.AIRSPACE_VIOLATION, "zones", airspaceEval.blockingZones());
+        }
+
+        double distM = FlightContingencyPlanner.calculateCorridorDistanceMeters(corridor);
+        FlightContingencyPlanner.EnergyCheck energyCheck = FlightContingencyPlanner.evaluateContingencyEnergy(
+                energyModelService, flight, droneOpt.orElse(null), latestTelOpt.orElse(null), distM, windSpeedMs);
+        if (!energyCheck.feasible()) {
+            throw new BadRequestException(MessageCode.INSUFFICIENT_BATTERY_FOR_FLIGHT,
+                    "required", energyCheck.requiredPct() != null ? String.valueOf(energyCheck.requiredPct()) : "N/A",
+                    "available", energyCheck.liveBatteryPct() != null ? String.valueOf(energyCheck.liveBatteryPct()) : "N/A");
+        }
+
+        DeconflictionResult deconflicted = deconflictCorridorVertically(
+                flight, corridor, safeDivertAlt, droneOpt.orElse(null), now, speedMps);
+        List<List<Double>> finalCorridor = deconflicted.corridor();
+        double effectiveCruiseAlt = Math.max(40.0, safeDivertAlt + deconflicted.altitudeOffsetM());
+        String hubCode = targetHub.code() != null && !targetHub.code().isBlank() ? targetHub.code() : targetHub.name();
+        String note = "Diverted to " + hubCode + ": " + reason;
+
+        Flight savedFlight = persistContingencyCorridor(
+                id, flight, targetHubId, finalCorridor, note, targetHubId, reason);
+
+        String cmdPayload = FlightContingencyPlanner.serializeContingencyCommandPayload(
+                "flight-divert",
+                "DIVERT",
+                targetHubId,
+                targetHub.location().lat(),
+                targetHub.location().lng(),
+                effectiveCruiseAlt,
+                deconflicted.altitudeOffsetM(),
+                finalCorridor,
+                reason);
+        boolean dispatched = dispatchContingencyCommand(flight, "goto", cmdPayload);
+
+        String marginText = FlightContingencyPlanner.formatSignedMargin(energyCheck.marginPct());
+        LocalizedMessageVm msg;
+        if (Math.abs(deconflicted.altitudeOffsetM()) >= 0.1) {
+            String offsetText = FlightContingencyPlanner.formatSignedOffset(deconflicted.altitudeOffsetM());
+            msg = new LocalizedMessageVm(
+                    "CONTINGENCY_DIVERT_DECONFLICTED",
+                    Map.of("hub", hubCode, "offset", offsetText, "margin", marginText),
+                    "Diversion corridor active toward vertiport " + hubCode + " with " + offsetText
+                            + "m vertical separation (battery margin " + marginText + "%)");
+        } else {
+            msg = new LocalizedMessageVm(
+                    "CONTINGENCY_DIVERT_EXECUTED",
+                    Map.of("hub", hubCode, "margin", marginText),
+                    "Diversion corridor verified clear and active toward vertiport " + hubCode
+                            + " (battery margin " + marginText + "%)");
+        }
+
+        return new FlightContingencyActionVm(
+                flightMapper.toVm(savedFlight),
+                "divert",
+                "divert",
+                targetHubId,
+                hubCode,
+                airspaceEval.verified(),
+                deconflicted.clear(),
+                deconflicted.altitudeOffsetM(),
+                energyCheck.marginPct(),
+                declaredProcedure,
+                dispatched,
+                msg.defaultMessage(),
+                msg);
     }
 
     @Override
@@ -1341,29 +1752,254 @@ public class FlightServiceImpl implements FlightService {
         return flightMapper.toVm(savedFlight);
     }
 
+    private record AirspaceEval(boolean clear, boolean verified, String blockingZones) {
+    }
+
+    private record DeconflictionResult(List<List<Double>> corridor, boolean clear, double altitudeOffsetM) {
+    }
+
+    private record AlternateHubCandidate(
+            HubBriefVm hub,
+            List<List<Double>> corridor,
+            FlightContingencyPlanner.EnergyCheck energy,
+            boolean airspaceVerified) {
+    }
+
+    private Optional<TelemetryBriefVm> resolveLiveTelemetry(Flight flight) {
+        if (telemetryClientService == null || flight == null) {
+            return Optional.empty();
+        }
+        Optional<TelemetryBriefVm> byFlight = telemetryClientService.getLatestFlightTelemetry(flight.getId());
+        if (byFlight.isPresent()) {
+            return byFlight;
+        }
+        if (flight.getDroneId() != null && !flight.getDroneId().isBlank()) {
+            return telemetryClientService.getLatestDroneTelemetry(flight.getDroneId().trim());
+        }
+        return Optional.empty();
+    }
+
+    private Optional<DroneBriefVm> resolveDroneBrief(String droneId) {
+        if (droneClientService == null || droneId == null || droneId.isBlank()) {
+            return Optional.empty();
+        }
+        try {
+            return droneClientService.getDroneById(droneId.trim());
+        } catch (Exception ex) {
+            log.debug("Could not fetch drone {} for contingency planning: {}", droneId, ex.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    private Optional<HubBriefVm> resolveHubBrief(String hubId) {
+        if (hubClientService == null || hubId == null || hubId.isBlank()) {
+            return Optional.empty();
+        }
+        try {
+            return hubClientService.getHubById(hubId.trim());
+        } catch (Exception ex) {
+            log.debug("Could not fetch hub {} for contingency planning: {}", hubId, ex.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    private Double resolveHubWindSpeedMs(String hubId) {
+        if (weatherAisClientService == null || hubId == null || hubId.isBlank()) {
+            return null;
+        }
+        try {
+            return weatherAisClientService.getWeatherGoNoGo(hubId.trim())
+                    .map(w -> w.windSpeedMs())
+                    .orElse(null);
+        } catch (Exception ex) {
+            log.debug("Could not fetch wind speed for hub {}: {}", hubId, ex.getMessage());
+            return null;
+        }
+    }
+
+    private AirspaceEval evaluateCorridorAirspace(
+            List<List<Double>> corridor,
+            double defaultAlt,
+            ZonedDateTime now,
+            double speedMps) {
+        if (airspaceClientService == null || corridor == null || corridor.size() < 2) {
+            return new AirspaceEval(true, false, null);
+        }
+        double distM = FlightContingencyPlanner.calculateCorridorDistanceMeters(corridor);
+        ZonedDateTime eta = now.plusSeconds(Math.max(60L, (long) Math.ceil(distM / Math.max(1.0, speedMps))));
+        AirspacePathCheckResultVm result = airspaceClientService.checkPath(corridor, defaultAlt, now, eta);
+        if (result == null) {
+            return new AirspaceEval(true, false, null);
+        }
+        String blocking = FlightContingencyPlanner.extractBlockingZoneSummary(result);
+        return blocking == null
+                ? new AirspaceEval(true, true, null)
+                : new AirspaceEval(false, true, blocking);
+    }
+
+    private DeconflictionResult deconflictCorridorVertically(
+            Flight flight,
+            List<List<Double>> baseCorridor,
+            double baseCruiseAlt,
+            DroneBriefVm drone,
+            ZonedDateTime now,
+            double speedMps) {
+        if (conflictClientService == null || baseCorridor == null || baseCorridor.size() < 2) {
+            return new DeconflictionResult(baseCorridor, true, 0.0);
+        }
+        double distM = FlightContingencyPlanner.calculateCorridorDistanceMeters(baseCorridor);
+        ZonedDateTime eta = now.plusSeconds(Math.max(60L, (long) Math.ceil(distM / Math.max(1.0, speedMps))));
+        Optional<TrajectoryConflictCheckResultClientVm> baseCheck = conflictClientService.checkCorridor4D(
+                flight, baseCorridor, now, eta, speedMps);
+        if (baseCheck.isEmpty() || baseCheck.get().clear()) {
+            return new DeconflictionResult(baseCorridor, true, 0.0);
+        }
+
+        double maxAllowedAlt = drone != null && drone.maxAltitude() != null && drone.maxAltitude() > 40.0
+                ? drone.maxAltitude()
+                : 400.0;
+        double[] candidateOffsets = {20.0, -20.0};
+        for (double offset : candidateOffsets) {
+            double targetAlt = baseCruiseAlt + offset;
+            if (targetAlt < 40.0 || targetAlt > maxAllowedAlt) {
+                continue;
+            }
+            List<List<Double>> shifted = FlightContingencyPlanner.shiftCorridorCruiseAltitude(
+                    baseCorridor, offset, 40.0, maxAllowedAlt);
+            AirspaceEval shiftedAirspace = evaluateCorridorAirspace(shifted, targetAlt, now, speedMps);
+            if (!shiftedAirspace.clear()) {
+                continue;
+            }
+            Optional<TrajectoryConflictCheckResultClientVm> shiftedCheck = conflictClientService.checkCorridor4D(
+                    flight, shifted, now, eta, speedMps);
+            if (shiftedCheck.isEmpty() || shiftedCheck.get().clear()) {
+                return new DeconflictionResult(shifted, true, offset);
+            }
+        }
+        return new DeconflictionResult(baseCorridor, false, 0.0);
+    }
+
+    private Optional<AlternateHubCandidate> findSafeAlternateHub(
+            Flight flight,
+            String excludeHubId,
+            double curLat,
+            double curLon,
+            double safeAlt,
+            DroneBriefVm drone,
+            TelemetryBriefVm telemetry,
+            ZonedDateTime now,
+            double speedMps) {
+        if (hubClientService == null) {
+            return Optional.empty();
+        }
+        List<HubBriefVm> activeHubs = hubClientService.getActiveHubs();
+        if (activeHubs == null || activeHubs.isEmpty()) {
+            return Optional.empty();
+        }
+        List<HubBriefVm> candidates = activeHubs.stream()
+                .filter(Objects::nonNull)
+                .filter(this::hasValidCoordinates)
+                .filter(h -> h.id() != null && !h.id().equals(excludeHubId))
+                .filter(h -> h.status() == null || "active".equalsIgnoreCase(h.status()))
+                .filter(h -> h.maxSimultaneousDrones() == null
+                        || flightRepository.countByArrivalHubIdAndStatusIn(h.id(), CAPACITY_CONFLICT_STATUSES)
+                                < h.maxSimultaneousDrones())
+                .sorted(Comparator
+                        .comparingInt((HubBriefVm h) -> Boolean.TRUE.equals(h.emiHazardPresent()) ? 1 : 0)
+                        .thenComparingInt(h -> Boolean.FALSE.equals(h.geometryCompliant()) ? 1 : 0)
+                        .thenComparingDouble(h -> haversineMeters(curLat, curLon, h.location().lat(), h.location().lng())))
+                .toList();
+
+        for (HubBriefVm hub : candidates) {
+            List<List<Double>> corridor = FlightContingencyPlanner.buildTwoPhaseContingencyCorridor(
+                    curLat, curLon, safeAlt, hub.location().lat(), hub.location().lng());
+            AirspaceEval airspaceEval = evaluateCorridorAirspace(corridor, safeAlt, now, speedMps);
+            if (!airspaceEval.clear()) {
+                continue;
+            }
+            double distM = FlightContingencyPlanner.calculateCorridorDistanceMeters(corridor);
+            Double windMs = resolveHubWindSpeedMs(hub.id());
+            FlightContingencyPlanner.EnergyCheck energy = FlightContingencyPlanner.evaluateContingencyEnergy(
+                    energyModelService, flight, drone, telemetry, distM, windMs);
+            if (!energy.feasible()) {
+                continue;
+            }
+            return Optional.of(new AlternateHubCandidate(hub, corridor, energy, airspaceEval.verified()));
+        }
+        return Optional.empty();
+    }
+
+    private Flight persistContingencyCorridor(
+            String id,
+            Flight fallbackFlight,
+            String newArrivalHubId,
+            List<List<Double>> corridor,
+            String noteLine,
+            String eventHubId,
+            String eventReason) {
+        Flight savedFlight = runFlightMutation(id, fallbackFlight, target -> {
+            if (target.getStatus() != FlightStatus.ACTIVE && target.getStatus() != FlightStatus.DIVERTED) {
+                throw new BadRequestException(MessageCode.INVALID_FLIGHT_STATE,
+                        "Only active or diverted flights can enter contingency mode");
+            }
+            if (newArrivalHubId != null && !newArrivalHubId.isBlank()) {
+                target.setArrivalHubId(newArrivalHubId);
+            }
+            if (corridor != null && corridor.size() >= 2) {
+                target.setContingencyRoute(GeoJsonLineString.of(corridor));
+            }
+            target.setStatus(FlightStatus.DIVERTED);
+            target.setConformanceStatus(ConformanceStatus.CONFORMANT);
+            target.setOperationalIntentState(OperationalIntentState.CONTINGENT);
+            if (noteLine != null && !noteLine.isBlank()) {
+                String updatedNotes = (target.getNotes() != null ? target.getNotes() + "\n" : "") + noteLine.trim();
+                target.setNotes(updatedNotes);
+            }
+            return flightRepository.saveAndFlush(target);
+        });
+        if (conformanceService != null) {
+            conformanceService.clearCommandedAltitudeOverride(id);
+            if (corridor != null && corridor.size() >= 2) {
+                conformanceService.recordContingencyCorridor(id, corridor);
+            }
+        }
+        publishEvent(FlightLifecycleEvent.FLIGHT_DIVERTED, savedFlight, eventHubId, null, eventReason);
+        if (conflictClientService != null) {
+            conflictClientService.resolveConformanceConflicts(id,
+                    "Flight executing validated contingency corridor");
+        }
+        return savedFlight;
+    }
+
+    private boolean dispatchContingencyCommand(Flight flight, String commandType, String payloadJson) {
+        if (droneClientService == null || flight == null
+                || flight.getDroneId() == null || flight.getDroneId().isBlank()) {
+            return false;
+        }
+        return droneClientService.dispatchDroneCommand(
+                flight.getDroneId().trim(), commandType, flight.getId(), payloadJson);
+    }
+
+    private List<List<Double>> buildBacktrackRthCorridor(
+            List<List<Double>> plannedCoords,
+            double curLat,
+            double curLon,
+            double curAlt,
+            double safeRtlAlt,
+            double depLat,
+            double depLon) {
+        return FlightContingencyPlanner.buildBacktrackRthCorridor(
+                plannedCoords, curLat, curLon, curAlt, safeRtlAlt, depLat, depLon).coordinates();
+    }
+
     private List<List<Double>> buildTwoPhaseContingencyCorridor(
             double curLat,
             double curLon,
             double safeAlt,
             double destLat,
             double destLon) {
-        List<List<Double>> corridor = new ArrayList<>(4);
-        corridor.add(List.of(curLon, curLat, safeAlt));
-        double hSafe = Math.min(TAKEOFF_SAFE_CLEARANCE_M, safeAlt);
-        double horizM = haversineMeters(curLat, curLon, destLat, destLon);
-        if (horizM >= MIN_SLANT_LEG_DISTANCE_M && safeAlt > hSafe + 0.5) {
-            double desiredSlantM = (safeAlt - hSafe) / SLANT_CLIMB_GRADIENT;
-            double todDistFromDestM = Math.min(desiredSlantM, horizM * MAX_DIRECT_HUB_SLANT_FRACTION);
-            double fracFromDest = todDistFromDestM / horizM;
-            double todLon = roundCoord(destLon + fracFromDest * (curLon - destLon));
-            double todLat = roundCoord(destLat + fracFromDest * (curLat - destLat));
-            corridor.add(List.of(todLon, todLat, safeAlt));
-        } else if (horizM > 2.0) {
-            corridor.add(List.of(destLon, destLat, safeAlt));
-        }
-        corridor.add(List.of(destLon, destLat, hSafe));
-        corridor.add(List.of(destLon, destLat, 0.0));
-        return corridor;
+        return FlightContingencyPlanner.buildTwoPhaseContingencyCorridor(
+                curLat, curLon, safeAlt, destLat, destLon);
     }
 
     private void validateExternalDroneAtDepartureHub(Flight flight) {

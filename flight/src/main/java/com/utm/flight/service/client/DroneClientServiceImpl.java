@@ -66,8 +66,13 @@ public class DroneClientServiceImpl implements DroneClientService {
 
     @Override
     public void sendDroneCommand(String droneId, String commandType, String flightId, String payloadJson) {
+        dispatchDroneCommand(droneId, commandType, flightId, payloadJson);
+    }
+
+    @Override
+    public boolean dispatchDroneCommand(String droneId, String commandType, String flightId, String payloadJson) {
         if (droneId == null || droneId.isBlank() || commandType == null || commandType.isBlank()) {
-            return;
+            return false;
         }
         String endpoint = serviceUrlConfig.getDroneUrl() + "/api/v1/drones/{id}/commands";
         Map<String, Object> body = new LinkedHashMap<>();
@@ -87,8 +92,10 @@ public class DroneClientServiceImpl implements DroneClientService {
                     .retrieve()
                     .toBodilessEntity();
             log.info("Dispatched {} command to drone {} for flight {}", commandType, droneId, flightId);
+            return true;
         } catch (Exception ex) {
             log.warn("Failed to dispatch {} command to drone {}: {}", commandType, droneId, ex.getMessage());
+            return false;
         }
     }
 }

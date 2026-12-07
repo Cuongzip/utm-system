@@ -368,6 +368,47 @@ Xác nhận chuyến bay đã hạ cánh thành công tại bãi đáp đích.
 
 ---
 
+#### `POST /api/v1/flights/{id}/return-to-home`
+Khởi chạy quy trình quay về trạm gốc (RTH) chuẩn hàng không (Single Source of Truth tại `flight-service`, tuân thủ `JARUS SORA v2.5` Containment, `EU 2021/664` Art. 4/6(8)/10(10), `SERA.3145`, `SERA.3210`, `EU 2019/945` và `EASA PTS-VPT-DSN`).
+
+- **Chỉ định role**: `admin, hub_operator, pilot, atc`
+- **Input (Request Body)** - Model: `FlightRthPostVm`:
+  ```json
+  {
+    "reason": "Operator requested return to departure vertiport",
+    "allowSafeFallback": true
+  }
+  ```
+- **Logic xử lý cốt lõi**:
+  1. Kiểm tra chuyến bay đang ở trạng thái `ACTIVE` hoặc `DIVERTED` (ngược lại ném `400 INVALID_FLIGHT_STATE`).
+  2. **Ưu tiên SORA Containment**: Dựng tuyến quay ngược (`backtrack`) dọc `plannedRoute` đã duyệt với dốc hạ cánh 2 pha (`TOC/TOD -> 20m -> 0m`).
+  3. **Tái kiểm tra không phận động (`EU 2021/664` Art. 10(10), `SERA.3145`)**: Kiểm tra hành lang quay về qua `airspace-service` trong cửa sổ thời gian thực `[now, eta]`; nếu đoạn backtrack gặp vùng cấm động mới phát sinh, thử tuyến trực tiếp 2 pha.
+  4. **Thẩm định năng lượng vật lý (`EU 2019/945`, `CSFL`)**: Tính nhu cầu Wh theo tải trọng, gió và 90s treo hạ cánh; yêu cầu biên pin tối thiểu `>= 10%` sau khi chạm đất.
+  5. **Chống xung đột đối đầu 4D (`SERA.3210(c)(1)`)**: Kiểm tra hành lang quay về qua `conflict-service` (`check-trajectory`); nếu phát hiện xung đột 4D, tự động thử tách tầng cao `+20m` hoặc `-20m` (tái kiểm tra không phận và 4D).
+  6. **Tự động fallback an toàn (`allowSafeFallback = true`)**: Nếu đường về trạm gốc bị không phận cấm hoặc không đủ pin, tự động chọn trạm dự phòng gần nhất không có EMI, đạt chuẩn hình học, còn sức chứa, sạch không phận và đủ pin (`DIVERT`); nếu không có trạm khả dụng, phát lệnh hạ cánh kiểm soát tại chỗ (`LAND`).
+  7. Lưu `contingencyRoute`, chuyển `status = DIVERTED`, `operationalIntentState = CONTINGENT`, cập nhật conformance, bắn `FLIGHT_DIVERTED` và gửi lệnh C2 kèm chính xác danh sách `waypoints` (`source = "flight-rth"` / `"flight-rth-fallback"`) tới `drone-service` để cả `simulation` và `connectivity/MAVLink` thực thi nguyên vẹn.
+- **Phản hồi thành công**: `200 OK` - Model: `FlightContingencyActionVm`.
+- **Phản hồi lỗi**: `400 Bad Request` (`INVALID_FLIGHT_STATE`, `AIRSPACE_VIOLATION`, `INSUFFICIENT_BATTERY_FOR_FLIGHT`), `404 Not Found` (`FLIGHT_NOT_FOUND`).
+
+---
+
+#### `POST /api/v1/flights/{id}/divert`
+Chuyển hướng chuyến bay đang hoạt động sang một trạm Vertiport dự phòng sau khi xác minh không phận động, năng lượng pin và phân cách 4D.
+
+- **Chỉ định role**: `admin, hub_operator, pilot, atc`
+- **Input (Request Body)** - Model: `FlightDivertPostVm`:
+  ```json
+  {
+    "targetHubId": "96683f5a-769f-44aa-b4d3-16c72f2fe0a4",
+    "reason": "Dynamic airspace restriction along planned corridor"
+  }
+  ```
+- **Logic xử lý cốt lõi**: Dựng hành lang tiếp cận 2 pha (`TOD -> 20m -> 0m`) tới `targetHubId`, chặn ngay nếu vi phạm không phận (`AIRSPACE_VIOLATION`) hoặc thiếu pin (`INSUFFICIENT_BATTERY_FOR_FLIGHT`), tự động tách độ cao `+20m`/`-20m` khi có xung đột 4D, lưu `contingencyRoute` + cập nhật `arrivalHubId`, và phát lệnh C2 `GOTO` kèm `waypoints` (`source = "flight-divert"`).
+- **Phản hồi thành công**: `200 OK` - Model: `FlightContingencyActionVm`.
+- **Phản hồi lỗi**: `400 Bad Request` (`INVALID_FLIGHT_STATE`, `AIRSPACE_VIOLATION`, `INSUFFICIENT_BATTERY_FOR_FLIGHT`), `404 Not Found` (`FLIGHT_NOT_FOUND`, `HUB_NOT_FOUND`).
+
+---
+
 #### `POST /api/v1/flights/{id}/abort`
 Hủy chuyến bay hoặc kích hoạt quy trình hạ cánh khẩn cấp.
 
@@ -517,4 +558,4 @@ Thẩm định khả thi năng lượng độc lập trước khi khởi tạo b
 - **`SET_ALTITUDE` / `CLIMB` / `DESCEND`**: Bảo toàn bất biến tuyến đường kế hoạch ATC (`plannedRoute`), đồng thời ghi nhận mức cao độ lệnh tạm thời vào `FlightConformanceService` (`recordCommandedAltitudeOverride`) để không phát cảnh báo giả `VERTICAL_ALTITUDE_BREACH` trong thời gian tách độ cao chiến thuật hoặc ACAS RA; khi nhận lệnh `RESUME` / `RTL` / `GOTO` / `LAND` / `EMERGENCY_STOP`, xóa override để khôi phục kiểm tra cao độ hành trình gốc.
 - **`GOTO` có `targetHubId` (Chuyển hướng hạ cánh sang Vertiport dự phòng)**: Cập nhật `arrivalHubId`, bổ sung điểm tiếp cận và điểm chạm đất thẳng đứng `0.0m` tại tâm Hub dự phòng vào `plannedRoute`, chuyển `status = DIVERTED`.
 - **`GOTO` không có `targetHubId` (Tactical Point-to-Point GOTO)**: Dựng tuyến `plannedRoute` 2 điểm từ vị trí telemetry hiện tại tới `[targetLon, targetLat, effectiveAlt]`, chuyển `status = DIVERTED` nhưng **giữ nguyên danh sách `waypoints` gốc** để lệnh `RESUME` sau đó nối lại mượt mà vào lộ trình kế hoạch ban đầu.
-- **`RTL` / `RESUME` / `EMERGENCY_STOP`**: Đồng bộ hành lang RTH 3D về `departureHubId`, khôi phục hành lang `ACTIVE` từ `waypoints` gốc khi `RESUME`, hoặc kích hoạt `abortFlight` (`EMERGENCY_LANDING`) khi `EMERGENCY_STOP`.
+- **`RTL` / `RESUME` / `EMERGENCY_STOP`**: Bỏ qua các lệnh phản hồi từ chính `flight` (`source = "flight-rth" | "flight-rth-fallback" | "flight-divert"`) để tránh xử lý lặp; với lệnh C2 ngoài (ví dụ `emergency-service`), đồng bộ hành lang RTH 3D về `departureHubId` (ưu tiên `waypoints` đính kèm hoặc backtrack dọc `plannedRoute`), khôi phục hành lang `ACTIVE` từ `waypoints` gốc khi `RESUME`, hoặc kích hoạt `abortFlight` (`EMERGENCY_LANDING`) khi `EMERGENCY_STOP`.

@@ -2,10 +2,13 @@ package com.utm.flight.controller;
 
 import com.utm.flight.service.FlightService;
 import com.utm.flight.viewmodel.flight.FlightAbortVm;
+import com.utm.flight.viewmodel.flight.FlightContingencyActionVm;
+import com.utm.flight.viewmodel.flight.FlightDivertPostVm;
 import com.utm.flight.viewmodel.flight.FlightListVm;
 import com.utm.flight.viewmodel.flight.FlightPostVm;
 import com.utm.flight.viewmodel.flight.FlightPutVm;
 import com.utm.flight.viewmodel.flight.FlightRejectVm;
+import com.utm.flight.viewmodel.flight.FlightRthPostVm;
 import com.utm.flight.viewmodel.flight.FlightVm;
 import com.utm.flight.viewmodel.flight.SoraAssessmentVm;
 import io.swagger.v3.oas.annotations.Operation;
@@ -270,6 +273,58 @@ public class FlightController {
             @RequestBody(required = false) FlightAbortVm abortVm
     ) {
         return ResponseEntity.ok(flightService.abortFlight(id, abortVm));
+    }
+
+    @PostMapping("/{id}/return-to-home")
+    @PreAuthorize("hasAnyRole('admin', 'hub_operator', 'pilot', 'atc')")
+    @Operation(
+            summary = "Execute standards-compliant Return-to-Home (RTH)",
+            description = "Computes and validates a SORA-contained backtrack RTH corridor against live dynamic airspace, physics battery reserves, and 4D traffic separation (with automatic safe fallback to an alternate vertiport or immediate landing), persists contingencyRoute, and dispatches C2 waypoints to the aircraft."
+    )
+    @ApiResponses(value = {
+            @ApiResponse(
+                    responseCode = "200",
+                    description = "Contingency maneuver validated, persisted, and dispatched",
+                    content = @Content(
+                            mediaType = MediaType.APPLICATION_JSON_VALUE,
+                            schema = @Schema(implementation = FlightContingencyActionVm.class)
+                    )
+            ),
+            @ApiResponse(responseCode = "400", description = "Flight is not active/diverted or RTH blocked with safe fallback disabled", content = @Content),
+            @ApiResponse(responseCode = "404", description = "Flight not found", content = @Content)
+    })
+    public ResponseEntity<FlightContingencyActionVm> returnToHome(
+            @Parameter(description = "Unique UUID identifier of the flight")
+            @PathVariable String id,
+            @RequestBody(required = false) FlightRthPostVm rthPostVm
+    ) {
+        return ResponseEntity.ok(flightService.executeReturnToHome(id, rthPostVm));
+    }
+
+    @PostMapping("/{id}/divert")
+    @PreAuthorize("hasAnyRole('admin', 'hub_operator', 'pilot', 'atc')")
+    @Operation(
+            summary = "Divert active flight to an alternate vertiport hub",
+            description = "Validates the 2-phase TOD approach corridor to the target hub against live dynamic airspace, physics battery reserves, and 4D traffic separation, persists contingencyRoute, and dispatches C2 waypoints to the aircraft."
+    )
+    @ApiResponses(value = {
+            @ApiResponse(
+                    responseCode = "200",
+                    description = "Diversion corridor validated, persisted, and dispatched",
+                    content = @Content(
+                            mediaType = MediaType.APPLICATION_JSON_VALUE,
+                            schema = @Schema(implementation = FlightContingencyActionVm.class)
+                    )
+            ),
+            @ApiResponse(responseCode = "400", description = "Flight not active/diverted, airspace violation, or insufficient battery", content = @Content),
+            @ApiResponse(responseCode = "404", description = "Flight or target hub not found", content = @Content)
+    })
+    public ResponseEntity<FlightContingencyActionVm> divertFlight(
+            @Parameter(description = "Unique UUID identifier of the flight")
+            @PathVariable String id,
+            @Valid @RequestBody FlightDivertPostVm divertPostVm
+    ) {
+        return ResponseEntity.ok(flightService.executeDivert(id, divertPostVm));
     }
 
     @PostMapping("/{id}/sora/assess")

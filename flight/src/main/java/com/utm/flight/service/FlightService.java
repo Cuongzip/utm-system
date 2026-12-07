@@ -1,10 +1,13 @@
 package com.utm.flight.service;
 
 import com.utm.flight.viewmodel.flight.FlightAbortVm;
+import com.utm.flight.viewmodel.flight.FlightContingencyActionVm;
+import com.utm.flight.viewmodel.flight.FlightDivertPostVm;
 import com.utm.flight.viewmodel.flight.FlightListVm;
 import com.utm.flight.viewmodel.flight.FlightPostVm;
 import com.utm.flight.viewmodel.flight.FlightPutVm;
 import com.utm.flight.viewmodel.flight.FlightRejectVm;
+import com.utm.flight.viewmodel.flight.FlightRthPostVm;
 import com.utm.flight.viewmodel.flight.FlightVm;
 import com.utm.flight.viewmodel.flight.SoraAssessmentVm;
 
@@ -64,6 +67,14 @@ public interface FlightService {
 
     default FlightVm returnToHome(String id, String reason, List<List<Double>> explicitCorridor) {
         return returnToHome(id, reason);
+    }
+
+    default FlightContingencyActionVm executeReturnToHome(String id, FlightRthPostVm request) {
+        throw new UnsupportedOperationException("executeReturnToHome not implemented");
+    }
+
+    default FlightContingencyActionVm executeDivert(String id, FlightDivertPostVm request) {
+        throw new UnsupportedOperationException("executeDivert not implemented");
     }
 
     default FlightVm resumePlannedRoute(String id) {

@@ -12,4 +12,9 @@ public interface DroneClientService {
 
     default void sendDroneCommand(String droneId, String commandType, String flightId, String payloadJson) {
     }
+
+    default boolean dispatchDroneCommand(String droneId, String commandType, String flightId, String payloadJson) {
+        sendDroneCommand(droneId, commandType, flightId, payloadJson);
+        return true;
+    }
 }

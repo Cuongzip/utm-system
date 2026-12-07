@@ -735,15 +735,12 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
             double requestedAlt = reqAltAgl != null && reqAltAgl > 10.0 ? reqAltAgl : 50.0;
             double currentAgl = peer.hasPosition ? peer.altitudeAgl : 0.0;
             double safeAlt = Math.max(currentAgl, Math.max(requestedAlt, 40.0));
-            List<double[]> divertWaypoints = new ArrayList<>(4);
-            if (peer.hasPosition && currentAgl < safeAlt - 3.0) {
-                divertWaypoints.add(new double[]{peer.latitude, peer.longitude, safeAlt});
-            }
-            divertWaypoints.add(new double[]{lat, lon, safeAlt});
-            divertWaypoints.add(new double[]{lat, lon, Math.min(20.0, safeAlt)});
-            divertWaypoints.add(new double[]{lat, lon, 0.0});
-            log.info("Executing MAVLink Hub Divert mission to hub '{}' [{}, {}] via {}m AGL -> LAND for sysId={}",
-                    targetHubId.trim(), lat, lon, Math.round(safeAlt), peer.systemId);
+            List<double[]> explicitWaypoints = extractCommandWaypoints(params, safeAlt);
+            List<double[]> divertWaypoints = explicitWaypoints.size() >= 2
+                    ? normalizeExplicitPadWaypoints(explicitWaypoints, lat, lon, safeAlt)
+                    : buildTwoPhasePadWaypoints(peer, lat, lon, safeAlt);
+            log.info("Executing MAVLink Hub Divert mission to hub '{}' [{}, {}] ({} wps) for sysId={}",
+                    targetHubId.trim(), lat, lon, divertWaypoints.size(), peer.systemId);
             return startMissionUpload(peer, divertWaypoints, command.commandId(), true, true);
         }
 
@@ -773,6 +770,27 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
             }
         }
 
+        Double reqAltAgl = extractDouble(params, "altitude", "alt", "targetAltitude", "targetAltitudeM");
+        double fallbackAlt = reqAltAgl != null && reqAltAgl > 10.0 ? reqAltAgl : 60.0;
+        double currentAgl = peer.hasPosition ? peer.altitudeAgl : 0.0;
+        double safeRtlAlt = Math.max(20.0, Math.min(400.0, Math.max(currentAgl, Math.max(fallbackAlt, 40.0))));
+
+        List<double[]> explicitWaypoints = extractCommandWaypoints(params, safeRtlAlt);
+        if (explicitWaypoints.size() >= 2) {
+            double[] lastExplicit = explicitWaypoints.getLast();
+            double resolvedHomeLat = homeLat != null ? homeLat : lastExplicit[0];
+            double resolvedHomeLon = homeLon != null ? homeLon : lastExplicit[1];
+            double groundMsl = peer.hasPosition ? (peer.altitudeMsl - peer.altitudeAgl) : 0.0;
+            sendFireAndForgetCommandLong(peer, MavCmd.MAV_CMD_DO_SET_HOME,
+                    0f, 0f, 0f, 0f,
+                    (float) resolvedHomeLat, (float) resolvedHomeLon, (float) groundMsl);
+            List<double[]> rtlWaypoints = normalizeExplicitPadWaypoints(
+                    explicitWaypoints, resolvedHomeLat, resolvedHomeLon, safeRtlAlt);
+            log.info("Executing MAVLink commanded RTH corridor ({} wps) toward [{}, {}] for sysId={}",
+                    rtlWaypoints.size(), resolvedHomeLat, resolvedHomeLon, peer.systemId);
+            return startMissionUpload(peer, rtlWaypoints, command.commandId(), true, true);
+        }
+
         if (homeLat == null || homeLon == null) {
             return sendSimpleCommandLong(peer, command, MavCmd.MAV_CMD_NAV_RETURN_TO_LAUNCH,
                     0f, 0f, 0f, 0f, 0f, 0f, 0f);
@@ -783,33 +801,181 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
                 0f, 0f, 0f, 0f,
                 homeLat.floatValue(), homeLon.floatValue(), (float) groundMsl);
 
-        Double reqAltAgl = extractDouble(params, "altitude", "alt", "targetAltitude", "targetAltitudeM");
-        double fallbackAlt = reqAltAgl != null && reqAltAgl > 10.0 ? reqAltAgl : 60.0;
-        double currentAgl = peer.hasPosition ? peer.altitudeAgl : 0.0;
-        double safeRtlAlt = Math.max(20.0, Math.min(400.0, Math.max(currentAgl, Math.max(fallbackAlt, 40.0))));
-        double safeHoverAlt = Math.min(20.0, safeRtlAlt);
+        List<double[]> rtlWaypoints = buildBacktrackMavlinkWaypoints(peer, homeLat, homeLon, safeRtlAlt);
+        log.info("Executing MAVLink Departure-Hub RTH mission ({} wps) toward [{}, {}] at {}m AGL -> LAND for sysId={}",
+                rtlWaypoints.size(), homeLat, homeLon, Math.round(safeRtlAlt), peer.systemId);
+        return startMissionUpload(peer, rtlWaypoints, command.commandId(), true, true);
+    }
 
-        List<double[]> rtlWaypoints = new ArrayList<>(4);
-        if (peer.hasPosition) {
-            double horizM = horizontalDistanceMeters(peer.latitude, peer.longitude, homeLat, homeLon);
-            if (horizM >= 80.0 && safeRtlAlt > safeHoverAlt + 0.5) {
-                double todDistM = Math.min((safeRtlAlt - safeHoverAlt) / 0.3, horizM * 0.38);
-                double frac = todDistM / horizM;
-                double todLat = homeLat + frac * (peer.latitude - homeLat);
-                double todLon = homeLon + frac * (peer.longitude - homeLon);
-                rtlWaypoints.add(new double[]{todLat, todLon, safeRtlAlt});
+    private List<double[]> extractCommandWaypoints(JsonNode params, double fallbackAlt) {
+        if (params == null || !params.has("waypoints") || !params.get("waypoints").isArray()) {
+            return List.of();
+        }
+        List<double[]> result = new ArrayList<>();
+        for (JsonNode wp : params.get("waypoints")) {
+            if (wp == null) {
+                continue;
+            }
+            if (wp.isArray() && wp.size() >= 2 && wp.get(0).isNumber() && wp.get(1).isNumber()) {
+                double lon = wp.get(0).asDouble();
+                double lat = wp.get(1).asDouble();
+                double alt = wp.size() >= 3 && wp.get(2).isNumber() ? Math.max(0.0, wp.get(2).asDouble()) : fallbackAlt;
+                result.add(new double[]{lat, lon, alt});
+            } else if (wp.isObject()) {
+                Double lat = extractDouble(wp, "latitude", "lat");
+                Double lon = extractDouble(wp, "longitude", "lon", "lng");
+                Double alt = extractDouble(wp, "altitude", "alt");
+                if (lat != null && lon != null) {
+                    result.add(new double[]{lat, lon, alt != null ? Math.max(0.0, alt) : fallbackAlt});
+                }
+            }
+        }
+        return result;
+    }
+
+    private List<double[]> normalizeExplicitPadWaypoints(
+            List<double[]> explicitWaypoints,
+            double padLat,
+            double padLon,
+            double safeAlt) {
+        List<double[]> result = new ArrayList<>(explicitWaypoints.size() + 2);
+        for (double[] wp : explicitWaypoints) {
+            result.add(new double[]{wp[0], wp[1], wp.length >= 3 ? Math.max(0.0, wp[2]) : safeAlt});
+        }
+        double[] last = result.getLast();
+        boolean endsAtTouchdown = last[2] <= 2.0
+                && horizontalDistanceMeters(last[0], last[1], padLat, padLon) <= 30.0;
+        if (!endsAtTouchdown) {
+            double approachAlt = last[2] > 21.0 ? last[2] : safeAlt;
+            double safeHoverAlt = Math.min(20.0, approachAlt);
+            double horizM = horizontalDistanceMeters(last[0], last[1], padLat, padLon);
+            if (horizM >= 80.0 && approachAlt > safeHoverAlt + 0.5) {
+                double desiredSlantM = (approachAlt - safeHoverAlt) / 0.3;
+                if (horizM > desiredSlantM + 5.0) {
+                    double frac = desiredSlantM / horizM;
+                    result.add(new double[]{
+                            padLat + frac * (last[0] - padLat),
+                            padLon + frac * (last[1] - padLon),
+                            approachAlt
+                    });
+                }
             } else if (horizM > 2.0) {
-                rtlWaypoints.add(new double[]{homeLat, homeLon, safeRtlAlt});
+                result.add(new double[]{padLat, padLon, approachAlt});
+            }
+            result.add(new double[]{padLat, padLon, safeHoverAlt});
+            result.add(new double[]{padLat, padLon, 0.0});
+        }
+        return result;
+    }
+
+    private List<double[]> buildBacktrackMavlinkWaypoints(
+            MavlinkPeerState peer,
+            double homeLat,
+            double homeLon,
+            double safeRtlAlt) {
+        List<double[]> original = peer.originalMissionWaypoints;
+        boolean hasBacktrack = peer.hasPosition
+                && original != null
+                && original.size() >= 3
+                && horizontalDistanceMeters(homeLat, homeLon, original.getFirst()[0], original.getFirst()[1]) <= 50.0;
+        if (!hasBacktrack) {
+            return buildTwoPhasePadWaypoints(peer, homeLat, homeLon, safeRtlAlt);
+        }
+
+        int bestSegIdx = -1;
+        double bestSegDist = Double.MAX_VALUE;
+        double cosLat = Math.max(1e-6, Math.cos(Math.toRadians(peer.latitude)));
+        for (int i = 0; i < original.size() - 1; i++) {
+            double[] a = original.get(i);
+            double[] b = original.get(i + 1);
+            if (horizontalDistanceMeters(a[0], a[1], b[0], b[1]) <= 2.0) {
+                continue;
+            }
+            double ax = (a[1] - peer.longitude) * 111320.0 * cosLat;
+            double ay = (a[0] - peer.latitude) * 111320.0;
+            double bx = (b[1] - peer.longitude) * 111320.0 * cosLat;
+            double by = (b[0] - peer.latitude) * 111320.0;
+            double dx = bx - ax;
+            double dy = by - ay;
+            double lenSq = dx * dx + dy * dy;
+            double t = lenSq > 0.01 ? Math.max(0.0, Math.min(1.0, ((-ax) * dx + (-ay) * dy) / lenSq)) : 0.0;
+            double d = horizontalDistanceMeters(
+                    peer.latitude, peer.longitude,
+                    a[0] + t * (b[0] - a[0]),
+                    a[1] + t * (b[1] - a[1]));
+            if (d < bestSegDist) {
+                bestSegDist = d;
+                bestSegIdx = i;
+            }
+        }
+
+        List<double[]> path = new ArrayList<>();
+        double prevLat = peer.latitude;
+        double prevLon = peer.longitude;
+        double approachAlt = safeRtlAlt;
+        int maxPassed = bestSegIdx >= 0 ? bestSegIdx : original.size() - 2;
+        for (int i = maxPassed; i >= 1; i--) {
+            double[] wp = original.get(i);
+            double distFromCur = horizontalDistanceMeters(peer.latitude, peer.longitude, wp[0], wp[1]);
+            double distFromHome = horizontalDistanceMeters(wp[0], wp[1], homeLat, homeLon);
+            if (distFromCur > 5.0 && distFromHome > 25.0
+                    && horizontalDistanceMeters(prevLat, prevLon, wp[0], wp[1]) > 5.0) {
+                double legAlt = wp.length >= 3 && wp[2] > 20.0 ? Math.max(wp[2], safeRtlAlt) : safeRtlAlt;
+                path.add(new double[]{wp[0], wp[1], legAlt});
+                prevLat = wp[0];
+                prevLon = wp[1];
+                approachAlt = legAlt;
+            }
+        }
+
+        double safeHoverAlt = Math.min(20.0, approachAlt);
+        double horizM = horizontalDistanceMeters(prevLat, prevLon, homeLat, homeLon);
+        if (horizM >= 80.0 && approachAlt > safeHoverAlt + 0.5) {
+            double desiredSlantM = (approachAlt - safeHoverAlt) / 0.3;
+            if (horizM > desiredSlantM + 5.0) {
+                double frac = desiredSlantM / horizM;
+                path.add(new double[]{
+                        homeLat + frac * (prevLat - homeLat),
+                        homeLon + frac * (prevLon - homeLon),
+                        approachAlt
+                });
+            }
+        } else if (horizM > 2.0) {
+            path.add(new double[]{homeLat, homeLon, approachAlt});
+        }
+        path.add(new double[]{homeLat, homeLon, safeHoverAlt});
+        path.add(new double[]{homeLat, homeLon, 0.0});
+        return path;
+    }
+
+    private List<double[]> buildTwoPhasePadWaypoints(
+            MavlinkPeerState peer,
+            double padLat,
+            double padLon,
+            double safeAlt) {
+        double safeHoverAlt = Math.min(20.0, safeAlt);
+        List<double[]> waypoints = new ArrayList<>(4);
+        if (peer.hasPosition) {
+            double horizM = horizontalDistanceMeters(peer.latitude, peer.longitude, padLat, padLon);
+            if (horizM >= 80.0 && safeAlt > safeHoverAlt + 0.5) {
+                double desiredSlantM = (safeAlt - safeHoverAlt) / 0.3;
+                if (horizM > desiredSlantM + 5.0) {
+                    double frac = desiredSlantM / horizM;
+                    waypoints.add(new double[]{
+                            padLat + frac * (peer.latitude - padLat),
+                            padLon + frac * (peer.longitude - padLon),
+                            safeAlt
+                    });
+                }
+            } else if (horizM > 2.0) {
+                waypoints.add(new double[]{padLat, padLon, safeAlt});
             }
         } else {
-            rtlWaypoints.add(new double[]{homeLat, homeLon, safeRtlAlt});
+            waypoints.add(new double[]{padLat, padLon, safeAlt});
         }
-        rtlWaypoints.add(new double[]{homeLat, homeLon, safeHoverAlt});
-        rtlWaypoints.add(new double[]{homeLat, homeLon, 0.0});
-
-        log.info("Executing MAVLink Departure-Hub RTH mission toward [{}, {}] at {}m AGL -> LAND for sysId={}",
-                homeLat, homeLon, Math.round(safeRtlAlt), peer.systemId);
-        return startMissionUpload(peer, rtlWaypoints, command.commandId(), true, true);
+        waypoints.add(new double[]{padLat, padLon, safeHoverAlt});
+        waypoints.add(new double[]{padLat, padLon, 0.0});
+        return waypoints;
     }
 
     private boolean handleSetAltitudeCommand(

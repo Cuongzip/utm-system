@@ -56,6 +56,9 @@ public class ResponseExecutorServiceImpl implements ResponseExecutorService {
     private static final double LANDING_HOVER_SECONDS = 90.0;
     private static final double CLIMB_SURCHARGE_FRACTION = 0.15;
     private static final double WIND_DRAG_COEFFICIENT = 0.25;
+    private static final double TAKEOFF_SAFE_CLEARANCE_M = 20.0;
+    private static final double SLANT_CLIMB_GRADIENT = 0.30;
+    private static final double MIN_SLANT_LEG_DISTANCE_M = 80.0;
 
     private final EmergencyIncidentRepository incidentRepo;
     private final BlackboxEntryRepository blackboxRepo;
@@ -161,44 +164,60 @@ public class ResponseExecutorServiceImpl implements ResponseExecutorService {
                     incident.setGroundRiskBufferM(resolveGroundRiskBuffer(flight, incident));
                 }
 
+                double altM = incident.getAltitude() != null && incident.getAltitude() > 0.0
+                        ? Math.max(40.0, incident.getAltitude())
+                        : 50.0;
+                List<AirspaceCheckPointClientVm> backtrackPts = buildBacktrackPoints(
+                        flight.plannedRoute(),
+                        incident.getLatitude(), incident.getLongitude(), altM,
+                        hubOpt.get().latitude(), hubOpt.get().longitude());
+
+                boolean backtrackAirspaceBlocked = false;
+                if (backtrackPts.size() >= 2) {
+                    boolean backtrackSafe = true;
+                    boolean verified = false;
+                    if (airspaceClient != null) {
+                        Optional<AirspaceCheckPathResponseVm> btCheck = airspaceClient.checkPath(
+                                new AirspaceCheckPathRequestVm(backtrackPts, 200.0));
+                        if (btCheck != null && btCheck.isPresent()) {
+                            verified = true;
+                            backtrackSafe = btCheck.get().safe();
+                        }
+                    }
+                    if (backtrackSafe) {
+                        double btDistM = calculatePathDistanceMeters(backtrackPts);
+                        PhysicsEnergyResult btEnergy = evaluatePhysicsEnergy(incident, btDistM, battery);
+                        if (verified) {
+                            incident.setDiversionAirspaceVerified(true);
+                        }
+                        incident.setDiversionEnergyMarginPct(btEnergy.marginPct());
+                        if (!btEnergy.feasible()) {
+                            log.warn("Backtrack RTH energy validation failed: needed {}%, have {}%",
+                                    btEnergy.requiredPct(), battery);
+                            yield new ValidationResult(false,
+                                    "Insufficient battery for backtrack RTH (needed "
+                                            + Math.round(btEnergy.requiredPct()) + "%, have "
+                                            + Math.round(battery) + "%)",
+                                    ResponseAction.LAND);
+                        }
+                        attachRthRouteData(incident, "BACKTRACK", backtrackPts);
+                        yield new ValidationResult(true, "RTH feasible via backtrack corridor",
+                                ResponseAction.RTH);
+                    }
+                    backtrackAirspaceBlocked = true;
+                }
+
+                List<AirspaceCheckPointClientVm> directPts = buildTwoPhaseDirectPoints(
+                        incident.getLatitude(), incident.getLongitude(), altM,
+                        hubOpt.get().latitude(), hubOpt.get().longitude());
                 if (airspaceClient != null) {
-                    double altM = incident.getAltitude() != null ? Math.max(30.0, incident.getAltitude()) : 50.0;
-                    var straightReq = new AirspaceCheckPathRequestVm(
-                            List.of(
-                                    new AirspaceCheckPointClientVm(incident.getLatitude(), incident.getLongitude(), altM),
-                                    new AirspaceCheckPointClientVm(hubOpt.get().latitude(), hubOpt.get().longitude(), altM)),
-                            200.0);
-                    Optional<AirspaceCheckPathResponseVm> straightCheck = airspaceClient.checkPath(straightReq);
-                    if (straightCheck != null && straightCheck.isPresent()) {
-                        if (!straightCheck.get().safe()) {
-                            List<AirspaceCheckPointClientVm> backtrackPts = buildBacktrackPoints(
-                                    flight.plannedRoute(),
-                                    incident.getLatitude(), incident.getLongitude(), altM,
-                                    hubOpt.get().latitude(), hubOpt.get().longitude());
-                            if (backtrackPts.size() >= 2) {
-                                Optional<AirspaceCheckPathResponseVm> btCheck = airspaceClient.checkPath(
-                                        new AirspaceCheckPathRequestVm(backtrackPts, 200.0));
-                                if (btCheck != null && btCheck.isPresent() && btCheck.get().safe()) {
-                                    double btDistM = calculatePathDistanceMeters(backtrackPts);
-                                    PhysicsEnergyResult btEnergy = evaluatePhysicsEnergy(incident, btDistM, battery);
-                                    incident.setDiversionAirspaceVerified(true);
-                                    incident.setDiversionEnergyMarginPct(btEnergy.marginPct());
-                                    if (!btEnergy.feasible()) {
-                                        log.warn("Backtrack RTH energy validation failed: needed {}%, have {}%",
-                                                btEnergy.requiredPct(), battery);
-                                        yield new ValidationResult(false,
-                                                "Insufficient battery for backtrack RTH (needed "
-                                                        + Math.round(btEnergy.requiredPct()) + "%, have "
-                                                        + Math.round(battery) + "%)",
-                                                ResponseAction.LAND);
-                                    }
-                                    attachRthBacktrackData(incident, backtrackPts);
-                                    yield new ValidationResult(true, "RTH feasible via backtrack corridor",
-                                            ResponseAction.RTH);
-                                }
-                            }
+                    Optional<AirspaceCheckPathResponseVm> directCheck = airspaceClient.checkPath(
+                            new AirspaceCheckPathRequestVm(directPts, 200.0));
+                    if (directCheck != null && directCheck.isPresent()) {
+                        if (!directCheck.get().safe()) {
                             incident.setDiversionAirspaceVerified(false);
-                            log.warn("RTH straight and backtrack paths intersect restricted airspace for incident {}",
+                            log.warn("RTH {} path intersects restricted airspace for incident {}",
+                                    backtrackAirspaceBlocked ? "backtrack and direct" : "direct",
                                     incident.getId());
                             yield new ValidationResult(false,
                                     "RTH path intersects restricted airspace",
@@ -218,6 +237,7 @@ public class ResponseExecutorServiceImpl implements ResponseExecutorService {
                                     + Math.round(battery) + "%)",
                             ResponseAction.LAND);
                 }
+                attachRthRouteData(incident, "DIRECT", directPts);
                 yield new ValidationResult(true, "RTH feasible", ResponseAction.RTH);
             }
             case DIVERT -> {
@@ -400,27 +420,27 @@ public class ResponseExecutorServiceImpl implements ResponseExecutorService {
     private Map<String, Object> buildCommandParameters(EmergencyIncident incident, ResponseAction action) {
         Map<String, Object> params = new LinkedHashMap<>();
         if (action == ResponseAction.DIVERT && incident.getLatitude() != null && incident.getLongitude() != null) {
-            HubLocationVm preselected = findHubByIdFromActiveList(incident.getDiversionHubId());
-            if (preselected != null) {
-                params.put("targetHubId", preselected.id());
-                params.put("latitude", preselected.latitude());
-                params.put("longitude", preselected.longitude());
-                params.put("altitude",
-                        incident.getAltitude() != null ? Math.max(30.0, incident.getAltitude()) : 50.0);
-            } else {
+            HubLocationVm targetHub = findHubByIdFromActiveList(incident.getDiversionHubId());
+            if (targetHub == null) {
                 double battery = extractBatteryLevel(incident);
                 var selected = selectDiversionHub(incident, battery);
-                HubLocationVm nearest = selected != null ? selected.hub() : null;
-                if (nearest != null) {
-                    incident.setDiversionHubId(nearest.id());
+                targetHub = selected != null ? selected.hub() : null;
+                if (targetHub != null) {
+                    incident.setDiversionHubId(targetHub.id());
                     incident.setDiversionAirspaceVerified(selected.airspaceVerified());
                     incident.setDiversionEnergyMarginPct(selected.energy().marginPct());
-                    params.put("targetHubId", nearest.id());
-                    params.put("latitude", nearest.latitude());
-                    params.put("longitude", nearest.longitude());
-                    params.put("altitude",
-                            incident.getAltitude() != null ? Math.max(30.0, incident.getAltitude()) : 50.0);
                 }
+            }
+            if (targetHub != null) {
+                double alt = incident.getAltitude() != null ? Math.max(30.0, incident.getAltitude()) : 50.0;
+                params.put("targetHubId", targetHub.id());
+                params.put("latitude", targetHub.latitude());
+                params.put("longitude", targetHub.longitude());
+                params.put("altitude", alt);
+                List<AirspaceCheckPointClientVm> divertPts = buildTwoPhaseDirectPoints(
+                        incident.getLatitude(), incident.getLongitude(), Math.max(alt, 40.0),
+                        targetHub.latitude(), targetHub.longitude());
+                params.put("waypoints", serializeWaypoints(divertPts));
             }
         } else if (action == ResponseAction.RTH && incident.getFlightId() != null && !incident.getFlightId().isBlank()) {
             flightClient.getFlightById(incident.getFlightId()).ifPresent(flight -> {
@@ -435,9 +455,11 @@ public class ResponseExecutorServiceImpl implements ResponseExecutorService {
                 }
             });
             Map<String, Object> detectionData = incident.getDetectionData();
-            if (detectionData != null && "BACKTRACK".equals(detectionData.get("rthMode"))
+            if (detectionData != null
+                    && detectionData.get("rthMode") instanceof String rthMode
+                    && !rthMode.isBlank()
                     && detectionData.get("backtrackWaypoints") instanceof List<?> wps && wps.size() >= 2) {
-                params.put("rthMode", "BACKTRACK");
+                params.put("rthMode", rthMode);
                 params.put("waypoints", wps);
             }
         } else if (action == ResponseAction.DESCEND) {
@@ -786,12 +808,19 @@ public class ResponseExecutorServiceImpl implements ResponseExecutorService {
             double altM,
             double hubLat,
             double hubLon) {
-        if (plannedRoute == null || plannedRoute.coordinates() == null || plannedRoute.coordinates().size() < 2) {
+        if (plannedRoute == null || plannedRoute.coordinates() == null || plannedRoute.coordinates().size() < 3) {
             return List.of();
         }
         List<List<Double>> coords = plannedRoute.coordinates();
-        int closestSegIdx = 0;
-        double closestDistM = Double.MAX_VALUE;
+        List<Double> origin = coords.getFirst();
+        if (origin == null || origin.size() < 2 || origin.get(0) == null || origin.get(1) == null
+                || calculateHaversineDistance(hubLat, hubLon, origin.get(1), origin.get(0)) > 50.0) {
+            return List.of();
+        }
+
+        int bestSegIdx = -1;
+        double bestSegDist = Double.MAX_VALUE;
+        double cosLat = Math.max(1e-6, Math.cos(Math.toRadians(curLat)));
         for (int i = 0; i < coords.size() - 1; i++) {
             List<Double> a = coords.get(i);
             List<Double> b = coords.get(i + 1);
@@ -799,39 +828,92 @@ public class ResponseExecutorServiceImpl implements ResponseExecutorService {
                     || a.get(0) == null || a.get(1) == null || b.get(0) == null || b.get(1) == null) {
                 continue;
             }
-            double midLat = (a.get(1) + b.get(1)) / 2.0;
-            double midLon = (a.get(0) + b.get(0)) / 2.0;
-            double d = Math.min(
-                    calculateHaversineDistance(curLat, curLon, a.get(1), a.get(0)),
-                    Math.min(
-                            calculateHaversineDistance(curLat, curLon, b.get(1), b.get(0)),
-                            calculateHaversineDistance(curLat, curLon, midLat, midLon)));
-            if (d < closestDistM) {
-                closestDistM = d;
-                closestSegIdx = i;
-            }
-        }
-        List<AirspaceCheckPointClientVm> points = new ArrayList<>();
-        points.add(new AirspaceCheckPointClientVm(curLat, curLon, altM));
-        AirspaceCheckPointClientVm prev = points.getFirst();
-        for (int i = closestSegIdx; i >= 0; i--) {
-            List<Double> c = coords.get(i);
-            if (c == null || c.size() < 2 || c.get(0) == null || c.get(1) == null) {
+            if (calculateHaversineDistance(a.get(1), a.get(0), b.get(1), b.get(0)) <= 2.0) {
                 continue;
             }
-            double wpLat = c.get(1);
-            double wpLon = c.get(0);
-            double wpAlt = (c.size() >= 3 && c.get(2) != null && c.get(2) > 2.0) ? Math.max(altM, c.get(2)) : altM;
-            if (calculateHaversineDistance(prev.lat(), prev.lon(), wpLat, wpLon) > 5.0) {
-                AirspaceCheckPointClientVm pt = new AirspaceCheckPointClientVm(wpLat, wpLon, wpAlt);
-                points.add(pt);
-                prev = pt;
+            double ax = (a.get(0) - curLon) * 111320.0 * cosLat;
+            double ay = (a.get(1) - curLat) * 111320.0;
+            double bx = (b.get(0) - curLon) * 111320.0 * cosLat;
+            double by = (b.get(1) - curLat) * 111320.0;
+            double dx = bx - ax;
+            double dy = by - ay;
+            double lenSq = dx * dx + dy * dy;
+            double t = lenSq > 0.01
+                    ? Math.max(0.0, Math.min(1.0, ((-ax) * dx + (-ay) * dy) / lenSq))
+                    : 0.0;
+            double projLat = a.get(1) + t * (b.get(1) - a.get(1));
+            double projLon = a.get(0) + t * (b.get(0) - a.get(0));
+            double d = calculateHaversineDistance(curLat, curLon, projLat, projLon);
+            if (d < bestSegDist) {
+                bestSegDist = d;
+                bestSegIdx = i;
             }
         }
-        if (calculateHaversineDistance(prev.lat(), prev.lon(), hubLat, hubLon) > 5.0) {
-            points.add(new AirspaceCheckPointClientVm(hubLat, hubLon, altM));
+
+        List<AirspaceCheckPointClientVm> points = new ArrayList<>();
+        points.add(new AirspaceCheckPointClientVm(curLat, curLon, altM));
+        double horizToHub = calculateHaversineDistance(curLat, curLon, hubLat, hubLon);
+        if (horizToHub > 15.0) {
+            int maxPassedIdx = bestSegIdx >= 0 ? bestSegIdx : coords.size() - 2;
+            for (int i = maxPassedIdx; i >= 1; i--) {
+                List<Double> c = coords.get(i);
+                if (c == null || c.size() < 2 || c.get(0) == null || c.get(1) == null) {
+                    continue;
+                }
+                double wpLat = c.get(1);
+                double wpLon = c.get(0);
+                double distFromCur = calculateHaversineDistance(curLat, curLon, wpLat, wpLon);
+                double distFromHub = calculateHaversineDistance(wpLat, wpLon, hubLat, hubLon);
+                AirspaceCheckPointClientVm prev = points.getLast();
+                if (distFromCur > 5.0 && distFromHub > 25.0
+                        && calculateHaversineDistance(prev.lat(), prev.lon(), wpLat, wpLon) > 5.0) {
+                    double rawAlt = (c.size() >= 3 && c.get(2) != null && c.get(2) > TAKEOFF_SAFE_CLEARANCE_M)
+                            ? c.get(2)
+                            : altM;
+                    points.add(new AirspaceCheckPointClientVm(wpLat, wpLon, Math.max(altM, rawAlt)));
+                }
+            }
         }
+        appendTwoPhasePadLandingPoints(points, hubLat, hubLon, true);
         return points.size() >= 2 ? points : List.of();
+    }
+
+    private List<AirspaceCheckPointClientVm> buildTwoPhaseDirectPoints(
+            double curLat,
+            double curLon,
+            double safeAlt,
+            double destLat,
+            double destLon) {
+        List<AirspaceCheckPointClientVm> points = new ArrayList<>(4);
+        points.add(new AirspaceCheckPointClientVm(curLat, curLon, safeAlt));
+        appendTwoPhasePadLandingPoints(points, destLat, destLon, false);
+        return points;
+    }
+
+    private void appendTwoPhasePadLandingPoints(
+            List<AirspaceCheckPointClientVm> points,
+            double padLat,
+            double padLon,
+            boolean followPlannedSlant) {
+        AirspaceCheckPointClientVm last = points.getLast();
+        double approachAlt = last.alt() != null ? last.alt() : 50.0;
+        double hSafe = Math.min(TAKEOFF_SAFE_CLEARANCE_M, approachAlt);
+        double horizM = calculateHaversineDistance(last.lat(), last.lon(), padLat, padLon);
+        if (horizM >= MIN_SLANT_LEG_DISTANCE_M && approachAlt > hSafe + 0.5) {
+            double desiredSlantM = (approachAlt - hSafe) / SLANT_CLIMB_GRADIENT;
+            if (horizM > desiredSlantM + 5.0) {
+                double frac = desiredSlantM / horizM;
+                double todLat = padLat + frac * (last.lat() - padLat);
+                double todLon = padLon + frac * (last.lon() - padLon);
+                if (calculateHaversineDistance(last.lat(), last.lon(), todLat, todLon) > 2.0) {
+                    points.add(new AirspaceCheckPointClientVm(todLat, todLon, approachAlt));
+                }
+            }
+        } else if (horizM > 2.0) {
+            points.add(new AirspaceCheckPointClientVm(padLat, padLon, approachAlt));
+        }
+        points.add(new AirspaceCheckPointClientVm(padLat, padLon, hSafe));
+        points.add(new AirspaceCheckPointClientVm(padLat, padLon, 0.0));
     }
 
     private double calculatePathDistanceMeters(List<AirspaceCheckPointClientVm> points) {
@@ -844,18 +926,23 @@ public class ResponseExecutorServiceImpl implements ResponseExecutorService {
         return total;
     }
 
-    private static void attachRthBacktrackData(
+    private static List<Map<String, Object>> serializeWaypoints(List<AirspaceCheckPointClientVm> pts) {
+        List<Map<String, Object>> serialized = new ArrayList<>(pts.size());
+        for (AirspaceCheckPointClientVm pt : pts) {
+            serialized.add(Map.of("lat", pt.lat(), "lon", pt.lon(), "alt", pt.alt()));
+        }
+        return serialized;
+    }
+
+    private static void attachRthRouteData(
             EmergencyIncident incident,
-            List<AirspaceCheckPointClientVm> backtrackPts) {
+            String rthMode,
+            List<AirspaceCheckPointClientVm> routePts) {
         Map<String, Object> data = incident.getDetectionData() != null
                 ? new LinkedHashMap<>(incident.getDetectionData())
                 : new LinkedHashMap<>();
-        data.put("rthMode", "BACKTRACK");
-        List<Map<String, Object>> serialized = new ArrayList<>(backtrackPts.size());
-        for (AirspaceCheckPointClientVm pt : backtrackPts) {
-            serialized.add(Map.of("lat", pt.lat(), "lon", pt.lon(), "alt", pt.alt()));
-        }
-        data.put("backtrackWaypoints", serialized);
+        data.put("rthMode", rthMode);
+        data.put("backtrackWaypoints", serializeWaypoints(routePts));
         incident.setDetectionData(data);
     }
 

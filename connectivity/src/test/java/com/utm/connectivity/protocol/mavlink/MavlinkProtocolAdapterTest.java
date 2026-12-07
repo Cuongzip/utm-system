@@ -619,6 +619,50 @@ class MavlinkProtocolAdapterTest {
         assertThat(cmd.command().entry()).isEqualTo(MavCmd.MAV_CMD_NAV_RETURN_TO_LAUNCH);
     }
 
+    @Test
+    @DisplayName("RTL with explicit commanded waypoints uploads exact backtrack corridor and NAV_LAND to PX4")
+    void rtlCommand_withExplicitCommandedWaypoints_uploadsExactCorridor() throws Exception {
+        sendInitialHeartbeatAndPosition(true, 10.7760, 106.7120, 132500, 120000);
+        awaitCondition(() -> adapter.isDeviceConnected("dev-px4-1"), 2000L);
+
+        String params = """
+                {
+                  "source": "flight-rth",
+                  "rthMode": "BACKTRACK",
+                  "latitude": 10.7700,
+                  "longitude": 106.7000,
+                  "altitude": 120.0,
+                  "waypoints": [
+                    {"lat": 10.7700, "lon": 106.7120, "alt": 120.0},
+                    {"lat": 10.7700, "lon": 106.7030, "alt": 120.0},
+                    {"lat": 10.7700, "lon": 106.7000, "alt": 20.0},
+                    {"lat": 10.7700, "lon": 106.7000, "alt": 0.0}
+                  ]
+                }
+                """;
+        boolean rtlSent = adapter.sendCommand("dev-px4-1", new OutboundDroneCommand(
+                "cmd-rth-wps", "drn-px4-1", "flt-wps", "rtl", params, 1, 2000));
+        assertThat(rtlSent).isTrue();
+
+        drainSetHomeCommand();
+        MissionCount count = (MissionCount) receiveNextAtMockPx4().getPayload();
+        assertThat(count.count()).isEqualTo(4);
+
+        List<MissionItemInt> items = new ArrayList<>();
+        for (int seq = 0; seq < 4; seq++) {
+            sendFromMockPx4(MissionRequestInt.builder()
+                    .targetSystem(255).targetComponent(190).seq(seq)
+                    .missionType(MavMissionType.MAV_MISSION_TYPE_MISSION).build());
+            items.add((MissionItemInt) receiveNextAtMockPx4().getPayload());
+        }
+        assertThat(items.get(0).x()).isEqualTo(107700000);
+        assertThat(items.get(0).y()).isEqualTo(1067120000);
+        assertThat(items.get(1).y()).isEqualTo(1067030000);
+        assertThat(items.get(2).z()).isCloseTo(20.0f, org.assertj.core.data.Offset.offset(0.1f));
+        assertThat(items.get(3).command().entry()).isEqualTo(MavCmd.MAV_CMD_NAV_LAND);
+        assertThat(items.get(3).z()).isCloseTo(0.0f, org.assertj.core.data.Offset.offset(0.1f));
+    }
+
     private void drainSetHomeCommand() throws IOException {
         CommandLong setHome = (CommandLong) receiveNextAtMockPx4().getPayload();
         assertThat(setHome.command().entry()).isEqualTo(MavCmd.MAV_CMD_DO_SET_HOME);

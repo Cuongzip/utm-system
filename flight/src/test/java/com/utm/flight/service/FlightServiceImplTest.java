@@ -57,6 +57,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -1097,6 +1098,394 @@ class FlightServiceImplTest {
                     .isInstanceOf(BadRequestException.class)
                     .extracting(ex -> ((BadRequestException) ex).getErrorCode())
                     .isEqualTo(MessageCode.FLIGHT_SORA_CERTIFIED_REQUIRED);
+        }
+
+        @Test
+        @DisplayName("returnToHome with explicit backtrack corridor inserts two-phase TOD slant descent before final pad drop")
+        void returnToHome_explicitBacktrackCorridor_insertsTodSlantDescent() {
+            Flight activeFlight = Flight.builder()
+                    .id("flt-rth-tod")
+                    .flightNumber("FL-RTH-TOD")
+                    .droneId("drone-1")
+                    .departureHubId("hub-dep")
+                    .arrivalHubId("hub-arr")
+                    .cruisingAltitudeM(100.0)
+                    .status(FlightStatus.ACTIVE)
+                    .build();
+            when(flightRepository.findById("flt-rth-tod")).thenReturn(Optional.of(activeFlight));
+            when(flightRepository.saveAndFlush(any(Flight.class))).thenAnswer(inv -> inv.getArgument(0));
+            when(flightMapper.toVm(any(Flight.class))).thenAnswer(inv -> createTestFlightVm(inv.getArgument(0)));
+
+            List<List<Double>> backtrackCorridor = List.of(
+                    List.of(106.7120, 10.7700, 100.0),
+                    List.of(106.7000, 10.7700, 100.0));
+
+            flightService.returnToHome("flt-rth-tod", "Backtrack RTH", backtrackCorridor);
+
+            assertThat(activeFlight.getContingencyRoute()).isNotNull();
+            List<List<Double>> coords = activeFlight.getContingencyRoute().coordinates();
+            assertThat(coords).hasSize(4);
+            // Point 0: start at 100m, Point 1: TOD strictly between start and home at 100m,
+            // Point 2: 20m clearance over home pad, Point 3: 0m touchdown over home pad.
+            assertThat(coords.get(1).get(0)).isGreaterThan(106.7005).isLessThan(106.7115);
+            assertThat(coords.get(1).get(2)).isEqualTo(100.0);
+            assertThat(coords.get(2).get(0)).isEqualTo(106.7000);
+            assertThat(coords.get(2).get(2)).isEqualTo(20.0);
+            assertThat(coords.get(3).get(2)).isEqualTo(0.0);
+        }
+
+        @Test
+        @DisplayName("returnToHome without explicit corridor backtracks along multi-waypoint plannedRoute and descends along TOC slant")
+        void returnToHome_withoutExplicitCorridor_backtracksPlannedRoute() {
+            var telemetryClient = org.mockito.Mockito.mock(com.utm.flight.service.client.TelemetryClientService.class);
+            FlightServiceImpl rthService = new FlightServiceImpl(
+                    flightRepository, flightMapper, droneClientService, hubClientService,
+                    null, telemetryClient, null, null, null, null, null, null);
+
+            // L-shaped detour route around a central no-fly zone:
+            // Dep (106.700, 10.770) -> TOC (106.703, 10.770, 120m) -> WP2 (106.712, 10.770, 120m) -> Arr (106.712, 10.782)
+            Flight activeFlight = Flight.builder()
+                    .id("flt-rth-backtrack")
+                    .flightNumber("FL-RTH-BT")
+                    .droneId("drone-1")
+                    .departureHubId("hub-dep")
+                    .arrivalHubId("hub-arr")
+                    .cruisingAltitudeM(120.0)
+                    .status(FlightStatus.ACTIVE)
+                    .plannedRoute(com.utm.flight.model.GeoJsonLineString.of(List.of(
+                            List.of(106.7000, 10.7700, 0.0),
+                            List.of(106.7000, 10.7700, 20.0),
+                            List.of(106.7030, 10.7700, 120.0),
+                            List.of(106.7120, 10.7700, 120.0),
+                            List.of(106.7120, 10.7790, 120.0),
+                            List.of(106.7120, 10.7820, 20.0),
+                            List.of(106.7120, 10.7820, 0.0))))
+                    .build();
+            when(flightRepository.findById("flt-rth-backtrack")).thenReturn(Optional.of(activeFlight));
+            when(hubClientService.getHubById("hub-dep")).thenReturn(Optional.of(
+                    new HubBriefVm("hub-dep", "HUB-DEP", "Departure",
+                            new com.utm.flight.viewmodel.flight.LocationVm(10.7700, 106.7000), 10.0, 10)));
+            when(telemetryClient.getLatestFlightTelemetry("flt-rth-backtrack")).thenReturn(Optional.of(
+                    new com.utm.flight.viewmodel.client.TelemetryBriefVm(
+                            10.7760, 106.7120, 120.0, 20.0, 0.0, 85.0, ZonedDateTime.now(),
+                            "AUTONOMOUS", 0.0, 120.0, "simulation")));
+            when(flightRepository.saveAndFlush(any(Flight.class))).thenAnswer(inv -> inv.getArgument(0));
+            when(flightMapper.toVm(any(Flight.class))).thenAnswer(inv -> createTestFlightVm(inv.getArgument(0)));
+
+            rthService.returnToHome("flt-rth-backtrack", "Operator RTL", null);
+
+            assertThat(activeFlight.getContingencyRoute()).isNotNull();
+            List<List<Double>> coords = activeFlight.getContingencyRoute().coordinates();
+            // Expected backtrack corridor: cur -> WP2 (detour corner) -> TOC -> Dep(20m) -> Dep(0m)
+            assertThat(coords).hasSize(5);
+            assertThat(coords.get(0)).containsExactly(106.7120, 10.7760, 120.0);
+            assertThat(coords.get(1)).containsExactly(106.7120, 10.7700, 120.0);
+            assertThat(coords.get(2)).containsExactly(106.7030, 10.7700, 120.0);
+            assertThat(coords.get(3)).containsExactly(106.7000, 10.7700, 20.0);
+            assertThat(coords.get(4)).containsExactly(106.7000, 10.7700, 0.0);
+        }
+
+        @Test
+        @DisplayName("buildBacktrackRthCorridor right past TOC descends directly from TOC along plannedRoute slant without 0.38 overshoot")
+        void buildBacktrackRthCorridor_justPastToc_descendsDirectlyAlongPlannedTocSlant() {
+            List<List<Double>> planned = List.of(
+                    List.of(106.7009, 10.7769, 0.0),
+                    List.of(106.7009, 10.7769, 20.0),
+                    List.of(106.7032159, 10.7761416, 100.0),
+                    List.of(106.720529, 10.770472, 100.0),
+                    List.of(106.771, 10.849, 20.0),
+                    List.of(106.771, 10.849, 0.0));
+
+            var result = FlightContingencyPlanner.buildBacktrackRthCorridor(
+                    planned, 10.7760925, 106.7033512, 100.0, 100.0, 10.7769, 106.7009);
+
+            assertThat(result.backtracked()).isTrue();
+            List<List<Double>> coords = result.coordinates();
+            assertThat(coords).hasSize(4);
+            assertThat(coords.get(0)).containsExactly(106.7033512, 10.7760925, 100.0);
+            assertThat(coords.get(1)).containsExactly(106.7032159, 10.7761416, 100.0);
+            assertThat(coords.get(2)).containsExactly(106.7009, 10.7769, 20.0);
+            assertThat(coords.get(3)).containsExactly(106.7009, 10.7769, 0.0);
+        }
+
+        @Test
+        @DisplayName("executeReturnToHome validates dynamic airspace, physics battery, and 4D separation, then dispatches exact backtrack waypoints")
+        void executeReturnToHome_clearBacktrack_validatesAndDispatchesWaypoints() {
+            var airspaceClient = org.mockito.Mockito.mock(com.utm.flight.service.client.AirspaceClientService.class);
+            var telemetryClient = org.mockito.Mockito.mock(com.utm.flight.service.client.TelemetryClientService.class);
+            var conflictClient = org.mockito.Mockito.mock(com.utm.flight.service.client.ConflictClientService.class);
+            FlightServiceImpl rthService = new FlightServiceImpl(
+                    flightRepository, flightMapper, droneClientService, hubClientService,
+                    airspaceClient, telemetryClient, null, null, null, null, conflictClient, null);
+
+            Flight activeFlight = Flight.builder()
+                    .id("flt-orch-rth")
+                    .flightNumber("FL-ORCH-RTH")
+                    .droneId("drone-orch-1")
+                    .departureHubId("hub-dep")
+                    .arrivalHubId("hub-arr")
+                    .cruisingAltitudeM(120.0)
+                    .lostC2LinkProcedure(com.utm.flight.model.enumeration.LostC2LinkProcedure.RETURN_TO_HOME)
+                    .status(FlightStatus.ACTIVE)
+                    .plannedRoute(com.utm.flight.model.GeoJsonLineString.of(List.of(
+                            List.of(106.7000, 10.7700, 0.0),
+                            List.of(106.7000, 10.7700, 20.0),
+                            List.of(106.7030, 10.7700, 120.0),
+                            List.of(106.7120, 10.7700, 120.0),
+                            List.of(106.7120, 10.7820, 20.0),
+                            List.of(106.7120, 10.7820, 0.0))))
+                    .build();
+            when(flightRepository.findById("flt-orch-rth")).thenReturn(Optional.of(activeFlight));
+            when(hubClientService.getHubById("hub-dep")).thenReturn(Optional.of(
+                    new HubBriefVm("hub-dep", "HUB-DEP", "Departure Hub",
+                            new com.utm.flight.viewmodel.flight.LocationVm(10.7700, 106.7000), 10.0, 10)));
+            when(telemetryClient.getLatestFlightTelemetry("flt-orch-rth")).thenReturn(Optional.of(
+                    new com.utm.flight.viewmodel.client.TelemetryBriefVm(
+                            10.7760, 106.7120, 120.0, 15.0, 0.0, 82.0, ZonedDateTime.now(),
+                            "AUTONOMOUS", 0.0, 120.0, "simulation")));
+            when(airspaceClient.checkPath(any(), any(), any(), any()))
+                    .thenReturn(new com.utm.flight.viewmodel.client.AirspacePathCheckResultVm(true, List.of()));
+            when(conflictClient.checkCorridor4D(eq(activeFlight), any(), any(), any(), any()))
+                    .thenReturn(Optional.of(new com.utm.flight.viewmodel.client.TrajectoryConflictCheckResultClientVm(
+                            true, 1, List.of(), "Clear")));
+            when(droneClientService.dispatchDroneCommand(eq("drone-orch-1"), eq("rtl"), eq("flt-orch-rth"), any()))
+                    .thenReturn(true);
+            when(flightRepository.saveAndFlush(any(Flight.class))).thenAnswer(inv -> inv.getArgument(0));
+            when(flightMapper.toVm(any(Flight.class))).thenAnswer(inv -> createTestFlightVm(inv.getArgument(0)));
+
+            var result = rthService.executeReturnToHome("flt-orch-rth",
+                    new com.utm.flight.viewmodel.flight.FlightRthPostVm("Operator requested return", true));
+
+            assertThat(result.executedAction()).isEqualTo("rth");
+            assertThat(result.routeMode()).isEqualTo("backtrack");
+            assertThat(result.airspaceVerified()).isTrue();
+            assertThat(result.trajectoryDeconflicted()).isTrue();
+            assertThat(result.altitudeOffsetM()).isEqualTo(0.0);
+            assertThat(result.energyMarginPct()).isGreaterThan(50.0);
+            assertThat(result.commandDispatched()).isTrue();
+            assertThat(result.summaryMessage().code()).isEqualTo("CONTINGENCY_RTH_BACKTRACK");
+
+            var payloadCaptor = org.mockito.ArgumentCaptor.forClass(String.class);
+            verify(droneClientService).dispatchDroneCommand(
+                    eq("drone-orch-1"), eq("rtl"), eq("flt-orch-rth"), payloadCaptor.capture());
+            assertThat(payloadCaptor.getValue())
+                    .contains("\"source\":\"flight-rth\"")
+                    .contains("\"rthMode\":\"BACKTRACK\"")
+                    .contains("\"waypoints\":[");
+        }
+
+        @Test
+        @DisplayName("executeReturnToHome applies +20m vertical offset when head-on 4D conflict exists on backtrack corridor")
+        void executeReturnToHome_headOn4DConflict_appliesVerticalSeparationOffset() {
+            var airspaceClient = org.mockito.Mockito.mock(com.utm.flight.service.client.AirspaceClientService.class);
+            var telemetryClient = org.mockito.Mockito.mock(com.utm.flight.service.client.TelemetryClientService.class);
+            var conflictClient = org.mockito.Mockito.mock(com.utm.flight.service.client.ConflictClientService.class);
+            FlightServiceImpl rthService = new FlightServiceImpl(
+                    flightRepository, flightMapper, droneClientService, hubClientService,
+                    airspaceClient, telemetryClient, null, null, null, null, conflictClient, null);
+
+            Flight activeFlight = Flight.builder()
+                    .id("flt-orch-sep")
+                    .flightNumber("FL-ORCH-SEP")
+                    .droneId("drone-orch-2")
+                    .departureHubId("hub-dep")
+                    .arrivalHubId("hub-arr")
+                    .cruisingAltitudeM(100.0)
+                    .status(FlightStatus.ACTIVE)
+                    .plannedRoute(com.utm.flight.model.GeoJsonLineString.of(List.of(
+                            List.of(106.7000, 10.7700, 0.0),
+                            List.of(106.7000, 10.7700, 20.0),
+                            List.of(106.7030, 10.7700, 100.0),
+                            List.of(106.7120, 10.7700, 100.0),
+                            List.of(106.7120, 10.7800, 0.0))))
+                    .build();
+            when(flightRepository.findById("flt-orch-sep")).thenReturn(Optional.of(activeFlight));
+            when(hubClientService.getHubById("hub-dep")).thenReturn(Optional.of(
+                    new HubBriefVm("hub-dep", "HUB-DEP", "Departure Hub",
+                            new com.utm.flight.viewmodel.flight.LocationVm(10.7700, 106.7000), 10.0, 10)));
+            when(telemetryClient.getLatestFlightTelemetry("flt-orch-sep")).thenReturn(Optional.of(
+                    new com.utm.flight.viewmodel.client.TelemetryBriefVm(
+                            10.7750, 106.7120, 100.0, 15.0, 0.0, 85.0, ZonedDateTime.now(),
+                            "AUTONOMOUS", 0.0, 100.0, "simulation")));
+            when(airspaceClient.checkPath(any(), any(), any(), any()))
+                    .thenReturn(new com.utm.flight.viewmodel.client.AirspacePathCheckResultVm(true, List.of()));
+            when(conflictClient.checkCorridor4D(eq(activeFlight), any(), any(), any(), any()))
+                    .thenReturn(Optional.of(new com.utm.flight.viewmodel.client.TrajectoryConflictCheckResultClientVm(
+                            false, 1, List.of(java.util.Map.of("conflictFlightId", "flt-other")), "Head-on conflict")))
+                    .thenReturn(Optional.of(new com.utm.flight.viewmodel.client.TrajectoryConflictCheckResultClientVm(
+                            true, 1, List.of(), "Clear at +20m")));
+            when(droneClientService.dispatchDroneCommand(eq("drone-orch-2"), eq("rtl"), eq("flt-orch-sep"), any()))
+                    .thenReturn(true);
+            when(flightRepository.saveAndFlush(any(Flight.class))).thenAnswer(inv -> inv.getArgument(0));
+            when(flightMapper.toVm(any(Flight.class))).thenAnswer(inv -> createTestFlightVm(inv.getArgument(0)));
+
+            var result = rthService.executeReturnToHome("flt-orch-sep",
+                    new com.utm.flight.viewmodel.flight.FlightRthPostVm("Traffic return", true));
+
+            assertThat(result.executedAction()).isEqualTo("rth");
+            assertThat(result.trajectoryDeconflicted()).isTrue();
+            assertThat(result.altitudeOffsetM()).isEqualTo(20.0);
+            assertThat(result.summaryMessage().code()).isEqualTo("CONTINGENCY_RTH_BACKTRACK_DECONFLICTED");
+            assertThat(activeFlight.getContingencyRoute().coordinates().get(1).get(2)).isEqualTo(120.0);
+            assertThat(activeFlight.getContingencyRoute().coordinates().getLast().get(2)).isEqualTo(0.0);
+        }
+
+        @Test
+        @DisplayName("executeReturnToHome falls back to safe alternate vertiport DIVERT when dynamic airspace blocks RTH")
+        void executeReturnToHome_dynamicAirspaceBlocksRth_fallsBackToSafeDivert() {
+            var airspaceClient = org.mockito.Mockito.mock(com.utm.flight.service.client.AirspaceClientService.class);
+            var telemetryClient = org.mockito.Mockito.mock(com.utm.flight.service.client.TelemetryClientService.class);
+            var conflictClient = org.mockito.Mockito.mock(com.utm.flight.service.client.ConflictClientService.class);
+            FlightServiceImpl rthService = new FlightServiceImpl(
+                    flightRepository, flightMapper, droneClientService, hubClientService,
+                    airspaceClient, telemetryClient, null, null, null, null, conflictClient, null);
+
+            Flight activeFlight = Flight.builder()
+                    .id("flt-orch-divert")
+                    .flightNumber("FL-ORCH-DIV")
+                    .droneId("drone-orch-3")
+                    .departureHubId("hub-dep")
+                    .arrivalHubId("hub-arr")
+                    .cruisingAltitudeM(100.0)
+                    .status(FlightStatus.ACTIVE)
+                    .plannedRoute(com.utm.flight.model.GeoJsonLineString.of(List.of(
+                            List.of(106.7000, 10.7700, 0.0),
+                            List.of(106.7000, 10.7700, 20.0),
+                            List.of(106.7030, 10.7700, 100.0),
+                            List.of(106.7120, 10.7700, 100.0),
+                            List.of(106.7120, 10.7800, 0.0))))
+                    .build();
+            HubBriefVm depHub = new HubBriefVm("hub-dep", "HUB-DEP", "Departure Hub",
+                    new com.utm.flight.viewmodel.flight.LocationVm(10.7700, 106.7000), 10.0, 10, "active", false, true);
+            HubBriefVm altHub = new HubBriefVm("hub-alt", "HUB-ALT", "Alternate Vertiport",
+                    new com.utm.flight.viewmodel.flight.LocationVm(10.7760, 106.7180), 12.0, 10, "active", false, true);
+
+            var blockedAirspace = new com.utm.flight.viewmodel.client.AirspacePathCheckResultVm(
+                    false,
+                    List.of(new com.utm.flight.viewmodel.client.AirspacePathCheckResultVm.AirspacePathViolationVm(
+                            "z-dyn", "Dynamic Rescue Zone", "emergency_exclusion", "Active heli rescue",
+                            "prohibited", "emergency", "AGL", "critical")));
+            var clearAirspace = new com.utm.flight.viewmodel.client.AirspacePathCheckResultVm(true, List.of());
+
+            when(flightRepository.findById("flt-orch-divert")).thenReturn(Optional.of(activeFlight));
+            when(hubClientService.getHubById("hub-dep")).thenReturn(Optional.of(depHub));
+            when(hubClientService.getActiveHubs()).thenReturn(List.of(depHub, altHub));
+            when(flightRepository.countByArrivalHubIdAndStatusIn(eq("hub-alt"), any())).thenReturn(1L);
+            when(telemetryClient.getLatestFlightTelemetry("flt-orch-divert")).thenReturn(Optional.of(
+                    new com.utm.flight.viewmodel.client.TelemetryBriefVm(
+                            10.7750, 106.7120, 100.0, 15.0, 0.0, 75.0, ZonedDateTime.now(),
+                            "AUTONOMOUS", 0.0, 100.0, "simulation")));
+            when(airspaceClient.checkPath(any(), any(), any(), any()))
+                    .thenReturn(blockedAirspace)
+                    .thenReturn(blockedAirspace)
+                    .thenReturn(clearAirspace);
+            when(conflictClient.checkCorridor4D(eq(activeFlight), any(), any(), any(), any()))
+                    .thenReturn(Optional.of(new com.utm.flight.viewmodel.client.TrajectoryConflictCheckResultClientVm(
+                            true, 0, List.of(), "Clear")));
+            when(droneClientService.dispatchDroneCommand(eq("drone-orch-3"), eq("goto"), eq("flt-orch-divert"), any()))
+                    .thenReturn(true);
+            when(flightRepository.saveAndFlush(any(Flight.class))).thenAnswer(inv -> inv.getArgument(0));
+            when(flightMapper.toVm(any(Flight.class))).thenAnswer(inv -> createTestFlightVm(inv.getArgument(0)));
+
+            var result = rthService.executeReturnToHome("flt-orch-divert",
+                    new com.utm.flight.viewmodel.flight.FlightRthPostVm("Dynamic airspace closure", true));
+
+            assertThat(result.executedAction()).isEqualTo("divert");
+            assertThat(result.targetHubId()).isEqualTo("hub-alt");
+            assertThat(result.targetHubCode()).isEqualTo("HUB-ALT");
+            assertThat(result.airspaceVerified()).isTrue();
+            assertThat(result.summaryMessage().code()).isEqualTo("CONTINGENCY_RTH_FALLBACK_DIVERT_AIRSPACE");
+            assertThat(activeFlight.getArrivalHubId()).isEqualTo("hub-alt");
+            verify(droneClientService).dispatchDroneCommand(eq("drone-orch-3"), eq("goto"), eq("flt-orch-divert"), any());
+        }
+
+        @Test
+        @DisplayName("executeReturnToHome falls back to controlled LAND when battery is too low for departure or alternate hubs")
+        void executeReturnToHome_lowBatteryNoReachableHub_fallsBackToImmediateLand() {
+            var airspaceClient = org.mockito.Mockito.mock(AirspaceClientService.class);
+            var telemetryClient = org.mockito.Mockito.mock(com.utm.flight.service.client.TelemetryClientService.class);
+            FlightServiceImpl rthService = new FlightServiceImpl(
+                    flightRepository, flightMapper, droneClientService, hubClientService,
+                    airspaceClient, telemetryClient, null, null, null, null, null, null);
+
+            Flight activeFlight = Flight.builder()
+                    .id("flt-orch-land")
+                    .flightNumber("FL-ORCH-LAND")
+                    .droneId("drone-orch-4")
+                    .departureHubId("hub-dep")
+                    .arrivalHubId("hub-arr")
+                    .cruisingAltitudeM(100.0)
+                    .status(FlightStatus.ACTIVE)
+                    .plannedRoute(com.utm.flight.model.GeoJsonLineString.of(List.of(
+                            List.of(106.7000, 10.7700, 0.0),
+                            List.of(106.7000, 10.7700, 20.0),
+                            List.of(106.7500, 10.8200, 100.0),
+                            List.of(106.8500, 10.9200, 0.0))))
+                    .build();
+            HubBriefVm depHub = new HubBriefVm("hub-dep", "HUB-DEP", "Departure Hub",
+                    new LocationVm(10.7700, 106.7000), 10.0, 10, "active", false, true);
+
+            when(flightRepository.findById("flt-orch-land")).thenReturn(Optional.of(activeFlight));
+            when(hubClientService.getHubById("hub-dep")).thenReturn(Optional.of(depHub));
+            when(hubClientService.getActiveHubs()).thenReturn(List.of(depHub));
+            when(telemetryClient.getLatestFlightTelemetry("flt-orch-land")).thenReturn(Optional.of(
+                    new com.utm.flight.viewmodel.client.TelemetryBriefVm(
+                            10.8800, 106.8200, 100.0, 15.0, 0.0, 11.0, ZonedDateTime.now(),
+                            "AUTONOMOUS", 0.0, 100.0, "simulation")));
+            when(airspaceClient.checkPath(any(), any(), any(), any()))
+                    .thenReturn(new AirspacePathCheckResultVm(true, List.of()));
+            when(droneClientService.dispatchDroneCommand(eq("drone-orch-4"), eq("land"), eq("flt-orch-land"), any()))
+                    .thenReturn(true);
+            when(flightRepository.saveAndFlush(any(Flight.class))).thenAnswer(inv -> inv.getArgument(0));
+            when(flightMapper.toVm(any(Flight.class))).thenAnswer(inv -> createTestFlightVm(inv.getArgument(0)));
+
+            var result = rthService.executeReturnToHome("flt-orch-land",
+                    new com.utm.flight.viewmodel.flight.FlightRthPostVm("Low battery", true));
+
+            assertThat(result.executedAction()).isEqualTo("land");
+            assertThat(result.routeMode()).isEqualTo("land");
+            assertThat(result.summaryMessage().code()).isEqualTo("CONTINGENCY_RTH_FALLBACK_LAND");
+            verify(droneClientService).dispatchDroneCommand(eq("drone-orch-4"), eq("land"), eq("flt-orch-land"), any());
+        }
+
+        @Test
+        @DisplayName("executeDivert rejects diversion corridor blocked by prohibited airspace")
+        void executeDivert_airspaceViolation_throwsBadRequestException() {
+            var airspaceClient = org.mockito.Mockito.mock(AirspaceClientService.class);
+            var telemetryClient = org.mockito.Mockito.mock(com.utm.flight.service.client.TelemetryClientService.class);
+            FlightServiceImpl divertService = new FlightServiceImpl(
+                    flightRepository, flightMapper, droneClientService, hubClientService,
+                    airspaceClient, telemetryClient, null, null, null, null, null, null);
+
+            Flight activeFlight = Flight.builder()
+                    .id("flt-div-nfz")
+                    .flightNumber("FL-DIV-NFZ")
+                    .droneId("drone-orch-5")
+                    .departureHubId("hub-dep")
+                    .arrivalHubId("hub-arr")
+                    .cruisingAltitudeM(100.0)
+                    .status(FlightStatus.ACTIVE)
+                    .build();
+            HubBriefVm targetHub = new HubBriefVm("hub-nfz", "HUB-NFZ", "Blocked Hub",
+                    new LocationVm(10.7800, 106.7200), 10.0, 10, "active", false, true);
+
+            when(flightRepository.findById("flt-div-nfz")).thenReturn(Optional.of(activeFlight));
+            when(hubClientService.getHubById("hub-nfz")).thenReturn(Optional.of(targetHub));
+            when(telemetryClient.getLatestFlightTelemetry("flt-div-nfz")).thenReturn(Optional.of(
+                    new com.utm.flight.viewmodel.client.TelemetryBriefVm(
+                            10.7700, 106.7000, 100.0, 15.0, 0.0, 80.0, ZonedDateTime.now(),
+                            "AUTONOMOUS", 0.0, 100.0, "simulation")));
+            when(airspaceClient.checkPath(any(), any(), any(), any()))
+                    .thenReturn(new AirspacePathCheckResultVm(false, List.of(
+                            new AirspacePathCheckResultVm.AirspacePathViolationVm(
+                                    "z-1", "Independence Palace NFZ", "prohibited", "Prohibited zone",
+                                    "prohibited", "sensitive", "AGL", "critical"))));
+
+            assertThatThrownBy(() -> divertService.executeDivert(
+                    "flt-div-nfz",
+                    new com.utm.flight.viewmodel.flight.FlightDivertPostVm("hub-nfz", "Weather avoid")))
+                    .isInstanceOf(BadRequestException.class);
+            verify(droneClientService, never()).dispatchDroneCommand(any(), any(), any(), any());
         }
     }
 

@@ -83,6 +83,10 @@ public class DroneCommandConsumer extends BaseCdcConsumer<String, DroneCommandEv
             if (flight.getStatus() != FlightStatus.ACTIVE && flight.getStatus() != FlightStatus.DIVERTED) {
                 return;
             }
+            if (isFlightOrchestratedCommand(event.parameters())) {
+                log.debug("Skipping echoed flight-orchestrated {} command for flight {}", cmdType, flight.getId());
+                return;
+            }
             if ("RTL".equals(cmdType)) {
                 if (conformanceService != null) {
                     conformanceService.clearCommandedAltitudeOverride(flight.getId());
@@ -153,6 +157,24 @@ public class DroneCommandConsumer extends BaseCdcConsumer<String, DroneCommandEv
         } catch (Exception ex) {
             log.warn("Failed to apply C2 command {} to flight {}: {}", cmdType, flight.getId(), ex.getMessage());
         }
+    }
+
+    private boolean isFlightOrchestratedCommand(String rawParams) {
+        if (rawParams == null || rawParams.isBlank()) {
+            return false;
+        }
+        try {
+            JsonNode params = objectMapper.readTree(rawParams);
+            JsonNode sourceNode = params.get("source");
+            if (sourceNode != null && sourceNode.isTextual()) {
+                String source = sourceNode.asText().trim();
+                return "flight-rth".equalsIgnoreCase(source)
+                        || "flight-rth-fallback".equalsIgnoreCase(source)
+                        || "flight-divert".equalsIgnoreCase(source);
+            }
+        } catch (Exception ignored) {
+        }
+        return false;
     }
 
     private Double extractDouble(JsonNode node, String... fieldNames) {

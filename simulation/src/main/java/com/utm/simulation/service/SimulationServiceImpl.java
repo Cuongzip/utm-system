@@ -1194,9 +1194,12 @@ public class SimulationServiceImpl implements SimulationService {
                                 ? targetAlt
                                 : runtime.defaultCruiseAlt;
                         double safeAlt = Math.max(runtime.currentAlt, Math.max(requestedCruiseAlt, 40.0));
-                        List<WaypointVm> divertPath = buildDirectPadApproachPath(
-                                runtime.currentLat, runtime.currentLon, runtime.currentAlt,
-                                targetLat, targetLon, safeAlt, runtime.cruiseSpeed);
+                        List<WaypointVm> customWaypoints = extractCommandWaypoints(params, safeAlt, runtime.cruiseSpeed);
+                        List<WaypointVm> divertPath = !customWaypoints.isEmpty()
+                                ? buildCustomRtlPath(runtime, customWaypoints, targetLat, targetLon, safeAlt)
+                                : buildDirectPadApproachPath(
+                                        runtime.currentLat, runtime.currentLon, runtime.currentAlt,
+                                        targetLat, targetLon, safeAlt, runtime.cruiseSpeed);
                         runtime.reroutePath(divertPath);
                         eventMessage = String.format(Locale.US,
                                 "C2 command GOTO applied: diverting to hub %s via %.0fm AGL [%.5f, %.5f] -> 0m touchdown",
@@ -2695,28 +2698,48 @@ public class SimulationServiceImpl implements SimulationService {
             double homeLat,
             double homeLon,
             double safeRtlAlt) {
+        boolean includesTouchdown = !customWaypoints.isEmpty()
+                && customWaypoints.getLast().alt() != null
+                && customWaypoints.getLast().alt() <= 2.0
+                && calculateHaversineDistance(
+                        customWaypoints.getLast().lat(), customWaypoints.getLast().lon(), homeLat, homeLon) <= 30.0;
+
         List<WaypointVm> path = new ArrayList<>();
         path.add(new WaypointVm(runtime.currentLat, runtime.currentLon, runtime.currentAlt));
-        for (WaypointVm wp : customWaypoints) {
-            double wpAlt = wp.alt() != null && wp.alt() > 1.0 ? wp.alt() : safeRtlAlt;
-            if (path.size() == 1
-                    && calculateHaversineDistance(runtime.currentLat, runtime.currentLon, wp.lat(), wp.lon()) <= 5.0
-                    && Math.abs(wpAlt - runtime.currentAlt) <= 1.0) {
+        for (int i = 0; i < customWaypoints.size(); i++) {
+            WaypointVm wp = customWaypoints.get(i);
+            double wpAlt = wp.alt() != null
+                    ? (includesTouchdown || wp.alt() > 1.0 ? Math.max(0.0, wp.alt()) : safeRtlAlt)
+                    : safeRtlAlt;
+            WaypointVm prev = path.getLast();
+            double legHorizM = calculateHaversineDistance(prev.lat(), prev.lon(), wp.lat(), wp.lon());
+            double prevAlt = prev.alt() != null ? prev.alt() : runtime.currentAlt;
+            if (legHorizM <= 5.0 && Math.abs(wpAlt - prevAlt) <= 1.0) {
                 continue;
             }
-            path.add(new WaypointVm(wp.lat(), wp.lon(), wpAlt, runtime.cruiseSpeed, 0, null));
+            double legSpeed = runtime.cruiseSpeed;
+            if (legHorizM <= 5.0) {
+                legSpeed = wpAlt < prevAlt ? MAX_CONTROLLED_DESCENT_MPS : MAX_CONTROLLED_CLIMB_MPS;
+            }
+            path.add(new WaypointVm(wp.lat(), wp.lon(), wpAlt, legSpeed, 0, null));
         }
+
+        if (includesTouchdown) {
+            return path;
+        }
+
         WaypointVm last = path.getLast();
         double padApproachAlt = last.alt() != null && last.alt() > TAKEOFF_SAFE_CLEARANCE_M + 1.0
                 ? last.alt()
                 : safeRtlAlt;
-        if (calculateHaversineDistance(last.lat(), last.lon(), homeLat, homeLon) > 15.0) {
-            path.add(new WaypointVm(homeLat, homeLon, padApproachAlt, runtime.cruiseSpeed, 0, null));
+        if (path.size() >= 2
+                && calculateHaversineDistance(last.lat(), last.lon(), homeLat, homeLon) <= 15.0) {
+            WaypointVm prev = path.get(path.size() - 2);
+            if (calculateHaversineDistance(prev.lat(), prev.lon(), homeLat, homeLon) >= MIN_SLANT_LEG_DISTANCE_M) {
+                path.removeLast();
+            }
         }
-        if (padApproachAlt > TAKEOFF_SAFE_CLEARANCE_M + 1.0) {
-            path.add(new WaypointVm(homeLat, homeLon, TAKEOFF_SAFE_CLEARANCE_M, 3.5, 0, null));
-        }
-        path.add(new WaypointVm(homeLat, homeLon, 0.0, 3.5, 0, null));
+        appendTwoPhasePadLanding(path, homeLat, homeLon, padApproachAlt, runtime.cruiseSpeed, false);
         return path;
     }
 
@@ -2728,16 +2751,17 @@ public class SimulationServiceImpl implements SimulationService {
         boolean returningToOriginPad = runtime.originWaypoint != null
                 && calculateHaversineDistance(
                         homeLat, homeLon, runtime.originWaypoint.lat(), runtime.originWaypoint.lon()) <= 30.0;
+        boolean hasPlannedBacktrack = returningToOriginPad
+                && runtime.originalWaypoints != null
+                && runtime.originalWaypoints.size() >= 3;
         List<WaypointVm> path = new ArrayList<>();
         path.add(new WaypointVm(runtime.currentLat, runtime.currentLon, runtime.currentAlt));
 
         double horizToHome = calculateHaversineDistance(runtime.currentLat, runtime.currentLon, homeLat, homeLon);
+        boolean onInitialClimbSlant = false;
         if (horizToHome > 15.0) {
-            if (runtime.currentAlt < safeRtlAlt - 1.0) {
-                path.add(new WaypointVm(runtime.currentLat, runtime.currentLon, safeRtlAlt, 4.0, 0, null));
-            }
-            if (returningToOriginPad && runtime.originalWaypoints != null && runtime.originalWaypoints.size() >= 3) {
-                int bestSegIdx = -1;
+            int bestSegIdx = -1;
+            if (hasPlannedBacktrack) {
                 double bestSegDist = Double.MAX_VALUE;
                 double cosLat = Math.max(1e-6, Math.cos(Math.toRadians(runtime.currentLat)));
                 for (int i = 0; i < runtime.originalWaypoints.size() - 1; i++) {
@@ -2764,29 +2788,33 @@ public class SimulationServiceImpl implements SimulationService {
                         bestSegIdx = i;
                     }
                 }
+                onInitialClimbSlant = bestSegIdx <= 1 && runtime.currentAlt >= TAKEOFF_SAFE_CLEARANCE_M;
+            }
+            if (!onInitialClimbSlant && runtime.currentAlt < safeRtlAlt - 1.0) {
+                path.add(new WaypointVm(runtime.currentLat, runtime.currentLon, safeRtlAlt, 4.0, 0, null));
+            }
+            if (hasPlannedBacktrack) {
                 int maxPassedIdx = bestSegIdx >= 0 ? bestSegIdx : runtime.originalWaypoints.size() - 2;
                 for (int i = maxPassedIdx; i >= 1; i--) {
                     WaypointVm wp = runtime.originalWaypoints.get(i);
                     double distFromCur = calculateHaversineDistance(
                             runtime.currentLat, runtime.currentLon, wp.lat(), wp.lon());
                     double distFromHome = calculateHaversineDistance(wp.lat(), wp.lon(), homeLat, homeLon);
-                    if (distFromCur > 20.0 && distFromHome > 25.0) {
+                    if (distFromCur > 5.0 && distFromHome > 25.0) {
                         double legAlt = Math.max(wp.alt() != null ? wp.alt() : safeRtlAlt, safeRtlAlt);
                         WaypointVm prevAdded = path.getLast();
-                        if (calculateHaversineDistance(prevAdded.lat(), prevAdded.lon(), wp.lat(), wp.lon()) > 20.0) {
+                        if (calculateHaversineDistance(prevAdded.lat(), prevAdded.lon(), wp.lat(), wp.lon()) > 5.0) {
                             path.add(new WaypointVm(wp.lat(), wp.lon(), legAlt, runtime.cruiseSpeed, 0, null));
                         }
                     }
                 }
             }
-            path.add(new WaypointVm(homeLat, homeLon, safeRtlAlt, runtime.cruiseSpeed, 0, null));
         }
 
-        double currentApproachAlt = path.getLast().alt() != null ? path.getLast().alt() : runtime.currentAlt;
-        if (currentApproachAlt > TAKEOFF_SAFE_CLEARANCE_M + 1.0) {
-            path.add(new WaypointVm(homeLat, homeLon, TAKEOFF_SAFE_CLEARANCE_M, 3.5, 0, null));
-        }
-        path.add(new WaypointVm(homeLat, homeLon, 0.0, 3.5, 0, null));
+        double approachAlt = horizToHome > 15.0 && !onInitialClimbSlant
+                ? (path.getLast().alt() != null ? Math.max(path.getLast().alt(), safeRtlAlt) : safeRtlAlt)
+                : runtime.currentAlt;
+        appendTwoPhasePadLanding(path, homeLat, homeLon, approachAlt, runtime.cruiseSpeed, hasPlannedBacktrack);
         return path;
     }
 
@@ -2801,18 +2829,45 @@ public class SimulationServiceImpl implements SimulationService {
         List<WaypointVm> path = new ArrayList<>();
         path.add(new WaypointVm(startLat, startLon, startAlt));
         double horizToPad = calculateHaversineDistance(startLat, startLon, padLat, padLon);
-        if (horizToPad > 15.0) {
-            if (startAlt < safeAlt - 1.0) {
-                path.add(new WaypointVm(startLat, startLon, safeAlt, 4.0, 0, null));
-            }
-            path.add(new WaypointVm(padLat, padLon, safeAlt, cruiseSpeed, 0, null));
+        if (horizToPad > 15.0 && startAlt < safeAlt - 1.0) {
+            path.add(new WaypointVm(startLat, startLon, safeAlt, MAX_CONTROLLED_CLIMB_MPS, 0, null));
         }
-        double approachAlt = path.getLast().alt() != null ? path.getLast().alt() : startAlt;
-        if (approachAlt > TAKEOFF_SAFE_CLEARANCE_M + 1.0) {
-            path.add(new WaypointVm(padLat, padLon, TAKEOFF_SAFE_CLEARANCE_M, 3.5, 0, null));
-        }
-        path.add(new WaypointVm(padLat, padLon, 0.0, 3.5, 0, null));
+        double approachAlt = horizToPad > 15.0 ? Math.max(startAlt, safeAlt) : startAlt;
+        appendTwoPhasePadLanding(path, padLat, padLon, approachAlt, cruiseSpeed, false);
         return path;
+    }
+
+    private void appendTwoPhasePadLanding(
+            List<WaypointVm> path,
+            double padLat,
+            double padLon,
+            double approachAlt,
+            double cruiseSpeed,
+            boolean followPlannedSlant) {
+        WaypointVm last = path.getLast();
+        double hSafe = Math.min(TAKEOFF_SAFE_CLEARANCE_M, approachAlt);
+        double horizToPad = calculateHaversineDistance(last.lat(), last.lon(), padLat, padLon);
+        if (horizToPad >= MIN_SLANT_LEG_DISTANCE_M && approachAlt > hSafe + 0.5) {
+            double desiredSlantM = (approachAlt - hSafe) / SLANT_CLIMB_GRADIENT;
+            if (horizToPad > desiredSlantM + 5.0) {
+                double fracFromPad = desiredSlantM / horizToPad;
+                double todLat = padLat + fracFromPad * (last.lat() - padLat);
+                double todLon = padLon + fracFromPad * (last.lon() - padLon);
+                if (calculateHaversineDistance(last.lat(), last.lon(), todLat, todLon) > 2.0) {
+                    path.add(new WaypointVm(todLat, todLon, approachAlt, cruiseSpeed, 0, null));
+                }
+            }
+            path.add(new WaypointVm(padLat, padLon, hSafe, cruiseSpeed, 0, null));
+            path.add(new WaypointVm(padLat, padLon, 0.0, MAX_CONTROLLED_DESCENT_MPS, 0, null));
+            return;
+        }
+        if (horizToPad > 2.0) {
+            path.add(new WaypointVm(padLat, padLon, approachAlt, cruiseSpeed, 0, null));
+        }
+        if (approachAlt > TAKEOFF_SAFE_CLEARANCE_M + 1.0) {
+            path.add(new WaypointVm(padLat, padLon, TAKEOFF_SAFE_CLEARANCE_M, MAX_CONTROLLED_DESCENT_MPS, 0, null));
+        }
+        path.add(new WaypointVm(padLat, padLon, 0.0, MAX_CONTROLLED_DESCENT_MPS, 0, null));
     }
 
     private String resolveRuntimeBearerToken(SimulationSessionRuntime runtime) {

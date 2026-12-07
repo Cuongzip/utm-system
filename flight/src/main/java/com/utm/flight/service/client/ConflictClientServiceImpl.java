@@ -13,6 +13,7 @@ import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 
+import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -131,9 +132,27 @@ public class ConflictClientServiceImpl implements ConflictClientService {
                 || flight.getPlannedRoute().coordinates().size() < 2) {
             return Optional.empty();
         }
+        return checkCorridor4D(
+                flight,
+                flight.getPlannedRoute().coordinates(),
+                flight.getScheduledDeparture(),
+                flight.getScheduledArrival(),
+                15.0);
+    }
+
+    @Override
+    public Optional<TrajectoryConflictCheckResultClientVm> checkCorridor4D(
+            Flight flight,
+            List<List<Double>> corridorCoordinates,
+            ZonedDateTime startTime,
+            ZonedDateTime endTime,
+            Double speedMps) {
+        if (flight == null || corridorCoordinates == null || corridorCoordinates.size() < 2) {
+            return Optional.empty();
+        }
         List<Map<String, Object>> points = new ArrayList<>();
-        for (List<Double> coord : flight.getPlannedRoute().coordinates()) {
-            if (coord != null && coord.size() >= 2) {
+        for (List<Double> coord : corridorCoordinates) {
+            if (coord != null && coord.size() >= 2 && coord.get(0) != null && coord.get(1) != null) {
                 Map<String, Object> pt = new LinkedHashMap<>();
                 pt.put("lon", coord.get(0));
                 pt.put("lat", coord.get(1));
@@ -149,9 +168,9 @@ public class ConflictClientServiceImpl implements ConflictClientService {
 
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("waypoints", points);
-        payload.put("scheduledDeparture", flight.getScheduledDeparture());
-        payload.put("scheduledArrival", flight.getScheduledArrival());
-        payload.put("speedMps", 15.0);
+        payload.put("scheduledDeparture", startTime != null ? startTime : flight.getScheduledDeparture());
+        payload.put("scheduledArrival", endTime != null ? endTime : flight.getScheduledArrival());
+        payload.put("speedMps", speedMps != null && speedMps > 0.5 ? speedMps : 15.0);
         payload.put("excludeFlightId", flight.getId());
         if (flight.getCorridorRadiusM() != null) {
             payload.put("corridorRadiusM", flight.getCorridorRadiusM());
