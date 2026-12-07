@@ -1250,4 +1250,81 @@ class SimulationCommandReactionTest {
         assertThat(entity.getCurrentAlt()).isBetween(45.0, 95.0);
         assertThat(entity.getCurrentLon()).isGreaterThan(106.7008);
     }
+
+    @Test
+    @DisplayName("RTL/DIVERT emit airborne operationalStatus with HA3m/VA3m, and onboard lostC2LinkProcedure respects LAND_IMMEDIATELY while rejecting routine uplink")
+    void c2Lost_rejectsRoutineUplink_executesLostC2ProcedureAndEmitsNonEmergencyRidStatus() {
+        String sessionId = "sim-c2-proc";
+        String flightId = "flt-c2-proc";
+        String droneId = "drn-c2-proc";
+        var ackPublisher = org.mockito.Mockito.mock(com.utm.simulation.kafka.SimulationCommandAckPublisher.class);
+        simulationService.setCommandAckPublisher(ackPublisher);
+
+        GeoJsonLineStringVm route = new GeoJsonLineStringVm("LineString", List.of(
+                List.of(106.7000, 10.7700, 60.0),
+                List.of(106.7100, 10.7700, 60.0),
+                List.of(106.7200, 10.7700, 60.0)));
+        FlightDetailVm activeFlight = new FlightDetailVm(
+                flightId, "FLT-C2-PROC", droneId, "hub-dep", "hub-arr", 60.0, route, 3,
+                Collections.emptyList(), "active", "land_immediately");
+        SimulationSession entity = SimulationSession.builder()
+                .id(sessionId)
+                .flightId(flightId)
+                .droneId(droneId)
+                .status(SimulationStatus.RUNNING)
+                .speed(15.0)
+                .timeScale(1.0)
+                .currentBattery(90.0)
+                .build();
+        SimulationSessionVm vm = new SimulationSessionVm(
+                sessionId, flightId, droneId, SimulationStatus.RUNNING, 15.0, 1.0,
+                10.7700, 106.7000, 60.0, 90.0, 90.0, 0.0, 2200.0, 0.0, 0, null,
+                ZonedDateTime.now(), ZonedDateTime.now());
+        SimulationSessionCreateVm createVm = new SimulationSessionCreateVm(flightId, 15.0, 1.0, 90.0);
+
+        when(flightClientService.getFlightDetail(flightId)).thenReturn(activeFlight);
+        when(sessionRepository.existsByDroneIdAndStatusIn(eq(droneId), anyList())).thenReturn(false);
+        when(sessionRepository.existsByFlightIdAndStatusIn(eq(flightId), anyList())).thenReturn(false);
+        when(simulationMapper.toEntity(createVm)).thenReturn(entity);
+        when(sessionRepository.saveAndFlush(entity)).thenReturn(entity);
+        when(simulationMapper.toVm(entity)).thenReturn(vm);
+        when(sessionRepository.findById(sessionId)).thenReturn(Optional.of(entity));
+        when(sessionRepository.save(entity)).thenReturn(entity);
+        when(simulationMapper.toEventEntity(eq(sessionId), anyString(), any(), anyString(), anyString(), any()))
+                .thenReturn(SimulationEvent.builder().id("evt-c2p").sessionId(sessionId).build());
+        when(eventRepository.save(any(SimulationEvent.class)))
+                .thenReturn(SimulationEvent.builder().id("evt-c2p").sessionId(sessionId).build());
+
+        simulationService.createSession(createVm);
+        org.mockito.Mockito.clearInvocations(telemetryClientService);
+
+        simulationService.handleDroneCommand(new DroneCommandEvent(
+                "cmd-rtl-status", droneId, flightId, "RTL", 1, "{}", "PENDING", ZonedDateTime.now()));
+        simulationService.stepSessionOnce(sessionId);
+
+        var rtlTelCaptor = org.mockito.ArgumentCaptor.forClass(com.utm.simulation.viewmodel.client.TelemetryPushVm.class);
+        verify(telemetryClientService, atLeastOnce()).pushTelemetry(rtlTelCaptor.capture());
+        assertThat(rtlTelCaptor.getValue().flightMode()).isEqualTo("RTL");
+        assertThat(rtlTelCaptor.getValue().operationalStatus()).isEqualTo("airborne");
+        assertThat(rtlTelCaptor.getValue().horizontalAccuracy()).isEqualTo("HA3m");
+        assertThat(rtlTelCaptor.getValue().verticalAccuracy()).isEqualTo("VA3m");
+
+        simulationService.injectScenario(sessionId, new com.utm.simulation.viewmodel.scenario.InjectScenarioVm(
+                com.utm.simulation.model.enumeration.EmergencyScenarioType.C2_LOST,
+                java.util.Map.of("reconnectionTimeoutSeconds", 5.0)));
+
+        simulationService.handleDroneCommand(new DroneCommandEvent(
+                "cmd-hover-rej", droneId, flightId, "HOVER", 2, "{}", "PENDING", ZonedDateTime.now()));
+        verify(ackPublisher).publishAck(
+                eq("cmd-hover-rej"), eq(droneId), eq(flightId), eq("HOVER"), eq("FAILED"),
+                org.mockito.ArgumentMatchers.contains("C2 uplink severed"));
+
+        for (int i = 0; i < 25 && entity.getStatus() == SimulationStatus.RUNNING; i++) {
+            simulationService.stepSessionOnce(sessionId);
+        }
+        verify(simulationMapper).toEventEntity(
+                eq(sessionId), eq("ONBOARD_FAILSAFE_ACTIVATED"), eq("c2_lost"),
+                org.mockito.ArgumentMatchers.contains("LAND failsafe"), eq("HIGH"), any());
+        assertThat(entity.getCurrentAlt()).isEqualTo(0.0);
+    }
 }

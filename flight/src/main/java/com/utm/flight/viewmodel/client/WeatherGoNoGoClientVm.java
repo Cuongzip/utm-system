@@ -16,6 +16,27 @@ public record WeatherGoNoGoClientVm(
         String flightCategory,
         String nearestStation,
         String windSource,
-        List<String> reasons
+        List<String> reasons,
+        Double qnhHpa,
+        Integer lowestCloudCeilingFtAgl,
+        Boolean convectiveActivity,
+        String precipitationType,
+        Boolean windVariable
 ) {
+    public WeatherGoNoGoClientVm(
+            String hubId,
+            String hubName,
+            String verdict,
+            Double windSpeedMs,
+            Double windGustMs,
+            Integer windDirectionDeg,
+            Double visibilityM,
+            String flightCategory,
+            String nearestStation,
+            String windSource,
+            List<String> reasons
+    ) {
+        this(hubId, hubName, verdict, windSpeedMs, windGustMs, windDirectionDeg, visibilityM,
+                flightCategory, nearestStation, windSource, reasons, null, null, null, null, null);
+    }
 }

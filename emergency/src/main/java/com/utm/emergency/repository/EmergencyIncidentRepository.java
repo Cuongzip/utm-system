@@ -31,6 +31,9 @@ public interface EmergencyIncidentRepository
     Optional<EmergencyIncident> findFirstByDroneIdAndEmergencyTypeAndStatusInOrderByDetectedAtDesc(
             String droneId, EmergencyType emergencyType, Collection<IncidentStatus> statuses);
 
+    List<EmergencyIncident> findByDroneIdAndStatusInOrderByDetectedAtDesc(
+            String droneId, Collection<IncidentStatus> statuses);
+
     List<EmergencyIncident> findByStatusInOrderByDetectedAtDesc(Collection<IncidentStatus> statuses);
 
     List<EmergencyIncident> findByFlightIdAndStatusIn(String flightId, Collection<IncidentStatus> statuses);

@@ -11,7 +11,11 @@ public record HubLocationVm(
         @JsonAlias({"lat", "latitude"}) Double latitude,
         @JsonAlias({"lon", "lng", "longitude"}) Double longitude,
         String status,
-        Location location
+        Location location,
+        Integer maxSimultaneousDrones,
+        Integer occupiedDrones,
+        Boolean geometryCompliant,
+        Boolean emiHazardPresent
 ) {
     public HubLocationVm(
             String id,
@@ -21,7 +25,33 @@ public record HubLocationVm(
             Double longitude,
             String status
     ) {
-        this(id, code, name, latitude, longitude, status, null);
+        this(id, code, name, latitude, longitude, status, null, null, null, null, null);
+    }
+
+    public HubLocationVm(
+            String id,
+            String code,
+            String name,
+            Double latitude,
+            Double longitude,
+            String status,
+            Location location
+    ) {
+        this(id, code, name, latitude, longitude, status, location, null, null, null, null);
+    }
+
+    public HubLocationVm(
+            String id,
+            String code,
+            String name,
+            Double latitude,
+            Double longitude,
+            String status,
+            Location location,
+            Integer maxSimultaneousDrones,
+            Integer occupiedDrones
+    ) {
+        this(id, code, name, latitude, longitude, status, location, maxSimultaneousDrones, occupiedDrones, null, null);
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)

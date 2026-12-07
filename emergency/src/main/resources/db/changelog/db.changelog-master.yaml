@@ -15,3 +15,7 @@ databaseChangeLog:
       file: db/changelog/changes/07-standardize-emergency-schema.yaml
   - include:
       file: db/changelog/changes/08-align-collision-aircraft-protocol.yaml
+  - include:
+      file: db/changelog/changes/09-add-contingency-erp-and-vn-authority-fields.yaml
+  - include:
+      file: db/changelog/changes/10-add-rid-emergency-and-conformance-timeout-protocols.yaml

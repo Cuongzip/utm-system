@@ -8,10 +8,13 @@ import com.utm.emergency.model.enumeration.IncidentStatus;
 import com.utm.emergency.model.enumeration.ResponseAction;
 import com.utm.emergency.repository.BlackboxEntryRepository;
 import com.utm.emergency.repository.EmergencyIncidentRepository;
+import com.utm.emergency.service.client.AirspaceClientService;
 import com.utm.emergency.service.client.DroneClientService;
 import com.utm.emergency.service.client.FlightClientService;
 import com.utm.emergency.service.client.HubClientService;
 import com.utm.emergency.service.client.TelemetryClientService;
+import com.utm.emergency.viewmodel.client.AirspaceCheckPathResponseVm;
+import com.utm.emergency.viewmodel.client.DroneBriefVm;
 import com.utm.emergency.viewmodel.client.FlightSummaryVm;
 import com.utm.emergency.viewmodel.client.HubLocationVm;
 import com.utm.emergency.viewmodel.client.TelemetryStreamVm;
@@ -585,6 +588,176 @@ class ResponseExecutorServiceTest {
                     eq("drone-px4-1"), eq("DIVERT"), eq("fl-px4-1"), eq("inc-divert-agl"), paramsCaptor.capture());
             assertThat(incident.getAltitude()).isEqualTo(60.0);
             assertThat(((Number) paramsCaptor.getValue().get("altitude")).doubleValue()).isEqualTo(60.0);
+        }
+    }
+
+    @Nested
+    @DisplayName("Wave 5 Physics Energy, Capacity & Airspace Diversion Tests")
+    class Wave5PhysicsAndAirspaceTests {
+
+        @Test
+        @DisplayName("validateAction RTH uses physics model and DroneBriefVm wind drag factor")
+        void validateAction_rth_usesDronePhysicsAndWind() {
+            EmergencyIncident incident = EmergencyIncident.builder()
+                    .id("inc-phys-1")
+                    .droneId("dr-phys-1")
+                    .flightId("fl-phys-1")
+                    .latitude(10.762622)
+                    .longitude(106.660172)
+                    .altitude(100.0)
+                    .detectionData(Map.of("batteryPercentage", 18.0, "windSpeedMs", 12.0))
+                    .build();
+
+            when(flightClient.getFlightById("fl-phys-1")).thenReturn(Optional.of(
+                    new FlightSummaryVm("fl-phys-1", "FL-PHYS", "dr-phys-1", "hub-orig", "hub-dest", "active",
+                            "RETURN_TO_HOME", "SUBURBAN_UNDER_500", 100.0, "SAIL_II", "SPECIFIC", 100.0, "DELIVERY")));
+            when(hubClient.getHubById("hub-orig")).thenReturn(Optional.of(
+                    new HubLocationVm("hub-orig", "ORIG", "Origin Hub", 10.8050, 106.660172, "active")));
+            when(droneClient.getDroneById("dr-phys-1")).thenReturn(Optional.of(
+                    new DroneBriefVm("dr-phys-1", 400.0, 90.0, 500.0, 400.0, 10.0, 10.0, 2.0, 18.0)));
+
+            var result = responseExecutorService.validateAction(incident, ResponseAction.RTH);
+
+            assertThat(result.safe()).isFalse();
+            assertThat(result.recommendedAction()).isEqualTo(ResponseAction.LAND);
+            assertThat(incident.getGroundRiskBufferM()).isEqualTo(100.0);
+            assertThat(incident.getDiversionEnergyMarginPct()).isLessThan(0.0);
+        }
+
+        @Test
+        @DisplayName("validateAction DIVERT skips full and airspace-blocked hubs and selects clear hub")
+        void validateAction_divert_filtersCapacityAndAirspacePath() {
+            AirspaceClientService airspaceClient = org.mockito.Mockito.mock(AirspaceClientService.class);
+            ResponseExecutorServiceImpl executorWithAirspace = new ResponseExecutorServiceImpl(
+                    incidentRepo, blackboxRepo, droneClient, flightClient, hubClient,
+                    telemetryClient, incidentMapper, blackboxMapper, messagingTemplate, null, airspaceClient);
+
+            EmergencyIncident incident = EmergencyIncident.builder()
+                    .id("inc-divert-w5")
+                    .droneId("dr-w5")
+                    .latitude(10.762622)
+                    .longitude(106.660172)
+                    .altitude(80.0)
+                    .detectionData(Map.of("batteryPercentage", 75.0))
+                    .build();
+
+            HubLocationVm fullNearest = new HubLocationVm("hub-full", "FULL", "Full Hub", 10.7630, 106.6610, "active", null, 5, 5);
+            HubLocationVm blockedMid = new HubLocationVm("hub-nfz", "NFZ", "NFZ Hub", 10.7680, 106.6650, "active", null, 8, 2);
+            HubLocationVm clearSafe = new HubLocationVm("hub-clear", "CLR", "Clear Hub", 10.7750, 106.6700, "active", null, 8, 3);
+
+            when(hubClient.getActiveHubs()).thenReturn(List.of(fullNearest, blockedMid, clearSafe));
+            when(airspaceClient.checkPath(any()))
+                    .thenReturn(Optional.of(new AirspaceCheckPathResponseVm(false, List.of("NFZ-1"))))
+                    .thenReturn(Optional.of(new AirspaceCheckPathResponseVm(true, List.of())));
+
+            var result = executorWithAirspace.validateAction(incident, ResponseAction.DIVERT);
+
+            assertThat(result.safe()).isTrue();
+            assertThat(result.recommendedAction()).isEqualTo(ResponseAction.DIVERT);
+            assertThat(incident.getDiversionHubId()).isEqualTo("hub-clear");
+            assertThat(incident.getDiversionAirspaceVerified()).isTrue();
+            assertThat(incident.getDiversionEnergyMarginPct()).isGreaterThan(0.0);
+        }
+
+        @Test
+        @DisplayName("validateAction RTH flags airspace violation on return path and recommends DIVERT")
+        void validateAction_rth_airspaceViolationRecommendsDivert() {
+            AirspaceClientService airspaceClient = org.mockito.Mockito.mock(AirspaceClientService.class);
+            ResponseExecutorServiceImpl executorWithAirspace = new ResponseExecutorServiceImpl(
+                    incidentRepo, blackboxRepo, droneClient, flightClient, hubClient,
+                    telemetryClient, incidentMapper, blackboxMapper, messagingTemplate, null, airspaceClient);
+
+            EmergencyIncident incident = EmergencyIncident.builder()
+                    .id("inc-rth-nfz")
+                    .droneId("dr-nfz")
+                    .flightId("fl-nfz")
+                    .latitude(10.762622)
+                    .longitude(106.660172)
+                    .altitude(80.0)
+                    .detectionData(Map.of("batteryPercentage", 75.0))
+                    .build();
+
+            when(flightClient.getFlightById("fl-nfz")).thenReturn(Optional.of(
+                    new FlightSummaryVm("fl-nfz", "FL-NFZ", "dr-nfz", "hub-orig", "hub-dest", "active")));
+            when(hubClient.getHubById("hub-orig")).thenReturn(Optional.of(
+                    new HubLocationVm("hub-orig", "ORIG", "Origin Hub", 10.7700, 106.6650, "active")));
+            when(airspaceClient.checkPath(any()))
+                    .thenReturn(Optional.of(new AirspaceCheckPathResponseVm(false, List.of("PROHIBITED-1"))));
+
+            var result = executorWithAirspace.validateAction(incident, ResponseAction.RTH);
+
+            assertThat(result.safe()).isFalse();
+            assertThat(result.recommendedAction()).isEqualTo(ResponseAction.DIVERT);
+            assertThat(result.reason()).contains("airspace");
+        }
+
+        @Test
+        @DisplayName("executeResponse falls back from RTH to DIVERT when fallbackAction is DIVERT and battery insufficient for RTH")
+        void executeResponse_rthInsufficientBattery_fallsBackToSafeDivert() {
+            AirspaceClientService airspaceClient = org.mockito.Mockito.mock(AirspaceClientService.class);
+            ResponseExecutorServiceImpl executorWithAirspace = new ResponseExecutorServiceImpl(
+                    incidentRepo, blackboxRepo, droneClient, flightClient, hubClient,
+                    telemetryClient, incidentMapper, blackboxMapper, messagingTemplate, null, airspaceClient);
+
+            EmergencyIncident incident = EmergencyIncident.builder()
+                    .id("inc-rth-divert")
+                    .droneId("dr-rth-d")
+                    .flightId("fl-rth-d")
+                    .latitude(10.7769)
+                    .longitude(106.7009)
+                    .altitude(60.0)
+                    .detectionData(Map.of("batteryPercentage", 24.0))
+                    .build();
+
+            when(flightClient.getFlightById("fl-rth-d")).thenReturn(Optional.of(
+                    new FlightSummaryVm("fl-rth-d", "FL-RTHD", "dr-rth-d", "hub-far", "hub-dest", "active")));
+            HubLocationVm farOrig = new HubLocationVm("hub-far", "FAR", "Far Origin", 10.8900, 106.7009, "active");
+            HubLocationVm nearAlt = new HubLocationVm("hub-near", "NEAR", "Near Alt Hub", 10.7780, 106.7020, "active",
+                    null, 6, 1, true, false);
+            when(hubClient.getHubById("hub-far")).thenReturn(Optional.of(farOrig));
+            when(hubClient.getActiveHubs()).thenReturn(List.of(farOrig, nearAlt));
+            when(airspaceClient.checkPath(any()))
+                    .thenReturn(Optional.of(new AirspaceCheckPathResponseVm(true, List.of())));
+            when(droneClient.sendEmergencyCommand(eq("dr-rth-d"), eq("DIVERT"), eq("fl-rth-d"), eq("inc-rth-divert"), any()))
+                    .thenReturn(true);
+            BlackboxEntry entry = new BlackboxEntry();
+            when(blackboxMapper.toEmergencyEntity(incident, ResponseAction.DIVERT)).thenReturn(entry);
+
+            executorWithAirspace.executeResponse(incident, ResponseAction.RTH, ResponseAction.DIVERT);
+
+            verify(droneClient).sendEmergencyCommand(eq("dr-rth-d"), eq("DIVERT"), eq("fl-rth-d"), eq("inc-rth-divert"), any());
+            verify(blackboxRepo).save(entry);
+        }
+
+        @Test
+        @DisplayName("validateAction DIVERT prefers EMI-free and geometry-compliant hub over closer hazard hub")
+        void validateAction_divert_prefersEmiFreeGeometryCompliantHub() {
+            AirspaceClientService airspaceClient = org.mockito.Mockito.mock(AirspaceClientService.class);
+            ResponseExecutorServiceImpl executorWithAirspace = new ResponseExecutorServiceImpl(
+                    incidentRepo, blackboxRepo, droneClient, flightClient, hubClient,
+                    telemetryClient, incidentMapper, blackboxMapper, messagingTemplate, null, airspaceClient);
+
+            EmergencyIncident incident = EmergencyIncident.builder()
+                    .id("inc-div-emi")
+                    .droneId("dr-emi")
+                    .latitude(10.762622)
+                    .longitude(106.660172)
+                    .altitude(80.0)
+                    .detectionData(Map.of("batteryPercentage", 75.0))
+                    .build();
+
+            HubLocationVm closeHazardHub = new HubLocationVm("hub-emi", "EMI", "EMI Hub", 10.7630, 106.6610, "active",
+                    null, 5, 1, false, true);
+            HubLocationVm cleanSafeHub = new HubLocationVm("hub-clean", "CLN", "Clean Compliant Hub", 10.7680, 106.6650, "active",
+                    null, 6, 1, true, false);
+            when(hubClient.getActiveHubs()).thenReturn(List.of(closeHazardHub, cleanSafeHub));
+            when(airspaceClient.checkPath(any()))
+                    .thenReturn(Optional.of(new AirspaceCheckPathResponseVm(true, List.of())));
+
+            var result = executorWithAirspace.validateAction(incident, ResponseAction.DIVERT);
+
+            assertThat(result.safe()).isTrue();
+            assertThat(incident.getDiversionHubId()).isEqualTo("hub-clean");
         }
     }
 }

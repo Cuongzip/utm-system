@@ -96,8 +96,13 @@ public class TelemetryEmergencyDetectorConsumer extends BaseCdcConsumer<String, 
 
         Instant sampleTime = telemetry.timestamp() != null ? telemetry.timestamp().toInstant() : Instant.now();
         String droneId = telemetry.droneId().trim();
+        boolean activeEmergencyManeuver = "DIVERT".equals(mode)
+                || "RTL".equals(mode)
+                || "AUTO_RTL".equals(mode)
+                || "LANDING".equals(mode)
+                || "AUTO_LAND".equals(mode);
 
-        evaluateInstantSensorThresholds(droneId, sampleTime, telemetry);
+        evaluateInstantSensorThresholds(droneId, sampleTime, telemetry, activeEmergencyManeuver);
         evaluateAdsbAircraftProximity(droneId, sampleTime, telemetry);
 
         if (telemetry.batteryPercentage() == null) {
@@ -142,6 +147,9 @@ public class TelemetryEmergencyDetectorConsumer extends BaseCdcConsumer<String, 
             }
 
             boolean critical = ratePctPerMin >= RAPID_DISCHARGE_CRITICAL_PCT_PER_MIN;
+            if (!critical && activeEmergencyManeuver) {
+                return;
+            }
             String cooldownKey = droneId + (critical ? ":BATTERY_RAPID_DISCHARGE_CRIT" : ":BATTERY_RAPID_DISCHARGE_WARN");
             if (isOnCooldown(cooldownKey, sampleTime)) {
                 return;
@@ -173,7 +181,11 @@ public class TelemetryEmergencyDetectorConsumer extends BaseCdcConsumer<String, 
         }
     }
 
-    private void evaluateInstantSensorThresholds(String droneId, Instant sampleTime, TelemetryStreamVm telemetry) {
+    private void evaluateInstantSensorThresholds(
+            String droneId,
+            Instant sampleTime,
+            TelemetryStreamVm telemetry,
+            boolean activeEmergencyManeuver) {
         Double batt = telemetry.batteryPercentage();
         if (batt != null) {
             if (batt <= 5.0 && !isOnCooldown(droneId + ":BATTERY_EMERGENCY", sampleTime)) {
@@ -188,7 +200,8 @@ public class TelemetryEmergencyDetectorConsumer extends BaseCdcConsumer<String, 
                         Map.of("batteryPercentage", batt),
                         "EMERGENCY_BATTERY_CRITICAL",
                         Map.of("pct", Math.round(batt * 10.0) / 10.0));
-            } else if (batt <= 20.0 && batt > 10.0 && !isOnCooldown(droneId + ":BATTERY_LOW", sampleTime)) {
+            } else if (!activeEmergencyManeuver && batt <= 20.0 && batt > 10.0
+                    && !isOnCooldown(droneId + ":BATTERY_LOW", sampleTime)) {
                 reportIncidentSafely(droneId, telemetry, EmergencyType.BATTERY_LOW, EmergencySeverity.WARNING,
                         String.format("Low battery warning: %.1f%% remaining", batt),
                         Map.of("batteryPercentage", batt),
@@ -278,7 +291,9 @@ public class TelemetryEmergencyDetectorConsumer extends BaseCdcConsumer<String, 
         if (aircraft.isEmpty()) {
             return;
         }
-        double droneAlt = telemetry.altitude() != null ? telemetry.altitude() : 0.0;
+        double droneAlt = telemetry.altitude() != null
+                ? telemetry.altitude()
+                : (telemetry.getEffectiveAltitudeAgl() != null ? telemetry.getEffectiveAltitudeAgl() : 0.0);
         for (AdsbAircraftBriefVm ac : aircraft) {
             if (ac == null || Boolean.TRUE.equals(ac.onGround()) || ac.latitude() == null || ac.longitude() == null) {
                 continue;

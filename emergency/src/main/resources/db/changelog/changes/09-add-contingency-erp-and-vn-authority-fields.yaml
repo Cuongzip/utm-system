@@ -1,0 +1,61 @@
+databaseChangeLog:
+  - changeSet:
+      id: 09-add-contingency-erp-and-vn-authority-fields
+      author: utm-system
+      changes:
+        - addColumn:
+            tableName: emergency_incidents
+            columns:
+              - column:
+                  name: operational_intent_state
+                  type: VARCHAR(50)
+              - column:
+                  name: contingent_declared_at
+                  type: TIMESTAMPTZ
+              - column:
+                  name: contingent_notified_at
+                  type: TIMESTAMPTZ
+              - column:
+                  name: lost_c2_procedure_applied
+                  type: VARCHAR(50)
+              - column:
+                  name: diversion_hub_id
+                  type: VARCHAR(36)
+              - column:
+                  name: diversion_airspace_verified
+                  type: BOOLEAN
+              - column:
+                  name: diversion_energy_margin_pct
+                  type: DOUBLE PRECISION
+              - column:
+                  name: ground_risk_buffer_m
+                  type: DOUBLE PRECISION
+              - column:
+                  name: estop_safety_gate_triggered
+                  type: BOOLEAN
+                  defaultValueBoolean: false
+              - column:
+                  name: erp_notified
+                  type: BOOLEAN
+                  defaultValueBoolean: false
+              - column:
+                  name: vn_authority_tier
+                  type: VARCHAR(60)
+              - column:
+                  name: interdiction_order_level
+                  type: VARCHAR(60)
+        - sql:
+            sql: >
+              ALTER TABLE emergency_incidents
+              ADD CONSTRAINT chk_emergency_operational_intent_state
+              CHECK (operational_intent_state IS NULL OR operational_intent_state IN ('PLANNED', 'ACCEPTED', 'ACTIVATED', 'NONCONFORMING', 'CONTINGENT', 'ENDED'));
+        - sql:
+            sql: >
+              ALTER TABLE emergency_incidents
+              ADD CONSTRAINT chk_emergency_vn_authority_tier
+              CHECK (vn_authority_tier IS NULL OR vn_authority_tier IN ('CUC_TAC_CHIEN', 'BO_TU_LENH_QUAN_KHU', 'BO_CHQS_TINH', 'URGENT_RESCUE_EXEMPT'));
+        - sql:
+            sql: >
+              ALTER TABLE emergency_incidents
+              ADD CONSTRAINT chk_emergency_interdiction_order_level
+              CHECK (interdiction_order_level IS NULL OR interdiction_order_level IN ('NONE', 'PERMIT_CANCELLATION', 'FLIGHT_SUSPENSION', 'FORCED_LANDING'));

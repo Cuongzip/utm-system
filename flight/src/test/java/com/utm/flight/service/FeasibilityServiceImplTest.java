@@ -347,6 +347,55 @@ class FeasibilityServiceImplTest {
             assertThat(testFlight.getStatus()).isEqualTo(FlightStatus.SCHEDULED);
             verify(flightRepository, never()).save(any());
         }
+
+        @Test
+        @DisplayName("Should enforce Annex IV completeness and SORA CERTIFIED gate in overrideFeasibility and accept compliant override")
+        void overrideFeasibility_enforcesAnnexIvAndSoraGates() {
+            testFlight.setOperationCategory(null);
+            testFlight.setCorridorRadiusM(null);
+            when(flightRepository.findById(FLIGHT_ID)).thenReturn(Optional.of(testFlight));
+            FeasibilityOverridePostVm request = new FeasibilityOverridePostVm("Urgent approval", "ATC Officer");
+
+            assertThatThrownBy(() -> feasibilityService.overrideFeasibility(FLIGHT_ID, request))
+                    .isInstanceOf(BadRequestException.class)
+                    .satisfies(ex -> assertThat(((BadRequestException) ex).getErrorCode())
+                            .isEqualTo(MessageCode.FLIGHT_ANNEX_IV_INCOMPLETE));
+
+            testFlight.setOperationCategory(com.utm.flight.model.enumeration.OperationCategory.CERTIFIED);
+            testFlight.setLostC2LinkProcedure(com.utm.flight.model.enumeration.LostC2LinkProcedure.RETURN_TO_HOME);
+            testFlight.setIdentificationTechnology(
+                    com.utm.flight.model.enumeration.IdentificationTechnology.NETWORK_REMOTE_ID);
+            testFlight.setCorridorRadiusM(25.0);
+            testFlight.setAltitudeBufferM(15.0);
+            testFlight.setSailLevel(com.utm.flight.model.enumeration.SailLevel.CERTIFIED);
+            testFlight.setFinalGrc(8);
+
+            assertThatThrownBy(() -> feasibilityService.overrideFeasibility(FLIGHT_ID, request))
+                    .isInstanceOf(BadRequestException.class)
+                    .satisfies(ex -> assertThat(((BadRequestException) ex).getErrorCode())
+                            .isEqualTo(MessageCode.FLIGHT_SORA_CERTIFIED_REQUIRED));
+
+            testFlight.setOperationCategory(com.utm.flight.model.enumeration.OperationCategory.SPECIFIC);
+            testFlight.setSailLevel(com.utm.flight.model.enumeration.SailLevel.SAIL_II);
+            testFlight.setFinalGrc(3);
+            testFlight.setScheduledDeparture(ZonedDateTime.now().plusHours(1));
+            testFlight.setScheduledArrival(ZonedDateTime.now().plusHours(2));
+            when(airspaceClientService.checkPath(any(), any(), any(), any()))
+                    .thenReturn(new AirspacePathCheckResultVm(true, List.of()));
+            when(conflictClientService.checkTrajectory4D(testFlight)).thenReturn(Optional.of(
+                    new TrajectoryConflictCheckResultClientVm(true, 0, List.of(), "Clear")));
+            when(flightRepository.save(testFlight)).thenReturn(testFlight);
+            when(flightMapper.toVm(testFlight)).thenReturn(org.mockito.Mockito.mock(
+                    com.utm.flight.viewmodel.flight.FlightVm.class));
+
+            feasibilityService.overrideFeasibility(FLIGHT_ID, request);
+
+            assertThat(testFlight.getStatus()).isEqualTo(FlightStatus.AUTHORIZED);
+            assertThat(testFlight.getOperationalIntentState())
+                    .isEqualTo(com.utm.flight.model.enumeration.OperationalIntentState.ACCEPTED);
+            assertThat(testFlight.getAuthorizationUuid()).isNotBlank();
+            assertThat(testFlight.getActivationDeadline()).isNotNull();
+        }
     }
 
     @Nested

@@ -201,6 +201,7 @@ public class SimulationServiceImpl implements SimulationService {
         String departureHubId = null;
         String arrivalHubId = null;
         Double flightCruiseAlt = null;
+        String lostC2LinkProcedure = null;
         List<WaypointVm> waypoints;
 
         if (hasFlightId) {
@@ -215,6 +216,7 @@ public class SimulationServiceImpl implements SimulationService {
             departureHubId = flight.departureHubId();
             arrivalHubId = flight.arrivalHubId();
             flightCruiseAlt = flight.cruisingAltitudeM();
+            lostC2LinkProcedure = flight.lostC2LinkProcedure();
             if (droneId == null || droneId.isBlank()) {
                 throw new BadRequestException(MessageCode.DRONE_NOT_FOUND, "id",
                         flight.flightNumber() != null ? flight.flightNumber() : flightId);
@@ -320,7 +322,8 @@ public class SimulationServiceImpl implements SimulationService {
         long tickPeriodMs = Math.max(100L, Math.round(1000.0 / createVm.tickRate()));
         String currentBearerToken = extractCurrentBearerToken();
         SimulationSessionRuntime runtime = new SimulationSessionRuntime(
-                saved, waypoints, currentBearerToken, departureHubId, arrivalHubId, effectiveCruiseAlt);
+                saved, waypoints, currentBearerToken, departureHubId, arrivalHubId,
+                effectiveCruiseAlt, lostC2LinkProcedure);
         runtime.takeoffClimbActive = startsFromGround;
         activeRuntimes.put(saved.getId(), runtime);
         Runnable scheduleTicks = () -> {
@@ -861,7 +864,8 @@ public class SimulationServiceImpl implements SimulationService {
                         extractCurrentBearerToken(),
                         flight.departureHubId(),
                         flight.arrivalHubId(),
-                        effectiveCruiseAlt);
+                        effectiveCruiseAlt,
+                        flight.lostC2LinkProcedure());
                 runtime.currentAlt = 0.0;
                 runtime.currentHeading = initialHeading;
                 runtime.previousTickHeading = initialHeading;
@@ -960,6 +964,17 @@ public class SimulationServiceImpl implements SimulationService {
                 publishCommandAck(commandEvent.commandId(), runtime.droneId, runtime.flightId,
                         cmdType, "FAILED", "Simulation session has already terminated");
                 return;
+            }
+            if ("c2_lost".equalsIgnoreCase(runtime.activeScenario)) {
+                boolean isPriorityZeroSafetyBackup = commandEvent.priority() != null
+                        && commandEvent.priority() == 0
+                        && ("RTL".equals(cmdType) || "LAND".equals(cmdType) || "EMERGENCY_STOP".equals(cmdType));
+                if (!isPriorityZeroSafetyBackup) {
+                    publishCommandAck(commandEvent.commandId(), runtime.droneId, runtime.flightId,
+                            cmdType, "FAILED",
+                            "Primary C2 uplink severed during c2_lost; routine C2 command cannot be delivered");
+                    return;
+                }
             }
             boolean isInstantConfigCmd = "CONFIGURE".equals(cmdType) || "SET_HOME".equals(cmdType);
             boolean sameOngoingManeuver = cmdType.equals(runtime.activeCommandType)
@@ -1137,19 +1152,12 @@ public class SimulationServiceImpl implements SimulationService {
                     Double targetLon = extractDouble(params, "longitude", "lon", "lng");
                     double homeLat = targetLat != null ? targetLat : runtime.homePadWaypoint.lat();
                     double homeLon = targetLon != null ? targetLon : runtime.homePadWaypoint.lon();
-                    double horizToHome = calculateHaversineDistance(
-                            runtime.currentLat, runtime.currentLon, homeLat, homeLon);
                     double safeRtlAlt = Math.max(runtime.currentAlt, Math.max(runtime.defaultCruiseAlt, 40.0));
 
-                    List<WaypointVm> rtlPath = new ArrayList<>();
-                    rtlPath.add(new WaypointVm(runtime.currentLat, runtime.currentLon, runtime.currentAlt));
-                    if (horizToHome > 15.0) {
-                        if (runtime.currentAlt < safeRtlAlt - 1.0) {
-                            rtlPath.add(new WaypointVm(runtime.currentLat, runtime.currentLon, safeRtlAlt, 4.0, 0, null));
-                        }
-                        rtlPath.add(new WaypointVm(homeLat, homeLon, safeRtlAlt, runtime.cruiseSpeed, 0, null));
-                    }
-                    rtlPath.add(new WaypointVm(homeLat, homeLon, 0.0, 3.5, 0, null));
+                    List<WaypointVm> customWaypoints = extractCommandWaypoints(params, safeRtlAlt, runtime.cruiseSpeed);
+                    List<WaypointVm> rtlPath = !customWaypoints.isEmpty()
+                            ? buildCustomRtlPath(runtime, customWaypoints, homeLat, homeLon, safeRtlAlt)
+                            : buildBacktrackReturnWaypoints(runtime, homeLat, homeLon, safeRtlAlt);
                     runtime.reroutePath(rtlPath);
                     runtime.registerActiveCommand(commandEvent.commandId(), cmdType);
                     runtime.ackPendingOnNextTick = false;
@@ -1182,21 +1190,13 @@ public class SimulationServiceImpl implements SimulationService {
                         runtime.arrivalHubId = targetHubId.trim();
                         runtime.arrivalPadWaypoint = new WaypointVm(targetLat, targetLon, 0.0);
                         runtime.divertLandingActive = true;
-                        double horizToHub = calculateHaversineDistance(
-                                runtime.currentLat, runtime.currentLon, targetLat, targetLon);
                         double requestedCruiseAlt = targetAlt != null && targetAlt > 10.0
                                 ? targetAlt
                                 : runtime.defaultCruiseAlt;
                         double safeAlt = Math.max(runtime.currentAlt, Math.max(requestedCruiseAlt, 40.0));
-                        List<WaypointVm> divertPath = new ArrayList<>();
-                        divertPath.add(new WaypointVm(runtime.currentLat, runtime.currentLon, runtime.currentAlt));
-                        if (horizToHub > 15.0) {
-                            if (runtime.currentAlt < safeAlt - 1.0) {
-                                divertPath.add(new WaypointVm(runtime.currentLat, runtime.currentLon, safeAlt, 4.0, 0, null));
-                            }
-                            divertPath.add(new WaypointVm(targetLat, targetLon, safeAlt, runtime.cruiseSpeed, 0, null));
-                        }
-                        divertPath.add(new WaypointVm(targetLat, targetLon, 0.0, 3.5, 0, null));
+                        List<WaypointVm> divertPath = buildDirectPadApproachPath(
+                                runtime.currentLat, runtime.currentLon, runtime.currentAlt,
+                                targetLat, targetLon, safeAlt, runtime.cruiseSpeed);
                         runtime.reroutePath(divertPath);
                         eventMessage = String.format(Locale.US,
                                 "C2 command GOTO applied: diverting to hub %s via %.0fm AGL [%.5f, %.5f] -> 0m touchdown",
@@ -1472,7 +1472,8 @@ public class SimulationServiceImpl implements SimulationService {
                         extractCurrentBearerToken(),
                         flight.departureHubId(),
                         flight.arrivalHubId(),
-                        effectiveCruiseAlt);
+                        effectiveCruiseAlt,
+                        flight.lostC2LinkProcedure());
                 runtime.currentLat = startLat;
                 runtime.currentLon = startLon;
                 runtime.currentAlt = startAlt;
@@ -2162,6 +2163,15 @@ public class SimulationServiceImpl implements SimulationService {
                         double batteryDischargeRate = Math.round((effectiveSpeed > 0.5 ? 275.0 + effectiveSpeed * 6.2
                                 : (effectiveAlt > 0.5 ? 340.0 : 18.0)) * 10.0) / 10.0;
 
+                        String operationalStatus = (runtime.emergencyStopActive
+                                || "motor_failure".equalsIgnoreCase(runtime.activeScenario))
+                                        ? "emergency"
+                                        : ((effectiveAlt <= 0.5 && effectiveSpeed <= 0.5) ? "ground" : "airborne");
+                        boolean gpsDegraded = !runtime.operatorOverride
+                                && "gps_failure".equalsIgnoreCase(runtime.activeScenario);
+                        String horizAcc = gpsDegraded ? "HA30m" : "HA3m";
+                        String vertAcc = gpsDegraded ? "VA25m" : "VA3m";
+
                         telemetryPush = new TelemetryPushVm(
                                 runtime.droneId,
                                 runtime.flightId,
@@ -2184,7 +2194,10 @@ public class SimulationServiceImpl implements SimulationService {
                                 altitudeAgl,
                                 batteryVoltage,
                                 batteryTemperature,
-                                batteryDischargeRate);
+                                batteryDischargeRate,
+                                operationalStatus,
+                                horizAcc,
+                                vertAcc);
                     }
 
                     if (runtime.isFinished()) {
@@ -2315,11 +2328,7 @@ public class SimulationServiceImpl implements SimulationService {
                                         "reconnectionTimeoutSeconds", "failsafeTimeoutSeconds"));
                                 if (!runtime.failsafeRerouteActive && !runtime.forcedDescentActive
                                         && runtime.c2LostSeconds >= failsafeTimeoutSec) {
-                                    String actionCfg = (runtime.scenarioConfig != null
-                                            && runtime.scenarioConfig.get("failsafeAction") instanceof String s
-                                            && !s.isBlank())
-                                                    ? s.trim().toUpperCase(Locale.ROOT)
-                                                    : "RTL";
+                                    String actionCfg = resolveOnboardFailsafeAction(runtime);
                                     if ("LAND".equals(actionCfg) || runtime.currentBattery <= 15.0) {
                                         runtime.forcedDescentActive = true;
                                         runtime.divertLandingActive = false;
@@ -2335,35 +2344,74 @@ public class SimulationServiceImpl implements SimulationService {
                                                         + Math.round(runtime.c2LostSeconds) + "s of C2 link loss",
                                                 "HIGH",
                                                 null);
-                                    } else {
+                                        snapshotToPersist = runtime.snapshot();
+                                    } else if ("HOVER".equals(actionCfg)) {
+                                        if (!runtime.holdingByCommand) {
+                                            runtime.holdingByCommand = true;
+                                            runtime.speed = 0.0;
+                                            failsafeEvent = new PendingEvent(
+                                                    runtime.sessionId,
+                                                    "ONBOARD_FAILSAFE_ACTIVATED",
+                                                    runtime.activeScenario,
+                                                    "Onboard autopilot holding hover position (HOVER_AND_WAIT) after "
+                                                            + Math.round(runtime.c2LostSeconds) + "s of C2 link loss",
+                                                    "HIGH",
+                                                    null);
+                                            snapshotToPersist = runtime.snapshot();
+                                        }
+                                    } else if ("CONTINUE".equals(actionCfg)) {
                                         runtime.failsafeRerouteActive = true;
-                                        runtime.rtlActive = true;
-                                        runtime.divertLandingActive = false;
                                         runtime.holdingByCommand = false;
                                         runtime.forcedDescentActive = false;
-                                        runtime.targetAltitudeOverride = null;
                                         runtime.speed = runtime.cruiseSpeed;
-                                        double safeRtlAlt = Math.max(runtime.currentAlt, Math.max(runtime.defaultCruiseAlt, 40.0));
-                                        List<WaypointVm> failsafeRtl = new ArrayList<>();
-                                        failsafeRtl.add(new WaypointVm(runtime.currentLat, runtime.currentLon, runtime.currentAlt));
-                                        if (calculateHaversineDistance(runtime.currentLat, runtime.currentLon,
-                                                runtime.homePadWaypoint.lat(), runtime.homePadWaypoint.lon()) > 15.0) {
-                                            failsafeRtl.add(new WaypointVm(runtime.homePadWaypoint.lat(),
-                                                    runtime.homePadWaypoint.lon(), safeRtlAlt, runtime.cruiseSpeed, 0, null));
-                                        }
-                                        failsafeRtl.add(new WaypointVm(runtime.homePadWaypoint.lat(),
-                                                runtime.homePadWaypoint.lon(), 0.0, 3.5, 0, null));
-                                        runtime.reroutePath(failsafeRtl);
                                         failsafeEvent = new PendingEvent(
                                                 runtime.sessionId,
                                                 "ONBOARD_FAILSAFE_ACTIVATED",
                                                 runtime.activeScenario,
-                                                "Onboard autopilot activated RTL failsafe to departure hub after "
+                                                "Onboard autopilot resumed planned mission corridor (CONTINUE_MISSION) after "
                                                         + Math.round(runtime.c2LostSeconds) + "s of C2 link loss",
                                                 "HIGH",
                                                 null);
+                                        snapshotToPersist = runtime.snapshot();
+                                    } else {
+                                        double targetLat = runtime.homePadWaypoint.lat();
+                                        double targetLon = runtime.homePadWaypoint.lon();
+                                        boolean isAlternateDivert = "DIVERT".equals(actionCfg)
+                                                && hasAlternateCoordinates(runtime.scenarioConfig);
+                                        double safeRtlAlt = Math.max(runtime.currentAlt, Math.max(runtime.defaultCruiseAlt, 40.0));
+                                        List<WaypointVm> failsafePath;
+                                        if (isAlternateDivert) {
+                                            targetLat = extractDoubleParam(runtime.scenarioConfig, targetLat, "alternateLat", "divertLat");
+                                            targetLon = extractDoubleParam(runtime.scenarioConfig, targetLon, "alternateLon", "divertLon");
+                                            runtime.divertLandingActive = true;
+                                            runtime.rtlActive = false;
+                                            failsafePath = buildDirectPadApproachPath(
+                                                    runtime.currentLat, runtime.currentLon, runtime.currentAlt,
+                                                    targetLat, targetLon, safeRtlAlt, runtime.cruiseSpeed);
+                                        } else {
+                                            runtime.rtlActive = true;
+                                            runtime.divertLandingActive = false;
+                                            failsafePath = buildBacktrackReturnWaypoints(
+                                                    runtime, targetLat, targetLon, safeRtlAlt);
+                                        }
+                                        runtime.failsafeRerouteActive = true;
+                                        runtime.holdingByCommand = false;
+                                        runtime.forcedDescentActive = false;
+                                        runtime.targetAltitudeOverride = null;
+                                        runtime.speed = runtime.cruiseSpeed;
+                                        runtime.reroutePath(failsafePath);
+                                        failsafeEvent = new PendingEvent(
+                                                runtime.sessionId,
+                                                "ONBOARD_FAILSAFE_ACTIVATED",
+                                                runtime.activeScenario,
+                                                (isAlternateDivert
+                                                        ? "Onboard autopilot activated alternate-hub DIVERT failsafe after "
+                                                        : "Onboard autopilot activated backtrack RTL failsafe to departure hub after ")
+                                                        + Math.round(runtime.c2LostSeconds) + "s of C2 link loss",
+                                                "HIGH",
+                                                null);
+                                        snapshotToPersist = runtime.snapshot();
                                     }
-                                    snapshotToPersist = runtime.snapshot();
                                 }
                             }
 
@@ -2582,7 +2630,189 @@ public class SimulationServiceImpl implements SimulationService {
                 0.0,
                 batteryVoltage,
                 batteryTemperature,
-                18.0);
+                18.0,
+                "ground",
+                "HA3m",
+                "VA3m");
+    }
+
+    private String resolveOnboardFailsafeAction(SimulationSessionRuntime runtime) {
+        if (runtime.scenarioConfig != null
+                && runtime.scenarioConfig.get("failsafeAction") instanceof String s
+                && !s.isBlank()) {
+            return s.trim().toUpperCase(Locale.ROOT);
+        }
+        String proc = runtime.lostC2LinkProcedure;
+        if (proc == null || proc.isBlank()) {
+            return "RTL";
+        }
+        return switch (proc.trim().toLowerCase(Locale.ROOT)) {
+            case "land_immediately", "land" -> "LAND";
+            case "hover_and_wait", "hover" -> "HOVER";
+            case "continue_mission", "continue" -> "CONTINUE";
+            case "divert_to_alternate", "divert" -> "DIVERT";
+            default -> "RTL";
+        };
+    }
+
+    private static boolean hasAlternateCoordinates(Map<String, Object> config) {
+        if (config == null) {
+            return false;
+        }
+        return (config.get("alternateLat") instanceof Number || config.get("divertLat") instanceof Number)
+                && (config.get("alternateLon") instanceof Number || config.get("divertLon") instanceof Number);
+    }
+
+    private List<WaypointVm> extractCommandWaypoints(JsonNode params, double fallbackAlt, double cruiseSpeed) {
+        if (params == null || !params.has("waypoints") || !params.get("waypoints").isArray()) {
+            return List.of();
+        }
+        List<WaypointVm> result = new ArrayList<>();
+        for (JsonNode item : params.get("waypoints")) {
+            if (item == null) {
+                continue;
+            }
+            if (item.isArray() && item.size() >= 2 && item.get(0).isNumber() && item.get(1).isNumber()) {
+                double lon = item.get(0).asDouble();
+                double lat = item.get(1).asDouble();
+                double alt = (item.size() >= 3 && item.get(2).isNumber()) ? item.get(2).asDouble() : fallbackAlt;
+                result.add(new WaypointVm(lat, lon, alt, cruiseSpeed, 0, null));
+            } else if (item.isObject()) {
+                Double lat = extractDouble(item, "latitude", "lat");
+                Double lon = extractDouble(item, "longitude", "lon", "lng");
+                Double alt = extractDouble(item, "altitude", "alt");
+                if (lat != null && lon != null) {
+                    result.add(new WaypointVm(lat, lon, alt != null ? alt : fallbackAlt, cruiseSpeed, 0, null));
+                }
+            }
+        }
+        return result;
+    }
+
+    private List<WaypointVm> buildCustomRtlPath(
+            SimulationSessionRuntime runtime,
+            List<WaypointVm> customWaypoints,
+            double homeLat,
+            double homeLon,
+            double safeRtlAlt) {
+        List<WaypointVm> path = new ArrayList<>();
+        path.add(new WaypointVm(runtime.currentLat, runtime.currentLon, runtime.currentAlt));
+        for (WaypointVm wp : customWaypoints) {
+            double wpAlt = wp.alt() != null && wp.alt() > 1.0 ? wp.alt() : safeRtlAlt;
+            if (path.size() == 1
+                    && calculateHaversineDistance(runtime.currentLat, runtime.currentLon, wp.lat(), wp.lon()) <= 5.0
+                    && Math.abs(wpAlt - runtime.currentAlt) <= 1.0) {
+                continue;
+            }
+            path.add(new WaypointVm(wp.lat(), wp.lon(), wpAlt, runtime.cruiseSpeed, 0, null));
+        }
+        WaypointVm last = path.getLast();
+        double padApproachAlt = last.alt() != null && last.alt() > TAKEOFF_SAFE_CLEARANCE_M + 1.0
+                ? last.alt()
+                : safeRtlAlt;
+        if (calculateHaversineDistance(last.lat(), last.lon(), homeLat, homeLon) > 15.0) {
+            path.add(new WaypointVm(homeLat, homeLon, padApproachAlt, runtime.cruiseSpeed, 0, null));
+        }
+        if (padApproachAlt > TAKEOFF_SAFE_CLEARANCE_M + 1.0) {
+            path.add(new WaypointVm(homeLat, homeLon, TAKEOFF_SAFE_CLEARANCE_M, 3.5, 0, null));
+        }
+        path.add(new WaypointVm(homeLat, homeLon, 0.0, 3.5, 0, null));
+        return path;
+    }
+
+    private List<WaypointVm> buildBacktrackReturnWaypoints(
+            SimulationSessionRuntime runtime,
+            double homeLat,
+            double homeLon,
+            double safeRtlAlt) {
+        boolean returningToOriginPad = runtime.originWaypoint != null
+                && calculateHaversineDistance(
+                        homeLat, homeLon, runtime.originWaypoint.lat(), runtime.originWaypoint.lon()) <= 30.0;
+        List<WaypointVm> path = new ArrayList<>();
+        path.add(new WaypointVm(runtime.currentLat, runtime.currentLon, runtime.currentAlt));
+
+        double horizToHome = calculateHaversineDistance(runtime.currentLat, runtime.currentLon, homeLat, homeLon);
+        if (horizToHome > 15.0) {
+            if (runtime.currentAlt < safeRtlAlt - 1.0) {
+                path.add(new WaypointVm(runtime.currentLat, runtime.currentLon, safeRtlAlt, 4.0, 0, null));
+            }
+            if (returningToOriginPad && runtime.originalWaypoints != null && runtime.originalWaypoints.size() >= 3) {
+                int bestSegIdx = -1;
+                double bestSegDist = Double.MAX_VALUE;
+                double cosLat = Math.max(1e-6, Math.cos(Math.toRadians(runtime.currentLat)));
+                for (int i = 0; i < runtime.originalWaypoints.size() - 1; i++) {
+                    WaypointVm a = runtime.originalWaypoints.get(i);
+                    WaypointVm b = runtime.originalWaypoints.get(i + 1);
+                    if (calculateHaversineDistance(a.lat(), a.lon(), b.lat(), b.lon()) <= 2.0) {
+                        continue;
+                    }
+                    double ax = (a.lon() - runtime.currentLon) * 111320.0 * cosLat;
+                    double ay = (a.lat() - runtime.currentLat) * 111320.0;
+                    double bx = (b.lon() - runtime.currentLon) * 111320.0 * cosLat;
+                    double by = (b.lat() - runtime.currentLat) * 111320.0;
+                    double dx = bx - ax;
+                    double dy = by - ay;
+                    double lenSq = dx * dx + dy * dy;
+                    double t = lenSq > 0.01
+                            ? Math.max(0.0, Math.min(1.0, ((-ax) * dx + (-ay) * dy) / lenSq))
+                            : 0.0;
+                    double projLat = a.lat() + t * (b.lat() - a.lat());
+                    double projLon = a.lon() + t * (b.lon() - a.lon());
+                    double d = calculateHaversineDistance(runtime.currentLat, runtime.currentLon, projLat, projLon);
+                    if (d < bestSegDist) {
+                        bestSegDist = d;
+                        bestSegIdx = i;
+                    }
+                }
+                int maxPassedIdx = bestSegIdx >= 0 ? bestSegIdx : runtime.originalWaypoints.size() - 2;
+                for (int i = maxPassedIdx; i >= 1; i--) {
+                    WaypointVm wp = runtime.originalWaypoints.get(i);
+                    double distFromCur = calculateHaversineDistance(
+                            runtime.currentLat, runtime.currentLon, wp.lat(), wp.lon());
+                    double distFromHome = calculateHaversineDistance(wp.lat(), wp.lon(), homeLat, homeLon);
+                    if (distFromCur > 20.0 && distFromHome > 25.0) {
+                        double legAlt = Math.max(wp.alt() != null ? wp.alt() : safeRtlAlt, safeRtlAlt);
+                        WaypointVm prevAdded = path.getLast();
+                        if (calculateHaversineDistance(prevAdded.lat(), prevAdded.lon(), wp.lat(), wp.lon()) > 20.0) {
+                            path.add(new WaypointVm(wp.lat(), wp.lon(), legAlt, runtime.cruiseSpeed, 0, null));
+                        }
+                    }
+                }
+            }
+            path.add(new WaypointVm(homeLat, homeLon, safeRtlAlt, runtime.cruiseSpeed, 0, null));
+        }
+
+        double currentApproachAlt = path.getLast().alt() != null ? path.getLast().alt() : runtime.currentAlt;
+        if (currentApproachAlt > TAKEOFF_SAFE_CLEARANCE_M + 1.0) {
+            path.add(new WaypointVm(homeLat, homeLon, TAKEOFF_SAFE_CLEARANCE_M, 3.5, 0, null));
+        }
+        path.add(new WaypointVm(homeLat, homeLon, 0.0, 3.5, 0, null));
+        return path;
+    }
+
+    private List<WaypointVm> buildDirectPadApproachPath(
+            double startLat,
+            double startLon,
+            double startAlt,
+            double padLat,
+            double padLon,
+            double safeAlt,
+            double cruiseSpeed) {
+        List<WaypointVm> path = new ArrayList<>();
+        path.add(new WaypointVm(startLat, startLon, startAlt));
+        double horizToPad = calculateHaversineDistance(startLat, startLon, padLat, padLon);
+        if (horizToPad > 15.0) {
+            if (startAlt < safeAlt - 1.0) {
+                path.add(new WaypointVm(startLat, startLon, safeAlt, 4.0, 0, null));
+            }
+            path.add(new WaypointVm(padLat, padLon, safeAlt, cruiseSpeed, 0, null));
+        }
+        double approachAlt = path.getLast().alt() != null ? path.getLast().alt() : startAlt;
+        if (approachAlt > TAKEOFF_SAFE_CLEARANCE_M + 1.0) {
+            path.add(new WaypointVm(padLat, padLon, TAKEOFF_SAFE_CLEARANCE_M, 3.5, 0, null));
+        }
+        path.add(new WaypointVm(padLat, padLon, 0.0, 3.5, 0, null));
+        return path;
     }
 
     private String resolveRuntimeBearerToken(SimulationSessionRuntime runtime) {
@@ -2872,6 +3102,7 @@ public class SimulationServiceImpl implements SimulationService {
         String arrivalHubId;
         final String originalArrivalHubId;
         final double defaultCruiseAlt;
+        final String lostC2LinkProcedure;
         final List<WaypointVm> originalWaypoints;
         final List<WaypointVm> waypoints;
         final WaypointVm originWaypoint;
@@ -2929,6 +3160,17 @@ public class SimulationServiceImpl implements SimulationService {
                 String departureHubId,
                 String arrivalHubId,
                 Double defaultCruiseAlt) {
+            this(session, waypoints, bearerToken, departureHubId, arrivalHubId, defaultCruiseAlt, null);
+        }
+
+        SimulationSessionRuntime(
+                SimulationSession session,
+                List<WaypointVm> waypoints,
+                String bearerToken,
+                String departureHubId,
+                String arrivalHubId,
+                Double defaultCruiseAlt,
+                String lostC2LinkProcedure) {
             this.sessionId = session.getId();
             this.droneId = session.getDroneId();
             this.flightId = session.getFlightId();
@@ -2936,6 +3178,7 @@ public class SimulationServiceImpl implements SimulationService {
             this.departureHubId = departureHubId;
             this.arrivalHubId = arrivalHubId;
             this.originalArrivalHubId = arrivalHubId;
+            this.lostC2LinkProcedure = lostC2LinkProcedure;
             this.originalWaypoints = List.copyOf(waypoints);
             this.waypoints = new ArrayList<>(waypoints);
             this.originWaypoint = waypoints.getFirst();

@@ -230,11 +230,22 @@ public class FlightServiceImpl implements FlightService {
         return (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
             if (status != null && !status.isBlank()) {
-                try {
-                    FlightStatus flightStatus = FlightStatus.fromValue(status.trim());
-                    predicates.add(cb.equal(root.get("status"), flightStatus));
-                } catch (IllegalArgumentException e) {
-                    log.warn("Invalid flight status query parameter: {}", status);
+                List<FlightStatus> statuses = new ArrayList<>();
+                for (String rawPart : status.split(",")) {
+                    String trimmedPart = rawPart.trim();
+                    if (trimmedPart.isBlank()) {
+                        continue;
+                    }
+                    try {
+                        statuses.add(FlightStatus.fromValue(trimmedPart));
+                    } catch (IllegalArgumentException e) {
+                        log.warn("Invalid flight status query parameter: {}", trimmedPart);
+                    }
+                }
+                if (!statuses.isEmpty()) {
+                    predicates.add(statuses.size() == 1
+                            ? cb.equal(root.get("status"), statuses.getFirst())
+                            : root.get("status").in(statuses));
                 }
             }
             if (authorizationStatus != null && !authorizationStatus.isBlank()) {
@@ -587,7 +598,8 @@ public class FlightServiceImpl implements FlightService {
         // Feasibility overrides only waive energy/weather verdicts, never airspace or
         // 4D deconfliction gates.
         FlightAuthorizationSafetyGuard.validateAirspaceCompliance(airspaceClientService, flight);
-        FlightAuthorizationSafetyGuard.validateStrategicTrajectoryDeconfliction(conflictClientService, flight);
+        List<String> preemptedIds = FlightAuthorizationSafetyGuard
+                .validateStrategicTrajectoryDeconfliction(conflictClientService, flight);
         validateHubCapacity(flight, flight.getDepartureHubId(), true);
         validateHubCapacity(flight, flight.getArrivalHubId(), false);
 
@@ -601,10 +613,32 @@ public class FlightServiceImpl implements FlightService {
                 snap.put("visibilityM", w.visibilityM());
                 snap.put("flightCategory", w.flightCategory());
                 snap.put("nearestStation", w.nearestStation());
+                if (w.qnhHpa() != null) {
+                    snap.put("qnhHpa", w.qnhHpa());
+                }
+                if (w.lowestCloudCeilingFtAgl() != null) {
+                    snap.put("lowestCloudCeilingFtAgl", w.lowestCloudCeilingFtAgl());
+                }
+                if (w.convectiveActivity() != null) {
+                    snap.put("convectiveActivity", w.convectiveActivity());
+                }
+                if (w.precipitationType() != null) {
+                    snap.put("precipitationType", w.precipitationType());
+                }
+                if (w.windVariable() != null) {
+                    snap.put("windVariable", w.windVariable());
+                }
                 return snap;
             }).orElse(null);
         }
+        if (!hasOverride && !Boolean.TRUE.equals(flight.getSpecialOperation())
+                && weatherSnap != null && "NO_GO".equalsIgnoreCase(String.valueOf(weatherSnap.get("verdict")))) {
+            throw new BadRequestException(MessageCode.FLIGHT_ACTIVATION_WEATHER_BLOCKED,
+                    "hubId", flight.getDepartureHubId(),
+                    "verdict", "NO_GO");
+        }
         final java.util.Map<String, Object> finalWeatherSnap = weatherSnap;
+        final List<String> finalPreemptedIds = preemptedIds;
 
         Flight savedFlight = runFlightMutation(id, flight, target -> {
             if ((target.getStatus() != FlightStatus.PLANNED && target.getStatus() != FlightStatus.SCHEDULED)
@@ -642,6 +676,15 @@ public class FlightServiceImpl implements FlightService {
             target.setAuthorizedAt(ZonedDateTime.now());
             if (finalWeatherSnap != null) {
                 target.setWeatherConditions(finalWeatherSnap);
+            }
+            if (finalPreemptedIds != null && !finalPreemptedIds.isEmpty()) {
+                String preemptionNote = "Volume4D priority preemption over flight(s): "
+                        + String.join(", ", finalPreemptedIds);
+                target.setNotes(target.getNotes() != null && !target.getNotes().isBlank()
+                        ? target.getNotes() + "\n" + preemptionNote
+                        : preemptionNote);
+                log.warn("Flight {} authorized with Volume4D preemption over {} flight(s): {}",
+                        target.getId(), finalPreemptedIds.size(), String.join(", ", finalPreemptedIds));
             }
             return flightRepository.saveAndFlush(target);
         });
@@ -691,12 +734,25 @@ public class FlightServiceImpl implements FlightService {
                     "Flight must be in AUTHORIZED status and APPROVED by ATC before takeoff");
         }
 
+        if (flight.getSailLevel() == SailLevel.CERTIFIED) {
+            throw new BadRequestException(MessageCode.FLIGHT_SORA_CERTIFIED_REQUIRED,
+                    "finalGrc", flight.getFinalGrc() != null ? String.valueOf(flight.getFinalGrc()) : "8+");
+        }
+
         if (flight.getActivationDeadline() != null && ZonedDateTime.now().isAfter(flight.getActivationDeadline())) {
             throw new BadRequestException(MessageCode.FLIGHT_AUTHORIZATION_EXPIRED,
                     "activationDeadline", flight.getActivationDeadline().toString());
         }
 
-        FlightAuthorizationSafetyGuard.validateAirspaceCompliance(airspaceClientService, flight);
+        ZonedDateTime effectiveStart = ZonedDateTime.now();
+        Duration plannedDuration = (flight.getScheduledDeparture() != null
+                && flight.getScheduledArrival() != null
+                && flight.getScheduledArrival().isAfter(flight.getScheduledDeparture()))
+                        ? Duration.between(flight.getScheduledDeparture(), flight.getScheduledArrival())
+                        : Duration.ofMinutes(30);
+        ZonedDateTime effectiveEnd = effectiveStart.plus(plannedDuration);
+        FlightAuthorizationSafetyGuard.validateAirspaceCompliance(
+                airspaceClientService, flight, effectiveStart, effectiveEnd);
         FlightAuthorizationSafetyGuard.validateStrategicTrajectoryDeconfliction(conflictClientService, flight);
 
         boolean hasFeasibilityOverride = flight.getFeasibilityOverride() != null
@@ -972,6 +1028,7 @@ public class FlightServiceImpl implements FlightService {
                             contingencyCorridor.clear();
                             contingencyCorridor.addAll(buildTwoPhaseContingencyCorridor(
                                     curLat, curLon, safeDivertAlt, divertLat, divertLon));
+                            target.setContingencyRoute(GeoJsonLineString.of(contingencyCorridor));
                         }
                     }
                 });
@@ -999,6 +1056,11 @@ public class FlightServiceImpl implements FlightService {
 
     @Override
     public FlightVm returnToHome(String id, String reason) {
+        return returnToHome(id, reason, null);
+    }
+
+    @Override
+    public FlightVm returnToHome(String id, String reason, List<List<Double>> explicitCorridor) {
         Flight flight = flightRepository.findById(id)
                 .orElseThrow(() -> new NotFoundException(MessageCode.FLIGHT_NOT_FOUND, "id", id));
 
@@ -1030,25 +1092,46 @@ public class FlightServiceImpl implements FlightService {
                     ? target.getCruisingAltitudeM()
                     : DEFAULT_CRUISING_ALT_AGL;
 
-            Double depLat = null;
-            Double depLon = null;
-            if (resolvedDepHub.isPresent() && hasValidCoordinates(resolvedDepHub.get())) {
-                depLat = resolvedDepHub.get().location().lat();
-                depLon = resolvedDepHub.get().location().lng();
-            } else if (!existingCoords.isEmpty() && existingCoords.getFirst().size() >= 2) {
-                depLon = existingCoords.getFirst().get(0);
-                depLat = existingCoords.getFirst().get(1);
+            rthCorridor.clear();
+            if (explicitCorridor != null && explicitCorridor.size() >= 2) {
+                for (List<Double> pt : explicitCorridor) {
+                    if (pt != null && pt.size() >= 2 && pt.get(0) != null && pt.get(1) != null) {
+                        double ptAlt = (pt.size() >= 3 && pt.get(2) != null) ? pt.get(2) : baseCruiseAlt;
+                        rthCorridor.add(List.of(pt.get(0), pt.get(1), ptAlt));
+                    }
+                }
+                if (rthCorridor.size() >= 2 && rthCorridor.getLast().get(2) > 2.0) {
+                    List<Double> lastPt = rthCorridor.getLast();
+                    double hSafe = Math.min(TAKEOFF_SAFE_CLEARANCE_M, lastPt.get(2));
+                    rthCorridor.add(List.of(lastPt.get(0), lastPt.get(1), hSafe));
+                    rthCorridor.add(List.of(lastPt.get(0), lastPt.get(1), 0.0));
+                }
             }
 
-            Double curLat = latestTel.map(TelemetryBriefVm::latitude).orElse(depLat);
-            Double curLon = latestTel.map(TelemetryBriefVm::longitude).orElse(depLon);
-            double curAlt = latestTel.map(TelemetryBriefVm::getEffectiveAltitudeAgl).filter(a -> a > 0.0)
-                    .orElse(baseCruiseAlt);
-            double safeRtlAlt = Math.max(curAlt, Math.max(baseCruiseAlt, 40.0));
-
-            if (depLat != null && depLon != null && curLat != null && curLon != null) {
+            if (rthCorridor.size() < 2) {
                 rthCorridor.clear();
-                rthCorridor.addAll(buildTwoPhaseContingencyCorridor(curLat, curLon, safeRtlAlt, depLat, depLon));
+                Double depLat = null;
+                Double depLon = null;
+                if (resolvedDepHub.isPresent() && hasValidCoordinates(resolvedDepHub.get())) {
+                    depLat = resolvedDepHub.get().location().lat();
+                    depLon = resolvedDepHub.get().location().lng();
+                } else if (!existingCoords.isEmpty() && existingCoords.getFirst().size() >= 2) {
+                    depLon = existingCoords.getFirst().get(0);
+                    depLat = existingCoords.getFirst().get(1);
+                }
+
+                Double curLat = latestTel.map(TelemetryBriefVm::latitude).orElse(depLat);
+                Double curLon = latestTel.map(TelemetryBriefVm::longitude).orElse(depLon);
+                double curAlt = latestTel.map(TelemetryBriefVm::getEffectiveAltitudeAgl).filter(a -> a > 0.0)
+                        .orElse(baseCruiseAlt);
+                double safeRtlAlt = Math.max(curAlt, Math.max(baseCruiseAlt, 40.0));
+
+                if (depLat != null && depLon != null && curLat != null && curLon != null) {
+                    rthCorridor.addAll(buildTwoPhaseContingencyCorridor(curLat, curLon, safeRtlAlt, depLat, depLon));
+                }
+            }
+            if (rthCorridor.size() >= 2) {
+                target.setContingencyRoute(GeoJsonLineString.of(rthCorridor));
             }
             target.setStatus(FlightStatus.DIVERTED);
             target.setConformanceStatus(ConformanceStatus.CONFORMANT);
@@ -1123,6 +1206,8 @@ public class FlightServiceImpl implements FlightService {
             }
             target.setStatus(FlightStatus.ACTIVE);
             target.setConformanceStatus(ConformanceStatus.CONFORMANT);
+            target.setOperationalIntentState(OperationalIntentState.ACTIVATED);
+            target.setContingencyRoute(null);
             return flightRepository.saveAndFlush(target);
         });
         if (conformanceService != null) {
@@ -1223,18 +1308,13 @@ public class FlightServiceImpl implements FlightService {
                 ? telemetryClientService.getLatestFlightTelemetry(id)
                 : Optional.empty();
 
+        List<List<Double>> gotoCorridor = new ArrayList<>(2);
         Flight savedFlight = runFlightMutation(id, flight, target -> {
             if (target.getStatus() != FlightStatus.ACTIVE && target.getStatus() != FlightStatus.DIVERTED) {
                 return target;
             }
-            target.setStatus(FlightStatus.DIVERTED);
-            target.setConformanceStatus(ConformanceStatus.CONFORMANT);
-            target.setOperationalIntentState(OperationalIntentState.CONTINGENT);
-            return flightRepository.saveAndFlush(target);
-        });
-        if (conformanceService != null) {
-            double cruiseAlt = savedFlight.getCruisingAltitudeM() != null && savedFlight.getCruisingAltitudeM() > 0
-                    ? savedFlight.getCruisingAltitudeM()
+            double cruiseAlt = target.getCruisingAltitudeM() != null && target.getCruisingAltitudeM() > 0
+                    ? target.getCruisingAltitudeM()
                     : DEFAULT_CRUISING_ALT_AGL;
             double gotoAlt = targetAltM != null && targetAltM > 0 ? targetAltM : cruiseAlt;
             double curAlt = latestTel.map(TelemetryBriefVm::getEffectiveAltitudeAgl)
@@ -1242,11 +1322,19 @@ public class FlightServiceImpl implements FlightService {
                     .orElse(gotoAlt);
             Double curLat = latestTel.map(TelemetryBriefVm::latitude).orElse(null);
             Double curLon = latestTel.map(TelemetryBriefVm::longitude).orElse(null);
+            gotoCorridor.clear();
             if (curLat != null && curLon != null) {
-                conformanceService.recordContingencyCorridor(id, List.of(
-                        List.of(curLon, curLat, curAlt),
-                        List.of(targetLon, targetLat, gotoAlt)));
+                gotoCorridor.add(List.of(curLon, curLat, curAlt));
+                gotoCorridor.add(List.of(targetLon, targetLat, gotoAlt));
+                target.setContingencyRoute(GeoJsonLineString.of(gotoCorridor));
             }
+            target.setStatus(FlightStatus.DIVERTED);
+            target.setConformanceStatus(ConformanceStatus.CONFORMANT);
+            target.setOperationalIntentState(OperationalIntentState.CONTINGENT);
+            return flightRepository.saveAndFlush(target);
+        });
+        if (conformanceService != null && gotoCorridor.size() >= 2) {
+            conformanceService.recordContingencyCorridor(id, gotoCorridor);
         }
         log.info("Flight ID: {} transitioned to DIVERTED for tactical GOTO [{}, {}] while preserving plannedRoute",
                 id, targetLat, targetLon);
@@ -1484,8 +1572,13 @@ public class FlightServiceImpl implements FlightService {
             target.setPriority(Math.max(0, Math.min(100, p)));
         }
         if ((target.getAircraftSerialNumber() == null || target.getAircraftSerialNumber().isBlank())
-                && drone != null && drone.serialNumber() != null && !drone.serialNumber().isBlank()) {
-            target.setAircraftSerialNumber(drone.serialNumber().trim());
+                && drone != null) {
+            String resolvedSn = (drone.cta2063SerialNumber() != null && !drone.cta2063SerialNumber().isBlank())
+                    ? drone.cta2063SerialNumber()
+                    : drone.serialNumber();
+            if (resolvedSn != null && !resolvedSn.isBlank()) {
+                target.setAircraftSerialNumber(resolvedSn.trim());
+            }
         }
         if (target.getEnduranceMinutes() == null && drone != null && drone.maxFlightTimeMin() != null) {
             target.setEnduranceMinutes((int) Math.round(drone.maxFlightTimeMin()));

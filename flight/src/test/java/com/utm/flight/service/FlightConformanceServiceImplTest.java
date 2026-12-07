@@ -1040,4 +1040,31 @@ class FlightConformanceServiceImplTest {
         assertThat(testConformance.getCurrentExcursionStartedAt()).isNull();
         verify(conflictClientService).resolveConformanceConflicts(eq(FLIGHT_ID), anyString());
     }
+
+    @Test
+    @DisplayName("evaluateFlightConformance - loads DB contingencyRoute fallback when diverted and ignores low battery")
+    void evaluateFlightConformance_divertedDbContingencyRoute_remainsConformantUnderLowBattery() {
+        testFlight.setStatus(FlightStatus.DIVERTED);
+        testFlight.setOperationalIntentState(com.utm.flight.model.enumeration.OperationalIntentState.CONTINGENT);
+        testFlight.setScheduledArrival(ZonedDateTime.now().minusMinutes(5));
+        testFlight.setContingencyRoute(GeoJsonLineString.of(List.of(
+                List.of(106.8000, 10.8500, 100.0),
+                List.of(106.8200, 10.8500, 100.0))));
+
+        TelemetryBriefVm divertTel = new TelemetryBriefVm(
+                10.8500, 106.8100, 100.0, 15.0, 90.0, 12.0, ZonedDateTime.now()
+        );
+        when(flightRepository.findById(FLIGHT_ID)).thenReturn(Optional.of(testFlight));
+        when(conformanceRepository.findByFlightId(FLIGHT_ID)).thenReturn(Optional.of(testConformance));
+        when(telemetryClientService.getLatestFlightTelemetry(FLIGHT_ID)).thenReturn(Optional.of(divertTel));
+        when(conformanceRepository.save(testConformance)).thenReturn(testConformance);
+        when(conformanceMapper.toVm(testConformance)).thenReturn(testConformanceVm);
+
+        conformanceService.evaluateFlightConformance(FLIGHT_ID);
+
+        assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONFORMANT);
+        assertThat(testFlight.getOperationalIntentState())
+                .isEqualTo(com.utm.flight.model.enumeration.OperationalIntentState.CONTINGENT);
+        verify(flightRepository, never()).save(testFlight);
+    }
 }

@@ -23,6 +23,8 @@ import org.springframework.messaging.handler.annotation.Headers;
 import org.springframework.messaging.handler.annotation.Payload;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 @Slf4j
@@ -85,7 +87,15 @@ public class DroneCommandConsumer extends BaseCdcConsumer<String, DroneCommandEv
                 if (conformanceService != null) {
                     conformanceService.clearCommandedAltitudeOverride(flight.getId());
                 }
-                flightService.returnToHome(flight.getId(), "C2 RTH command issued for drone " + event.droneId());
+                List<List<Double>> backtrackCorridor = extractWaypointsCorridor(event.parameters());
+                if (backtrackCorridor.size() >= 2) {
+                    flightService.returnToHome(
+                            flight.getId(),
+                            "C2 RTH backtrack command issued for drone " + event.droneId(),
+                            backtrackCorridor);
+                } else {
+                    flightService.returnToHome(flight.getId(), "C2 RTH command issued for drone " + event.droneId());
+                }
                 log.info("Updated flight {} corridor to RTH toward departure hub", flight.getId());
             } else if ("RESUME".equals(cmdType)) {
                 if (conformanceService != null) {
@@ -162,5 +172,31 @@ public class DroneCommandConsumer extends BaseCdcConsumer<String, DroneCommandEv
             }
         }
         return null;
+    }
+
+    private List<List<Double>> extractWaypointsCorridor(String rawParams) {
+        if (rawParams == null || rawParams.isBlank()) {
+            return List.of();
+        }
+        try {
+            JsonNode params = objectMapper.readTree(rawParams);
+            JsonNode wps = params.get("waypoints");
+            if (wps == null || !wps.isArray() || wps.size() < 2) {
+                return List.of();
+            }
+            List<List<Double>> coords = new ArrayList<>(wps.size());
+            for (JsonNode wp : wps) {
+                Double lat = extractDouble(wp, "lat", "latitude");
+                Double lon = extractDouble(wp, "lon", "lng", "longitude");
+                Double alt = extractDouble(wp, "alt", "altitude");
+                if (lat != null && lon != null) {
+                    coords.add(alt != null ? List.of(lon, lat, alt) : List.of(lon, lat));
+                }
+            }
+            return coords.size() >= 2 ? coords : List.of();
+        } catch (Exception ex) {
+            log.debug("Failed to parse backtrack waypoints from C2 parameters: {}", ex.getMessage());
+            return List.of();
+        }
     }
 }

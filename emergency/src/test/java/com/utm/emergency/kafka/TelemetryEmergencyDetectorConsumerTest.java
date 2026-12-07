@@ -238,4 +238,27 @@ class TelemetryEmergencyDetectorConsumerTest {
 
         verify(emergencyIncidentService, never()).createIncident(any(), any());
     }
+
+    @Test
+    @DisplayName("suppresses BATTERY_LOW and WARNING rapid discharge while drone executes DIVERT/RTL emergency maneuver")
+    void onTelemetryReceived_duringDivertManeuver_suppressesLowBatteryButPreservesCritical() {
+        ZonedDateTime t0 = ZonedDateTime.parse("2026-11-23T11:00:00Z");
+
+        consumer.onTelemetryReceived("drone-div-1", new TelemetryStreamVm(
+                "drone-div-1", "flight-div-1", 10.77, 106.70, 60.0, 14.0, 90.0, 18.0, t0,
+                95.0, 0.8, 12, 0.0, "DIVERT", 60.0));
+        consumer.onTelemetryReceived("drone-div-1", new TelemetryStreamVm(
+                "drone-div-1", "flight-div-1", 10.771, 106.701, 60.0, 14.0, 90.0, 15.0, t0.plusSeconds(3),
+                95.0, 0.8, 12, 0.0, "RTL", 60.0));
+
+        verify(emergencyIncidentService, never()).createIncident(any(), any());
+
+        consumer.onTelemetryReceived("drone-div-1", new TelemetryStreamVm(
+                "drone-div-1", "flight-div-1", 10.772, 106.702, 55.0, 14.0, 90.0, 9.0, t0.plusSeconds(8),
+                95.0, 0.8, 12, 0.0, "DIVERT", 55.0));
+
+        ArgumentCaptor<EmergencyIncidentPostVm> captor = ArgumentCaptor.forClass(EmergencyIncidentPostVm.class);
+        verify(emergencyIncidentService, times(1)).createIncident(captor.capture(), eq("telemetry-detector"));
+        assertThat(captor.getValue().emergencyType()).isEqualTo(EmergencyType.BATTERY_CRITICAL);
+    }
 }

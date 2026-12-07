@@ -18,7 +18,9 @@ public enum EmergencyType {
     MOTOR_ANOMALY("motor_anomaly"),
     MOTOR_FAILURE("motor_failure"),
     GPS_DEGRADED("gps_degraded"),
-    GPS_LOST("gps_lost");
+    GPS_LOST("gps_lost"),
+    RID_EMERGENCY("rid_emergency"),
+    CONFORMANCE_TIMEOUT("conformance_timeout");
 
     private final String value;
 

@@ -61,7 +61,10 @@ public record DroneBriefVm(
         Double maxAltitude,
 
         @Schema(description = "Estimated or declared MTOW in kilograms")
-        Double mtowKg
+        Double mtowKg,
+
+        @Schema(description = "ANSI/CTA-2063-A compliant physical serial number")
+        String cta2063SerialNumber
 ) {
     public DroneBriefVm(
             String id,
@@ -82,7 +85,33 @@ public record DroneBriefVm(
     ) {
         this(id, registrationNumber, status, batteryCapacityWh, maxPayload, hoverPowerW, cruisePowerW,
                 cruiseSpeedMs, batteryHealthPct, windToleranceMs, maxFlightTimeMin, homeHubId, currentHubId,
-                currentBatteryPct, maxRangeM, null, null, null, null);
+                currentBatteryPct, maxRangeM, null, null, null, null, null);
+    }
+
+    public DroneBriefVm(
+            String id,
+            String registrationNumber,
+            String status,
+            Double batteryCapacityWh,
+            Double maxPayload,
+            Double hoverPowerW,
+            Double cruisePowerW,
+            Double cruiseSpeedMs,
+            Double batteryHealthPct,
+            Double windToleranceMs,
+            Double maxFlightTimeMin,
+            String homeHubId,
+            String currentHubId,
+            Double currentBatteryPct,
+            Double maxRangeM,
+            String serialNumber,
+            Double maxSpeed,
+            Double maxAltitude,
+            Double mtowKg
+    ) {
+        this(id, registrationNumber, status, batteryCapacityWh, maxPayload, hoverPowerW, cruisePowerW,
+                cruiseSpeedMs, batteryHealthPct, windToleranceMs, maxFlightTimeMin, homeHubId, currentHubId,
+                currentBatteryPct, maxRangeM, serialNumber, maxSpeed, maxAltitude, mtowKg, null);
     }
 
     public DroneBriefVm(
@@ -100,7 +129,7 @@ public record DroneBriefVm(
     ) {
         this(id, registrationNumber, status, batteryCapacityWh, maxPayload, hoverPowerW, cruisePowerW,
                 cruiseSpeedMs, batteryHealthPct, windToleranceMs, maxFlightTimeMin,
-                null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null);
     }
 }
 

@@ -9,6 +9,7 @@ import com.utm.commonlibrary.generator.CodePatternRule;
 import com.utm.commonlibrary.kafka.event.FlightLifecycleEvent;
 import com.utm.commonlibrary.utils.AuthenticationUtils;
 import com.utm.commonlibrary.utils.LocaleUtils;
+import com.utm.commonlibrary.viewmodel.common.LocalizedMessageVm;
 import com.utm.flight.config.FeasibilityConfig;
 import com.utm.flight.kafka.FlightEventPublisher;
 import com.utm.flight.mapper.FeasibilityMapper;
@@ -18,6 +19,9 @@ import com.utm.flight.model.Flight;
 import com.utm.flight.model.GeoJsonLineString;
 import com.utm.flight.model.enumeration.FlightAuthorizationStatus;
 import com.utm.flight.model.enumeration.FlightStatus;
+import com.utm.flight.model.enumeration.OperationalIntentState;
+import com.utm.flight.model.enumeration.SailLevel;
+import com.utm.flight.model.enumeration.Verdict;
 import com.utm.flight.repository.FeasibilityEvaluationRepository;
 import com.utm.flight.repository.FlightRepository;
 import com.utm.flight.service.client.AirspaceClientService;
@@ -50,10 +54,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 
 @Service
 @Slf4j
@@ -74,6 +81,7 @@ public class FeasibilityServiceImpl implements FeasibilityService {
     private final TransactionTemplate transactionTemplate;
     private final AirspaceClientService airspaceClientService;
     private final ConflictClientService conflictClientService;
+    private final SoraAssessmentService soraAssessmentService;
 
     public FeasibilityServiceImpl(
             FlightRepository flightRepository,
@@ -89,7 +97,27 @@ public class FeasibilityServiceImpl implements FeasibilityService {
             TransactionTemplate transactionTemplate) {
         this(flightRepository, evaluationRepository, energyModelService, droneClientService,
                 feasibilityMapper, flightMapper, flightEventPublisher, weatherAisClientService,
-                missionClientService, llmReasoningClient, transactionTemplate, null, null);
+                missionClientService, llmReasoningClient, transactionTemplate, null, null, null);
+    }
+
+    public FeasibilityServiceImpl(
+            FlightRepository flightRepository,
+            FeasibilityEvaluationRepository evaluationRepository,
+            EnergyModelService energyModelService,
+            DroneClientService droneClientService,
+            FeasibilityMapper feasibilityMapper,
+            FlightMapper flightMapper,
+            FlightEventPublisher flightEventPublisher,
+            WeatherAisClientService weatherAisClientService,
+            MissionClientService missionClientService,
+            LlmReasoningClient llmReasoningClient,
+            TransactionTemplate transactionTemplate,
+            AirspaceClientService airspaceClientService,
+            ConflictClientService conflictClientService) {
+        this(flightRepository, evaluationRepository, energyModelService, droneClientService,
+                feasibilityMapper, flightMapper, flightEventPublisher, weatherAisClientService,
+                missionClientService, llmReasoningClient, transactionTemplate,
+                airspaceClientService, conflictClientService, null);
     }
 
     @Autowired
@@ -106,7 +134,8 @@ public class FeasibilityServiceImpl implements FeasibilityService {
             @Autowired(required = false) LlmReasoningClient llmReasoningClient,
             @Autowired(required = false) TransactionTemplate transactionTemplate,
             @Autowired(required = false) AirspaceClientService airspaceClientService,
-            @Autowired(required = false) ConflictClientService conflictClientService) {
+            @Autowired(required = false) ConflictClientService conflictClientService,
+            @Autowired(required = false) SoraAssessmentService soraAssessmentService) {
         this.flightRepository = flightRepository;
         this.evaluationRepository = evaluationRepository;
         this.energyModelService = energyModelService;
@@ -120,6 +149,7 @@ public class FeasibilityServiceImpl implements FeasibilityService {
         this.transactionTemplate = transactionTemplate;
         this.airspaceClientService = airspaceClientService;
         this.conflictClientService = conflictClientService;
+        this.soraAssessmentService = soraAssessmentService;
     }
 
     @Override
@@ -161,12 +191,12 @@ public class FeasibilityServiceImpl implements FeasibilityService {
 
         Double windSpeedMs = null;
         String windSource = "default";
+        Optional<WeatherGoNoGoClientVm> liveWeather = Optional.empty();
         if (request != null && request.weatherOverride() != null && request.weatherOverride().windSpeedMs() != null) {
             windSpeedMs = Math.max(0.0, request.weatherOverride().windSpeedMs());
             windSource = "override";
         } else if (weatherAisClientService != null && flight.getDepartureHubId() != null) {
-            Optional<WeatherGoNoGoClientVm> liveWeather = weatherAisClientService
-                    .getWeatherGoNoGo(flight.getDepartureHubId());
+            liveWeather = weatherAisClientService.getWeatherGoNoGo(flight.getDepartureHubId());
             if (liveWeather.isPresent() && liveWeather.get().windSpeedMs() != null) {
                 windSpeedMs = Math.max(0.0, liveWeather.get().windSpeedMs());
                 windSource = liveWeather.get().windSource() != null ? liveWeather.get().windSource() : "metar";
@@ -176,9 +206,12 @@ public class FeasibilityServiceImpl implements FeasibilityService {
         MissionProfileVm missionProfile = new MissionProfileVm(distanceM, hoverTimeS, payloadKg);
         EnvConditionsVm envConditions = new EnvConditionsVm(windSpeedMs);
 
-        EnergyCalculationResultVm result = enrichExplanationWithLlm(
+        EnergyCalculationResultVm calculated = enrichExplanationWithLlm(
                 energyModelService.calculateEnergy(droneSpec, missionProfile, envConditions),
                 flight.getDroneId(), missionProfile, windSpeedMs, windSource);
+        boolean hasWindOverride = request != null && request.weatherOverride() != null
+                && request.weatherOverride().windSpeedMs() != null;
+        EnergyCalculationResultVm result = applyWeatherNoGoIfNeeded(calculated, liveWeather.orElse(null), hasWindOverride);
 
         final Double finalWindSpeedMs = windSpeedMs;
         if (transactionTemplate != null) {
@@ -367,6 +400,24 @@ public class FeasibilityServiceImpl implements FeasibilityService {
 
         boolean pendingAuthorization = flight.getAuthorizationStatus() == FlightAuthorizationStatus.PENDING;
         if (pendingAuthorization) {
+            validateMandatoryAnnexIvFields(flight);
+            if (flight.getSailLevel() == SailLevel.CERTIFIED
+                    || (flight.getSoraAssessmentJson() != null
+                            && Boolean.TRUE.equals(flight.getSoraAssessmentJson().certifiedCategoryRequired()))) {
+                throw new BadRequestException(MessageCode.FLIGHT_SORA_CERTIFIED_REQUIRED,
+                        "finalGrc", flight.getFinalGrc() != null ? String.valueOf(flight.getFinalGrc()) : "8+");
+            }
+            if (soraAssessmentService != null) {
+                var droneBrief = (droneClientService != null && flight.getDroneId() != null)
+                        ? droneClientService.getDroneById(flight.getDroneId()).orElse(null)
+                        : null;
+                var assessed = soraAssessmentService.assess(flight, droneBrief);
+                if (assessed != null && (assessed.sailLevel() == SailLevel.CERTIFIED
+                        || Boolean.TRUE.equals(assessed.certifiedCategoryRequired()))) {
+                    throw new BadRequestException(MessageCode.FLIGHT_SORA_CERTIFIED_REQUIRED,
+                            "finalGrc", assessed.finalGrc() != null ? String.valueOf(assessed.finalGrc()) : "8+");
+                }
+            }
             FlightAuthorizationSafetyGuard.validateAirspaceCompliance(airspaceClientService, flight);
             FlightAuthorizationSafetyGuard.validateStrategicTrajectoryDeconfliction(conflictClientService, flight);
         }
@@ -378,15 +429,33 @@ public class FeasibilityServiceImpl implements FeasibilityService {
 
         boolean newlyAuthorized = false;
         if (pendingAuthorization) {
+            if (soraAssessmentService != null) {
+                var droneBrief = (droneClientService != null && flight.getDroneId() != null)
+                        ? droneClientService.getDroneById(flight.getDroneId()).orElse(null)
+                        : null;
+                soraAssessmentService.applyAssessment(flight, droneBrief);
+            }
             flight.setAuthorizationStatus(FlightAuthorizationStatus.APPROVED);
             flight.setStatus(FlightStatus.AUTHORIZED);
+            flight.setOperationalIntentState(OperationalIntentState.ACCEPTED);
+            if (flight.getAuthorizationUuid() == null || flight.getAuthorizationUuid().isBlank()) {
+                flight.setAuthorizationUuid(UUID.randomUUID().toString());
+            }
+            if (flight.getActivationDeadline() == null && flight.getScheduledDeparture() != null) {
+                ZonedDateTime baseDeadline = flight.getScheduledDeparture().plusMinutes(15L);
+                ZonedDateTime cappedDeadline = (flight.getScheduledArrival() != null
+                        && baseDeadline.isAfter(flight.getScheduledArrival()))
+                                ? flight.getScheduledArrival()
+                                : baseDeadline;
+                flight.setActivationDeadline(cappedDeadline);
+            }
             if (flight.getAuthorizationNumber() == null || flight.getAuthorizationNumber().isBlank()) {
                 flight.setAuthorizationNumber(BusinessCodeGenerator.generateUnique(
                         new CodePatternRule("AUTH", "yyyyMMdd", 4, "-"),
                         flightRepository::existsByAuthorizationNumber));
             }
             flight.setAuthorizedBy(approver);
-            flight.setAuthorizedAt(java.time.ZonedDateTime.now());
+            flight.setAuthorizedAt(ZonedDateTime.now());
             newlyAuthorized = true;
         }
 
@@ -402,9 +471,69 @@ public class FeasibilityServiceImpl implements FeasibilityService {
         try {
             return AuthenticationUtils.extractUserId();
         } catch (Exception ignored) {
-            return fallbackApprover != null && !fallbackApprover.isBlank()
-                    ? fallbackApprover.trim()
-                    : "SYSTEM";
+        return fallbackApprover != null && !fallbackApprover.isBlank()
+                ? fallbackApprover.trim()
+                : "SYSTEM";
+        }
+    }
+
+    private EnergyCalculationResultVm applyWeatherNoGoIfNeeded(
+            EnergyCalculationResultVm calculated,
+            WeatherGoNoGoClientVm weather,
+            boolean hasWindOverride) {
+        if (calculated == null || hasWindOverride || weather == null
+                || !"NO_GO".equalsIgnoreCase(weather.verdict())) {
+            return calculated;
+        }
+        String weatherReasons = weather.reasons() != null && !weather.reasons().isEmpty()
+                ? String.join("; ", weather.reasons())
+                : "Adverse aviation weather conditions at departure hub";
+        String combinedExplanation = calculated.explanation() != null && !calculated.explanation().isBlank()
+                ? calculated.explanation() + " Weather NO_GO: " + weatherReasons
+                : "Weather NO_GO: " + weatherReasons;
+        List<LocalizedMessageVm> updatedMessages = new ArrayList<>(calculated.explanationMessages());
+        updatedMessages.add(new LocalizedMessageVm(
+                "FEASIBILITY_WEATHER_NOGO",
+                Map.of("reasons", weatherReasons),
+                "Weather NO_GO: " + weatherReasons));
+        return new EnergyCalculationResultVm(
+                Verdict.NO_GO,
+                calculated.marginPct(),
+                calculated.usableWh(),
+                calculated.requiredWh(),
+                calculated.cruiseWh(),
+                calculated.hoverWh(),
+                calculated.climbWh(),
+                calculated.payloadFactor(),
+                calculated.windFactor(),
+                calculated.confidence(),
+                calculated.windExceeded(),
+                calculated.solutions(),
+                combinedExplanation,
+                calculated.explanationSource(),
+                updatedMessages);
+    }
+
+    private void validateMandatoryAnnexIvFields(Flight flight) {
+        List<String> missing = new ArrayList<>();
+        if (flight.getOperationCategory() == null) {
+            missing.add("operationCategory");
+        }
+        if (flight.getLostC2LinkProcedure() == null) {
+            missing.add("lostC2LinkProcedure");
+        }
+        if (flight.getIdentificationTechnology() == null) {
+            missing.add("identificationTechnology");
+        }
+        if (flight.getCorridorRadiusM() == null || flight.getCorridorRadiusM() < 1.0) {
+            missing.add("corridorRadiusM");
+        }
+        if (flight.getAltitudeBufferM() == null || flight.getAltitudeBufferM() < 1.0) {
+            missing.add("altitudeBufferM");
+        }
+        if (!missing.isEmpty()) {
+            throw new BadRequestException(MessageCode.FLIGHT_ANNEX_IV_INCOMPLETE,
+                    "missingFields", String.join(", ", missing));
         }
     }
 

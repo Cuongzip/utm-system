@@ -44,6 +44,18 @@ Bộ não an toàn thời gian thực & Hệ thống tự động cứu nạn (F
 | `lessons_learned` | `text` | `string` | NULLABLE | Bài học rút ra phục vụ phòng ngừa |
 | `timeline` | `jsonb` | `IncidentTimelineEventVm[]` | NULLABLE | Chuỗi sự kiện diễn tiến của sự cố |
 | `detected_at` | `timestamptz` | `ZonedDateTime` | NOT NULL | Thời điểm hệ thống phát hiện sự cố |
+| `operational_intent_state` | `varchar(50)` | `OperationalIntentState` | NULLABLE | Trạng thái ASTM F3548 Operational Intent (`CONTINGENT`) |
+| `contingent_declared_at` | `timestamptz` | `ZonedDateTime` | NULLABLE | Thời điểm tuyên bố `CONTINGENT` |
+| `contingent_notified_at` | `timestamptz` | `ZonedDateTime` | NULLABLE | Thời điểm hoàn tất phát thông báo `CONTINGENT` / ERP (`<= 5s` SLA) |
+| `lost_c2_procedure_applied` | `varchar(50)` | `string` | NULLABLE | Quy trình mất C2 đã khai báo trước từ Flight được áp dụng khi `SIGNAL_LOST` |
+| `diversion_hub_id` | `varchar(36)` | `string` | NULLABLE | UUID Hub chuyển hướng an toàn đã được kiểm tra không phận & năng lượng |
+| `diversion_airspace_verified` | `boolean` | `boolean` | NULLABLE | Tuyến chuyển hướng đã qua kiểm tra không phận (`check-path safe`) |
+| `diversion_energy_margin_pct` | `double precision` | `double` | NULLABLE | Biên dự trữ pin ước tính (%) theo mô hình vật lý RTH / DIVERT |
+| `ground_risk_buffer_m` | `double precision` | `double` | NULLABLE | Đệm rủi ro mặt đất SORA GRB (m) |
+| `estop_safety_gate_triggered` | `boolean` | `boolean` | NOT NULL, Default: `false` | Cờ kích hoạt cổng an toàn SORA GRB chặn `ESTOP` tự động trên khu dân cư |
+| `erp_notified` | `boolean` | `boolean` | NOT NULL, Default: `false` | Cờ đã phát cảnh báo ERP (Emergency Response Plan) |
+| `vn_authority_tier` | `varchar(60)` | `VnAuthorityTier` | NULLABLE | Phân cấp thẩm quyền Việt Nam (`Luật 49/2024`, `Thông tư 146/2025`) |
+| `interdiction_order_level` | `varchar(60)` | `InterdictionOrderLevel` | NULLABLE | Cấp độ biện pháp chế áp / đình chỉ / ép hạ cánh (`Luật 49/2024` Điều 33-34, `NĐ 288/2025` Điều 24-25) |
 | `version` | `bigint` | — | NOT NULL, Default: `0` | Optimistic Locking (`@Version`) |
 
 ---
@@ -174,6 +186,21 @@ export type RootCause =
   | "unknown";
 ```
 
+### `OperationalIntentState`
+- `PLANNED` (`planned`), `ACCEPTED` (`accepted`), `ACTIVATED` (`activated`), `NONCONFORMING` (`nonconforming`), `CONTINGENT` (`contingent`), `ENDED` (`ended`).
+
+### `VnAuthorityTier`
+- `CUC_TAC_CHIEN` (`cuc_tac_chien`): Trần bay `>= 120m` hoặc chuyến bay phạm vi cấp Bộ Quốc phòng.
+- `BO_TU_LENH_QUAN_KHU` (`bo_tu_lenh_quan_khu`): Trần bay `[50m, 120m)` hoặc phạm vi Quân khu.
+- `BO_CHQS_TINH` (`bo_chqs_tinh`): Trần bay `< 50m` phạm vi cấp tỉnh/thành.
+- `URGENT_RESCUE_EXEMPT` (`urgent_rescue_exempt`): Bay cứu nạn khẩn cấp được miễn cấp phép trước (`Luật 49/2024` Điều 30(3)(b)).
+
+### `InterdictionOrderLevel`
+- `NONE` (`none`): Không yêu cầu chế áp / đình chỉ.
+- `PERMIT_CANCELLATION` (`permit_cancellation`): Hủy phép bay (`NĐ 288/2025` Điều 24).
+- `FLIGHT_SUSPENSION` (`flight_suspension`): Đình chỉ bay khẩn cấp (`Luật 49/2024` Điều 33).
+- `FORCED_LANDING` (`forced_landing`): Ép hạ cánh / vô hiệu hóa khẩn cấp (`Luật 49/2024` Điều 34, `NĐ 288/2025` Điều 25(7)).
+
 ---
 
 ## 12.3 Giao Thức STOMP WebSocket
@@ -225,7 +252,7 @@ Khai báo sự cố an toàn bay khẩn cấp từ các hệ thống giám sát 
   3. Gán trạng thái ban đầu dựa vào chế độ vận hành: Nếu `OperationMode == supervised` thì gán `pending_confirmation`, ngược lại gán `active`.
   4. Gán `createdBy` từ JWT Subject hoặc mặc định `"system"`.
   5. Lưu bản ghi vào bảng `emergency_incidents`.
-  6. Chuyển giao sang `DecisionEngineService.processEmergency(saved)` để tra cứu kịch bản và quyết định hành động cứu nạn.
+  6. Chuyển giao sang `DecisionEngineService.processEmergency(saved)` để tra cứu kịch bản, ánh xạ quy trình mất C2 khai báo trước (`lostC2LinkProcedure` trên `Flight` khi `SIGNAL_LOST`), đóng dấu trạng thái `CONTINGENT` kèm ERP (`<= 5s` SLA), tính cấp thẩm quyền/chế áp Việt Nam, áp cổng an toàn **SORA GRB** cho `ESTOP` (ép chờ xác nhận `PENDING_CONFIRMATION` và hạ cấp timeout sang `LAND`), và kiểm tra tính khả thi `RTH`/`DIVERT` theo mô hình năng lượng vật lý + kiểm tra không phận `check-path` + sức chứa Hub.
   7. Phát sóng WebSocket tới `/topic/emergency/incidents`, `/topic/emergency/drone/{droneId}`, `/topic/emergency/flight/{flightId}`.
 - **Phản hồi thành công**: `201 Created` - Model: `EmergencyIncidentVm`.
 

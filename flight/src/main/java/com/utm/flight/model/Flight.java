@@ -276,6 +276,10 @@ public class Flight extends AbstractAuditEntity {
     private GeoJsonLineString plannedRoute = GeoJsonLineString.empty();
 
     @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "contingency_route", columnDefinition = "jsonb")
+    private GeoJsonLineString contingencyRoute;
+
+    @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "actual_route", columnDefinition = "jsonb", nullable = false)
     @Builder.Default
     private GeoJsonLineString actualRoute = GeoJsonLineString.empty();

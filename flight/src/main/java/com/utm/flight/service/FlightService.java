@@ -62,6 +62,10 @@ public interface FlightService {
         throw new UnsupportedOperationException("returnToHome not implemented");
     }
 
+    default FlightVm returnToHome(String id, String reason, List<List<Double>> explicitCorridor) {
+        return returnToHome(id, reason);
+    }
+
     default FlightVm resumePlannedRoute(String id) {
         throw new UnsupportedOperationException("resumePlannedRoute not implemented");
     }

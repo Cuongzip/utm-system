@@ -4,8 +4,11 @@ import com.utm.commonlibrary.model.AbstractAuditEntity;
 import com.utm.emergency.model.enumeration.EmergencySeverity;
 import com.utm.emergency.model.enumeration.EmergencyType;
 import com.utm.emergency.model.enumeration.IncidentStatus;
+import com.utm.emergency.model.enumeration.InterdictionOrderLevel;
+import com.utm.emergency.model.enumeration.OperationalIntentState;
 import com.utm.emergency.model.enumeration.ResponseAction;
 import com.utm.emergency.model.enumeration.RootCause;
+import com.utm.emergency.model.enumeration.VnAuthorityTier;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -140,6 +143,47 @@ public class EmergencyIncident extends AbstractAuditEntity {
 
     @Column(name = "detected_at", nullable = false)
     private ZonedDateTime detectedAt;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "operational_intent_state", length = 50)
+    private OperationalIntentState operationalIntentState;
+
+    @Column(name = "contingent_declared_at")
+    private ZonedDateTime contingentDeclaredAt;
+
+    @Column(name = "contingent_notified_at")
+    private ZonedDateTime contingentNotifiedAt;
+
+    @Column(name = "lost_c2_procedure_applied", length = 50)
+    private String lostC2ProcedureApplied;
+
+    @Column(name = "diversion_hub_id", length = 36)
+    private String diversionHubId;
+
+    @Column(name = "diversion_airspace_verified")
+    private Boolean diversionAirspaceVerified;
+
+    @Column(name = "diversion_energy_margin_pct")
+    private Double diversionEnergyMarginPct;
+
+    @Column(name = "ground_risk_buffer_m")
+    private Double groundRiskBufferM;
+
+    @Column(name = "estop_safety_gate_triggered")
+    @Builder.Default
+    private Boolean estopSafetyGateTriggered = Boolean.FALSE;
+
+    @Column(name = "erp_notified")
+    @Builder.Default
+    private Boolean erpNotified = Boolean.FALSE;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "vn_authority_tier", length = 60)
+    private VnAuthorityTier vnAuthorityTier;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "interdiction_order_level", length = 60)
+    private InterdictionOrderLevel interdictionOrderLevel;
 
     @Version
     @Column(name = "version", nullable = false)

@@ -2,6 +2,7 @@ package com.utm.emergency.service.client;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.utm.emergency.config.ServiceUrlConfig;
+import com.utm.emergency.viewmodel.client.DroneBriefVm;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.MediaType;
@@ -11,6 +12,7 @@ import org.springframework.web.client.RestClient;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 
 @Service
 @RequiredArgsConstructor
@@ -60,6 +62,24 @@ public class DroneClientServiceImpl implements DroneClientService {
         } catch (Exception e) {
             log.error("Failed to dispatch emergency command to drone {}: {}", droneId, e.getMessage());
             return false;
+        }
+    }
+
+    @Override
+    public Optional<DroneBriefVm> getDroneById(String droneId) {
+        if (droneId == null || droneId.isBlank()) {
+            return Optional.empty();
+        }
+        try {
+            var url = serviceUrlConfig.getDroneUrl() + "/api/v1/drones/" + droneId;
+            DroneBriefVm vm = restClient.get()
+                    .uri(url)
+                    .retrieve()
+                    .body(DroneBriefVm.class);
+            return Optional.ofNullable(vm);
+        } catch (Exception ex) {
+            log.warn("Failed to fetch drone details from Drone Service for id {}: {}", droneId, ex.getMessage());
+            return Optional.empty();
         }
     }
 

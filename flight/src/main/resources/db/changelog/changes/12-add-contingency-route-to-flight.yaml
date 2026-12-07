@@ -1,0 +1,21 @@
+databaseChangeLog:
+  - changeSet:
+      id: 12-add-contingency-route-to-flight
+      author: utm-system
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            columnExists:
+              tableName: flight
+              columnName: contingency_route
+      changes:
+        - addColumn:
+            tableName: flight
+            columns:
+              - column:
+                  name: contingency_route
+                  type: jsonb
+      rollback:
+        - dropColumn:
+            tableName: flight
+            columnName: contingency_route

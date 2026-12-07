@@ -10,13 +10,18 @@ import com.utm.emergency.model.EmergencyProtocol;
 import com.utm.emergency.model.enumeration.EmergencySeverity;
 import com.utm.emergency.model.enumeration.EmergencyType;
 import com.utm.emergency.model.enumeration.IncidentStatus;
+import com.utm.emergency.model.enumeration.InterdictionOrderLevel;
 import com.utm.emergency.model.enumeration.OperationMode;
+import com.utm.emergency.model.enumeration.OperationalIntentState;
 import com.utm.emergency.model.enumeration.ResponseAction;
+import com.utm.emergency.model.enumeration.VnAuthorityTier;
 import com.utm.emergency.repository.EmergencyConfigRepository;
 import com.utm.emergency.repository.EmergencyIncidentRepository;
 import com.utm.emergency.repository.EmergencyProtocolRepository;
 import com.utm.emergency.service.client.AlertClientService;
+import com.utm.emergency.service.client.FlightClientService;
 import com.utm.emergency.viewmodel.client.AlertPostVm;
+import com.utm.emergency.viewmodel.client.FlightSummaryVm;
 import com.utm.emergency.viewmodel.config.OperationModeVm;
 import com.utm.emergency.viewmodel.incident.EmergencyIncidentVm;
 import com.utm.emergency.viewmodel.incident.PendingConfirmationVm;
@@ -549,6 +554,273 @@ class DecisionEngineServiceTest {
 
             assertThat(incident.isWasAutoExecuted()).isTrue();
             verify(responseExecutorService).executeResponse(incident, ResponseAction.RTH, ResponseAction.LAND);
+        }
+    }
+
+    @Nested
+    @DisplayName("Wave 5 Lost-C2 Lookup, SORA ESTOP Safety Gate, CONTINGENT SLA & VN Tiers")
+    class Wave5ContingencyAndSafetyGateTests {
+
+        @Test
+        @DisplayName("SIGNAL_LOST honors flight pre-declared lostC2LinkProcedure and stamps CONTINGENT SLA & VN tiers")
+        void processEmergency_signalLost_usesFlightLostC2AndStampsCompliantFields() {
+            FlightClientService mockFlightClient = org.mockito.Mockito.mock(FlightClientService.class);
+            DecisionEngineServiceImpl engine = new DecisionEngineServiceImpl(
+                    incidentRepo, protocolRepo, configRepo, configMapper, incidentMapper,
+                    protocolMapper, alertClient, messagingTemplate, responseExecutorService,
+                    null, null, mockFlightClient);
+            engine.setMode(OperationMode.AUTO);
+
+            EmergencyProtocol c2Protocol = EmergencyProtocol.builder()
+                    .id("proto-c2")
+                    .name("Signal Lost Hover")
+                    .emergencyType(EmergencyType.SIGNAL_LOST)
+                    .severity(EmergencySeverity.WARNING)
+                    .responseAction(ResponseAction.HOVER)
+                    .fallbackAction(ResponseAction.LAND)
+                    .requiresConfirmation(false)
+                    .confirmationTimeoutSeconds(0)
+                    .autoExecuteOnTimeout(true)
+                    .priority(10)
+                    .build();
+            when(protocolRepo.findByIsActiveOrderByPriorityAscEmergencyTypeAsc(true)).thenReturn(List.of(c2Protocol));
+            engine.reloadProtocols();
+            when(mockFlightClient.getFlightById("fl-c2-w5")).thenReturn(Optional.of(
+                    new FlightSummaryVm("fl-c2-w5", "FL-C2", "dr-c2", "hub-1", "hub-2", "active",
+                            "LAND_NOW", "URBAN_UNDER_5000", 130.0, "SAIL_III", "SPECIFIC", 130.0, "COMMERCIAL")));
+
+            EmergencyIncident incident = EmergencyIncident.builder()
+                    .id("inc-c2-w5")
+                    .droneId("dr-c2")
+                    .flightId("fl-c2-w5")
+                    .emergencyType(EmergencyType.SIGNAL_LOST)
+                    .severity(EmergencySeverity.WARNING)
+                    .message("C2 link lost")
+                    .altitude(130.0)
+                    .detectedAt(ZonedDateTime.now(ZoneOffset.UTC))
+                    .build();
+
+            engine.processEmergency(incident);
+
+            assertThat(incident.getOperationalIntentState()).isEqualTo(OperationalIntentState.CONTINGENT);
+            assertThat(incident.getContingentDeclaredAt()).isNotNull();
+            assertThat(incident.getContingentNotifiedAt()).isNotNull();
+            assertThat(java.time.Duration.between(incident.getContingentDeclaredAt(), incident.getContingentNotifiedAt()).toSeconds())
+                    .isLessThanOrEqualTo(5L);
+            assertThat(incident.getErpNotified()).isTrue();
+            assertThat(incident.getLostC2ProcedureApplied()).isEqualTo("LAND_NOW");
+            assertThat(incident.getVnAuthorityTier()).isEqualTo(VnAuthorityTier.CUC_TAC_CHIEN);
+            verify(responseExecutorService).executeResponse(incident, ResponseAction.LAND, ResponseAction.LAND);
+        }
+
+        @Test
+        @DisplayName("SORA GRB ESTOP safety gate forces confirmation in AUTO mode and downgrades timeout to LAND")
+        void processEmergency_estopPopulated_forcesConfirmationAndDowngradesTimeoutToLand() {
+            FlightClientService mockFlightClient = org.mockito.Mockito.mock(FlightClientService.class);
+            DecisionEngineServiceImpl engine = new DecisionEngineServiceImpl(
+                    incidentRepo, protocolRepo, configRepo, configMapper, incidentMapper,
+                    protocolMapper, alertClient, messagingTemplate, responseExecutorService,
+                    null, null, mockFlightClient);
+            engine.setMode(OperationMode.AUTO);
+
+            EmergencyProtocol estopProtocol = EmergencyProtocol.builder()
+                    .id("proto-estop")
+                    .name("Emergency Stop")
+                    .emergencyType(EmergencyType.MOTOR_FAILURE)
+                    .severity(EmergencySeverity.EMERGENCY)
+                    .responseAction(ResponseAction.ESTOP)
+                    .fallbackAction(ResponseAction.LAND)
+                    .requiresConfirmation(false)
+                    .confirmationTimeoutSeconds(15)
+                    .autoExecuteOnTimeout(true)
+                    .priority(1)
+                    .build();
+            when(protocolRepo.findByIsActiveOrderByPriorityAscEmergencyTypeAsc(true)).thenReturn(List.of(estopProtocol));
+            engine.reloadProtocols();
+            when(mockFlightClient.getFlightById("fl-estop-w5")).thenReturn(Optional.of(
+                    new FlightSummaryVm("fl-estop-w5", "FL-ESTOP", "dr-es", "hub-1", "hub-2", "active",
+                            "LAND_NOW", "DENSE_URBAN_UNDER_50000", 120.0, "SAIL_V", "SPECIFIC", 120.0, "COMMERCIAL")));
+
+            EmergencyIncident incident = EmergencyIncident.builder()
+                    .id("inc-estop-w5")
+                    .droneId("dr-es")
+                    .flightId("fl-estop-w5")
+                    .emergencyType(EmergencyType.MOTOR_FAILURE)
+                    .severity(EmergencySeverity.EMERGENCY)
+                    .message("Rotor failure over city")
+                    .altitude(120.0)
+                    .detectedAt(ZonedDateTime.now(ZoneOffset.UTC))
+                    .build();
+
+            when(incidentMapper.toVm(incident)).thenReturn(
+                    createSampleIncidentVm("inc-estop-w5", "dr-es", "fl-estop-w5",
+                            EmergencyType.MOTOR_FAILURE, EmergencySeverity.EMERGENCY, IncidentStatus.PENDING_CONFIRMATION));
+            when(protocolMapper.toVm(estopProtocol)).thenReturn(createSampleProtocolVm(estopProtocol));
+            when(incidentRepo.findById("inc-estop-w5")).thenReturn(Optional.of(incident));
+
+            engine.processEmergency(incident);
+
+            assertThat(incident.getEstopSafetyGateTriggered()).isTrue();
+            assertThat(incident.getStatus()).isEqualTo(IncidentStatus.PENDING_CONFIRMATION);
+            assertThat(incident.isConfirmationRequired()).isTrue();
+
+            engine.handleTimeout("inc-estop-w5");
+
+            verify(responseExecutorService).executeResponse(incident, ResponseAction.LAND, null);
+        }
+
+        @Test
+        @DisplayName("Arbitrates active DIVERT maneuver against lower-rank RTH while allowing higher-rank COLLISION_AIRCRAFT override")
+        void processEmergency_droneArbitration_preventsRthPreemptingDivertAndAllowsCollisionOverride() {
+            EmergencyProtocol sigProtocol = EmergencyProtocol.builder()
+                    .id("proto-sig")
+                    .name("Signal Lost RTH")
+                    .emergencyType(EmergencyType.SIGNAL_LOST)
+                    .severity(EmergencySeverity.WARNING)
+                    .responseAction(ResponseAction.RTH)
+                    .fallbackAction(ResponseAction.LAND)
+                    .requiresConfirmation(false)
+                    .priority(5)
+                    .build();
+            EmergencyProtocol colProtocol = EmergencyProtocol.builder()
+                    .id("proto-col")
+                    .name("Aircraft Collision Avoid")
+                    .emergencyType(EmergencyType.COLLISION_AIRCRAFT)
+                    .severity(EmergencySeverity.EMERGENCY)
+                    .responseAction(ResponseAction.CLIMB)
+                    .fallbackAction(ResponseAction.HOVER)
+                    .requiresConfirmation(false)
+                    .priority(1)
+                    .build();
+            when(protocolRepo.findByIsActiveOrderByPriorityAscEmergencyTypeAsc(true))
+                    .thenReturn(List.of(sigProtocol, colProtocol));
+            decisionEngineService.reloadProtocols();
+
+            EmergencyIncident activeDivert = EmergencyIncident.builder()
+                    .id("inc-divert-act")
+                    .droneId("dr-arb")
+                    .flightId("fl-arb")
+                    .emergencyType(EmergencyType.BATTERY_CRITICAL)
+                    .severity(EmergencySeverity.CRITICAL)
+                    .status(IncidentStatus.EXECUTING)
+                    .responseAction(ResponseAction.DIVERT)
+                    .detectedAt(ZonedDateTime.now(ZoneOffset.UTC))
+                    .build();
+            when(incidentRepo.findByDroneIdAndStatusInOrderByDetectedAtDesc(eq("dr-arb"), any()))
+                    .thenReturn(List.of(activeDivert));
+
+            EmergencyIncident sigLost = EmergencyIncident.builder()
+                    .id("inc-sig-low")
+                    .droneId("dr-arb")
+                    .flightId("fl-arb")
+                    .emergencyType(EmergencyType.SIGNAL_LOST)
+                    .severity(EmergencySeverity.WARNING)
+                    .message("Signal lost during DIVERT")
+                    .detectedAt(ZonedDateTime.now(ZoneOffset.UTC))
+                    .build();
+
+            decisionEngineService.processEmergency(sigLost);
+
+            verify(responseExecutorService, never()).executeResponse(eq(sigLost), any(), any());
+            assertThat(sigLost.getStatus()).isEqualTo(IncidentStatus.ACTIVE);
+
+            EmergencyIncident collision = EmergencyIncident.builder()
+                    .id("inc-col-high")
+                    .droneId("dr-arb")
+                    .flightId("fl-arb")
+                    .emergencyType(EmergencyType.COLLISION_AIRCRAFT)
+                    .severity(EmergencySeverity.EMERGENCY)
+                    .message("Traffic convergence during DIVERT")
+                    .detectedAt(ZonedDateTime.now(ZoneOffset.UTC))
+                    .build();
+
+            decisionEngineService.processEmergency(collision);
+
+            verify(responseExecutorService).executeResponse(collision, ResponseAction.CLIMB, ResponseAction.HOVER);
+        }
+
+        @Test
+        @DisplayName("Maps all 5 Lost-C2 procedures and supports RID_EMERGENCY and CONFORMANCE_TIMEOUT types")
+        void mapLostC2AndNewEmergencyTypes_behavePerSpec() {
+            FlightClientService mockFlightClient = org.mockito.Mockito.mock(FlightClientService.class);
+            DecisionEngineServiceImpl engine = new DecisionEngineServiceImpl(
+                    incidentRepo, protocolRepo, configRepo, configMapper, incidentMapper,
+                    protocolMapper, alertClient, messagingTemplate, responseExecutorService,
+                    null, null, mockFlightClient);
+            engine.setMode(OperationMode.AUTO);
+
+            EmergencyProtocol ridProto = EmergencyProtocol.builder()
+                    .id("proto-rid")
+                    .name("Remote ID Emergency")
+                    .emergencyType(EmergencyType.RID_EMERGENCY)
+                    .severity(EmergencySeverity.CRITICAL)
+                    .responseAction(ResponseAction.LAND)
+                    .requiresConfirmation(false)
+                    .priority(1)
+                    .build();
+            EmergencyProtocol timeoutProto = EmergencyProtocol.builder()
+                    .id("proto-cto")
+                    .name("Conformance Timeout")
+                    .emergencyType(EmergencyType.CONFORMANCE_TIMEOUT)
+                    .severity(EmergencySeverity.CRITICAL)
+                    .responseAction(ResponseAction.RTH)
+                    .fallbackAction(ResponseAction.DIVERT)
+                    .requiresConfirmation(false)
+                    .priority(2)
+                    .build();
+            EmergencyProtocol sigProto = EmergencyProtocol.builder()
+                    .id("proto-sig-c2")
+                    .name("Lost C2")
+                    .emergencyType(EmergencyType.SIGNAL_LOST)
+                    .severity(EmergencySeverity.WARNING)
+                    .responseAction(ResponseAction.RTH)
+                    .requiresConfirmation(false)
+                    .priority(3)
+                    .build();
+            when(protocolRepo.findByIsActiveOrderByPriorityAscEmergencyTypeAsc(true))
+                    .thenReturn(List.of(ridProto, timeoutProto, sigProto));
+            engine.reloadProtocols();
+
+            when(mockFlightClient.getFlightById("fl-cont")).thenReturn(Optional.of(
+                    new FlightSummaryVm("fl-cont", "FL-CONT", "dr-cont", "hub-1", "hub-2", "active",
+                            "CONTINUE_MISSION", null, 80.0, null, null, 80.0, "COMMERCIAL")));
+            EmergencyIncident sigContinue = EmergencyIncident.builder()
+                    .id("inc-sig-cont")
+                    .droneId("dr-cont")
+                    .flightId("fl-cont")
+                    .emergencyType(EmergencyType.SIGNAL_LOST)
+                    .severity(EmergencySeverity.WARNING)
+                    .message("C2 lost continue")
+                    .detectedAt(ZonedDateTime.now(ZoneOffset.UTC))
+                    .build();
+            engine.processEmergency(sigContinue);
+            verify(responseExecutorService).executeResponse(sigContinue, ResponseAction.NONE, null);
+
+            when(mockFlightClient.getFlightById("fl-div-c2")).thenReturn(Optional.of(
+                    new FlightSummaryVm("fl-div-c2", "FL-DIVC2", "dr-divc2", "hub-1", "hub-2", "active",
+                            "DIVERT_TO_ALTERNATE", null, 80.0, null, null, 80.0, "COMMERCIAL")));
+            EmergencyIncident sigDivert = EmergencyIncident.builder()
+                    .id("inc-sig-div")
+                    .droneId("dr-divc2")
+                    .flightId("fl-div-c2")
+                    .emergencyType(EmergencyType.SIGNAL_LOST)
+                    .severity(EmergencySeverity.WARNING)
+                    .message("C2 lost divert")
+                    .detectedAt(ZonedDateTime.now(ZoneOffset.UTC))
+                    .build();
+            engine.processEmergency(sigDivert);
+            verify(responseExecutorService).executeResponse(sigDivert, ResponseAction.DIVERT, null);
+
+            EmergencyIncident ridIncident = EmergencyIncident.builder()
+                    .id("inc-rid-1")
+                    .droneId("dr-rid")
+                    .emergencyType(EmergencyType.RID_EMERGENCY)
+                    .severity(EmergencySeverity.CRITICAL)
+                    .message("RID emergency broadcast")
+                    .detectedAt(ZonedDateTime.now(ZoneOffset.UTC))
+                    .build();
+            engine.processEmergency(ridIncident);
+            verify(responseExecutorService).executeResponse(ridIncident, ResponseAction.LAND, null);
         }
     }
 }

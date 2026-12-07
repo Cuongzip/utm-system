@@ -1,0 +1,72 @@
+databaseChangeLog:
+  - changeSet:
+      id: 10-add-rid-emergency-and-conformance-timeout-protocols
+      author: utm-system
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              INSERT INTO emergency_protocols (
+                id, name, description, emergency_type, severity, response_action, fallback_action,
+                requires_confirmation, confirmation_timeout_seconds, auto_execute_on_timeout, priority,
+                is_active, is_system_default, created_on, last_modified_on, created_by
+              )
+              SELECT
+                '10000000-0000-4000-8000-000000000016',
+                'System Default - Remote ID Emergency',
+                'Immediate controlled landing when aircraft declares ASTM F3411 EMERGENCY operational status',
+                'RID_EMERGENCY',
+                'CRITICAL',
+                'LAND',
+                'HOVER',
+                false,
+                10,
+                true,
+                5,
+                true,
+                true,
+                CURRENT_TIMESTAMP,
+                CURRENT_TIMESTAMP,
+                'system'
+              WHERE NOT EXISTS (
+                SELECT 1 FROM emergency_protocols
+                WHERE id = '10000000-0000-4000-8000-000000000016'
+                   OR (emergency_type = 'RID_EMERGENCY' AND severity = 'CRITICAL')
+              );
+
+              INSERT INTO emergency_protocols (
+                id, name, description, emergency_type, severity, response_action, fallback_action,
+                requires_confirmation, confirmation_timeout_seconds, auto_execute_on_timeout, priority,
+                is_active, is_system_default, created_on, last_modified_on, created_by
+              )
+              SELECT
+                '10000000-0000-4000-8000-000000000017',
+                'System Default - Conformance Recovery Timeout',
+                'Return to home or divert after exceeding 60s ASTM F3548 non-conforming recovery budget',
+                'CONFORMANCE_TIMEOUT',
+                'CRITICAL',
+                'RTH',
+                'DIVERT',
+                false,
+                15,
+                true,
+                28,
+                true,
+                true,
+                CURRENT_TIMESTAMP,
+                CURRENT_TIMESTAMP,
+                'system'
+              WHERE NOT EXISTS (
+                SELECT 1 FROM emergency_protocols
+                WHERE id = '10000000-0000-4000-8000-000000000017'
+                   OR (emergency_type = 'CONFORMANCE_TIMEOUT' AND severity = 'CRITICAL')
+              );
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              DELETE FROM emergency_protocols
+              WHERE id IN (
+                '10000000-0000-4000-8000-000000000016',
+                '10000000-0000-4000-8000-000000000017'
+              );

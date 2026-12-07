@@ -96,7 +96,8 @@ public record FlightVm(
         SailLevel sailLevel,
         Double adjacentAreaRadiusKm,
         Double groundRiskBufferM,
-        SoraAssessmentVm soraAssessmentJson
+        SoraAssessmentVm soraAssessmentJson,
+        GeoJsonLineStringVm contingencyRoute
 ) {
     public FlightVm(
             String id, String flightNumber, String droneId, String departureHubId, String arrivalHubId,
@@ -127,7 +128,7 @@ public record FlightVm(
                 IdentificationTechnology.NETWORK_REMOTE_ID, null, null, null, null, 0, Boolean.FALSE,
                 OperationalIntentState.PLANNED, null, null, null, null,
                 PopulationDensityClass.SUBURBAN_UNDER_500, 0, null, 0, null, null, null, null,
-                null, null, null, null);
+                null, null, null, null, null);
     }
     public FlightVm(
             String id, String flightNumber, String droneId, String departureHubId, String arrivalHubId,

@@ -472,9 +472,17 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
         }
 
         List<List<Double>> routeCoordinates = extractRouteCoordinates(flight.getPlannedRoute());
-        List<List<Double>> activeContingency = flight.getStatus() == FlightStatus.DIVERTED && flight.getId() != null
-                ? contingencyCorridors.get(flight.getId())
-                : null;
+        List<List<Double>> activeContingency = null;
+        if (flight.getStatus() == FlightStatus.DIVERTED && flight.getId() != null) {
+            activeContingency = contingencyCorridors.get(flight.getId());
+            if (activeContingency == null || activeContingency.size() < 2) {
+                List<List<Double>> persistedContingency = extractRouteCoordinates(flight.getContingencyRoute());
+                if (persistedContingency.size() >= 2) {
+                    contingencyCorridors.put(flight.getId(), persistedContingency);
+                    activeContingency = persistedContingency;
+                }
+            }
+        }
         List<List<Double>> corridorCoordinates = (activeContingency != null && activeContingency.size() >= 2)
                 ? activeContingency
                 : routeCoordinates;
@@ -537,13 +545,19 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
         }
         appendRegulatoryViolations(violations, isRidFailure, isTimeSyncBreached, rawDriftSec, isScheduleOverrun);
 
+        boolean executingDivergenceCorridor = flight.getStatus() == FlightStatus.DIVERTED
+                && activeContingency != null && activeContingency.size() >= 2;
         boolean hasTrajectoryBreach = isLateralBreached || anyVerticalBreach;
-        boolean isLowBattery = battery != null && battery <= 20.0;
+        boolean isLowBattery = !executingDivergenceCorridor && battery != null && battery <= 20.0;
+        if (isLowBattery) {
+            violations.add(String.format("Low battery level %.1f%% requires return to base", battery));
+        }
 
         ConformanceStatus tentativeStatus;
         if (result.crossTrackDistanceM() > 30.0 || severeVerticalBreach || (isLateralBreached && anyVerticalBreach)) {
             tentativeStatus = ConformanceStatus.CONTINGENT;
-        } else if (hasTrajectoryBreach || isRidFailure || isTimeSyncBreached || isScheduleOverrun || isLowBattery) {
+        } else if (hasTrajectoryBreach || isRidFailure || isTimeSyncBreached
+                || (!executingDivergenceCorridor && isScheduleOverrun) || isLowBattery) {
             tentativeStatus = ConformanceStatus.NON_CONFORMING;
         } else {
             tentativeStatus = ConformanceStatus.CONFORMANT;
@@ -720,8 +734,14 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
         if (flight.getStatus() == com.utm.flight.model.enumeration.FlightStatus.ACTIVE
                 || flight.getStatus() == com.utm.flight.model.enumeration.FlightStatus.DIVERTED) {
             com.utm.flight.model.enumeration.OperationalIntentState desiredState = switch (conformance.getStatus()) {
-                case CONFORMANT -> com.utm.flight.model.enumeration.OperationalIntentState.ACTIVATED;
-                case NON_CONFORMING -> com.utm.flight.model.enumeration.OperationalIntentState.NONCONFORMING;
+                case CONFORMANT -> (flight.getStatus() == FlightStatus.DIVERTED
+                        && flight.getOperationalIntentState() == com.utm.flight.model.enumeration.OperationalIntentState.CONTINGENT)
+                                ? com.utm.flight.model.enumeration.OperationalIntentState.CONTINGENT
+                                : com.utm.flight.model.enumeration.OperationalIntentState.ACTIVATED;
+                case NON_CONFORMING -> (flight.getStatus() == FlightStatus.DIVERTED
+                        && flight.getOperationalIntentState() == com.utm.flight.model.enumeration.OperationalIntentState.CONTINGENT)
+                                ? com.utm.flight.model.enumeration.OperationalIntentState.CONTINGENT
+                                : com.utm.flight.model.enumeration.OperationalIntentState.NONCONFORMING;
                 case CONTINGENT -> com.utm.flight.model.enumeration.OperationalIntentState.CONTINGENT;
                 default -> flight.getOperationalIntentState();
             };

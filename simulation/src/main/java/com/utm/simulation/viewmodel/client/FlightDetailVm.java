@@ -17,7 +17,23 @@ public record FlightDetailVm(
         GeoJsonLineStringVm plannedRoute,
         Integer totalWaypoints,
         List<WaypointVm> waypoints,
-        String status) {
+        String status,
+        String lostC2LinkProcedure) {
+
+    public FlightDetailVm(
+            String id,
+            String flightNumber,
+            String droneId,
+            String departureHubId,
+            String arrivalHubId,
+            Double cruisingAltitudeM,
+            GeoJsonLineStringVm plannedRoute,
+            Integer totalWaypoints,
+            List<WaypointVm> waypoints,
+            String status) {
+        this(id, flightNumber, droneId, departureHubId, arrivalHubId, cruisingAltitudeM, plannedRoute,
+                totalWaypoints, waypoints, status, null);
+    }
 
     public FlightDetailVm(
             String id,
@@ -30,7 +46,7 @@ public record FlightDetailVm(
             Integer totalWaypoints,
             List<WaypointVm> waypoints) {
         this(id, flightNumber, droneId, departureHubId, arrivalHubId, cruisingAltitudeM, plannedRoute,
-                totalWaypoints, waypoints, null);
+                totalWaypoints, waypoints, null, null);
     }
 }
 

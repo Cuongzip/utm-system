@@ -1065,6 +1065,39 @@ class FlightServiceImplTest {
             assertThat(testFlight.getActivationConfirmedAt()).isNotNull();
             assertThat(testFlight.getActivationConfirmedBy()).isNotBlank();
         }
+
+        @Test
+        @DisplayName("Supports comma-separated status query active,diverted and blocks SAIL_CERTIFIED takeoff")
+        void getFlightsCommaStatusAndCertifiedSailGate() {
+            when(flightRepository.findAll(any(Specification.class), any(Pageable.class)))
+                    .thenReturn(new PageImpl<>(List.of(testFlight)));
+            when(flightMapper.toVmList(List.of(testFlight))).thenReturn(List.of(createTestFlightVm(testFlight)));
+
+            FlightListVm list = flightService.getFlights("active,diverted", null, null, null, 10, 0);
+
+            assertThat(list.total()).isEqualTo(1);
+
+            Flight certifiedFlight = Flight.builder()
+                    .id("flt-cert-gate")
+                    .droneId("drone-cert")
+                    .departureHubId("hub-dep")
+                    .arrivalHubId("hub-arr")
+                    .status(FlightStatus.AUTHORIZED)
+                    .authorizationStatus(FlightAuthorizationStatus.APPROVED)
+                    .operationalIntentState(OperationalIntentState.ACCEPTED)
+                    .activationDeadline(ZonedDateTime.now().plusMinutes(15))
+                    .sailLevel(SailLevel.CERTIFIED)
+                    .operationCategory(OperationCategory.CERTIFIED)
+                    .finalGrc(8)
+                    .build();
+
+            when(flightRepository.findById("flt-cert-gate")).thenReturn(Optional.of(certifiedFlight));
+
+            assertThatThrownBy(() -> flightService.startFlight("flt-cert-gate"))
+                    .isInstanceOf(BadRequestException.class)
+                    .extracting(ex -> ((BadRequestException) ex).getErrorCode())
+                    .isEqualTo(MessageCode.FLIGHT_SORA_CERTIFIED_REQUIRED);
+        }
     }
 
     private FlightVm createTestFlightVm(Flight flight) {
