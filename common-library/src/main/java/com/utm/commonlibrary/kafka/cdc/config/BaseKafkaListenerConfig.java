@@ -25,6 +25,10 @@ public abstract class BaseKafkaListenerConfig<K, V> {
     public ConcurrentKafkaListenerContainerFactory<K, V> kafkaListenerContainerFactory() {
         var factory = new ConcurrentKafkaListenerContainerFactory<K, V>();
         factory.setConsumerFactory(typeConsumerFactory(keyType, valueType));
+        Integer concurrency = kafkaProperties.getListener().getConcurrency();
+        if (concurrency != null && concurrency > 0) {
+            factory.setConcurrency(concurrency);
+        }
         return factory;
     }
 

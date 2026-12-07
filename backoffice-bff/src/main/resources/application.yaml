@@ -36,21 +36,26 @@ spring:
     gateway:
       server:
         webflux:
-          default-filters:
-            - SaveSession
           routes:
             - id: api
               uri: ${API_GATEWAY_URL:http://nginx}
               predicates:
                 - Path=/api/**
               filters:
+                - SaveSession
                 - DedupeResponseHeader=Origin Access-Control-Request-Method Access-Control-Request-Headers
                 - TokenRelay=
                 - StripPrefix=1
+            - id: nextjs-static
+              uri: ${BACKOFFICE_UI_URL:http://backoffice:3000}
+              predicates:
+                - Path=/_next/static/**, /cesium/**, /favicon.ico, /icon.svg
             - id: nextjs
               uri: ${BACKOFFICE_UI_URL:http://backoffice:3000}
               predicates:
                 - Path=/**
+              filters:
+                - SaveSession
 logging:
   level:
     org.springframework.security: INFO

@@ -6,14 +6,16 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
 
+import java.net.http.HttpClient;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.concurrent.Executors;
 import java.util.concurrent.locks.ReentrantLock;
 
 @Service
@@ -29,8 +31,11 @@ public class SystemTokenService {
     private final ReentrantLock tokenLock = new ReentrantLock();
     private final java.util.concurrent.atomic.AtomicBoolean missingCredentialsWarned = new java.util.concurrent.atomic.AtomicBoolean(false);
 
+    private static final long FAILURE_BACKOFF_SECONDS = 5L;
+
     private volatile String cachedToken;
     private volatile Instant expiryTime = Instant.MIN;
+    private volatile Instant nextRetryAfter = Instant.MIN;
 
     @Autowired
     public SystemTokenService(
@@ -41,8 +46,12 @@ public class SystemTokenService {
             @Value("${utm.system-auth.username:${UTM_SYSTEM_AUTH_USERNAME:admin}}") String username,
             @Value("${utm.system-auth.password:${UTM_SYSTEM_AUTH_PASSWORD:}}") String password
     ) {
-        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(Duration.ofSeconds(5));
+        HttpClient httpClient = HttpClient.newBuilder()
+                .version(HttpClient.Version.HTTP_1_1)
+                .connectTimeout(Duration.ofSeconds(5))
+                .executor(Executors.newVirtualThreadPerTaskExecutor())
+                .build();
+        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(httpClient);
         factory.setReadTimeout(Duration.ofSeconds(10));
         this.authRestClient = RestClient.builder().requestFactory(factory).build();
 
@@ -65,15 +74,23 @@ public class SystemTokenService {
     }
 
     public String getSystemToken() {
+        Instant now = Instant.now();
         String token = cachedToken;
-        if (token != null && Instant.now().isBefore(expiryTime.minusSeconds(30))) {
+        if (token != null && now.isBefore(expiryTime.minusSeconds(30))) {
             return token;
+        }
+        if (now.isBefore(nextRetryAfter)) {
+            return token != null && now.isBefore(expiryTime) ? token : null;
         }
 
         tokenLock.lock();
         try {
-            if (cachedToken != null && Instant.now().isBefore(expiryTime.minusSeconds(30))) {
+            now = Instant.now();
+            if (cachedToken != null && now.isBefore(expiryTime.minusSeconds(30))) {
                 return cachedToken;
+            }
+            if (now.isBefore(nextRetryAfter)) {
+                return cachedToken != null && now.isBefore(expiryTime) ? cachedToken : null;
             }
 
             MultiValueMap<String, String> formData = new LinkedMultiValueMap<>();
@@ -106,15 +123,18 @@ public class SystemTokenService {
                 this.cachedToken = response.accessToken();
                 long expiresIn = response.expiresIn() != null ? response.expiresIn() : 300L;
                 this.expiryTime = Instant.now().plusSeconds(expiresIn);
+                this.nextRetryAfter = Instant.MIN;
                 log.debug("Successfully obtained system auth token, expires in {}s", expiresIn);
                 return cachedToken;
             }
+            this.nextRetryAfter = Instant.now().plusSeconds(FAILURE_BACKOFF_SECONDS);
         } catch (Exception ex) {
+            this.nextRetryAfter = Instant.now().plusSeconds(FAILURE_BACKOFF_SECONDS);
             log.error("Failed to obtain system auth token from {}: {}", tokenUrl, ex.getMessage());
         } finally {
             tokenLock.unlock();
         }
-        return null;
+        return cachedToken != null && Instant.now().isBefore(expiryTime) ? cachedToken : null;
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)

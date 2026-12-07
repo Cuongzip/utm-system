@@ -3,12 +3,32 @@ map $http_upgrade $connection_upgrade {
   '' close;
 }
 
+upstream organization-upstream   { server organization:8083;   keepalive 16; }
+upstream drone-upstream          { server drone:8085;          keepalive 32; }
+upstream hub-upstream            { server hub:8084;            keepalive 16; }
+upstream flight-upstream         { server flight:8086;         keepalive 32; }
+upstream airspace-upstream       { server airspace:8087;       keepalive 32; }
+upstream telemetry-upstream      { server telemetry:8089;      keepalive 32; }
+upstream simulation-upstream     { server simulation:8090;     keepalive 16; }
+upstream conflict-upstream       { server conflict:8092;       keepalive 32; }
+upstream alert-upstream          { server alert:8093;          keepalive 16; }
+upstream connectivity-upstream   { server connectivity:8094;   keepalive 32; }
+upstream mission-upstream        { server mission:8095;        keepalive 16; }
+upstream emergency-upstream      { server emergency:8096;      keepalive 16; }
+upstream weather-ais-upstream    { server weather-ais:8097;    keepalive 16; }
+upstream fleet-upstream          { server fleet:8098;          keepalive 16; }
+upstream intelligence-upstream   { server intelligence:8100;   keepalive 16; }
+upstream backoffice-bff-upstream { server backoffice-bff:8082; keepalive 32; }
+upstream backoffice-upstream     { server backoffice:3000;     keepalive 32; }
+
 server {
   server_name api.utm.local localhost;
 
   # Docker DNS
   resolver 127.0.0.11 valid=30s;
 
+  proxy_http_version 1.1;
+  proxy_set_header Connection "";
   proxy_set_header Host $http_host;
   proxy_set_header X-Real-IP $remote_addr;
   proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -21,56 +41,62 @@ server {
   }
 
   location /organization/ {
-    proxy_pass http://organization:8083/organization/;
+    proxy_pass http://organization-upstream/organization/;
   }
 
   location /api/v1/organizations {
-    proxy_pass http://organization:8083/organization/api/v1/organizations;
+    proxy_pass http://organization-upstream/organization/api/v1/organizations;
   }
 
   location /drone/ {
-    proxy_pass http://drone:8085/drone/;
+    proxy_pass http://drone-upstream/drone/;
   }
 
   location /api/v1/drones {
-    proxy_pass http://drone:8085/drone/api/v1/drones;
+    proxy_pass http://drone-upstream/drone/api/v1/drones;
   }
 
   location /api/v1/commands {
-    proxy_pass http://drone:8085/drone/api/v1/commands;
+    proxy_pass http://drone-upstream/drone/api/v1/commands;
   }
 
   location /hub/ {
-    proxy_pass http://hub:8084/hub/;
+    proxy_pass http://hub-upstream/hub/;
   }
 
   location /api/v1/hubs {
-    proxy_pass http://hub:8084/hub/api/v1/hubs;
+    proxy_pass http://hub-upstream/hub/api/v1/hubs;
   }
 
   location /flight/ {
-    proxy_pass http://flight:8086/flight/;
+    proxy_pass http://flight-upstream/flight/;
   }
 
   location /api/v1/flights {
-    proxy_pass http://flight:8086/flight/api/v1/flights;
+    proxy_pass http://flight-upstream/flight/api/v1/flights;
   }
 
   location /api/v1/feasibility {
-    proxy_pass http://flight:8086/flight/api/v1/feasibility;
+    proxy_pass http://flight-upstream/flight/api/v1/feasibility;
   }
 
   location /airspace/ {
-    proxy_pass http://airspace:8087/airspace/;
+    proxy_pass http://airspace-upstream/airspace/;
   }
 
   location /api/v1/airspace {
-    proxy_pass http://airspace:8087/airspace/api/v1/airspace;
+    proxy_pass http://airspace-upstream/airspace/api/v1/airspace;
   }
 
   location /telemetry/ {
-    proxy_pass http://telemetry:8089/telemetry/;
+    proxy_pass http://telemetry-upstream/telemetry/;
     proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-Host $http_host;
+    proxy_set_header X-Forwarded-Port $server_port;
     proxy_set_header Upgrade $http_upgrade;
     proxy_set_header Connection $connection_upgrade;
     proxy_read_timeout 3600s;
@@ -78,28 +104,34 @@ server {
   }
 
   location /api/v1/telemetry {
-    proxy_pass http://telemetry:8089/telemetry/api/v1/telemetry;
+    proxy_pass http://telemetry-upstream/telemetry/api/v1/telemetry;
   }
 
   location /simulation/ {
-    proxy_pass http://simulation:8090/simulation/;
+    proxy_pass http://simulation-upstream/simulation/;
   }
 
   location /api/v1/simulation {
-    proxy_pass http://simulation:8090/simulation/api/v1/simulation;
+    proxy_pass http://simulation-upstream/simulation/api/v1/simulation;
   }
 
   location /conflict/ {
-    proxy_pass http://conflict:8092/conflict/;
+    proxy_pass http://conflict-upstream/conflict/;
   }
 
   location /api/v1/conflicts {
-    proxy_pass http://conflict:8092/conflict/api/v1/conflicts;
+    proxy_pass http://conflict-upstream/conflict/api/v1/conflicts;
   }
 
   location /alert/ {
-    proxy_pass http://alert:8093/alert/;
+    proxy_pass http://alert-upstream/alert/;
     proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-Host $http_host;
+    proxy_set_header X-Forwarded-Port $server_port;
     proxy_set_header Upgrade $http_upgrade;
     proxy_set_header Connection $connection_upgrade;
     proxy_read_timeout 3600s;
@@ -107,12 +139,18 @@ server {
   }
 
   location /api/v1/alerts {
-    proxy_pass http://alert:8093/alert/api/v1/alerts;
+    proxy_pass http://alert-upstream/alert/api/v1/alerts;
   }
 
   location /connectivity/ {
-    proxy_pass http://connectivity:8094/connectivity/;
+    proxy_pass http://connectivity-upstream/connectivity/;
     proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-Host $http_host;
+    proxy_set_header X-Forwarded-Port $server_port;
     proxy_set_header Upgrade $http_upgrade;
     proxy_set_header Connection $connection_upgrade;
     proxy_read_timeout 3600s;
@@ -120,32 +158,38 @@ server {
   }
 
   location /api/v1/connectivity {
-    proxy_pass http://connectivity:8094/connectivity/api/v1/connectivity;
+    proxy_pass http://connectivity-upstream/connectivity/api/v1/connectivity;
   }
 
   location /api/v1/integration {
-    proxy_pass http://connectivity:8094/connectivity/api/v1/integration;
+    proxy_pass http://connectivity-upstream/connectivity/api/v1/integration;
   }
 
   location /mission/ {
-    proxy_pass http://mission:8095/mission/;
+    proxy_pass http://mission-upstream/mission/;
   }
 
   location /api/v1/missions {
-    proxy_pass http://mission:8095/mission/api/v1/missions;
+    proxy_pass http://mission-upstream/mission/api/v1/missions;
   }
 
   location /api/v1/executions {
-    proxy_pass http://mission:8095/mission/api/v1/executions;
+    proxy_pass http://mission-upstream/mission/api/v1/executions;
   }
 
   location /api/v1/templates {
-    proxy_pass http://mission:8095/mission/api/v1/templates;
+    proxy_pass http://mission-upstream/mission/api/v1/templates;
   }
 
   location /emergency/ {
-    proxy_pass http://emergency:8096/emergency/;
+    proxy_pass http://emergency-upstream/emergency/;
     proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-Host $http_host;
+    proxy_set_header X-Forwarded-Port $server_port;
     proxy_set_header Upgrade $http_upgrade;
     proxy_set_header Connection $connection_upgrade;
     proxy_read_timeout 3600s;
@@ -153,55 +197,55 @@ server {
   }
 
   location /api/v1/emergency {
-    proxy_pass http://emergency:8096/emergency/api/v1/emergency;
+    proxy_pass http://emergency-upstream/emergency/api/v1/emergency;
   }
 
   location /weather-ais/ {
-    proxy_pass http://weather-ais:8097/weather-ais/;
+    proxy_pass http://weather-ais-upstream/weather-ais/;
   }
 
   location /api/v1/weather {
-    proxy_pass http://weather-ais:8097/weather-ais/api/v1/weather;
+    proxy_pass http://weather-ais-upstream/weather-ais/api/v1/weather;
   }
 
   location /api/v1/adsb {
-    proxy_pass http://weather-ais:8097/weather-ais/api/v1/adsb;
+    proxy_pass http://weather-ais-upstream/weather-ais/api/v1/adsb;
   }
 
   location /api/v1/notam {
-    proxy_pass http://weather-ais:8097/weather-ais/api/v1/notam;
+    proxy_pass http://weather-ais-upstream/weather-ais/api/v1/notam;
   }
 
   location /api/v1/openaip {
-    proxy_pass http://weather-ais:8097/weather-ais/api/v1/openaip;
+    proxy_pass http://weather-ais-upstream/weather-ais/api/v1/openaip;
   }
 
   location /api/v1/dagr {
-    proxy_pass http://weather-ais:8097/weather-ais/api/v1/dagr;
+    proxy_pass http://weather-ais-upstream/weather-ais/api/v1/dagr;
   }
 
   location /fleet/ {
-    proxy_pass http://fleet:8098/fleet/;
+    proxy_pass http://fleet-upstream/fleet/;
   }
 
   location /api/v1/fleet {
-    proxy_pass http://fleet:8098/fleet/api/v1/fleet;
+    proxy_pass http://fleet-upstream/fleet/api/v1/fleet;
   }
 
   location /intelligence/ {
-    proxy_pass http://intelligence:8100/intelligence/;
+    proxy_pass http://intelligence-upstream/intelligence/;
   }
 
   location /api/v1/briefing {
-    proxy_pass http://intelligence:8100/intelligence/api/v1/briefing;
+    proxy_pass http://intelligence-upstream/intelligence/api/v1/briefing;
   }
 
   location /api/v1/foresight {
-    proxy_pass http://intelligence:8100/intelligence/api/v1/foresight;
+    proxy_pass http://intelligence-upstream/intelligence/api/v1/foresight;
   }
 
   location /api/v1/copilot {
-    proxy_pass http://intelligence:8100/intelligence/api/v1/copilot;
+    proxy_pass http://intelligence-upstream/intelligence/api/v1/copilot;
   }
 
   location /swagger-ui/ {
@@ -216,6 +260,8 @@ server {
   # Docker DNS
   resolver 127.0.0.11 valid=30s;
 
+  proxy_http_version 1.1;
+  proxy_set_header Connection "";
   proxy_set_header Host $http_host;
   proxy_set_header X-Real-IP $remote_addr;
   proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -223,9 +269,23 @@ server {
   proxy_set_header X-Forwarded-Host $http_host;
   proxy_set_header X-Forwarded-Port $server_port;
 
+  location /_next/static/ {
+    proxy_pass http://backoffice-upstream;
+  }
+
+  location /cesium/ {
+    proxy_pass http://backoffice-upstream;
+  }
+
   location /telemetry/ {
-    proxy_pass http://telemetry:8089/telemetry/;
+    proxy_pass http://telemetry-upstream/telemetry/;
     proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-Host $http_host;
+    proxy_set_header X-Forwarded-Port $server_port;
     proxy_set_header Upgrade $http_upgrade;
     proxy_set_header Connection $connection_upgrade;
     proxy_read_timeout 3600s;
@@ -233,8 +293,14 @@ server {
   }
 
   location /alert/ {
-    proxy_pass http://alert:8093/alert/;
+    proxy_pass http://alert-upstream/alert/;
     proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-Host $http_host;
+    proxy_set_header X-Forwarded-Port $server_port;
     proxy_set_header Upgrade $http_upgrade;
     proxy_set_header Connection $connection_upgrade;
     proxy_read_timeout 3600s;
@@ -242,8 +308,14 @@ server {
   }
 
   location /emergency/ {
-    proxy_pass http://emergency:8096/emergency/;
+    proxy_pass http://emergency-upstream/emergency/;
     proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-Host $http_host;
+    proxy_set_header X-Forwarded-Port $server_port;
     proxy_set_header Upgrade $http_upgrade;
     proxy_set_header Connection $connection_upgrade;
     proxy_read_timeout 3600s;
@@ -251,8 +323,14 @@ server {
   }
 
   location /connectivity/ {
-    proxy_pass http://connectivity:8094/connectivity/;
+    proxy_pass http://connectivity-upstream/connectivity/;
     proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-Host $http_host;
+    proxy_set_header X-Forwarded-Port $server_port;
     proxy_set_header Upgrade $http_upgrade;
     proxy_set_header Connection $connection_upgrade;
     proxy_read_timeout 3600s;
@@ -260,7 +338,7 @@ server {
   }
 
   location / {
-    proxy_pass http://backoffice-bff:8082;
+    proxy_pass http://backoffice-bff-upstream;
   }
 }
 
@@ -269,6 +347,8 @@ server {
   large_client_header_buffers 8 32k;
   location / {
     proxy_pass http://identity:80;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
     proxy_set_header Host $http_host;
     proxy_set_header X-Real-IP $remote_addr;
     proxy_set_header X-Forwarded-Proto $scheme;
