@@ -26,7 +26,7 @@ public class BlackboxController {
     private final BlackboxService blackboxService;
 
     @GetMapping("/incidents/{id}/blackbox")
-    @PreAuthorize("hasAnyRole('admin', 'atc', 'hub_operator', 'pilot', 'operator')")
+    @PreAuthorize("hasAnyRole('admin', 'atc', 'hub_operator', 'pilot')")
     @Operation(summary = "Get high-frequency blackbox data recorded during incident")
     public ResponseEntity<List<BlackboxEntryVm>> getIncidentBlackbox(
             @PathVariable String id,
@@ -36,7 +36,7 @@ public class BlackboxController {
     }
 
     @GetMapping("/blackbox/flight/{flightId}")
-    @PreAuthorize("hasAnyRole('admin', 'atc', 'hub_operator', 'pilot', 'operator')")
+    @PreAuthorize("hasAnyRole('admin', 'atc', 'hub_operator', 'pilot')")
     @Operation(summary = "Get blackbox recording stream for a flight")
     public ResponseEntity<List<BlackboxEntryVm>> getFlightBlackbox(
             @PathVariable String flightId,

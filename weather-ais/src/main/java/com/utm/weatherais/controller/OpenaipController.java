@@ -8,6 +8,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -25,12 +26,14 @@ public class OpenaipController {
     private final OpenaipService openaipService;
 
     @GetMapping("/airspaces")
+    @PreAuthorize("hasAnyRole('admin', 'atc', 'hub_operator', 'pilot')")
     @Operation(summary = "Get aeronautical airspace structures from openAIP")
     public ResponseEntity<OpenaipFeedVm> getAirspaces(@RequestParam(required = false) String country) {
         return ResponseEntity.ok(openaipService.getAirspaces(country));
     }
 
     @GetMapping("/tiles/{z}/{x}/{y}")
+    @PreAuthorize("permitAll()")
     @Operation(summary = "Public raster PNG map tile proxy for openAIP")
     public ResponseEntity<byte[]> getTile(
             @PathVariable int z,

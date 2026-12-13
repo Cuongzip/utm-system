@@ -23,7 +23,7 @@ public class CopilotController {
     private final CopilotService copilotService;
 
     @PostMapping("/chat")
-    @PreAuthorize("hasAnyRole('admin', 'atc', 'hub_operator', 'operator', 'pilot')")
+    @PreAuthorize("hasAnyRole('admin', 'atc', 'hub_operator', 'pilot')")
     @Operation(summary = "Operations Copilot NL chat over live UTM services")
     public ResponseEntity<CopilotChatResponseVm> chat(@Valid @RequestBody(required = false) CopilotChatPostVm postVm) {
         return ResponseEntity.ok(copilotService.chat(postVm));

@@ -40,7 +40,7 @@ public class TelemetryController {
     private final TelemetryService telemetryService;
 
     @PostMapping
-    @PreAuthorize("hasAnyRole('pilot', 'admin', 'hub_operator', 'operator')")
+    @PreAuthorize("hasAnyRole('pilot', 'admin', 'hub_operator')")
     @Operation(summary = "Ingest drone telemetry data", description = "Push instantaneous telemetry packet (lat, lon, alt, speed, heading, battery, health) into system.")
     @ApiResponses(value = {
             @ApiResponse(
@@ -61,7 +61,7 @@ public class TelemetryController {
     }
 
     @PostMapping("/batch")
-    @PreAuthorize("hasAnyRole('pilot', 'admin', 'hub_operator', 'operator')")
+    @PreAuthorize("hasAnyRole('pilot', 'admin', 'hub_operator')")
     @Operation(summary = "Batch ingest drone telemetry data", description = "Ingest multiple telemetry packets in a single batch write and broadcast updates.")
     @ApiResponses(value = {
             @ApiResponse(
@@ -83,7 +83,7 @@ public class TelemetryController {
     }
 
     @GetMapping("/active")
-    @PreAuthorize("hasAnyRole('admin', 'atc', 'hub_operator', 'pilot', 'operator')")
+    @PreAuthorize("hasAnyRole('admin', 'atc', 'hub_operator', 'pilot')")
     @Operation(summary = "Get active drone telemetry snapshots", description = "Returns latest telemetry snapshots across active drones from cache, falling back to DB records within the last 5 minutes.")
     @ApiResponses(value = {
             @ApiResponse(
@@ -101,7 +101,7 @@ public class TelemetryController {
     }
 
     @GetMapping("/flight/{flightId}")
-    @PreAuthorize("hasAnyRole('admin', 'atc', 'hub_operator', 'pilot', 'operator')")
+    @PreAuthorize("hasAnyRole('admin', 'atc', 'hub_operator', 'pilot')")
     @Operation(summary = "Get telemetry history for a flight", description = "Retrieve historical trajectory breadcrumbs for a specific flight with optional time range.")
     @ApiResponses(value = {
             @ApiResponse(
@@ -125,7 +125,7 @@ public class TelemetryController {
     }
 
     @GetMapping("/flight/{flightId}/latest")
-    @PreAuthorize("hasAnyRole('admin', 'atc', 'hub_operator', 'pilot', 'operator')")
+    @PreAuthorize("hasAnyRole('admin', 'atc', 'hub_operator', 'pilot')")
     @Operation(summary = "Get latest telemetry for a flight", description = "Retrieve the most recent instantaneous telemetry position and health metrics for a flight.")
     @ApiResponses(value = {
             @ApiResponse(
@@ -144,7 +144,7 @@ public class TelemetryController {
     }
 
     @GetMapping("/drone/{droneId}")
-    @PreAuthorize("hasAnyRole('admin', 'atc', 'hub_operator', 'pilot', 'operator')")
+    @PreAuthorize("hasAnyRole('admin', 'atc', 'hub_operator', 'pilot')")
     @Operation(summary = "Get telemetry history for a drone", description = "Retrieve historical trajectory breadcrumbs for a specific drone hardware unit.")
     @ApiResponses(value = {
             @ApiResponse(
@@ -168,7 +168,7 @@ public class TelemetryController {
     }
 
     @GetMapping("/drone/{droneId}/latest")
-    @PreAuthorize("hasAnyRole('admin', 'atc', 'hub_operator', 'pilot', 'operator')")
+    @PreAuthorize("hasAnyRole('admin', 'atc', 'hub_operator', 'pilot')")
     @Operation(summary = "Get latest telemetry for a drone", description = "Retrieve the most recent instantaneous telemetry position and health metrics for a drone hardware unit.")
     @ApiResponses(value = {
             @ApiResponse(
