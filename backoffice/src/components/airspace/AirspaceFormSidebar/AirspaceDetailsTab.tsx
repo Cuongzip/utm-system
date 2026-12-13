@@ -36,6 +36,7 @@ import {
 } from "@/types";
 
 interface AirspaceDetailsTabProps {
+    readOnly?: boolean;
     formData: AirspaceZoneFormPayload;
     onFormChange: <K extends keyof AirspaceZoneFormPayload>(
         field: K,
@@ -48,6 +49,7 @@ interface AirspaceDetailsTabProps {
 }
 
 export function AirspaceDetailsTab({
+    readOnly = false,
     formData,
     onFormChange,
     isEdit = false,
@@ -157,8 +159,8 @@ export function AirspaceDetailsTab({
             <AutoGenInput
                 id="airspaceCode"
                 label={t("editor.codeLabel")}
-                showAutoGen={!isEdit}
-                disabled={isEdit}
+                showAutoGen={!isEdit && !readOnly}
+                disabled={isEdit || readOnly}
                 required={!isEdit}
                 manualPlaceholder={t("editor.codePlaceholder")}
                 value={formData.code ?? ""}
@@ -173,6 +175,7 @@ export function AirspaceDetailsTab({
                 id="airspaceName"
                 label={t("editor.nameLabel")}
                 required
+                disabled={readOnly}
                 placeholder={t("editor.namePlaceholder")}
                 value={formData.name}
                 onChange={(e) => {
@@ -188,6 +191,7 @@ export function AirspaceDetailsTab({
                 </label>
                 <CustomSelect
                     id="airspaceZoneType"
+                    disabled={readOnly}
                     value={formData.zoneType}
                     onValueChange={(val: string) => {
                         const nextType = val as AirspaceZoneType;
@@ -214,6 +218,7 @@ export function AirspaceDetailsTab({
                     </label>
                     <CustomSelect
                         id="airspaceRestriction"
+                        disabled={readOnly}
                         value={
                             formData.restriction ??
                             getDefaultEd269ForZoneType(formData.zoneType).restriction
@@ -232,6 +237,7 @@ export function AirspaceDetailsTab({
                     </label>
                     <CustomSelect
                         id="airspaceReason"
+                        disabled={readOnly}
                         value={
                             formData.reason ?? getDefaultEd269ForZoneType(formData.zoneType).reason
                         }
@@ -251,6 +257,7 @@ export function AirspaceDetailsTab({
                         <textarea
                             id="conditionExpression"
                             rows={2}
+                            disabled={readOnly}
                             value={formData.conditionExpression ?? ""}
                             onChange={(e) => {
                                 onFormChange("conditionExpression", e.target.value);
@@ -277,6 +284,7 @@ export function AirspaceDetailsTab({
                 </label>
                 <CustomSelect
                     id="airspaceStatus"
+                    disabled={readOnly}
                     value={formData.status}
                     onValueChange={(val: string) => {
                         onFormChange("status", val as AirspaceZoneStatus);
@@ -292,6 +300,7 @@ export function AirspaceDetailsTab({
                 </label>
                 <CustomSelect
                     id="airspaceHub"
+                    disabled={readOnly}
                     value={formData.hubId ?? ""}
                     onValueChange={(val: string) => {
                         onFormChange("hubId", val);
@@ -308,6 +317,7 @@ export function AirspaceDetailsTab({
                     type="number"
                     min={0}
                     max={4999}
+                    disabled={readOnly}
                     className="font-mono"
                     value={formData.altitudeFloor ?? 0}
                     onChange={(e) => {
@@ -324,6 +334,7 @@ export function AirspaceDetailsTab({
                     type="number"
                     min={10}
                     max={5000}
+                    disabled={readOnly}
                     className="font-mono"
                     value={formData.altitudeCeiling ?? 120}
                     onChange={(e) => {
@@ -340,6 +351,7 @@ export function AirspaceDetailsTab({
                 </label>
                 <CustomSelect
                     id="verticalReference"
+                    disabled={readOnly}
                     value={formData.verticalReference ?? DEFAULT_VERTICAL_REFERENCE}
                     onValueChange={(val: string) => {
                         onFormChange("verticalReference", val as VerticalReferenceType);
@@ -352,6 +364,7 @@ export function AirspaceDetailsTab({
             <div className="form-group">
                 <label className="form-label">{t("editor.startLabel")}</label>
                 <DateTimePicker
+                    disabled={readOnly}
                     value={formData.effectiveStart ?? ""}
                     onChange={(val) => {
                         onFormChange("effectiveStart", val);
@@ -368,6 +381,7 @@ export function AirspaceDetailsTab({
             <div className="form-group">
                 <label className="form-label">{t("editor.endLabel")}</label>
                 <DateTimePicker
+                    disabled={readOnly}
                     value={formData.effectiveEnd ?? ""}
                     onChange={(val) => {
                         onFormChange("effectiveEnd", val);
@@ -389,6 +403,7 @@ export function AirspaceDetailsTab({
                 <FormInput
                     id="authorityName"
                     label={t("editor.authorityNameLabel")}
+                    disabled={readOnly}
                     placeholder={t("editor.authorityNamePlaceholder")}
                     value={formData.authority?.name ?? ""}
                     onChange={(e) => updateAuthority("name", e.target.value)}
@@ -398,6 +413,7 @@ export function AirspaceDetailsTab({
                 <FormInput
                     id="authorityService"
                     label={t("editor.authorityServiceLabel")}
+                    disabled={readOnly}
                     placeholder={t("editor.authorityServicePlaceholder")}
                     value={formData.authority?.service ?? ""}
                     onChange={(e) => updateAuthority("service", e.target.value)}
@@ -411,6 +427,7 @@ export function AirspaceDetailsTab({
                         </label>
                         <CustomSelect
                             id="authorityPurpose"
+                            disabled={readOnly}
                             value={formData.authority?.purpose ?? ""}
                             onValueChange={(val: string) =>
                                 updateAuthority(
@@ -425,6 +442,7 @@ export function AirspaceDetailsTab({
                     <FormInput
                         id="authorityIntervalBefore"
                         label={t("editor.authorityIntervalLabel")}
+                        disabled={readOnly}
                         placeholder={t("editor.authorityIntervalPlaceholder")}
                         className="font-mono"
                         value={formData.authority?.intervalBefore ?? ""}
@@ -437,6 +455,7 @@ export function AirspaceDetailsTab({
                     <FormInput
                         id="authorityContactName"
                         label={t("editor.authorityContactLabel")}
+                        disabled={readOnly}
                         value={formData.authority?.contactName ?? ""}
                         onChange={(e) => updateAuthority("contactName", e.target.value)}
                         error={fieldErrors["authority.contactName"]}
@@ -445,6 +464,7 @@ export function AirspaceDetailsTab({
                     <FormInput
                         id="authorityPhone"
                         label={t("editor.authorityPhoneLabel")}
+                        disabled={readOnly}
                         className="font-mono"
                         value={formData.authority?.phone ?? ""}
                         onChange={(e) => updateAuthority("phone", e.target.value)}
@@ -456,6 +476,7 @@ export function AirspaceDetailsTab({
                     <FormInput
                         id="authorityEmail"
                         label={t("editor.authorityEmailLabel")}
+                        disabled={readOnly}
                         type="email"
                         value={formData.authority?.email ?? ""}
                         onChange={(e) => updateAuthority("email", e.target.value)}
@@ -465,6 +486,7 @@ export function AirspaceDetailsTab({
                     <FormInput
                         id="authoritySiteUrl"
                         label={t("editor.authoritySiteUrlLabel")}
+                        disabled={readOnly}
                         type="url"
                         value={formData.authority?.siteUrl ?? ""}
                         onChange={(e) => updateAuthority("siteUrl", e.target.value)}
@@ -480,6 +502,7 @@ export function AirspaceDetailsTab({
                 <textarea
                     id="zoneDesc"
                     rows={3}
+                    disabled={readOnly}
                     value={formData.description ?? ""}
                     onChange={(e) => {
                         onFormChange("description", e.target.value);

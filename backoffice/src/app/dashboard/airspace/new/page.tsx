@@ -5,9 +5,11 @@ import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { useHubsAll, useAirspaceAll, QUERY_KEYS } from "@/hooks";
+import { ArrowLeft, ShieldAlert } from "lucide-react";
+import { useHubsAll, useAirspaceAll, usePermissions, QUERY_KEYS } from "@/hooks";
 import { airspaceService } from "@/services/airspaceService";
 import { AirspaceEditor } from "@/components/airspace";
+import { EmptyState, PageEditorSkeleton } from "@/components/ui";
 import type { CreateAirspaceZonePayload } from "@/types";
 
 export default function NewAirspacePage() {
@@ -15,6 +17,7 @@ export default function NewAirspacePage() {
     const t = useTranslations("airspace");
     const queryClient = useQueryClient();
     const [draftKey, setDraftKey] = useState(0);
+    const { canCreateAirspaceZone, isLoading: permissionsLoading } = usePermissions();
 
     const { data: hubs = [], isLoading: hubsLoading } = useHubsAll();
     const { data: zones = [], isLoading: zonesLoading } = useAirspaceAll();
@@ -34,6 +37,28 @@ export default function NewAirspacePage() {
         setDraftKey((k) => k + 1);
         router.push("/dashboard/airspace");
     };
+
+    if (permissionsLoading) {
+        return <PageEditorSkeleton />;
+    }
+
+    if (!canCreateAirspaceZone) {
+        return (
+            <div className="flex items-center justify-center min-h-[60vh] p-8">
+                <EmptyState
+                    icon={ShieldAlert}
+                    title={t("createRestrictedTitle")}
+                    description={t("createRestrictedDesc")}
+                    action={{
+                        label: t("backToAirspace"),
+                        onClick: () => router.push("/dashboard/airspace"),
+                        icon: ArrowLeft,
+                        variant: "chamfer",
+                    }}
+                />
+            </div>
+        );
+    }
 
     return (
         <AirspaceEditor

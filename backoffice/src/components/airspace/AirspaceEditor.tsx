@@ -82,10 +82,13 @@ export function AirspaceEditor({
         computedGeoJson,
     } = useAirspaceGeometry(initialData?.geometry);
 
+    const isReadOnly = !onSave;
+
     const handleFormChange = <K extends keyof AirspaceZoneFormPayload>(
         field: K,
         value: AirspaceZoneFormPayload[K]
     ) => {
+        if (isReadOnly) return;
         setFormData((prev) => ({ ...prev, [field]: value }));
     };
 
@@ -247,6 +250,7 @@ export function AirspaceEditor({
                 }
                 mapContent={
                     <AirspaceMapEditor
+                        readOnly={isReadOnly}
                         geometryMode={geometryMode}
                         onGeometryModeChange={setGeometryMode}
                         center={center}
@@ -277,6 +281,7 @@ export function AirspaceEditor({
                 }
                 sidebarContent={
                     <AirspaceFormSidebar
+                        readOnly={isReadOnly}
                         formData={formData}
                         onFormChange={handleFormChange}
                         isEdit={mode === "edit"}
