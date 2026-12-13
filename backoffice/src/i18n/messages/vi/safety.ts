@@ -19,6 +19,9 @@ export const viSafety: typeof enSafety = {
         saveFailed: "Không thể lưu vùng không phận",
         notFoundTitle: "Không tìm thấy vùng không phận",
         notFoundDesc: "Vùng không phận yêu cầu không tồn tại hoặc đã bị xóa.",
+        createRestrictedTitle: "Không có quyền tạo vùng không phận",
+        createRestrictedDesc:
+            "Chỉ vai trò Quản trị viên (Admin) và Kiểm soát không lưu (ATC) mới có quyền tạo hoặc chỉnh sửa vùng không phận.",
         backToAirspace: "Quay lại Không phận",
         table: {
             code: "MÃ VÙNG",

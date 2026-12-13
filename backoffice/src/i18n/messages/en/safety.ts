@@ -17,6 +17,8 @@ export const enSafety = {
         saveFailed: "Failed to save airspace zone",
         notFoundTitle: "Airspace Zone Not Found",
         notFoundDesc: "The requested airspace zone does not exist or may have been removed.",
+        createRestrictedTitle: "Airspace Creation Restricted",
+        createRestrictedDesc: "Only Admin and ATC roles can create or modify airspace zones.",
         backToAirspace: "Back to Airspace Management",
         table: {
             code: "CODE",

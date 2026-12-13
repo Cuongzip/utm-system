@@ -25,6 +25,7 @@ import { AirspaceInteractionController } from "./AirspaceInteractionController";
 import { ActiveAirspaceGraphic } from "./ActiveAirspaceGraphic";
 
 interface AirspaceMapEditorProps {
+    readOnly?: boolean;
     geometryMode: GeometryMode;
     onGeometryModeChange: (mode: GeometryMode) => void;
     center: GeoPoint;
@@ -45,6 +46,7 @@ interface AirspaceMapEditorProps {
 }
 
 export function AirspaceMapEditor({
+    readOnly = false,
     geometryMode,
     onGeometryModeChange,
     center,
@@ -101,40 +103,42 @@ export function AirspaceMapEditor({
             resetViewDisabled={!hasZoneBounds}
             header={
                 <div className="px-[18px] py-2.5 border-b border-[var(--color-border-subtle)] flex flex-wrap items-center justify-between gap-3 bg-[var(--color-surface-panel)] z-10">
-                    <div className="flex items-center h-[34px] gap-1 chamfer-border-xs [--chamfer-bg:var(--color-surface-card)] p-0.5">
-                        <button
-                            type="button"
-                            onClick={() => onGeometryModeChange("radius")}
-                            className={cn(
-                                "h-full inline-flex items-center gap-1.5 px-2.5 text-xs font-semibold chamfer-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]",
-                                geometryMode === "radius"
-                                    ? "bg-[var(--color-accent)] text-white"
-                                    : "text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-base)]"
-                            )}
-                            title={t("boundary.circleModeTitle")}
-                        >
-                            <Circle className="w-3.5 h-3.5" aria-hidden="true" />
-                            <span>{t("boundary.radiusCircle")}</span>
-                        </button>
+                    {!readOnly && (
+                        <div className="flex items-center h-[34px] gap-1 chamfer-border-xs [--chamfer-bg:var(--color-surface-card)] p-0.5">
+                            <button
+                                type="button"
+                                onClick={() => onGeometryModeChange("radius")}
+                                className={cn(
+                                    "h-full inline-flex items-center gap-1.5 px-2.5 text-xs font-semibold chamfer-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]",
+                                    geometryMode === "radius"
+                                        ? "bg-[var(--color-accent)] text-white"
+                                        : "text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-base)]"
+                                )}
+                                title={t("boundary.circleModeTitle")}
+                            >
+                                <Circle className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>{t("boundary.radiusCircle")}</span>
+                            </button>
 
-                        <button
-                            type="button"
-                            onClick={() => onGeometryModeChange("polygon")}
-                            className={cn(
-                                "h-full inline-flex items-center gap-1.5 px-2.5 text-xs font-semibold chamfer-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]",
-                                geometryMode === "polygon"
-                                    ? "bg-[var(--color-accent)] text-white"
-                                    : "text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-base)]"
-                            )}
-                            title={t("boundary.polygonModeTitle")}
-                        >
-                            <Pentagon className="w-3.5 h-3.5" aria-hidden="true" />
-                            <span>{t("boundary.drawPolygon")}</span>
-                        </button>
-                    </div>
+                            <button
+                                type="button"
+                                onClick={() => onGeometryModeChange("polygon")}
+                                className={cn(
+                                    "h-full inline-flex items-center gap-1.5 px-2.5 text-xs font-semibold chamfer-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]",
+                                    geometryMode === "polygon"
+                                        ? "bg-[var(--color-accent)] text-white"
+                                        : "text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-base)]"
+                                )}
+                                title={t("boundary.polygonModeTitle")}
+                            >
+                                <Pentagon className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>{t("boundary.drawPolygon")}</span>
+                            </button>
+                        </div>
+                    )}
 
                     <div className="flex flex-wrap items-center gap-2">
-                        {geometryMode === "polygon" && (
+                        {!readOnly && geometryMode === "polygon" && (
                             <MapUndoClear
                                 onUndo={onUndoPolygonPoint}
                                 onClear={onClearPolygonPoints}
@@ -216,13 +220,15 @@ export function AirspaceMapEditor({
                 fitTrigger={fitTrigger}
             />
 
-            <AirspaceInteractionController
-                geometryMode={geometryMode}
-                onCenterChange={onCenterChange}
-                onAddPolygonPoint={onAddPolygonPoint}
-                onUpdatePolygonPoint={onUpdatePolygonPoint}
-                hoverPointRef={hoverPointRef}
-            />
+            {!readOnly && (
+                <AirspaceInteractionController
+                    geometryMode={geometryMode}
+                    onCenterChange={onCenterChange}
+                    onAddPolygonPoint={onAddPolygonPoint}
+                    onUpdatePolygonPoint={onUpdatePolygonPoint}
+                    hoverPointRef={hoverPointRef}
+                />
+            )}
 
             <ActiveAirspaceGraphic
                 geometryMode={geometryMode}

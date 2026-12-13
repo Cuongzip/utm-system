@@ -17,7 +17,11 @@ export function EditAirspaceClient() {
     const t = useTranslations("airspace");
     const queryClient = useQueryClient();
     const zoneId = Array.isArray(params?.id) ? params.id[0] : (params?.id as string);
-    const { canCreateAirspaceZone, canDeleteAirspaceZone } = usePermissions();
+    const {
+        canCreateAirspaceZone,
+        canDeleteAirspaceZone,
+        isLoading: permissionsLoading,
+    } = usePermissions();
 
     const { data: hubs = [], isLoading: hubsLoading } = useHubsAll();
     const { data: zones = [] } = useAirspaceAll();
@@ -45,7 +49,7 @@ export function EditAirspaceClient() {
         meta: { defaultErrorMessage: t("deleteFailed") },
     });
 
-    if (zoneLoading || hubsLoading) {
+    if (zoneLoading || hubsLoading || permissionsLoading) {
         return <PageEditorSkeleton />;
     }
 

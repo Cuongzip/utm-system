@@ -9,6 +9,7 @@ import { FormInput } from "@/components/ui";
 import { GEOMETRY_MODE, type GeometryMode, type GeoPoint } from "../useAirspaceGeometry";
 
 interface AirspaceBoundaryTabProps {
+    readOnly?: boolean;
     geometryMode: GeometryMode;
     onGeometryModeChange: (mode: GeometryMode) => void;
     center: GeoPoint;
@@ -22,6 +23,7 @@ interface AirspaceBoundaryTabProps {
 }
 
 export function AirspaceBoundaryTab({
+    readOnly = false,
     geometryMode,
     onGeometryModeChange,
     center,
@@ -87,9 +89,11 @@ export function AirspaceBoundaryTab({
                 <div className="flex items-center gap-1 bg-[var(--color-surface-card)] p-1 rounded border border-[var(--color-border-default)]">
                     <button
                         type="button"
+                        disabled={readOnly}
                         onClick={() => onGeometryModeChange(GEOMETRY_MODE.RADIUS)}
                         className={cn(
-                            "flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 text-xs font-semibold rounded transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]",
+                            "flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 text-xs font-semibold rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]",
+                            readOnly ? "cursor-not-allowed opacity-70" : "cursor-pointer",
                             geometryMode === GEOMETRY_MODE.RADIUS
                                 ? "bg-[var(--color-accent)] text-white"
                                 : "text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-base)]"
@@ -101,9 +105,11 @@ export function AirspaceBoundaryTab({
 
                     <button
                         type="button"
+                        disabled={readOnly}
                         onClick={() => onGeometryModeChange(GEOMETRY_MODE.POLYGON)}
                         className={cn(
-                            "flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 text-xs font-semibold rounded transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]",
+                            "flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 text-xs font-semibold rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]",
+                            readOnly ? "cursor-not-allowed opacity-70" : "cursor-pointer",
                             geometryMode === GEOMETRY_MODE.POLYGON
                                 ? "bg-[var(--color-accent)] text-white"
                                 : "text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-base)]"
@@ -135,6 +141,7 @@ export function AirspaceBoundaryTab({
                             label={t("boundary.centerLat")}
                             type="text"
                             inputMode="decimal"
+                            disabled={readOnly}
                             value={latStr}
                             onChange={handleLatChange}
                             onBlur={handleLatBlur}
@@ -146,6 +153,7 @@ export function AirspaceBoundaryTab({
                             label={t("boundary.centerLng")}
                             type="text"
                             inputMode="decimal"
+                            disabled={readOnly}
                             value={lngStr}
                             onChange={handleLngChange}
                             onBlur={handleLngBlur}
@@ -166,26 +174,32 @@ export function AirspaceBoundaryTab({
                             min="100"
                             max="10000"
                             step="50"
+                            disabled={readOnly}
                             value={radiusMeters}
                             onChange={(e) => onRadiusChange(Number(e.target.value))}
-                            className="w-full accent-slate-700 cursor-pointer"
+                            className={cn(
+                                "w-full accent-slate-700",
+                                readOnly ? "cursor-not-allowed opacity-60" : "cursor-pointer"
+                            )}
                         />
                     </div>
                 </div>
             ) : (
                 <div className="space-y-4">
-                    <div className="p-2.5 bg-[var(--color-surface-card)] rounded border border-[var(--color-border-default)] text-xs text-[var(--color-text-secondary)] flex items-center justify-between">
-                        <span>{t("boundary.clickPolygonHint")}</span>
-                        {polygonPoints.length > 0 && (
-                            <button
-                                type="button"
-                                onClick={onClearPolygonPoints}
-                                className="text-red-500 hover:text-red-600 text-xs font-medium cursor-pointer"
-                            >
-                                {t("boundary.clearAll")}
-                            </button>
-                        )}
-                    </div>
+                    {!readOnly && (
+                        <div className="p-2.5 bg-[var(--color-surface-card)] rounded border border-[var(--color-border-default)] text-xs text-[var(--color-text-secondary)] flex items-center justify-between">
+                            <span>{t("boundary.clickPolygonHint")}</span>
+                            {polygonPoints.length > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={onClearPolygonPoints}
+                                    className="text-red-500 hover:text-red-600 text-xs font-medium cursor-pointer"
+                                >
+                                    {t("boundary.clearAll")}
+                                </button>
+                            )}
+                        </div>
+                    )}
 
                     <div className="space-y-2">
                         <div className="flex items-center justify-between">
@@ -219,15 +233,17 @@ export function AirspaceBoundaryTab({
                                                 6
                                             )}
                                         </span>
-                                        <button
-                                            type="button"
-                                            onClick={() => onRemovePolygonPoint(idx)}
-                                            title={t("boundary.deleteVertex")}
-                                            aria-label={t("boundary.deleteVertex")}
-                                            className="text-[var(--color-text-muted)] hover:text-red-600 p-1 cursor-pointer transition-colors"
-                                        >
-                                            <Trash2 className="w-3.5 h-3.5" />
-                                        </button>
+                                        {!readOnly && (
+                                            <button
+                                                type="button"
+                                                onClick={() => onRemovePolygonPoint(idx)}
+                                                title={t("boundary.deleteVertex")}
+                                                aria-label={t("boundary.deleteVertex")}
+                                                className="text-[var(--color-text-muted)] hover:text-red-600 p-1 cursor-pointer transition-colors"
+                                            >
+                                                <Trash2 className="w-3.5 h-3.5" />
+                                            </button>
+                                        )}
                                     </div>
                                 ))}
                             </div>

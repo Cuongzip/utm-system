@@ -9,6 +9,7 @@ import { AirspaceDetailsTab } from "./AirspaceDetailsTab";
 import { AirspaceBoundaryTab } from "./AirspaceBoundaryTab";
 
 interface AirspaceFormSidebarProps {
+    readOnly?: boolean;
     formData: AirspaceZoneFormPayload;
     onFormChange: <K extends keyof AirspaceZoneFormPayload>(
         field: K,
@@ -35,6 +36,7 @@ interface AirspaceFormSidebarProps {
 }
 
 export function AirspaceFormSidebar({
+    readOnly = false,
     formData,
     onFormChange,
     isEdit = false,
@@ -118,6 +120,7 @@ export function AirspaceFormSidebar({
                 <div className="flex-1 min-h-0 p-5 overflow-y-auto utm-scroll space-y-4">
                     {activeTab === "details" ? (
                         <AirspaceDetailsTab
+                            readOnly={readOnly}
                             formData={formData}
                             onFormChange={onFormChange}
                             isEdit={isEdit}
@@ -127,6 +130,7 @@ export function AirspaceFormSidebar({
                         />
                     ) : (
                         <AirspaceBoundaryTab
+                            readOnly={readOnly}
                             geometryMode={geometryMode}
                             onGeometryModeChange={onGeometryModeChange}
                             center={center}
