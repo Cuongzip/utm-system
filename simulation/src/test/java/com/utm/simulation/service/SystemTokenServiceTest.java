@@ -43,8 +43,7 @@ class SystemTokenServiceTest {
         systemTokenService = new SystemTokenService(
                 "http://localhost:8080/auth/realms/UTM",
                 "http://localhost:8080/auth/realms/UTM/protocol/openid-connect/token",
-                "test-client",
-                "test-admin",
+                "utm-internal-m2m",
                 "test-secret"
         );
         ReflectionTestUtils.setField(systemTokenService, "authRestClient", restClient);

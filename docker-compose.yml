@@ -123,8 +123,8 @@ services:
       - HUB_SERVICE_URL=http://hub:8084
       - ORGANIZATION_SERVICE_URL=http://organization:8083
       - CONNECTIVITY_SERVICE_URL=http://connectivity:8094
-      - UTM_SYSTEM_AUTH_CLIENT_ID=${UTM_SYSTEM_AUTH_CLIENT_ID:-backoffice-bff}
-      - UTM_SYSTEM_AUTH_CLIENT_SECRET=${UTM_SYSTEM_AUTH_CLIENT_SECRET:-${KEYCLOAK_CLIENT_SECRET:-}}
+      - UTM_SYSTEM_AUTH_CLIENT_ID=${UTM_SYSTEM_AUTH_CLIENT_ID:-utm-internal-m2m}
+      - UTM_SYSTEM_AUTH_CLIENT_SECRET=${UTM_SYSTEM_AUTH_CLIENT_SECRET:-}
       - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
     depends_on:
       postgres:
@@ -195,9 +195,8 @@ services:
       - MISSION_SERVICE_URL=http://mission:8095
       - WEATHER_AIS_SERVICE_URL=http://weather-ais:8097
       - UTM_AI_API_KEY=${UTM_AI_API_KEY:-}
-      - UTM_SYSTEM_AUTH_CLIENT_ID=${UTM_SYSTEM_AUTH_CLIENT_ID:-backoffice-bff}
-      - UTM_SYSTEM_AUTH_CLIENT_SECRET=${UTM_SYSTEM_AUTH_CLIENT_SECRET:-${KEYCLOAK_CLIENT_SECRET:-}}
-      - UTM_SYSTEM_AUTH_PASSWORD=${UTM_SYSTEM_AUTH_PASSWORD:-}
+      - UTM_SYSTEM_AUTH_CLIENT_ID=${UTM_SYSTEM_AUTH_CLIENT_ID:-utm-internal-m2m}
+      - UTM_SYSTEM_AUTH_CLIENT_SECRET=${UTM_SYSTEM_AUTH_CLIENT_SECRET:-}
       - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
     depends_on:
       postgres:
@@ -300,9 +299,8 @@ services:
       - FLIGHT_SERVICE_URL=http://flight:8086
       - CONNECTIVITY_SERVICE_URL=http://connectivity:8094
       - MISSION_SERVICE_URL=http://mission:8095
-      - UTM_SYSTEM_AUTH_CLIENT_ID=${UTM_SYSTEM_AUTH_CLIENT_ID:-backoffice-bff}
-      - UTM_SYSTEM_AUTH_CLIENT_SECRET=${UTM_SYSTEM_AUTH_CLIENT_SECRET:-${KEYCLOAK_CLIENT_SECRET:-}}
-      - UTM_SYSTEM_AUTH_PASSWORD=${UTM_SYSTEM_AUTH_PASSWORD:-}
+      - UTM_SYSTEM_AUTH_CLIENT_ID=${UTM_SYSTEM_AUTH_CLIENT_ID:-utm-internal-m2m}
+      - UTM_SYSTEM_AUTH_CLIENT_SECRET=${UTM_SYSTEM_AUTH_CLIENT_SECRET:-}
       - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
     depends_on:
       postgres:
@@ -345,9 +343,8 @@ services:
       - AIRSPACE_SERVICE_URL=http://airspace:8087
       - ALERT_SERVICE_URL=http://alert:8093
       - EMERGENCY_SERVICE_URL=http://emergency:8096
-      - UTM_SYSTEM_AUTH_CLIENT_ID=${UTM_SYSTEM_AUTH_CLIENT_ID:-backoffice-bff}
-      - UTM_SYSTEM_AUTH_CLIENT_SECRET=${UTM_SYSTEM_AUTH_CLIENT_SECRET:-${KEYCLOAK_CLIENT_SECRET:-}}
-      - UTM_SYSTEM_AUTH_PASSWORD=${UTM_SYSTEM_AUTH_PASSWORD:-}
+      - UTM_SYSTEM_AUTH_CLIENT_ID=${UTM_SYSTEM_AUTH_CLIENT_ID:-utm-internal-m2m}
+      - UTM_SYSTEM_AUTH_CLIENT_SECRET=${UTM_SYSTEM_AUTH_CLIENT_SECRET:-}
       - UTM_AI_API_KEY=${UTM_AI_API_KEY:-}
       - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
     depends_on:
@@ -418,9 +415,8 @@ services:
       - MAVLINK_ENABLED=${MAVLINK_ENABLED:-true}
       - MAVLINK_UDP_PORT=${MAVLINK_UDP_PORT:-14540}
       - MAVLINK_AUTO_UPLOAD_MISSION=${MAVLINK_AUTO_UPLOAD_MISSION:-true}
-      - UTM_SYSTEM_AUTH_CLIENT_ID=${UTM_SYSTEM_AUTH_CLIENT_ID:-backoffice-bff}
-      - UTM_SYSTEM_AUTH_CLIENT_SECRET=${UTM_SYSTEM_AUTH_CLIENT_SECRET:-${KEYCLOAK_CLIENT_SECRET:-}}
-      - UTM_SYSTEM_AUTH_PASSWORD=${UTM_SYSTEM_AUTH_PASSWORD:-}
+      - UTM_SYSTEM_AUTH_CLIENT_ID=${UTM_SYSTEM_AUTH_CLIENT_ID:-utm-internal-m2m}
+      - UTM_SYSTEM_AUTH_CLIENT_SECRET=${UTM_SYSTEM_AUTH_CLIENT_SECRET:-}
       - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
     depends_on:
       postgres:
@@ -456,9 +452,8 @@ services:
       - DRONE_SERVICE_URL=http://drone:8085
       - FLIGHT_SERVICE_URL=http://flight:8086
       - CONNECTIVITY_SERVICE_URL=http://connectivity:8094
-      - UTM_SYSTEM_AUTH_CLIENT_ID=${UTM_SYSTEM_AUTH_CLIENT_ID:-backoffice-bff}
-      - UTM_SYSTEM_AUTH_CLIENT_SECRET=${UTM_SYSTEM_AUTH_CLIENT_SECRET:-${KEYCLOAK_CLIENT_SECRET:-}}
-      - UTM_SYSTEM_AUTH_PASSWORD=${UTM_SYSTEM_AUTH_PASSWORD:-}
+      - UTM_SYSTEM_AUTH_CLIENT_ID=${UTM_SYSTEM_AUTH_CLIENT_ID:-utm-internal-m2m}
+      - UTM_SYSTEM_AUTH_CLIENT_SECRET=${UTM_SYSTEM_AUTH_CLIENT_SECRET:-}
       - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
     depends_on:
       postgres:
@@ -500,9 +495,8 @@ services:
       - TELEMETRY_SERVICE_URL=http://telemetry:8089
       - WEATHER_AIS_SERVICE_URL=http://weather-ais:8097
       - AIRSPACE_SERVICE_URL=http://airspace:8087
-      - UTM_SYSTEM_AUTH_CLIENT_ID=${UTM_SYSTEM_AUTH_CLIENT_ID:-backoffice-bff}
-      - UTM_SYSTEM_AUTH_CLIENT_SECRET=${UTM_SYSTEM_AUTH_CLIENT_SECRET:-${KEYCLOAK_CLIENT_SECRET:-}}
-      - UTM_SYSTEM_AUTH_PASSWORD=${UTM_SYSTEM_AUTH_PASSWORD:-}
+      - UTM_SYSTEM_AUTH_CLIENT_ID=${UTM_SYSTEM_AUTH_CLIENT_ID:-utm-internal-m2m}
+      - UTM_SYSTEM_AUTH_CLIENT_SECRET=${UTM_SYSTEM_AUTH_CLIENT_SECRET:-}
       - WS_REQUIRE_AUTH=${WS_REQUIRE_AUTH:-false}
       - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
     depends_on:
@@ -534,9 +528,8 @@ services:
       - JAVA_TOOL_OPTIONS=-XX:+UseG1GC -XX:MaxGCPauseMillis=50 -Xms32m -Xmx160m -XX:MaxMetaspaceSize=128m -Xss512k -XX:ReservedCodeCacheSize=48m
       - KEYCLOAK_URL=http://identity
       - HUB_SERVICE_URL=http://hub:8084
-      - UTM_SYSTEM_AUTH_CLIENT_ID=${UTM_SYSTEM_AUTH_CLIENT_ID:-backoffice-bff}
-      - UTM_SYSTEM_AUTH_CLIENT_SECRET=${UTM_SYSTEM_AUTH_CLIENT_SECRET:-${KEYCLOAK_CLIENT_SECRET:-}}
-      - UTM_SYSTEM_AUTH_PASSWORD=${UTM_SYSTEM_AUTH_PASSWORD:-}
+      - UTM_SYSTEM_AUTH_CLIENT_ID=${UTM_SYSTEM_AUTH_CLIENT_ID:-utm-internal-m2m}
+      - UTM_SYSTEM_AUTH_CLIENT_SECRET=${UTM_SYSTEM_AUTH_CLIENT_SECRET:-}
       - OPENAIP_API_KEY=${OPENAIP_API_KEY:-}
       - AUTOROUTER_CLIENT_ID=${AUTOROUTER_CLIENT_ID:-}
       - AUTOROUTER_CLIENT_SECRET=${AUTOROUTER_CLIENT_SECRET:-}
@@ -571,9 +564,8 @@ services:
       - MISSION_SERVICE_URL=http://mission:8095
       - FLIGHT_SERVICE_URL=http://flight:8086
       - TELEMETRY_SERVICE_URL=http://telemetry:8089
-      - UTM_SYSTEM_AUTH_CLIENT_ID=${UTM_SYSTEM_AUTH_CLIENT_ID:-backoffice-bff}
-      - UTM_SYSTEM_AUTH_CLIENT_SECRET=${UTM_SYSTEM_AUTH_CLIENT_SECRET:-${KEYCLOAK_CLIENT_SECRET:-}}
-      - UTM_SYSTEM_AUTH_PASSWORD=${UTM_SYSTEM_AUTH_PASSWORD:-}
+      - UTM_SYSTEM_AUTH_CLIENT_ID=${UTM_SYSTEM_AUTH_CLIENT_ID:-utm-internal-m2m}
+      - UTM_SYSTEM_AUTH_CLIENT_SECRET=${UTM_SYSTEM_AUTH_CLIENT_SECRET:-}
       - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
     depends_on:
       postgres:
@@ -615,9 +607,8 @@ services:
       - WEATHER_AIS_SERVICE_URL=http://weather-ais:8097
       - FLEET_SERVICE_URL=http://fleet:8098
       - ORGANIZATION_SERVICE_URL=http://organization:8083
-      - UTM_SYSTEM_AUTH_CLIENT_ID=${UTM_SYSTEM_AUTH_CLIENT_ID:-backoffice-bff}
-      - UTM_SYSTEM_AUTH_CLIENT_SECRET=${UTM_SYSTEM_AUTH_CLIENT_SECRET:-${KEYCLOAK_CLIENT_SECRET:-}}
-      - UTM_SYSTEM_AUTH_PASSWORD=${UTM_SYSTEM_AUTH_PASSWORD:-}
+      - UTM_SYSTEM_AUTH_CLIENT_ID=${UTM_SYSTEM_AUTH_CLIENT_ID:-utm-internal-m2m}
+      - UTM_SYSTEM_AUTH_CLIENT_SECRET=${UTM_SYSTEM_AUTH_CLIENT_SECRET:-}
       - UTM_AI_API_KEY=${UTM_AI_API_KEY:-}
     depends_on:
       hub:
@@ -650,7 +641,8 @@ services:
   identity:
     image: quay.io/keycloak/keycloak:26.0.2
     mem_limit: 768m
-    command: 'start-dev --import-realm'
+    entrypoint: ["/bin/bash", "/opt/keycloak/scripts/docker-entrypoint.sh"]
+    command: ["start-dev", "--import-realm"]
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
@@ -661,11 +653,14 @@ services:
       KC_HTTP_PORT: 80
       KC_HOSTNAME: "http://localhost:8080"
       KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET}
+      UTM_SYSTEM_AUTH_CLIENT_SECRET: ${UTM_SYSTEM_AUTH_CLIENT_SECRET}
       JAVA_OPTS_APPEND: "-Xms64m -Xmx384m -XX:MaxMetaspaceSize=192m"
     ports:
       - "8080:80"
     volumes:
-      - ./identity/realm-export.json:/opt/keycloak/data/import/realm-export.json
+      - ./identity/realm-export.json:/opt/keycloak/data/import-template/realm-export.json:ro
+      - ./identity/docker-entrypoint.sh:/opt/keycloak/scripts/docker-entrypoint.sh:ro
       - ./identity/keycloak-theme/dist_keycloak/utm-theme.jar:/opt/keycloak/providers/utm-theme.jar
     depends_on:
       postgres:
