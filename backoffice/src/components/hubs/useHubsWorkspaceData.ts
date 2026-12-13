@@ -7,9 +7,9 @@ import { toast } from "sonner";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { SelectOption } from "@/components/ui";
 import { hubService } from "@/services/hubService";
-import { QUERY_KEYS, useCurrentUser, useDronesAll, useFlightsAll, useHubsAll } from "@/hooks";
+import { QUERY_KEYS, useDronesAll, useFlightsAll, useHubsAll, usePermissions } from "@/hooks";
 import type { AppLocale } from "@/i18n";
-import { createStatusOptions, hasAnyRole, compareCreatedDesc } from "@/utils";
+import { createStatusOptions, compareCreatedDesc } from "@/utils";
 import {
     ACTIVE_FLIGHT_STATUSES,
     HUB_AIRSPACE_DEFAULTS,
@@ -34,9 +34,7 @@ export function useHubsWorkspaceData() {
     const locale = useLocale() as AppLocale;
     const queryClient = useQueryClient();
     const searchParams = useSearchParams();
-    const { data: currentUser } = useCurrentUser();
-    const canManageHubs = hasAnyRole(currentUser?.roles, ["admin"]);
-    const canEditHubs = hasAnyRole(currentUser?.roles, ["admin", "hub_operator"]);
+    const { canCreateHub: canManageHubs, canEditHub: canEditHubs } = usePermissions();
 
     const statusOptions: SelectOption[] = useMemo(
         () => createStatusOptions(HUB_STATUSES, undefined, undefined, locale),
