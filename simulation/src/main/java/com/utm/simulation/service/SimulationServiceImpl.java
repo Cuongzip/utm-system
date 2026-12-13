@@ -112,7 +112,7 @@ public class SimulationServiceImpl implements SimulationService {
     private final TransactionTemplate transactionTemplate;
     private SimulationCommandAckPublisher commandAckPublisher;
     private ConnectivityClientService connectivityClientService;
-    private long externalTakeoverCheckIntervalMs = 10_000L;
+    private volatile long externalTakeoverCheckIntervalMs = 10_000L;
 
     void setCommandAckPublisher(SimulationCommandAckPublisher commandAckPublisher) {
         this.commandAckPublisher = commandAckPublisher;
@@ -200,19 +200,32 @@ public class SimulationServiceImpl implements SimulationService {
     }
 
     private void dispatchSimulationTick(SimulationSessionRuntime runtime) {
-        if (!runtime.tickInFlight.compareAndSet(false, true)) {
-            return;
+        synchronized (runtime.tickLifecycleMonitor) {
+            if (runtime.tickerSuspended || !runtime.tickInFlight.compareAndSet(false, true)) {
+                return;
+            }
         }
         try {
             tickExecutor.execute(() -> {
                 try {
-                    runSimulationTick(runtime, false);
+                    if (!runtime.tickerSuspended) {
+                        runSimulationTick(runtime, false);
+                    }
                 } finally {
-                    runtime.tickInFlight.set(false);
+                    synchronized (runtime.tickLifecycleMonitor) {
+                        runtime.tickInFlight.set(false);
+                        runtime.tickLifecycleMonitor.notifyAll();
+                    }
                 }
             });
-        } catch (RejectedExecutionException ex) {
-            runtime.tickInFlight.set(false);
+        } catch (Throwable ex) {
+            synchronized (runtime.tickLifecycleMonitor) {
+                runtime.tickInFlight.set(false);
+                runtime.tickLifecycleMonitor.notifyAll();
+            }
+            if (!(ex instanceof RejectedExecutionException)) {
+                throw ex;
+            }
         }
     }
 
@@ -1930,13 +1943,30 @@ public class SimulationServiceImpl implements SimulationService {
 
     void suspendScheduledTicker(String sessionId) {
         SimulationSessionRuntime runtime = activeRuntimes.get(sessionId);
-        if (runtime != null) {
-            runtime.lock.lock();
-            try {
-                runtime.cancelFutures(false);
-                runtime.scheduledFuture = null;
-            } finally {
-                runtime.lock.unlock();
+        if (runtime == null) {
+            return;
+        }
+        synchronized (runtime.tickLifecycleMonitor) {
+            runtime.tickerSuspended = true;
+        }
+        runtime.lock.lock();
+        try {
+            runtime.cancelFutures(false);
+            runtime.scheduledFuture = null;
+        } finally {
+            runtime.lock.unlock();
+        }
+        synchronized (runtime.tickLifecycleMonitor) {
+            boolean interrupted = false;
+            while (runtime.tickInFlight.get()) {
+                try {
+                    runtime.tickLifecycleMonitor.wait();
+                } catch (InterruptedException ex) {
+                    interrupted = true;
+                }
+            }
+            if (interrupted) {
+                Thread.currentThread().interrupt();
             }
         }
     }
@@ -3448,7 +3478,9 @@ public class SimulationServiceImpl implements SimulationService {
 
     private static class SimulationSessionRuntime {
         final ReentrantLock lock = new ReentrantLock();
+        final Object tickLifecycleMonitor = new Object();
         final AtomicBoolean tickInFlight = new AtomicBoolean(false);
+        volatile boolean tickerSuspended = false;
         final String sessionId;
         final String droneId;
         final String flightId;
