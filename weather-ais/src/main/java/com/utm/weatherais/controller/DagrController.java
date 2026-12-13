@@ -9,6 +9,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -27,18 +28,21 @@ public class DagrController {
     private final DagrService dagrService;
 
     @GetMapping("/config")
+    @PreAuthorize("hasAnyRole('admin', 'atc', 'hub_operator', 'pilot')")
     @Operation(summary = "Get WMS endpoint and layer configuration")
     public ResponseEntity<DagrConfigVm> getConfig() {
         return ResponseEntity.ok(dagrService.getConfig());
     }
 
     @GetMapping("/feature-info")
+    @PreAuthorize("hasAnyRole('admin', 'atc', 'hub_operator', 'pilot')")
     @Operation(summary = "Proxy OGC WMS GetFeatureInfo query")
     public ResponseEntity<Map<String, Object>> getFeatureInfo(@RequestParam Map<String, String> query) {
         return ResponseEntity.ok(dagrService.getFeatureInfo(query));
     }
 
     @PostMapping("/check-points")
+    @PreAuthorize("hasAnyRole('admin', 'atc', 'hub_operator', 'pilot')")
     @Operation(summary = "Check waypoints against OGC WMS drone restriction zones")
     public ResponseEntity<DagrCheckPointsResponseVm> checkPoints(@Valid @RequestBody DagrCheckPointsPostVm body) {
         return ResponseEntity.ok(dagrService.checkPoints(body.points()));

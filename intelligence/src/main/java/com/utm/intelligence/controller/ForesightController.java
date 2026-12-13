@@ -41,7 +41,7 @@ public class ForesightController {
     }
 
     @PostMapping("/advise")
-    @PreAuthorize("hasAnyRole('admin', 'atc', 'hub_operator', 'operator', 'pilot')")
+    @PreAuthorize("hasAnyRole('admin', 'atc', 'hub_operator', 'pilot')")
     @Operation(summary = "Air Traffic Director: 4 ranked resolution options (speed / hold / altitude / lateral)")
     public ResponseEntity<DirectorAdviceVm> advise(
             @Valid @RequestBody(required = false) ForesightAdvisePostVm postVm) {
@@ -49,7 +49,7 @@ public class ForesightController {
     }
 
     @PostMapping("/simulate-resolution")
-    @PreAuthorize("hasAnyRole('admin', 'atc', 'hub_operator', 'operator', 'pilot')")
+    @PreAuthorize("hasAnyRole('admin', 'atc', 'hub_operator', 'pilot')")
     @Operation(summary = "Preview re-prediction with candidate resolution maneuvers applied")
     public ResponseEntity<ForesightTimelineVm> simulateResolution(
             @Valid @RequestBody(required = false) ForesightSimulatePostVm postVm) {

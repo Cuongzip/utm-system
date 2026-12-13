@@ -26,7 +26,7 @@ public class EmergencyStatsController {
     private final EmergencyIncidentService incidentService;
 
     @GetMapping
-    @PreAuthorize("hasAnyRole('admin', 'atc', 'hub_operator', 'pilot', 'operator')")
+    @PreAuthorize("hasAnyRole('admin', 'atc', 'hub_operator', 'pilot')")
     @Operation(summary = "Aggregate emergency incidents safety statistics")
     public ResponseEntity<EmergencyStatsVm> getStats(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) ZonedDateTime from,
@@ -35,7 +35,7 @@ public class EmergencyStatsController {
     }
 
     @GetMapping("/trends")
-    @PreAuthorize("hasAnyRole('admin', 'atc', 'hub_operator', 'pilot', 'operator')")
+    @PreAuthorize("hasAnyRole('admin', 'atc', 'hub_operator', 'pilot')")
     @Operation(summary = "Get time-series trends of emergency incidents")
     public ResponseEntity<List<EmergencyTrendVm>> getTrends(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) ZonedDateTime from,

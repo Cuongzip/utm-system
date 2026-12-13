@@ -58,7 +58,7 @@ public class EmergencyIncidentController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyRole('admin', 'atc', 'pilot', 'operator', 'hub_operator')")
+    @PreAuthorize("hasAnyRole('admin', 'atc', 'hub_operator', 'pilot')")
     @Operation(summary = "Report and ingest a new emergency incident from flight watchdog or telemetry")
     public ResponseEntity<EmergencyIncidentVm> createIncident(
             @Valid @RequestBody EmergencyIncidentPostVm postVm,
@@ -110,7 +110,7 @@ public class EmergencyIncidentController {
     }
 
     @PostMapping("/resolve-by-conflict/{conflictId}")
-    @PreAuthorize("hasAnyRole('admin', 'atc', 'pilot', 'operator', 'hub_operator')")
+    @PreAuthorize("hasAnyRole('admin', 'atc', 'hub_operator', 'pilot')")
     @Operation(summary = "Auto-resolve open emergency incidents linked to a conflict")
     public ResponseEntity<java.util.Map<String, Object>> resolveByConflict(
             @PathVariable String conflictId,
