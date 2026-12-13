@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { AlertCircle, ArrowLeft } from "lucide-react";
-import { useHubsAll, useAirspaceAll, useAirspaceDetail, QUERY_KEYS } from "@/hooks";
+import { useHubsAll, useAirspaceAll, useAirspaceDetail, usePermissions, QUERY_KEYS } from "@/hooks";
 import { airspaceService } from "@/services/airspaceService";
 import { AirspaceEditor } from "@/components/airspace";
 import { EmptyState, PageEditorSkeleton } from "@/components/ui";
@@ -17,6 +17,7 @@ export function EditAirspaceClient() {
     const t = useTranslations("airspace");
     const queryClient = useQueryClient();
     const zoneId = Array.isArray(params?.id) ? params.id[0] : (params?.id as string);
+    const { canCreateAirspaceZone, canDeleteAirspaceZone } = usePermissions();
 
     const { data: hubs = [], isLoading: hubsLoading } = useHubsAll();
     const { data: zones = [] } = useAirspaceAll();
@@ -72,12 +73,20 @@ export function EditAirspaceClient() {
             initialData={zone}
             hubs={hubs}
             existingZones={zones}
-            onSave={async (p) => {
-                await updateMutation.mutateAsync(p as UpdateAirspaceZonePayload);
-            }}
-            onDelete={async () => {
-                await deleteMutation.mutateAsync();
-            }}
+            onSave={
+                canCreateAirspaceZone
+                    ? async (p) => {
+                          await updateMutation.mutateAsync(p as UpdateAirspaceZonePayload);
+                      }
+                    : undefined
+            }
+            onDelete={
+                canDeleteAirspaceZone
+                    ? async () => {
+                          await deleteMutation.mutateAsync();
+                      }
+                    : undefined
+            }
             loading={updateMutation.isPending || deleteMutation.isPending}
         />
     );

@@ -28,7 +28,7 @@ interface AirspaceEditorProps {
     initialData?: AirspaceZone | null;
     hubs: Hub[];
     existingZones: AirspaceZone[];
-    onSave: (payload: CreateAirspaceZonePayload | UpdateAirspaceZonePayload) => Promise<void>;
+    onSave?: (payload: CreateAirspaceZonePayload | UpdateAirspaceZonePayload) => Promise<void>;
     onCancel?: () => void;
     onDelete?: () => Promise<void>;
     loading: boolean;
@@ -90,6 +90,7 @@ export function AirspaceEditor({
     };
 
     const handleSave = async () => {
+        if (!onSave) return;
         setFieldErrors({});
 
         const toIsoOrUndefined = (val?: string) => {
@@ -222,22 +223,26 @@ export function AirspaceEditor({
                             </ChamferButton>
                         )}
 
-                        <ChamferButton
-                            variant="dark"
-                            size="sm"
-                            clip="sm"
-                            onClick={handleSave}
-                            disabled={submitting || isDeleting || loading}
-                        >
-                            {submitting ? (
-                                <Loader2 className="w-4 h-4 animate-spin text-white" />
-                            ) : (
-                                <Save className="w-4 h-4 text-white" />
-                            )}
-                            <span>
-                                {mode === "create" ? t("editor.saveCreate") : t("editor.saveEdit")}
-                            </span>
-                        </ChamferButton>
+                        {onSave && (
+                            <ChamferButton
+                                variant="dark"
+                                size="sm"
+                                clip="sm"
+                                onClick={handleSave}
+                                disabled={submitting || isDeleting || loading}
+                            >
+                                {submitting ? (
+                                    <Loader2 className="w-4 h-4 animate-spin text-white" />
+                                ) : (
+                                    <Save className="w-4 h-4 text-white" />
+                                )}
+                                <span>
+                                    {mode === "create"
+                                        ? t("editor.saveCreate")
+                                        : t("editor.saveEdit")}
+                                </span>
+                            </ChamferButton>
+                        )}
                     </div>
                 }
                 mapContent={

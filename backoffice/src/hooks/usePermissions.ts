@@ -32,8 +32,7 @@ export function usePermissions(): Permissions {
         const normalizedRoles = new Set((user?.roles ?? []).map((r) => r.toLowerCase()));
         const isAdmin = normalizedRoles.has("admin");
         const isAtc = normalizedRoles.has("atc");
-        const isHubOperator =
-            normalizedRoles.has("hub_operator") || normalizedRoles.has("operator");
+        const isHubOperator = normalizedRoles.has("hub_operator");
         const isPilot = normalizedRoles.has("pilot");
 
         return {
@@ -49,8 +48,8 @@ export function usePermissions(): Permissions {
             canCreateDrone: isAdmin || isHubOperator,
             canEditDrone: isAdmin || isHubOperator,
             canDeleteDrone: isAdmin,
-            canCreateAirspaceZone: isAdmin || isAtc || isHubOperator,
-            canDeleteAirspaceZone: isAdmin || isAtc,
+            canCreateAirspaceZone: isAdmin || isAtc,
+            canDeleteAirspaceZone: isAdmin,
             canAuthorizeFlight: isAdmin || isAtc,
             canResolveConflict: isAdmin || isAtc,
             canManageEmergencyProtocols: isAdmin || isAtc,

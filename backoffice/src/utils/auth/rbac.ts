@@ -1,14 +1,9 @@
 const SYSTEM_KEYCLOAK_ROLES = new Set(["offline_access", "uma_authorization"]);
 
-const ROLE_PRIORITY = [
-    "admin",
-    "hub_operator",
-    "flight_operator",
-    "atc",
-    "operator",
-    "pilot",
-    "viewer",
-] as const;
+export const STANDARD_ROLES = ["admin", "atc", "hub_operator", "pilot"] as const;
+export type StandardRole = (typeof STANDARD_ROLES)[number];
+
+const ROLE_PRIORITY: readonly StandardRole[] = ["admin", "atc", "hub_operator", "pilot"];
 
 function getOperationalRoles(roles?: string[] | null): string[] {
     if (!roles || roles.length === 0) return [];
