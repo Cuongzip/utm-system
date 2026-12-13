@@ -1,6 +1,7 @@
 package com.utm.connectivity.protocol;
 
-import com.utm.commonlibrary.kafka.event.FlightLifecycleEvent;
+import com.utm.connectivity.kafka.ConnectivityFlightProjectionHandler;
+import com.utm.connectivity.model.ConnectivityActiveFlightProjection;
 import com.utm.connectivity.model.DeviceRegistration;
 import com.utm.connectivity.model.enumeration.DeviceConnectionStatus;
 import com.utm.connectivity.model.enumeration.DeviceRegistrationStatus;
@@ -12,10 +13,9 @@ import com.utm.connectivity.protocol.model.NormalizedTelemetryMessage;
 import com.utm.connectivity.protocol.model.OutboundDroneCommand;
 import com.utm.connectivity.repository.DeviceRegistrationRepository;
 import com.utm.connectivity.service.CommandRouterService;
-import com.utm.connectivity.service.client.FlightClientService;
 import com.utm.connectivity.service.client.TelemetryClientService;
-import com.utm.connectivity.viewmodel.client.FlightBriefVm;
-import com.utm.connectivity.viewmodel.client.FlightWaypointBriefVm;
+import com.utm.contracts.event.FlightLifecycleContractEvent;
+import com.utm.contracts.event.FlightLifecycleContractEvent.WaypointSummary;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
@@ -59,7 +59,7 @@ public class ProtocolGatewayService {
     private final List<ProtocolAdapter> adapters;
     private final DeviceRegistrationRepository deviceRegistrationRepository;
     private final TelemetryClientService telemetryClientService;
-    private final FlightClientService flightClientService;
+    private final ConnectivityFlightProjectionHandler flightProjectionHandler;
     private final MessageNormalizerService normalizerService;
     private final MavlinkProperties mavlinkProperties;
     private final ObjectProvider<CommandRouterService> commandRouterServiceProvider;
@@ -81,14 +81,14 @@ public class ProtocolGatewayService {
             List<ProtocolAdapter> adapters,
             DeviceRegistrationRepository deviceRegistrationRepository,
             TelemetryClientService telemetryClientService,
-            FlightClientService flightClientService,
+            ConnectivityFlightProjectionHandler flightProjectionHandler,
             MessageNormalizerService normalizerService,
             MavlinkProperties mavlinkProperties,
             ObjectProvider<CommandRouterService> commandRouterServiceProvider) {
         this.adapters = adapters != null ? adapters : List.of();
         this.deviceRegistrationRepository = deviceRegistrationRepository;
         this.telemetryClientService = telemetryClientService;
-        this.flightClientService = flightClientService;
+        this.flightProjectionHandler = flightProjectionHandler;
         this.normalizerService = normalizerService;
         this.mavlinkProperties = mavlinkProperties != null ? mavlinkProperties : new MavlinkProperties();
         this.commandRouterServiceProvider = commandRouterServiceProvider;
@@ -237,7 +237,7 @@ public class ProtocolGatewayService {
         findAdapterForDevice(deviceId).ifPresent(adapter -> adapter.pushTelemetryRate(deviceId, rateHz, intervalMs));
     }
 
-    public void onFlightLifecycleEvent(FlightLifecycleEvent event) {
+    public void onFlightLifecycleEvent(FlightLifecycleContractEvent event) {
         if (event == null || event.droneId() == null || event.droneId().isBlank()) {
             return;
         }
@@ -248,21 +248,21 @@ public class ProtocolGatewayService {
             return;
         }
 
-        if (FlightLifecycleEvent.FLIGHT_STARTED.equals(eventType)
-                || FlightLifecycleEvent.FLIGHT_DIVERTED.equals(eventType)) {
+        if (FlightLifecycleContractEvent.FLIGHT_STARTED.equals(eventType)
+                || FlightLifecycleContractEvent.FLIGHT_DIVERTED.equals(eventType)) {
             if (flightId != null && !flightId.isBlank()) {
                 activeFlightByDrone.put(droneId, flightId);
                 activeFlightCachedAt.put(droneId, Instant.now());
                 flightLookupEmptyAt.remove(droneId);
             }
-            if (FlightLifecycleEvent.FLIGHT_STARTED.equals(eventType)
+            if (FlightLifecycleContractEvent.FLIGHT_STARTED.equals(eventType)
                     && mavlinkProperties.isAutoUploadMission()
                     && flightId != null && !flightId.isBlank()) {
-                autoUploadMissionAsync(droneId, flightId);
+                autoUploadMissionAsync(droneId, event);
             }
-        } else if (FlightLifecycleEvent.FLIGHT_COMPLETED.equals(eventType)
-                || FlightLifecycleEvent.FLIGHT_CANCELLED.equals(eventType)
-                || FlightLifecycleEvent.FLIGHT_EMERGENCY_LANDING.equals(eventType)) {
+        } else if (FlightLifecycleContractEvent.FLIGHT_COMPLETED.equals(eventType)
+                || FlightLifecycleContractEvent.FLIGHT_CANCELLED.equals(eventType)
+                || FlightLifecycleContractEvent.FLIGHT_EMERGENCY_LANDING.equals(eventType)) {
             activeFlightByDrone.remove(droneId);
             activeFlightCachedAt.remove(droneId);
             flightLookupEmptyAt.remove(droneId);
@@ -303,7 +303,7 @@ public class ProtocolGatewayService {
         return counter != null ? counter.get() : 0L;
     }
 
-    private void autoUploadMissionAsync(String droneId, String flightId) {
+    private void autoUploadMissionAsync(String droneId, FlightLifecycleContractEvent event) {
         Optional<DeviceRegistration> regOpt = deviceRegistrationRepository
                 .findByDroneIdAndRegistrationStatusNot(droneId, DeviceRegistrationStatus.REVOKED);
         if (regOpt.isEmpty()) {
@@ -315,13 +315,21 @@ public class ProtocolGatewayService {
             return;
         }
         ProtocolAdapter adapter = adapterOpt.get();
+        String flightId = event.flightId();
         Thread.startVirtualThread(() -> {
             try {
-                Optional<FlightBriefVm> flightOpt = flightClientService.getFlightById(flightId);
-                if (flightOpt.isEmpty()) {
-                    return;
+                List<double[]> waypoints = extractWaypoints(event);
+                if (waypoints.size() < 2 && flightProjectionHandler != null) {
+                    Optional<ConnectivityActiveFlightProjection> projOpt =
+                            flightProjectionHandler.findProjectionByFlightId(flightId);
+                    if (projOpt.isPresent()) {
+                        ConnectivityActiveFlightProjection proj = projOpt.get();
+                        waypoints = extractWaypoints(
+                                proj.getCruisingAltitudeM(),
+                                flightProjectionHandler.parsePlannedRoute(proj),
+                                flightProjectionHandler.parseWaypoints(proj));
+                    }
                 }
-                List<double[]> waypoints = extractWaypoints(flightOpt.get());
                 if (waypoints.size() >= 2) {
                     boolean uploaded = adapter.uploadFlightMission(deviceId, waypoints);
                     log.info("Auto-upload mission for flight {} (drone={}, {} waypoints) -> {}",
@@ -334,16 +342,23 @@ public class ProtocolGatewayService {
         });
     }
 
-    static List<double[]> extractWaypoints(FlightBriefVm flight) {
-        if (flight == null) {
+    static List<double[]> extractWaypoints(FlightLifecycleContractEvent event) {
+        if (event == null) {
             return List.of();
         }
-        double defaultAlt = flight.cruisingAltitudeM() != null && flight.cruisingAltitudeM() > 0.0
-                ? flight.cruisingAltitudeM()
+        return extractWaypoints(event.cruisingAltitudeM(), event.plannedRouteCoordinates(), event.waypoints());
+    }
+
+    static List<double[]> extractWaypoints(
+            Double cruisingAltitudeM,
+            List<List<Double>> plannedRouteCoordinates,
+            List<WaypointSummary> waypoints) {
+        double defaultAlt = cruisingAltitudeM != null && cruisingAltitudeM > 0.0
+                ? cruisingAltitudeM
                 : 50.0;
         List<double[]> points = new ArrayList<>();
-        if (flight.plannedRoute() != null && flight.plannedRoute().coordinates() != null) {
-            for (List<Double> coord : flight.plannedRoute().coordinates()) {
+        if (plannedRouteCoordinates != null) {
+            for (List<Double> coord : plannedRouteCoordinates) {
                 if (coord != null && coord.size() >= 2 && coord.get(0) != null && coord.get(1) != null) {
                     double lon = coord.get(0);
                     double lat = coord.get(1);
@@ -362,8 +377,8 @@ public class ProtocolGatewayService {
             }
             points.clear();
         }
-        if (flight.waypoints() != null && !flight.waypoints().isEmpty()) {
-            for (FlightWaypointBriefVm wp : flight.waypoints()) {
+        if (waypoints != null && !waypoints.isEmpty()) {
+            for (WaypointSummary wp : waypoints) {
                 if (wp != null && wp.latitude() != null && wp.longitude() != null) {
                     double alt = wp.altitude() != null && wp.altitude() > 0.0 ? wp.altitude() : defaultAlt;
                     points.add(new double[]{wp.latitude(), wp.longitude(), alt});
@@ -433,9 +448,11 @@ public class ProtocolGatewayService {
         if (emptyAt != null && (now.toEpochMilli() - emptyAt.toEpochMilli()) < FLIGHT_LOOKUP_NEGATIVE_TTL_MS) {
             return null;
         }
-        Optional<FlightBriefVm> flightOpt = flightClientService.findActiveFlightByDroneId(droneId);
-        if (flightOpt.isPresent() && flightOpt.get().id() != null) {
-            String flightId = flightOpt.get().id();
+        Optional<String> flightOpt = flightProjectionHandler != null
+                ? flightProjectionHandler.findActiveFlightIdByDroneId(droneId)
+                : Optional.empty();
+        if (flightOpt.isPresent()) {
+            String flightId = flightOpt.get();
             activeFlightByDrone.put(droneId, flightId);
             activeFlightCachedAt.put(droneId, now);
             flightLookupEmptyAt.remove(droneId);

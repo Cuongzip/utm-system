@@ -3,7 +3,7 @@ package com.utm.connectivity.kafka;
 import com.utm.commonlibrary.kafka.cdc.config.BaseKafkaListenerConfig;
 import com.utm.commonlibrary.kafka.event.DroneCommandEvent;
 import com.utm.commonlibrary.kafka.event.EmergencyStateEvent;
-import com.utm.commonlibrary.kafka.event.FlightLifecycleEvent;
+import com.utm.contracts.event.FlightLifecycleContractEvent;
 import org.springframework.boot.kafka.autoconfigure.KafkaProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -19,14 +19,14 @@ public class ConnectivityKafkaConfig {
     public static final String COMMAND_FACTORY = "connectivityCommandKafkaFactory";
 
     @Configuration
-    static class FlightListenerConfig extends BaseKafkaListenerConfig<String, FlightLifecycleEvent> {
+    static class FlightListenerConfig extends BaseKafkaListenerConfig<String, FlightLifecycleContractEvent> {
         FlightListenerConfig(KafkaProperties kafkaProperties) {
-            super(String.class, FlightLifecycleEvent.class, kafkaProperties);
+            super(String.class, FlightLifecycleContractEvent.class, kafkaProperties);
         }
 
         @Bean(name = FLIGHT_FACTORY)
         @Override
-        public ConcurrentKafkaListenerContainerFactory<String, FlightLifecycleEvent> listenerContainerFactory() {
+        public ConcurrentKafkaListenerContainerFactory<String, FlightLifecycleContractEvent> listenerContainerFactory() {
             return super.kafkaListenerContainerFactory();
         }
     }

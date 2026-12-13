@@ -8,8 +8,8 @@ import com.utm.hub.mapper.HubMapper;
 import com.utm.hub.model.Hub;
 import com.utm.hub.model.Location;
 import com.utm.hub.model.enumeration.HubStatus;
+import com.utm.hub.repository.HubActiveFlightProjectionRepository;
 import com.utm.hub.repository.HubRepository;
-import com.utm.hub.service.client.FlightClientService;
 import com.utm.hub.viewmodel.hub.HubListVm;
 import com.utm.hub.viewmodel.hub.HubPostVm;
 import com.utm.hub.viewmodel.hub.HubPutVm;
@@ -52,7 +52,7 @@ class HubServiceImplTest {
     private HubMapper hubMapper;
 
     @Mock
-    private FlightClientService flightClientService;
+    private HubActiveFlightProjectionRepository activeFlightProjectionRepository;
 
     @InjectMocks
     private HubServiceImpl hubService;
@@ -365,7 +365,7 @@ class HubServiceImplTest {
                     HubStatus.INACTIVE);
             when(hubRepository.findById("h1b2c3d4-e5f6-7890-abcd-ef1234567890"))
                     .thenReturn(Optional.of(testHub));
-            when(flightClientService.hasActiveFlightsAtHub("h1b2c3d4-e5f6-7890-abcd-ef1234567890"))
+            when(activeFlightProjectionRepository.hasActiveFlightsAtHub("h1b2c3d4-e5f6-7890-abcd-ef1234567890"))
                     .thenReturn(true);
 
             assertThatThrownBy(() -> hubService.updateHub("h1b2c3d4-e5f6-7890-abcd-ef1234567890", deactivatePutVm))
@@ -385,7 +385,7 @@ class HubServiceImplTest {
                     HubStatus.MAINTENANCE);
             when(hubRepository.findById("h1b2c3d4-e5f6-7890-abcd-ef1234567890"))
                     .thenReturn(Optional.of(testHub));
-            when(flightClientService.hasActiveFlightsAtHub("h1b2c3d4-e5f6-7890-abcd-ef1234567890"))
+            when(activeFlightProjectionRepository.hasActiveFlightsAtHub("h1b2c3d4-e5f6-7890-abcd-ef1234567890"))
                     .thenReturn(true);
 
             assertThatThrownBy(() -> hubService.updateHub("h1b2c3d4-e5f6-7890-abcd-ef1234567890", maintenancePutVm))
@@ -444,7 +444,7 @@ class HubServiceImplTest {
         void deactivateHub_validId_setsStatusInactiveAndSaves() {
             when(hubRepository.findById("h1b2c3d4-e5f6-7890-abcd-ef1234567890"))
                     .thenReturn(Optional.of(testHub));
-            when(flightClientService.hasActiveFlightsAtHub("h1b2c3d4-e5f6-7890-abcd-ef1234567890"))
+            when(activeFlightProjectionRepository.hasActiveFlightsAtHub("h1b2c3d4-e5f6-7890-abcd-ef1234567890"))
                     .thenReturn(false);
             when(hubRepository.save(any(Hub.class))).thenReturn(testHub);
 
@@ -453,7 +453,7 @@ class HubServiceImplTest {
             assertThat(testHub.getStatus()).isEqualTo(HubStatus.INACTIVE);
 
             verify(hubRepository).findById("h1b2c3d4-e5f6-7890-abcd-ef1234567890");
-            verify(flightClientService).hasActiveFlightsAtHub("h1b2c3d4-e5f6-7890-abcd-ef1234567890");
+            verify(activeFlightProjectionRepository).hasActiveFlightsAtHub("h1b2c3d4-e5f6-7890-abcd-ef1234567890");
             verify(hubRepository).save(testHub);
         }
 

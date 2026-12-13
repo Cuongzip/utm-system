@@ -13,9 +13,7 @@ import com.utm.flight.model.enumeration.ConformanceStatus;
 import com.utm.flight.model.enumeration.FlightStatus;
 import com.utm.flight.repository.FlightConformanceRepository;
 import com.utm.flight.repository.FlightRepository;
-import com.utm.flight.service.client.ConflictClientService;
 import com.utm.flight.service.client.DroneClientService;
-import com.utm.flight.service.client.EmergencyClientService;
 import com.utm.flight.service.client.HubClientService;
 import com.utm.flight.service.client.TelemetryClientService;
 import com.utm.flight.viewmodel.client.HubBriefVm;
@@ -100,8 +98,6 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
     private final FlightRepository flightRepository;
     private final FlightConformanceRepository conformanceRepository;
     private final TelemetryClientService telemetryClientService;
-    private final ConflictClientService conflictClientService;
-    private final EmergencyClientService emergencyClientService;
     private final FlightConformanceMapper conformanceMapper;
     private final TransactionTemplate transactionTemplate;
     private final FlightEventPublisher flightEventPublisher;
@@ -213,8 +209,6 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
             FlightRepository flightRepository,
             FlightConformanceRepository conformanceRepository,
             TelemetryClientService telemetryClientService,
-            ConflictClientService conflictClientService,
-            EmergencyClientService emergencyClientService,
             FlightConformanceMapper conformanceMapper,
             TransactionTemplate transactionTemplate,
             @Autowired(required = false) FlightEventPublisher flightEventPublisher,
@@ -222,8 +216,6 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
         this.flightRepository = flightRepository;
         this.conformanceRepository = conformanceRepository;
         this.telemetryClientService = telemetryClientService;
-        this.conflictClientService = conflictClientService;
-        this.emergencyClientService = emergencyClientService;
         this.conformanceMapper = conformanceMapper;
         this.transactionTemplate = transactionTemplate;
         this.flightEventPublisher = flightEventPublisher;
@@ -409,6 +401,12 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
     }
 
     private EvaluationOutcome evaluateAndPersist(Flight flight, Optional<TelemetryBriefVm> telemetryOpt) {
+        EvaluationOutcome outcome = evaluateAndPersistState(flight, telemetryOpt);
+        publishOutboxEventsInTransaction(outcome);
+        return outcome;
+    }
+
+    private EvaluationOutcome evaluateAndPersistState(Flight flight, Optional<TelemetryBriefVm> telemetryOpt) {
         FlightConformance conformance = conformanceRepository.findByFlightId(flight.getId())
                 .orElseGet(() -> conformanceMapper.toEntity(flight));
 
@@ -843,49 +841,56 @@ public class FlightConformanceServiceImpl implements FlightConformanceService {
         }
     }
 
-    private void dispatchPostTxNotifications(EvaluationOutcome outcome) {
+    private void publishOutboxEventsInTransaction(EvaluationOutcome outcome) {
+        if (flightEventPublisher == null || outcome == null) {
+            return;
+        }
         for (ConflictNotice notice : outcome.conflictNotices()) {
-            conflictClientService.reportConformanceConflict(
+            flightEventPublisher.publishConformanceConflictBreach(
                     notice.flight(), notice.conformance(), notice.telemetry(), notice.message(),
                     notice.conflictType(), notice.alertType());
         }
         if (outcome.recoveredToConformant() && outcome.flight() != null && outcome.flight().getId() != null) {
-            conflictClientService.resolveConformanceConflicts(
-                    outcome.flight().getId(),
+            flightEventPublisher.publishConformanceResolved(
+                    outcome.flight(),
                     "Flight returned to planned 4D corridor and C2 link nominal");
         }
         for (EmergencyNotice notice : outcome.emergencyNotices()) {
-            emergencyClientService.reportIncident(
+            flightEventPublisher.publishConformanceEmergencyBreach(
                     notice.flight(), notice.emergencyType(), notice.severity(), notice.message(),
                     notice.telemetry(), notice.detectionData());
         }
         if (outcome.reachedWaypointIndex() != null) {
-            if (outcome.waitForConfirmation() && droneClientService != null && outcome.flight().getDroneId() != null) {
-                droneClientService.sendDroneCommand(
-                        outcome.flight().getDroneId(),
-                        "HOVER",
-                        outcome.flight().getId(),
-                        String.format("{\"reason\":\"Waypoint #%d requires operator confirmation\",\"waypointIndex\":%d}",
-                                outcome.reachedWaypointIndex(), outcome.reachedWaypointIndex()));
+            if (outcome.waitForConfirmation()) {
+                flightEventPublisher.publish(
+                        FlightLifecycleEvent.FLIGHT_WAYPOINT_REACHED,
+                        outcome.flight(),
+                        null,
+                        outcome.reachedWaypointIndex(),
+                        "Reached waypoint #" + outcome.reachedWaypointIndex() + " (awaiting operator confirmation)",
+                        true);
+            } else {
+                flightEventPublisher.publish(
+                        FlightLifecycleEvent.FLIGHT_WAYPOINT_REACHED,
+                        outcome.flight(),
+                        null,
+                        outcome.reachedWaypointIndex(),
+                        "Reached route waypoint #" + outcome.reachedWaypointIndex());
             }
-            if (flightEventPublisher != null) {
-                if (outcome.waitForConfirmation()) {
-                    flightEventPublisher.publish(
-                            FlightLifecycleEvent.FLIGHT_WAYPOINT_REACHED,
-                            outcome.flight(),
-                            null,
-                            outcome.reachedWaypointIndex(),
-                            "Reached waypoint #" + outcome.reachedWaypointIndex() + " (awaiting operator confirmation)",
-                            true);
-                } else {
-                    flightEventPublisher.publish(
-                            FlightLifecycleEvent.FLIGHT_WAYPOINT_REACHED,
-                            outcome.flight(),
-                            null,
-                            outcome.reachedWaypointIndex(),
-                            "Reached route waypoint #" + outcome.reachedWaypointIndex());
-                }
-            }
+        }
+    }
+
+    private void dispatchPostTxNotifications(EvaluationOutcome outcome) {
+        if (outcome.reachedWaypointIndex() != null
+                && outcome.waitForConfirmation()
+                && droneClientService != null
+                && outcome.flight().getDroneId() != null) {
+            droneClientService.sendDroneCommand(
+                    outcome.flight().getDroneId(),
+                    "HOVER",
+                    outcome.flight().getId(),
+                    String.format("{\"reason\":\"Waypoint #%d requires operator confirmation\",\"waypointIndex\":%d}",
+                            outcome.reachedWaypointIndex(), outcome.reachedWaypointIndex()));
         }
         if (outcome.landingCompletion() != null) {
             finalizeExternalLanding(outcome.landingCompletion());

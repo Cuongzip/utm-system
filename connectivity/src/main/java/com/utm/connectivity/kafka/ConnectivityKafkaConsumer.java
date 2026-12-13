@@ -8,10 +8,10 @@ import com.utm.commonlibrary.kafka.cdc.BaseCdcConsumer;
 import com.utm.commonlibrary.kafka.cdc.RetrySupportDql;
 import com.utm.commonlibrary.kafka.event.DroneCommandEvent;
 import com.utm.commonlibrary.kafka.event.EmergencyStateEvent;
-import com.utm.commonlibrary.kafka.event.FlightLifecycleEvent;
 import com.utm.connectivity.protocol.ProtocolGatewayService;
 import com.utm.connectivity.service.AdaptiveRateService;
 import com.utm.connectivity.service.CommandRouterService;
+import com.utm.contracts.event.FlightLifecycleContractEvent;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Configuration;
@@ -28,21 +28,24 @@ import org.springframework.stereotype.Service;
 public class ConnectivityKafkaConsumer {
 
     @Service
-    public static class FlightEventsConsumer extends BaseCdcConsumer<String, FlightLifecycleEvent> {
+    public static class FlightEventsConsumer extends BaseCdcConsumer<String, FlightLifecycleContractEvent> {
 
         private final AdaptiveRateService adaptiveRateService;
         private final ProtocolGatewayService protocolGatewayService;
+        private final ConnectivityFlightProjectionHandler flightProjectionHandler;
 
         public FlightEventsConsumer(AdaptiveRateService adaptiveRateService) {
-            this(adaptiveRateService, null);
+            this(adaptiveRateService, null, null);
         }
 
         @Autowired
         public FlightEventsConsumer(
                 AdaptiveRateService adaptiveRateService,
-                @Autowired(required = false) ProtocolGatewayService protocolGatewayService) {
+                @Autowired(required = false) ProtocolGatewayService protocolGatewayService,
+                @Autowired(required = false) ConnectivityFlightProjectionHandler flightProjectionHandler) {
             this.adaptiveRateService = adaptiveRateService;
             this.protocolGatewayService = protocolGatewayService;
+            this.flightProjectionHandler = flightProjectionHandler;
         }
 
         @KafkaListener(
@@ -54,23 +57,26 @@ public class ConnectivityKafkaConsumer {
         @RetrySupportDql(listenerContainerFactory = FLIGHT_FACTORY)
         public void onFlightEvent(
                 @Header(value = KafkaHeaders.RECEIVED_KEY, required = false) String key,
-                @Payload(required = false) FlightLifecycleEvent event,
+                @Payload(required = false) FlightLifecycleContractEvent event,
                 @Headers MessageHeaders headers) {
             processMessage(key, event, headers, (k, e) -> {
                 if (e == null || e.droneId() == null) {
                     return;
                 }
+                if (flightProjectionHandler != null) {
+                    flightProjectionHandler.handle(e);
+                }
                 if (protocolGatewayService != null) {
                     protocolGatewayService.onFlightLifecycleEvent(e);
                 }
-                if (FlightLifecycleEvent.FLIGHT_STARTED.equals(e.eventType())) {
+                if (FlightLifecycleContractEvent.FLIGHT_STARTED.equals(e.eventType())) {
                     adaptiveRateService.onFlightStarted(e.droneId(), e.flightId(), "Flight started: " + e.flightNumber());
-                } else if (FlightLifecycleEvent.FLIGHT_EMERGENCY_LANDING.equals(e.eventType())
-                        || FlightLifecycleEvent.FLIGHT_DIVERTED.equals(e.eventType())) {
+                } else if (FlightLifecycleContractEvent.FLIGHT_EMERGENCY_LANDING.equals(e.eventType())
+                        || FlightLifecycleContractEvent.FLIGHT_DIVERTED.equals(e.eventType())) {
                     adaptiveRateService.onFlightContingency(e.droneId(), e.flightId(), e.eventType(),
                             "Flight contingency: " + e.eventType());
-                } else if (FlightLifecycleEvent.FLIGHT_COMPLETED.equals(e.eventType())
-                        || FlightLifecycleEvent.FLIGHT_CANCELLED.equals(e.eventType())) {
+                } else if (FlightLifecycleContractEvent.FLIGHT_COMPLETED.equals(e.eventType())
+                        || FlightLifecycleContractEvent.FLIGHT_CANCELLED.equals(e.eventType())) {
                     adaptiveRateService.onFlightEnded(e.droneId(), e.flightId(), e.eventType(),
                             "Flight ended: " + e.eventType());
                 }
@@ -79,7 +85,7 @@ public class ConnectivityKafkaConsumer {
 
         @DltHandler
         public void onFlightEventDlt(
-                @Payload(required = false) FlightLifecycleEvent event,
+                @Payload(required = false) FlightLifecycleContractEvent event,
                 @Header(value = KafkaHeaders.RECEIVED_TOPIC, required = false) String topic) {
             LOGGER.warn("Consumed and discarded flight DLT event from {}: {}", topic, event);
         }

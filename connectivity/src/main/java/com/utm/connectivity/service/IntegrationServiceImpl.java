@@ -3,6 +3,7 @@ package com.utm.connectivity.service;
 import com.utm.commonlibrary.constants.MessageCode;
 import com.utm.commonlibrary.exception.AccessDeniedException;
 import com.utm.commonlibrary.exception.NotFoundException;
+import com.utm.connectivity.kafka.ConnectivityDeviceEventPublisher;
 import com.utm.connectivity.mapper.DeviceRegistrationMapper;
 import com.utm.connectivity.mapper.ManufacturerApiKeyMapper;
 import com.utm.connectivity.model.DeviceRegistration;
@@ -66,6 +67,7 @@ public class IntegrationServiceImpl implements IntegrationService {
     private final ManufacturerApiKeyMapper apiKeyMapper;
     private final DeviceRegistrationMapper deviceRegistrationMapper;
     private final TransactionTemplate transactionTemplate;
+    private final ConnectivityDeviceEventPublisher deviceEventPublisher;
     private final Map<String, Long> lastKeyTouchAt = new ConcurrentHashMap<>();
     private final Map<String, Long> lastDeviceTouchAt = new ConcurrentHashMap<>();
     private final Map<String, CachedDroneResolution> resolvedDroneIdCache = new ConcurrentHashMap<>();
@@ -78,6 +80,7 @@ public class IntegrationServiceImpl implements IntegrationService {
         this(apiKeyRepository, deviceRegistrationRepository, droneClientService, telemetryClientService,
                 Mappers.getMapper(ManufacturerApiKeyMapper.class),
                 Mappers.getMapper(DeviceRegistrationMapper.class),
+                null,
                 null);
     }
 
@@ -89,7 +92,8 @@ public class IntegrationServiceImpl implements IntegrationService {
             TelemetryClientService telemetryClientService,
             @Autowired(required = false) ManufacturerApiKeyMapper apiKeyMapper,
             @Autowired(required = false) DeviceRegistrationMapper deviceRegistrationMapper,
-            @Autowired(required = false) TransactionTemplate transactionTemplate) {
+            @Autowired(required = false) TransactionTemplate transactionTemplate,
+            @Autowired(required = false) ConnectivityDeviceEventPublisher deviceEventPublisher) {
         this.apiKeyRepository = apiKeyRepository;
         this.deviceRegistrationRepository = deviceRegistrationRepository;
         this.droneClientService = droneClientService;
@@ -99,6 +103,7 @@ public class IntegrationServiceImpl implements IntegrationService {
                 ? deviceRegistrationMapper
                 : Mappers.getMapper(DeviceRegistrationMapper.class);
         this.transactionTemplate = transactionTemplate;
+        this.deviceEventPublisher = deviceEventPublisher;
     }
 
     @Override
@@ -214,7 +219,11 @@ public class IntegrationServiceImpl implements IntegrationService {
                             "OEM-" + regNum,
                             Map.of("manufacturer", manufacturer),
                             ZonedDateTime.now(ZoneOffset.UTC));
-                    return deviceRegistrationRepository.saveAndFlush(created);
+                    DeviceRegistration saved = deviceRegistrationRepository.saveAndFlush(created);
+                    if (deviceEventPublisher != null) {
+                        deviceEventPublisher.publishDeviceBound(saved);
+                    }
+                    return saved;
                 }));
 
         long nowMs = System.currentTimeMillis();

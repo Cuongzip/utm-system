@@ -2,12 +2,14 @@ package com.utm.weatherais.service.client;
 
 import com.utm.weatherais.config.ServiceUrlConfig;
 import com.utm.weatherais.viewmodel.client.HubBriefVm;
+import com.utm.weatherais.viewmodel.client.HubListClientVm;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 
+import java.util.List;
 import java.util.Optional;
 
 @Service
@@ -37,6 +39,25 @@ public class HubClientServiceImpl implements HubClientService {
         } catch (Exception ex) {
             log.warn("Failed to fetch hub {} from hub service: {}", hubId, ex.getMessage());
             return Optional.empty();
+        }
+    }
+
+    @Override
+    public List<HubBriefVm> getAllActiveHubs() {
+        try {
+            HubListClientVm response = restClient.get()
+                    .uri(serviceUrlConfig.getHubUrl() + "/api/v1/hubs?status=active&limit=0")
+                    .retrieve()
+                    .onStatus(HttpStatusCode::is4xxClientError, (req, res) -> {
+                    })
+                    .body(HubListClientVm.class);
+            if (response == null || response.items() == null) {
+                return List.of();
+            }
+            return response.items();
+        } catch (Exception ex) {
+            log.warn("Failed to list active hubs from hub service: {}", ex.getMessage());
+            return List.of();
         }
     }
 }

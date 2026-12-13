@@ -1,6 +1,7 @@
 package com.utm.drone.service;
 
-import com.utm.drone.service.client.ConnectivityClientService;
+import com.utm.drone.model.DroneDeviceLinkProjection;
+import com.utm.drone.repository.DroneDeviceLinkProjectionRepository;
 import com.utm.drone.service.client.HubClientService;
 import com.utm.drone.service.client.OrganizationClientService;
 
@@ -53,7 +54,7 @@ public class DroneServiceImpl implements DroneService {
     private final DroneMapper droneMapper;
     private final HubClientService hubClientService;
     private final OrganizationClientService organizationClientService;
-    private final ConnectivityClientService connectivityClientService;
+    private final DroneDeviceLinkProjectionRepository deviceLinkProjectionRepository;
     private final TransactionTemplate transactionTemplate;
 
     @Autowired
@@ -62,13 +63,13 @@ public class DroneServiceImpl implements DroneService {
             DroneMapper droneMapper,
             HubClientService hubClientService,
             OrganizationClientService organizationClientService,
-            @Autowired(required = false) ConnectivityClientService connectivityClientService,
+            @Autowired(required = false) DroneDeviceLinkProjectionRepository deviceLinkProjectionRepository,
             @Autowired(required = false) TransactionTemplate transactionTemplate) {
         this.droneRepository = droneRepository;
         this.droneMapper = droneMapper;
         this.hubClientService = hubClientService;
         this.organizationClientService = organizationClientService;
-        this.connectivityClientService = connectivityClientService;
+        this.deviceLinkProjectionRepository = deviceLinkProjectionRepository;
         this.transactionTemplate = transactionTemplate;
     }
 
@@ -151,18 +152,13 @@ public class DroneServiceImpl implements DroneService {
                                     executor)
                             : CompletableFuture.completedFuture(Optional.empty());
 
-            CompletableFuture<DeviceRegistrationBriefVm> deviceFuture = connectivityClientService != null
-                    ? CompletableFuture.supplyAsync(
-                            withSecurityContext(callerContext,
-                                    () -> connectivityClientService.getDeviceByDroneId(drone.getId()).orElse(null)),
-                            executor)
-                    : CompletableFuture.completedFuture(null);
+            DeviceRegistrationBriefVm deviceRegistration = resolveDeviceRegistration(drone.getId());
 
             return droneMapper.toVm(
                     drone,
                     joinUnchecked(ownerFuture).orElse(null),
                     joinUnchecked(hubFuture).orElse(null),
-                    joinUnchecked(deviceFuture));
+                    deviceRegistration);
         }
     }
 
@@ -290,10 +286,31 @@ public class DroneServiceImpl implements DroneService {
         OrganizationBriefVm owner = (updatedDrone.getOwnerId() != null && !updatedDrone.getOwnerId().isBlank())
                 ? organizationClientService.getOrganizationById(updatedDrone.getOwnerId()).orElse(null)
                 : null;
-        DeviceRegistrationBriefVm deviceRegistration = connectivityClientService != null
-                ? connectivityClientService.getDeviceByDroneId(updatedDrone.getId()).orElse(null)
-                : null;
+        DeviceRegistrationBriefVm deviceRegistration = resolveDeviceRegistration(updatedDrone.getId());
         return droneMapper.toVm(updatedDrone, owner, hub, deviceRegistration);
+    }
+
+    private DeviceRegistrationBriefVm resolveDeviceRegistration(String droneId) {
+        if (deviceLinkProjectionRepository == null || droneId == null || droneId.isBlank()) {
+            return null;
+        }
+        return deviceLinkProjectionRepository.findById(droneId.trim())
+                .filter(projection -> !"REVOKED".equalsIgnoreCase(projection.getRegistrationStatus())
+                        && !"UNBOUND".equalsIgnoreCase(projection.getRegistrationStatus()))
+                .map(DroneServiceImpl::toDeviceBriefVm)
+                .orElse(null);
+    }
+
+    private static DeviceRegistrationBriefVm toDeviceBriefVm(DroneDeviceLinkProjection projection) {
+        String connStatus = projection.getConnectionStatus() != null
+                ? projection.getConnectionStatus().toLowerCase(java.util.Locale.ROOT)
+                : "offline";
+        return new DeviceRegistrationBriefVm(
+                projection.getDeviceId(),
+                projection.getDeviceIdentifier(),
+                connStatus,
+                projection.getLastSeenAt()
+        );
     }
 
     @Override

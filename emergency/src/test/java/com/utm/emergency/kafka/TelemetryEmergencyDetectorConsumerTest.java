@@ -1,9 +1,10 @@
 package com.utm.emergency.kafka;
 
+import com.utm.contracts.common.DegradedData;
 import com.utm.emergency.model.enumeration.EmergencySeverity;
 import com.utm.emergency.model.enumeration.EmergencyType;
+import com.utm.emergency.service.AdsbFeedReader;
 import com.utm.emergency.service.EmergencyIncidentService;
-import com.utm.emergency.service.client.WeatherAisClientService;
 import com.utm.emergency.viewmodel.client.AdsbAircraftBriefVm;
 import com.utm.emergency.viewmodel.client.TelemetryStreamVm;
 import com.utm.emergency.viewmodel.incident.EmergencyIncidentPostVm;
@@ -88,13 +89,13 @@ class TelemetryEmergencyDetectorConsumerTest {
     @Test
     @DisplayName("triggers EMERGENCY COLLISION_AIRCRAFT when low-altitude ADS-B aircraft is within 500m")
     void onTelemetryReceived_nearbyAdsbAircraft_triggersCollisionEmergency() {
-        WeatherAisClientService weatherAisClient = org.mockito.Mockito.mock(WeatherAisClientService.class);
+        AdsbFeedReader adsbFeedReader = org.mockito.Mockito.mock(AdsbFeedReader.class);
         TelemetryEmergencyDetectorConsumer adsbConsumer = new TelemetryEmergencyDetectorConsumer(
-                emergencyIncidentService, weatherAisClient);
+                emergencyIncidentService, adsbFeedReader);
 
-        when(weatherAisClient.getLiveAircraft()).thenReturn(List.of(
+        when(adsbFeedReader.getLiveAircraft()).thenReturn(DegradedData.live(List.of(
                 new AdsbAircraftBriefVm(
-                        "888123", "HVN214", 10.771, 106.700, 90.0, null, false)));
+                        "888123", "HVN214", 10.771, 106.700, 90.0, null, false))));
 
         adsbConsumer.onTelemetryReceived("drone-4", new TelemetryStreamVm(
                 "drone-4", "flight-4", 10.770, 106.700, 80.0, 12.0, 0.0, 85.0,
@@ -108,7 +109,7 @@ class TelemetryEmergencyDetectorConsumerTest {
         adsbConsumer.onTelemetryReceived("drone-5", new TelemetryStreamVm(
                 "drone-5", "flight-5", 10.850, 106.800, 80.0, 12.0, 0.0, 85.0,
                 ZonedDateTime.parse("2026-11-23T10:05:01Z")));
-        verify(weatherAisClient, times(1)).getLiveAircraft();
+        verify(adsbFeedReader, times(1)).getLiveAircraft();
     }
 
     @Test
@@ -265,22 +266,21 @@ class TelemetryEmergencyDetectorConsumerTest {
     @Test
     @DisplayName("ADS-B spatial grid evaluates all nearby aircraft so a cooled-down warning aircraft never masks a closer imminent threat")
     void onTelemetryReceived_farCooledDownAircraftDoesNotMaskCloserImminentThreat() {
-        WeatherAisClientService weatherAisClient = org.mockito.Mockito.mock(WeatherAisClientService.class);
+        AdsbFeedReader adsbFeedReader = org.mockito.Mockito.mock(AdsbFeedReader.class);
         TelemetryEmergencyDetectorConsumer adsbConsumer = new TelemetryEmergencyDetectorConsumer(
-                emergencyIncidentService, weatherAisClient);
+                emergencyIncidentService, adsbFeedReader);
 
         AdsbAircraftBriefVm farWarn = new AdsbAircraftBriefVm("AAA111", "VNA750", 10.7768, 106.7000, 90.0, null, false);
         AdsbAircraftBriefVm closeImminent = new AdsbAircraftBriefVm("BBB222", "HVN200", 10.7718, 106.7000, 90.0, null, false);
-        when(weatherAisClient.getLiveAircraft()).thenReturn(List.of(farWarn));
+        when(adsbFeedReader.getLiveAircraft()).thenReturn(DegradedData.live(List.of(farWarn)));
 
         ZonedDateTime t0 = ZonedDateTime.parse("2026-11-23T12:00:00Z");
         adsbConsumer.onTelemetryReceived("drone-adsb-mask", new TelemetryStreamVm(
                 "drone-adsb-mask", "flight-adsb-mask", 10.7700, 106.7000, 80.0, 12.0, 0.0, 85.0, t0));
 
-        // Recreate consumer with both aircraft in the same snapshot (far aircraft listed first) after warming warning cooldown.
         TelemetryEmergencyDetectorConsumer multiConsumer = new TelemetryEmergencyDetectorConsumer(
-                emergencyIncidentService, weatherAisClient);
-        when(weatherAisClient.getLiveAircraft()).thenReturn(List.of(farWarn, closeImminent));
+                emergencyIncidentService, adsbFeedReader);
+        when(adsbFeedReader.getLiveAircraft()).thenReturn(DegradedData.live(List.of(farWarn, closeImminent)));
         org.mockito.Mockito.clearInvocations(emergencyIncidentService);
 
         multiConsumer.onTelemetryReceived("drone-adsb-2", new TelemetryStreamVm(

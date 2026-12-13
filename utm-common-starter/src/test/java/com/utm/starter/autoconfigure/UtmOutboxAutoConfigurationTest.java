@@ -5,18 +5,24 @@ import com.utm.starter.outbox.OutboxEvent;
 import com.utm.starter.outbox.OutboxEventRepository;
 import com.utm.starter.outbox.OutboxEventSender;
 import com.utm.starter.outbox.OutboxPublisher;
+import com.utm.starter.outbox.OutboxRelayScheduler;
+import org.apache.kafka.clients.producer.ProducerConfig;
+import org.apache.kafka.common.serialization.StringSerializer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.core.ProducerFactory;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -138,5 +144,83 @@ class UtmOutboxAutoConfigurationTest {
                     verify(repository).markFailed(eq(event.id()), any());
                     verify(repository, never()).markPublished(any(), any());
                 });
+    }
+
+    @Test
+    @DisplayName("Should deserialize JSON object payloads to Map before sending via JSON-serializer KafkaTemplate")
+    @SuppressWarnings("unchecked")
+    void kafkaOutboxSender_jsonPayloadWithJsonSerializer_sendsStructuredObject() {
+        JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
+        KafkaTemplate<String, Object> kafkaTemplate = mock(KafkaTemplate.class);
+        when(kafkaTemplate.send(any(), any(), any())).thenReturn(CompletableFuture.completedFuture(null));
+
+        contextRunner
+                .withBean(JdbcTemplate.class, () -> jdbcTemplate)
+                .withBean(KafkaTemplate.class, () -> kafkaTemplate)
+                .run(context -> {
+                    OutboxEventSender sender = context.getBean(OutboxEventSender.class);
+                    OutboxEvent event = OutboxEvent.pending(
+                            "Flight", "flight-4", "FLIGHT_STARTED", "utm.flight.events",
+                            "{\"eventType\":\"FLIGHT_STARTED\",\"flightId\":\"flight-4\"}");
+
+                    sender.send(event);
+
+                    ArgumentCaptor<Object> payloadCaptor = ArgumentCaptor.forClass(Object.class);
+                    verify(kafkaTemplate).send(eq("utm.flight.events"), eq("flight-4"), payloadCaptor.capture());
+                    assertThat(payloadCaptor.getValue()).isInstanceOf(Map.class);
+                    Map<?, ?> sentMap = (Map<?, ?>) payloadCaptor.getValue();
+                    assertThat(sentMap.get("eventType")).isEqualTo("FLIGHT_STARTED");
+                    assertThat(sentMap.get("flightId")).isEqualTo("flight-4");
+                });
+    }
+
+    @Test
+    @DisplayName("Should preserve raw JSON string payload when ProducerFactory configures StringSerializer")
+    @SuppressWarnings("unchecked")
+    void kafkaOutboxSender_stringSerializerConfigured_sendsRawString() {
+        JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
+        KafkaTemplate<String, Object> kafkaTemplate = mock(KafkaTemplate.class);
+        ProducerFactory<String, Object> producerFactory = mock(ProducerFactory.class);
+        when(kafkaTemplate.getProducerFactory()).thenReturn(producerFactory);
+        when(producerFactory.getConfigurationProperties())
+                .thenReturn(Map.of(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, StringSerializer.class));
+        when(kafkaTemplate.send(any(), any(), any())).thenReturn(CompletableFuture.completedFuture(null));
+
+        String rawJson = "{\"eventType\":\"DEVICE_LINKED\"}";
+        contextRunner
+                .withBean(JdbcTemplate.class, () -> jdbcTemplate)
+                .withBean(KafkaTemplate.class, () -> kafkaTemplate)
+                .run(context -> {
+                    OutboxEventSender sender = context.getBean(OutboxEventSender.class);
+                    OutboxEvent event = OutboxEvent.pending(
+                            "Device", "drone-1", "DEVICE_LINKED", "utm.connectivity.device.events", rawJson);
+
+                    sender.send(event);
+
+                    verify(kafkaTemplate).send("utm.connectivity.device.events", "drone-1", rawJson);
+                });
+    }
+
+    @Test
+    @DisplayName("Should auto-configure OutboxRelayScheduler and relay pending events when poller runs")
+    void autoConfiguration_registersRelaySchedulerAndHonorsDisableFlag() {
+        JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
+        OutboxPublisher customPublisher = mock(OutboxPublisher.class);
+        when(customPublisher.relayPendingBatch(25)).thenReturn(2);
+
+        contextRunner
+                .withPropertyValues("utm.outbox.batch-size=25")
+                .withBean(JdbcTemplate.class, () -> jdbcTemplate)
+                .withBean(OutboxPublisher.class, () -> customPublisher)
+                .run(context -> {
+                    assertThat(context).hasSingleBean(OutboxRelayScheduler.class);
+                    context.getBean(OutboxRelayScheduler.class).pollAndRelay();
+                    verify(customPublisher).relayPendingBatch(25);
+                });
+
+        contextRunner
+                .withPropertyValues("utm.outbox.poller-enabled=false")
+                .withBean(JdbcTemplate.class, () -> jdbcTemplate)
+                .run(context -> assertThat(context).doesNotHaveBean(OutboxRelayScheduler.class));
     }
 }

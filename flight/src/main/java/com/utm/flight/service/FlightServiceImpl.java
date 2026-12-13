@@ -9,6 +9,8 @@ import com.utm.commonlibrary.generator.CodePatternRule;
 import com.utm.commonlibrary.kafka.event.FlightLifecycleEvent;
 import com.utm.commonlibrary.utils.AuthenticationUtils;
 import com.utm.commonlibrary.viewmodel.common.LocalizedMessageVm;
+import com.utm.contracts.ais.WeatherGoNoGoSnapshot;
+import com.utm.contracts.common.DegradedData;
 import com.utm.flight.config.FeasibilityConfig;
 import com.utm.flight.kafka.FlightEventPublisher;
 import com.utm.flight.mapper.FlightMapper;
@@ -29,20 +31,16 @@ import com.utm.flight.model.enumeration.Verdict;
 import com.utm.flight.model.enumeration.VisualLineOfSightMode;
 import com.utm.flight.repository.FlightRepository;
 import com.utm.flight.service.client.AirspaceClientService;
-import com.utm.flight.service.client.ConflictClientService;
 import com.utm.flight.service.client.DroneClientService;
 import com.utm.flight.service.client.HubClientService;
 import com.utm.flight.service.client.MissionClientService;
 import com.utm.flight.service.client.TelemetryClientService;
-import com.utm.flight.service.client.WeatherAisClientService;
 import com.utm.flight.viewmodel.client.AirspacePathCheckResultVm;
 import com.utm.flight.viewmodel.client.DroneBriefVm;
 import com.utm.flight.viewmodel.client.HubBriefVm;
 import com.utm.flight.viewmodel.client.TelemetryBriefVm;
-import com.utm.flight.viewmodel.client.TrajectoryConflictCheckResultClientVm;
 import com.utm.flight.viewmodel.feasibility.DroneEnergySpecVm;
 import com.utm.flight.viewmodel.feasibility.EnergyCalculationResultVm;
-import com.utm.flight.viewmodel.client.WeatherGoNoGoClientVm;
 import com.utm.flight.viewmodel.feasibility.EnvConditionsVm;
 import com.utm.flight.viewmodel.feasibility.FeasibilityCheckPostVm;
 import com.utm.flight.viewmodel.feasibility.FeasibilityResultVm;
@@ -127,11 +125,11 @@ public class FlightServiceImpl implements FlightService {
     private final HubClientService hubClientService;
     private final AirspaceClientService airspaceClientService;
     private final TelemetryClientService telemetryClientService;
-    private final WeatherAisClientService weatherAisClientService;
+    private final WeatherFeedReader weatherFeedReader;
     private final FeasibilityService feasibilityService;
     private final FlightEventPublisher flightEventPublisher;
     private final MissionClientService missionClientService;
-    private final ConflictClientService conflictClientService;
+    private final LocalTrajectory4DChecker trajectory4DChecker;
     private final EnergyModelService energyModelService;
     private final TransactionTemplate transactionTemplate;
 
@@ -163,16 +161,16 @@ public class FlightServiceImpl implements FlightService {
             HubClientService hubClientService,
             AirspaceClientService airspaceClientService,
             TelemetryClientService telemetryClientService,
-            WeatherAisClientService weatherAisClientService,
+            WeatherFeedReader weatherFeedReader,
             FeasibilityService feasibilityService,
             FlightEventPublisher flightEventPublisher,
             MissionClientService missionClientService,
-            ConflictClientService conflictClientService,
+            LocalTrajectory4DChecker trajectory4DChecker,
             EnergyModelService energyModelService) {
         this(flightRepository, flightMapper, droneClientService, hubClientService,
-                airspaceClientService, telemetryClientService, weatherAisClientService,
+                airspaceClientService, telemetryClientService, weatherFeedReader,
                 feasibilityService, flightEventPublisher, missionClientService,
-                conflictClientService, energyModelService, null);
+                trajectory4DChecker, energyModelService, null);
     }
 
     @Autowired
@@ -183,11 +181,11 @@ public class FlightServiceImpl implements FlightService {
             HubClientService hubClientService,
             @Autowired(required = false) AirspaceClientService airspaceClientService,
             @Autowired(required = false) TelemetryClientService telemetryClientService,
-            @Autowired(required = false) WeatherAisClientService weatherAisClientService,
+            @Autowired(required = false) WeatherFeedReader weatherFeedReader,
             @Autowired(required = false) FeasibilityService feasibilityService,
             @Autowired(required = false) FlightEventPublisher flightEventPublisher,
             @Autowired(required = false) MissionClientService missionClientService,
-            @Autowired(required = false) ConflictClientService conflictClientService,
+            @Autowired(required = false) LocalTrajectory4DChecker trajectory4DChecker,
             @Autowired(required = false) EnergyModelService energyModelService,
             @Autowired(required = false) TransactionTemplate transactionTemplate) {
         this.flightRepository = flightRepository;
@@ -196,11 +194,11 @@ public class FlightServiceImpl implements FlightService {
         this.hubClientService = hubClientService;
         this.airspaceClientService = airspaceClientService;
         this.telemetryClientService = telemetryClientService;
-        this.weatherAisClientService = weatherAisClientService;
+        this.weatherFeedReader = weatherFeedReader;
         this.feasibilityService = feasibilityService;
         this.flightEventPublisher = flightEventPublisher;
         this.missionClientService = missionClientService;
-        this.conflictClientService = conflictClientService;
+        this.trajectory4DChecker = trajectory4DChecker;
         this.energyModelService = energyModelService;
         this.transactionTemplate = transactionTemplate;
     }
@@ -400,14 +398,15 @@ public class FlightServiceImpl implements FlightService {
             if (soraAssessmentService != null) {
                 soraAssessmentService.applyAssessment(flight, droneBrief);
             }
-            return flightRepository.saveAndFlush(flight);
+            Flight persisted = flightRepository.saveAndFlush(flight);
+            publishEvent(FlightLifecycleEvent.FLIGHT_CREATED, persisted, null, null, null);
+            return persisted;
         };
 
         Flight savedFlight = transactionTemplate != null
                 ? transactionTemplate.execute(status -> createAction.get())
                 : createAction.get();
         runAutomaticPreFlightFeasibility(savedFlight, flightPostVm.waypoints(), droneBrief);
-        publishEvent(FlightLifecycleEvent.FLIGHT_CREATED, savedFlight, null, null, null);
 
         log.info("Created new Flight plan ID: {} (Flight Number: {}) with vertical-anchored AGL GeoJSON route",
                 savedFlight.getId(), savedFlight.getFlightNumber());
@@ -608,13 +607,14 @@ public class FlightServiceImpl implements FlightService {
                 log.info("Flight {} was modified after authorization; resetting to SCHEDULED/PENDING", id);
             }
 
-            return flightRepository.saveAndFlush(target);
+            Flight persisted = flightRepository.saveAndFlush(target);
+            publishEvent(FlightLifecycleEvent.FLIGHT_UPDATED, persisted, null, null, null);
+            return persisted;
         });
 
         if (feasibilityChanged.get()) {
             runAutomaticPreFlightFeasibility(updatedFlight, flightPutVm.waypoints(), resolvedDrone);
         }
-        publishEvent(FlightLifecycleEvent.FLIGHT_UPDATED, updatedFlight, null, null, null);
         log.info("Updated Flight plan with ID: {}", id);
         return flightMapper.toVm(updatedFlight);
     }
@@ -657,7 +657,7 @@ public class FlightServiceImpl implements FlightService {
                     executor);
             CompletableFuture<List<String>> conflictFuture = CompletableFuture.supplyAsync(
                     withSecurityContext(callerContext,
-                            () -> FlightAuthorizationSafetyGuard.validateStrategicTrajectoryDeconfliction(conflictClientService, flight)),
+                            () -> FlightAuthorizationSafetyGuard.validateStrategicTrajectoryDeconfliction(trajectory4DChecker, flight)),
                     executor);
             CompletableFuture<Optional<HubBriefVm>> depHubFuture = (depHubId != null && !depHubId.isBlank() && hubClientService != null)
                     ? CompletableFuture.supplyAsync(
@@ -667,10 +667,10 @@ public class FlightServiceImpl implements FlightService {
                     ? (arrHubId.equals(depHubId) ? depHubFuture : CompletableFuture.supplyAsync(
                             withSecurityContext(callerContext, () -> hubClientService.getHubById(arrHubId)), executor))
                     : CompletableFuture.completedFuture(Optional.empty());
-            CompletableFuture<Optional<WeatherGoNoGoClientVm>> weatherFuture = (weatherAisClientService != null && depHubId != null)
+            CompletableFuture<DegradedData<WeatherGoNoGoSnapshot>> weatherFuture = (weatherFeedReader != null && depHubId != null)
                     ? CompletableFuture.supplyAsync(
-                            withSecurityContext(callerContext, () -> weatherAisClientService.getWeatherGoNoGo(depHubId)), executor)
-                    : CompletableFuture.completedFuture(Optional.empty());
+                            withSecurityContext(callerContext, () -> weatherFeedReader.getWeatherGoNoGo(depHubId)), executor)
+                    : CompletableFuture.completedFuture(DegradedData.unavailable("weather-ais-redis"));
 
             droneBrief = joinUnchecked(droneFuture);
             latestSora = soraAssessmentService != null
@@ -688,7 +688,9 @@ public class FlightServiceImpl implements FlightService {
             preemptedIds = joinUnchecked(conflictFuture);
             validateHubCapacity(flight, depHubId, joinUnchecked(depHubFuture).orElse(null), true);
             validateHubCapacity(flight, arrHubId, joinUnchecked(arrHubFuture).orElse(null), false);
-            weatherSnap = toWeatherSnapshot(joinUnchecked(weatherFuture).orElse(null));
+            DegradedData<WeatherGoNoGoSnapshot> weatherData = joinUnchecked(weatherFuture);
+            logWeatherDegradation("authorizeFlight", depHubId, weatherData);
+            weatherSnap = toWeatherSnapshot(weatherData);
         }
         if (!hasOverride && !Boolean.TRUE.equals(flight.getSpecialOperation())
                 && weatherSnap != null && "NO_GO".equalsIgnoreCase(String.valueOf(weatherSnap.get("verdict")))) {
@@ -750,9 +752,10 @@ public class FlightServiceImpl implements FlightService {
                 log.warn("Flight {} authorized with Volume4D preemption over {} flight(s): {}",
                         target.getId(), finalPreemptedIds.size(), String.join(", ", finalPreemptedIds));
             }
-            return flightRepository.saveAndFlush(target);
+            Flight persisted = flightRepository.saveAndFlush(target);
+            publishEvent(FlightLifecycleEvent.FLIGHT_AUTHORIZED, persisted, null, null, null);
+            return persisted;
         });
-        publishEvent(FlightLifecycleEvent.FLIGHT_AUTHORIZED, savedFlight, null, null, null);
         log.info("Flight ID: {} authorized by ATC", id);
         return flightMapper.toVm(savedFlight);
     }
@@ -816,20 +819,20 @@ public class FlightServiceImpl implements FlightService {
                         : Duration.ofMinutes(30);
         ZonedDateTime effectiveEnd = effectiveStart.plus(plannedDuration);
         boolean hasFeasibilityOverride = flight.getFeasibilityOverride() != null && !flight.getFeasibilityOverride().isBlank();
-        boolean checkWeather = !hasFeasibilityOverride && !Boolean.TRUE.equals(flight.getSpecialOperation()) && weatherAisClientService != null && flight.getDepartureHubId() != null;
+        boolean checkWeather = !hasFeasibilityOverride && !Boolean.TRUE.equals(flight.getSpecialOperation()) && weatherFeedReader != null && flight.getDepartureHubId() != null;
         boolean checkMission = flight.getExecutionId() != null && !flight.getExecutionId().isBlank() && missionClientService != null;
         SecurityContext callerContext = SecurityContextHolder.getContext();
         Optional<DroneBriefVm> droneOpt;
         Optional<TelemetryBriefVm> latestDroneTelemetryOpt;
-        WeatherGoNoGoClientVm liveWeather = null;
+        WeatherGoNoGoSnapshot liveWeather = null;
         try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
             CompletableFuture<Void> airspaceFuture = CompletableFuture.runAsync(withSecurityContextRunnable(callerContext,
                     () -> FlightAuthorizationSafetyGuard.validateAirspaceCompliance(airspaceClientService, flight, effectiveStart, effectiveEnd)), executor);
             CompletableFuture<Void> conflictFuture = CompletableFuture.runAsync(withSecurityContextRunnable(callerContext,
-                    () -> FlightAuthorizationSafetyGuard.validateStrategicTrajectoryDeconfliction(conflictClientService, flight)), executor);
-            CompletableFuture<Optional<WeatherGoNoGoClientVm>> weatherFuture = checkWeather
-                    ? CompletableFuture.supplyAsync(withSecurityContext(callerContext, () -> weatherAisClientService.getWeatherGoNoGo(flight.getDepartureHubId())), executor)
-                    : CompletableFuture.completedFuture(Optional.empty());
+                    () -> FlightAuthorizationSafetyGuard.validateStrategicTrajectoryDeconfliction(trajectory4DChecker, flight)), executor);
+            CompletableFuture<DegradedData<WeatherGoNoGoSnapshot>> weatherFuture = checkWeather
+                    ? CompletableFuture.supplyAsync(withSecurityContext(callerContext, () -> weatherFeedReader.getWeatherGoNoGo(flight.getDepartureHubId())), executor)
+                    : CompletableFuture.completedFuture(DegradedData.unavailable("weather-ais-redis"));
             CompletableFuture<Optional<String>> missionFuture = checkMission
                     ? CompletableFuture.supplyAsync(withSecurityContext(callerContext, () -> missionClientService.getExecutionStatus(flight.getExecutionId())), executor)
                     : CompletableFuture.completedFuture(Optional.empty());
@@ -841,9 +844,12 @@ public class FlightServiceImpl implements FlightService {
                     : CompletableFuture.completedFuture(Optional.empty());
             joinUnchecked(airspaceFuture);
             joinUnchecked(conflictFuture);
-            Optional<WeatherGoNoGoClientVm> weatherOpt = joinUnchecked(weatherFuture);
-            if (weatherOpt.isPresent()) {
-                liveWeather = weatherOpt.get();
+            DegradedData<WeatherGoNoGoSnapshot> weatherData = joinUnchecked(weatherFuture);
+            if (checkWeather) {
+                logWeatherDegradation("startFlight", flight.getDepartureHubId(), weatherData);
+            }
+            if (weatherData != null && weatherData.isAvailable()) {
+                liveWeather = weatherData.data();
                 if ("NO_GO".equalsIgnoreCase(liveWeather.verdict())) {
                     throw new BadRequestException(MessageCode.FLIGHT_ACTIVATION_WEATHER_BLOCKED, "hubId", flight.getDepartureHubId(), "verdict", liveWeather.verdict());
                 }
@@ -932,9 +938,10 @@ public class FlightServiceImpl implements FlightService {
             } catch (Exception ignored) {
                 target.setActivationConfirmedBy("PILOT");
             }
-            return flightRepository.saveAndFlush(target);
+            Flight persisted = flightRepository.saveAndFlush(target);
+            publishEvent(FlightLifecycleEvent.FLIGHT_STARTED, persisted, null, null, null);
+            return persisted;
         });
-        publishEvent(FlightLifecycleEvent.FLIGHT_STARTED, savedFlight, null, null, null);
         log.info("Flight ID: {} started (active)", id);
         return flightMapper.toVm(savedFlight);
     }
@@ -969,15 +976,15 @@ public class FlightServiceImpl implements FlightService {
                         + "Completed return-to-home landing at departure hub";
                 target.setNotes(updatedNotes);
             }
-            return flightRepository.saveAndFlush(target);
+            Flight persisted = flightRepository.saveAndFlush(target);
+            String effectiveLandingHubInTx = trimmedLandingHub != null ? trimmedLandingHub : persisted.getArrivalHubId();
+            publishEvent(FlightLifecycleEvent.FLIGHT_COMPLETED, persisted, effectiveLandingHubInTx, null, null);
+            publishConformanceResolved(persisted, "Flight completed at hub " + effectiveLandingHubInTx);
+            return persisted;
         });
         String effectiveLandingHub = trimmedLandingHub != null ? trimmedLandingHub : savedFlight.getArrivalHubId();
         if (conformanceService != null) {
             conformanceService.clearContingencyCorridor(id);
-        }
-        publishEvent(FlightLifecycleEvent.FLIGHT_COMPLETED, savedFlight, effectiveLandingHub, null, null);
-        if (conflictClientService != null) {
-            conflictClientService.resolveConformanceConflicts(id, "Flight completed at hub " + effectiveLandingHub);
         }
         log.info("Flight ID: {} completed successfully at hub={} (endingBatteryPct={})",
                 id, effectiveLandingHub, savedFlight.getEndingBatteryPct());
@@ -1027,18 +1034,16 @@ public class FlightServiceImpl implements FlightService {
                         + trimmedReason;
                 target.setNotes(updatedNotes);
             }
-            return flightRepository.saveAndFlush(target);
+            Flight persisted = flightRepository.saveAndFlush(target);
+            String eventType = persisted.getStatus() == FlightStatus.EMERGENCY_LANDING
+                    ? FlightLifecycleEvent.FLIGHT_EMERGENCY_LANDING
+                    : FlightLifecycleEvent.FLIGHT_CANCELLED;
+            publishEvent(eventType, persisted, null, null, trimmedReason);
+            publishConformanceResolved(persisted, "Flight terminated (" + persisted.getStatus().getValue() + ")");
+            return persisted;
         });
-        String eventType = savedFlight.getStatus() == FlightStatus.EMERGENCY_LANDING
-                ? FlightLifecycleEvent.FLIGHT_EMERGENCY_LANDING
-                : FlightLifecycleEvent.FLIGHT_CANCELLED;
         if (conformanceService != null) {
             conformanceService.clearContingencyCorridor(id);
-        }
-        publishEvent(eventType, savedFlight, null, null, trimmedReason);
-        if (conflictClientService != null) {
-            conflictClientService.resolveConformanceConflicts(id,
-                    "Flight terminated (" + savedFlight.getStatus().getValue() + ")");
         }
         log.warn("Flight ID: {} was aborted / cancelled (status: {})", id, savedFlight.getStatus());
         return flightMapper.toVm(savedFlight);
@@ -1116,14 +1121,13 @@ public class FlightServiceImpl implements FlightService {
                         + "Diverted: " + reason.trim();
                 target.setNotes(updatedNotes);
             }
-            return flightRepository.saveAndFlush(target);
+            Flight persisted = flightRepository.saveAndFlush(target);
+            publishEvent(FlightLifecycleEvent.FLIGHT_DIVERTED, persisted, persisted.getArrivalHubId(), null, reason);
+            publishConformanceResolved(persisted, "Flight diverted along updated corridor");
+            return persisted;
         });
         if (conformanceService != null && contingencyCorridor.size() >= 2) {
             conformanceService.recordContingencyCorridor(id, contingencyCorridor);
-        }
-        publishEvent(FlightLifecycleEvent.FLIGHT_DIVERTED, savedFlight, savedFlight.getArrivalHubId(), null, reason);
-        if (conflictClientService != null) {
-            conflictClientService.resolveConformanceConflicts(id, "Flight diverted along updated corridor");
         }
         log.warn("Flight ID: {} diverted to hub {}", id, savedFlight.getArrivalHubId());
         return flightMapper.toVm(savedFlight);
@@ -1232,16 +1236,14 @@ public class FlightServiceImpl implements FlightService {
                         + "RTH initiated: " + reason.trim();
                 target.setNotes(updatedNotes);
             }
-            return flightRepository.saveAndFlush(target);
+            Flight persisted = flightRepository.saveAndFlush(target);
+            publishEvent(FlightLifecycleEvent.FLIGHT_DIVERTED, persisted, persisted.getDepartureHubId(), null,
+                    reason != null ? reason : "Return-to-home command initiated");
+            publishConformanceResolved(persisted, "Flight executing authorized RTH corridor to departure hub");
+            return persisted;
         });
         if (conformanceService != null && rthCorridor.size() >= 2) {
             conformanceService.recordContingencyCorridor(id, rthCorridor);
-        }
-        publishEvent(FlightLifecycleEvent.FLIGHT_DIVERTED, savedFlight, savedFlight.getDepartureHubId(), null,
-                reason != null ? reason : "Return-to-home command initiated");
-        if (conflictClientService != null) {
-            conflictClientService.resolveConformanceConflicts(id,
-                    "Flight executing authorized RTH corridor to departure hub");
         }
         log.info("Flight ID: {} transitioned to RTH corridor toward departure hub {}", id,
                 savedFlight.getDepartureHubId());
@@ -1693,13 +1695,12 @@ public class FlightServiceImpl implements FlightService {
             target.setConformanceStatus(ConformanceStatus.CONFORMANT);
             target.setOperationalIntentState(OperationalIntentState.ACTIVATED);
             target.setContingencyRoute(null);
-            return flightRepository.saveAndFlush(target);
+            Flight persisted = flightRepository.saveAndFlush(target);
+            publishConformanceResolved(persisted, "Flight resumed planned corridor");
+            return persisted;
         });
         if (conformanceService != null) {
             conformanceService.clearContingencyCorridor(id);
-        }
-        if (conflictClientService != null) {
-            conflictClientService.resolveConformanceConflicts(id, "Flight resumed planned corridor");
         }
         log.info("Flight ID: {} resumed ACTIVE planned trajectory", id);
         return flightMapper.toVm(savedFlight);
@@ -1771,11 +1772,10 @@ public class FlightServiceImpl implements FlightService {
                 }
             }
             target.setConformanceStatus(ConformanceStatus.CONFORMANT);
-            return flightRepository.saveAndFlush(target);
+            Flight persisted = flightRepository.saveAndFlush(target);
+            publishConformanceResolved(persisted, "Cruising altitude updated via C2 SET_ALTITUDE");
+            return persisted;
         });
-        if (conflictClientService != null) {
-            conflictClientService.resolveConformanceConflicts(id, "Cruising altitude updated via C2 SET_ALTITUDE");
-        }
         log.info("Flight ID: {} cruising altitude updated to {}m via C2 SET_ALTITUDE", id, clampedAlt);
         return flightMapper.toVm(savedFlight);
     }
@@ -1879,13 +1879,15 @@ public class FlightServiceImpl implements FlightService {
     }
 
     private Double resolveHubWindSpeedMs(String hubId) {
-        if (weatherAisClientService == null || hubId == null || hubId.isBlank()) {
+        if (weatherFeedReader == null || hubId == null || hubId.isBlank()) {
             return null;
         }
         try {
-            return weatherAisClientService.getWeatherGoNoGo(hubId.trim())
-                    .map(w -> w.windSpeedMs())
-                    .orElse(null);
+            DegradedData<WeatherGoNoGoSnapshot> weatherData = weatherFeedReader.getWeatherGoNoGo(hubId.trim());
+            logWeatherDegradation("resolveHubWindSpeedMs", hubId, weatherData);
+            return weatherData != null && weatherData.isAvailable()
+                    ? weatherData.data().windSpeedMs()
+                    : null;
         } catch (Exception ex) {
             log.debug("Could not fetch wind speed for hub {}: {}", hubId, ex.getMessage());
             return null;
@@ -1920,11 +1922,11 @@ public class FlightServiceImpl implements FlightService {
             DroneBriefVm drone,
             ZonedDateTime now,
             double speedMps) {
-        if (conflictClientService == null || baseCorridor == null || baseCorridor.size() < 2) {
+        if (trajectory4DChecker == null || baseCorridor == null || baseCorridor.size() < 2) {
             return new DeconflictionResult(baseCorridor, true, 0.0);
         }
         ZonedDateTime eta = now.plusSeconds(Math.max(60L, (long) Math.ceil(corridorDistanceM / Math.max(1.0, speedMps))));
-        Optional<TrajectoryConflictCheckResultClientVm> baseCheck = conflictClientService.checkCorridor4D(
+        Optional<TrajectoryDeconflictionResult> baseCheck = trajectory4DChecker.checkCorridor4D(
                 flight, baseCorridor, now, eta, speedMps);
         if (baseCheck.isEmpty() || baseCheck.get().clear()) {
             return new DeconflictionResult(baseCorridor, true, 0.0);
@@ -1946,7 +1948,7 @@ public class FlightServiceImpl implements FlightService {
             if (!shiftedAirspace.clear()) {
                 continue;
             }
-            Optional<TrajectoryConflictCheckResultClientVm> shiftedCheck = conflictClientService.checkCorridor4D(
+            Optional<TrajectoryDeconflictionResult> shiftedCheck = trajectory4DChecker.checkCorridor4D(
                     flight, shifted, now, eta, speedMps);
             if (shiftedCheck.isEmpty() || shiftedCheck.get().clear()) {
                 return new DeconflictionResult(shifted, true, offset);
@@ -2051,18 +2053,16 @@ public class FlightServiceImpl implements FlightService {
                 String updatedNotes = (target.getNotes() != null ? target.getNotes() + "\n" : "") + noteLine.trim();
                 target.setNotes(updatedNotes);
             }
-            return flightRepository.saveAndFlush(target);
+            Flight persisted = flightRepository.saveAndFlush(target);
+            publishEvent(FlightLifecycleEvent.FLIGHT_DIVERTED, persisted, eventHubId, null, eventReason);
+            publishConformanceResolved(persisted, "Flight executing validated contingency corridor");
+            return persisted;
         });
         if (conformanceService != null) {
             conformanceService.clearCommandedAltitudeOverride(id);
             if (corridor != null && corridor.size() >= 2) {
                 conformanceService.recordContingencyCorridor(id, corridor);
             }
-        }
-        publishEvent(FlightLifecycleEvent.FLIGHT_DIVERTED, savedFlight, eventHubId, null, eventReason);
-        if (conflictClientService != null) {
-            conflictClientService.resolveConformanceConflicts(id,
-                    "Flight executing validated contingency corridor");
         }
         return savedFlight;
     }
@@ -2160,7 +2160,7 @@ public class FlightServiceImpl implements FlightService {
     private void validateLiveBatteryForTakeoff(
             Flight flight,
             DroneBriefVm drone,
-            WeatherGoNoGoClientVm liveWeather) {
+            WeatherGoNoGoSnapshot liveWeather) {
         double distanceM = calculateRouteHorizontalDistance(flight.getPlannedRoute());
         if (distanceM <= 0.0) {
             return;
@@ -2986,8 +2986,22 @@ public class FlightServiceImpl implements FlightService {
         }
     }
 
-    private static Map<String, Object> toWeatherSnapshot(WeatherGoNoGoClientVm w) {
-        if (w == null) return null;
+    private void publishConformanceResolved(Flight flight, String reason) {
+        if (flightEventPublisher != null) {
+            flightEventPublisher.publishConformanceResolved(flight, reason);
+        }
+    }
+
+    private void logWeatherDegradation(String operation, String hubId, DegradedData<WeatherGoNoGoSnapshot> weatherData) {
+        if (weatherData != null && weatherData.isDegraded()) {
+            log.warn("Degraded weather feed during {} for hub {}: status={}, sources={}, asOf={}",
+                    operation, hubId, weatherData.status(), weatherData.degradedSources(), weatherData.asOf());
+        }
+    }
+
+    private static Map<String, Object> toWeatherSnapshot(DegradedData<WeatherGoNoGoSnapshot> weatherData) {
+        if (weatherData == null || !weatherData.isAvailable()) return null;
+        WeatherGoNoGoSnapshot w = weatherData.data();
         Map<String, Object> snap = new java.util.LinkedHashMap<>();
         snap.put("verdict", w.verdict());
         snap.put("windSpeedMs", w.windSpeedMs());
@@ -2995,6 +3009,7 @@ public class FlightServiceImpl implements FlightService {
         snap.put("visibilityM", w.visibilityM());
         snap.put("flightCategory", w.flightCategory());
         snap.put("nearestStation", w.nearestStation());
+        snap.put("freshness", weatherData.status().name());
         if (w.qnhHpa() != null) snap.put("qnhHpa", w.qnhHpa());
         if (w.lowestCloudCeilingFtAgl() != null) snap.put("lowestCloudCeilingFtAgl", w.lowestCloudCeilingFtAgl());
         if (w.convectiveActivity() != null) snap.put("convectiveActivity", w.convectiveActivity());

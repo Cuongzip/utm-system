@@ -23,3 +23,5 @@ databaseChangeLog:
       file: db/changelog/changes/12-add-contingency-route-to-flight.yaml
   - include:
       file: db/changelog/changes/13-add-flight-performance-indexes.yaml
+  - include:
+      file: db/changelog/changes/14-create-outbox-event-table.yaml

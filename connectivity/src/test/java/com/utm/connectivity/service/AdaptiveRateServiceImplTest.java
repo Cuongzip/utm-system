@@ -1,7 +1,7 @@
 package com.utm.connectivity.service;
 
 import com.utm.commonlibrary.kafka.event.EmergencyStateEvent;
-import com.utm.commonlibrary.kafka.event.FlightLifecycleEvent;
+import com.utm.connectivity.kafka.ConnectivityFlightProjectionHandler;
 import com.utm.connectivity.kafka.ConnectivityKafkaConsumer;
 import com.utm.connectivity.model.DeviceRegistration;
 import com.utm.connectivity.model.enumeration.DeviceConnectionStatus;
@@ -12,9 +12,9 @@ import com.utm.connectivity.protocol.MessageNormalizerService;
 import com.utm.connectivity.protocol.ProtocolGatewayService;
 import com.utm.connectivity.protocol.mavlink.MavlinkProperties;
 import com.utm.connectivity.repository.DeviceRegistrationRepository;
-import com.utm.connectivity.service.client.FlightClientService;
 import com.utm.connectivity.service.client.TelemetryClientService;
 import com.utm.connectivity.viewmodel.telemetry.DeviceTelemetryModeVm;
+import com.utm.contracts.event.FlightLifecycleContractEvent;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -167,11 +167,11 @@ class AdaptiveRateServiceImplTest {
 
         flightConsumer.onFlightEvent(
                 "drone-lease-1",
-                new FlightLifecycleEvent(
-                        FlightLifecycleEvent.FLIGHT_STARTED,
+                new FlightLifecycleContractEvent(
+                        FlightLifecycleContractEvent.FLIGHT_STARTED,
                         "flt-1", "FLT-1", null, null, null, null,
                         "drone-lease-1", "hub-a", "hub-b", null, "IN_PROGRESS",
-                        null, null, null, ZonedDateTime.now(ZoneOffset.UTC)),
+                        null, null, null, Instant.now(), null, null, null),
                 headers
         );
         emergencyConsumer.onEmergencyEvent(
@@ -186,11 +186,11 @@ class AdaptiveRateServiceImplTest {
 
         flightConsumer.onFlightEvent(
                 "drone-lease-1",
-                new FlightLifecycleEvent(
-                        FlightLifecycleEvent.FLIGHT_COMPLETED,
+                new FlightLifecycleContractEvent(
+                        FlightLifecycleContractEvent.FLIGHT_COMPLETED,
                         "flt-1", "FLT-1", null, null, null, null,
                         "drone-lease-1", "hub-a", "hub-b", "hub-b", "COMPLETED",
-                        null, 0.1, null, ZonedDateTime.now(ZoneOffset.UTC)),
+                        null, 0.1, null, Instant.now(), null, null, null),
                 headers
         );
         clock.advanceSeconds(15);
@@ -227,7 +227,7 @@ class AdaptiveRateServiceImplTest {
                 List.of(),
                 deviceRegistrationRepository,
                 mock(TelemetryClientService.class),
-                mock(FlightClientService.class),
+                mock(ConnectivityFlightProjectionHandler.class),
                 new MessageNormalizerService(),
                 props,
                 Mockito.mock(ObjectProvider.class));

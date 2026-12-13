@@ -5,10 +5,11 @@ import static com.utm.emergency.kafka.TelemetryKafkaListenerConfig.TELEMETRY_LIS
 import com.utm.commonlibrary.exception.DuplicatedException;
 import com.utm.commonlibrary.kafka.cdc.BaseCdcConsumer;
 import com.utm.commonlibrary.kafka.cdc.RetrySupportDql;
+import com.utm.contracts.common.DegradedData;
 import com.utm.emergency.model.enumeration.EmergencySeverity;
 import com.utm.emergency.model.enumeration.EmergencyType;
+import com.utm.emergency.service.AdsbFeedReader;
 import com.utm.emergency.service.EmergencyIncidentService;
-import com.utm.emergency.service.client.WeatherAisClientService;
 import com.utm.emergency.viewmodel.client.AdsbAircraftBriefVm;
 import com.utm.emergency.viewmodel.client.TelemetryStreamVm;
 import com.utm.emergency.viewmodel.incident.EmergencyIncidentPostVm;
@@ -75,7 +76,7 @@ public class TelemetryEmergencyDetectorConsumer extends BaseCdcConsumer<String, 
             "LANDED", "AUTO_LAND", "AUTO_PRECLAND", "AUTO_RTL", "STANDBY");
 
     private final EmergencyIncidentService emergencyIncidentService;
-    private final WeatherAisClientService weatherAisClientService;
+    private final AdsbFeedReader adsbFeedReader;
     private static final Executor VIRTUAL_EXECUTOR = Executors.newVirtualThreadPerTaskExecutor();
 
     private final Map<String, BatteryWindow> batteryWindows = new ConcurrentHashMap<>();
@@ -92,9 +93,9 @@ public class TelemetryEmergencyDetectorConsumer extends BaseCdcConsumer<String, 
     @Autowired
     public TelemetryEmergencyDetectorConsumer(
             EmergencyIncidentService emergencyIncidentService,
-            @Autowired(required = false) WeatherAisClientService weatherAisClientService) {
+            @Autowired(required = false) AdsbFeedReader adsbFeedReader) {
         this.emergencyIncidentService = emergencyIncidentService;
-        this.weatherAisClientService = weatherAisClientService;
+        this.adsbFeedReader = adsbFeedReader;
     }
 
     @KafkaListener(
@@ -346,7 +347,7 @@ public class TelemetryEmergencyDetectorConsumer extends BaseCdcConsumer<String, 
     }
 
     private void evaluateAdsbAircraftProximity(String droneId, Instant sampleTime, TelemetryStreamVm telemetry) {
-        if (weatherAisClientService == null || telemetry.latitude() == null || telemetry.longitude() == null) {
+        if (adsbFeedReader == null || telemetry.latitude() == null || telemetry.longitude() == null) {
             return;
         }
         CachedAdsbAircraft snapshot = getAdsbSnapshot();
@@ -505,8 +506,8 @@ public class TelemetryEmergencyDetectorConsumer extends BaseCdcConsumer<String, 
                 VIRTUAL_EXECUTOR.execute(() -> {
                     try {
                         SecurityContextHolder.setContext(ctx);
-                        List<AdsbAircraftBriefVm> fetched = weatherAisClientService.getLiveAircraft();
-                        adsbCache.set(CachedAdsbAircraft.from(fetched != null ? fetched : List.of(), System.currentTimeMillis()));
+                        List<AdsbAircraftBriefVm> fetched = readAdsbAircraftList();
+                        adsbCache.set(CachedAdsbAircraft.from(fetched, System.currentTimeMillis()));
                     } catch (Exception ex) {
                         log.debug("Background ADS-B cache refresh failed: {}", ex.getMessage());
                         adsbCache.set(new CachedAdsbAircraft(cached.aircraft(), cached.grid(), System.currentTimeMillis()));
@@ -521,8 +522,7 @@ public class TelemetryEmergencyDetectorConsumer extends BaseCdcConsumer<String, 
         CompletableFuture<List<AdsbAircraftBriefVm>> ownFuture = new CompletableFuture<>();
         if (adsbColdLoad.compareAndSet(null, ownFuture)) {
             try {
-                List<AdsbAircraftBriefVm> fetched = weatherAisClientService.getLiveAircraft();
-                List<AdsbAircraftBriefVm> safe = fetched != null ? fetched : List.of();
+                List<AdsbAircraftBriefVm> safe = readAdsbAircraftList();
                 CachedAdsbAircraft built = CachedAdsbAircraft.from(safe, System.currentTimeMillis());
                 adsbCache.set(built);
                 ownFuture.complete(safe);
@@ -543,6 +543,18 @@ public class TelemetryEmergencyDetectorConsumer extends BaseCdcConsumer<String, 
             inFlight.join();
         }
         return adsbCache.get();
+    }
+
+    private List<AdsbAircraftBriefVm> readAdsbAircraftList() {
+        DegradedData<List<AdsbAircraftBriefVm>> feed = adsbFeedReader.getLiveAircraft();
+        if (feed == null) {
+            return List.of();
+        }
+        if (feed.isDegraded()) {
+            log.warn("Degraded ADS-B feed read in emergency detector: status={}, sources={}, asOf={}",
+                    feed.status(), feed.degradedSources(), feed.asOf());
+        }
+        return feed.isAvailable() ? feed.data() : List.of();
     }
 
     private static long toAdsbCell(double deg) {
