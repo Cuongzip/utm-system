@@ -9,3 +9,7 @@
 **/node_modules
 **/.next
 **/dist
+docs/standards/references/**/*.pdf
+benchmarks/figures/**/*.png
+benchmarks/runs/*/figures/**/*.png
+identity/keycloak-theme/dist_keycloak/*.jar
