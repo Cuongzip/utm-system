@@ -1,0 +1,109 @@
+name: CI Quality Gates
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  backend-unit-tests:
+    name: Backend Unit Tests (17 Maven modules)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Run Maven unit test suite
+        run: mvn -T 1C test -B
+
+      - name: Upload Surefire reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: maven-surefire-reports
+          path: "**/target/surefire-reports/**"
+          retention-days: 7
+
+  backoffice-quality:
+    name: Backoffice Quality (typecheck, lint, test, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backoffice
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: backoffice/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit tests (Vitest)
+        run: npm run test
+
+      # TODO(P0.4): self-host Google Fonts (IBM Plex Sans/Mono) so production build
+      # has zero external network dependency on fonts.googleapis.com.
+      - name: Production build
+        run: npm run build
+
+  infra-hygiene-baseline:
+    name: Infra & Hygiene Baseline Checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository (full history for PR diff checks)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      # TODO(P0.2): switch verify-compose-hygiene.sh and verify-rbac-sync.sh to --strict
+      - name: Verify Docker Compose syntax & baseline hygiene
+        run: bash scripts/ci/verify-compose-hygiene.sh
+
+      - name: Verify RBAC sync (baseline)
+        run: bash scripts/ci/verify-rbac-sync.sh
+
+      # Active PR gate: blocks any NEW or MODIFIED file > 1 MiB.
+      # TODO(P0.4): switch to --strict (--all) after cleaning up legacy large files.
+      - name: Check large files in PR diff (> 1 MiB)
+        run: bash scripts/ci/check-large-files.sh
+
+      # TODO(P0.3/P1): commit OpenAPI snapshots under docs/api/openapi and enable --strict.
+      - name: Check OpenAPI breaking changes (baseline)
+        run: bash scripts/ci/check-oasdiff.sh
