@@ -667,6 +667,7 @@ class SimulationServiceImplTest {
             when(simulationMapper.toVm(testSession)).thenReturn(testSessionVm);
 
             simulationService.createSession(createVm);
+            simulationService.suspendScheduledTicker(SESSION_ID);
 
             testSession.setStatus(SimulationStatus.PAUSED);
             when(sessionRepository.findById(SESSION_ID)).thenReturn(Optional.of(testSession));
@@ -1126,6 +1127,7 @@ class SimulationServiceImplTest {
             SimulationSessionVm created = simulationService.createSession(createVm);
             assertThat(created.status()).isEqualTo(SimulationStatus.RUNNING);
 
+            simulationService.suspendScheduledTicker(SESSION_ID);
             simulationService.setExternalTakeoverCheckIntervalMs(0L);
             when(connectivityClientService.hasActiveExternalConnection(DRONE_ID)).thenReturn(true);
 

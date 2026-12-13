@@ -182,6 +182,8 @@ public class ForesightBenchmarkService {
     private void executeJob(JobState state) {
         List<ScenarioParams> tasks = buildTasks(state);
         CompletionService<RunMetrics> completion = new ExecutorCompletionService<>(workerPool);
+        BenchmarkJobStatus terminalStatus = BenchmarkJobStatus.FAILED;
+        String terminalError = null;
         try {
             for (ScenarioParams params : tasks) {
                 if (state.cancelRequested.get()) {
@@ -203,9 +205,11 @@ public class ForesightBenchmarkService {
                     }
                     RunMetrics metrics = done.get();
                     if (metrics != null) {
-                        state.runs.add(metrics);
-                        state.completedTasks.incrementAndGet();
-                        state.currentStepLabel = metrics.mode().name() + " · #" + metrics.seed();
+                        synchronized (state) {
+                            state.runs.add(metrics);
+                            state.completedTasks.incrementAndGet();
+                            state.currentStepLabel = metrics.mode().name() + " · #" + metrics.seed();
+                        }
                     }
                 } catch (CancellationException ignored) {
                     break;
@@ -218,33 +222,34 @@ public class ForesightBenchmarkService {
                 }
             }
 
-            if (state.cancelRequested.get()) {
-                state.status = BenchmarkJobStatus.CANCELLED;
-            } else {
-                state.status = BenchmarkJobStatus.COMPLETED;
-            }
-            state.currentStepLabel = null;
+            terminalStatus = state.cancelRequested.get()
+                    ? BenchmarkJobStatus.CANCELLED
+                    : BenchmarkJobStatus.COMPLETED;
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             state.cancelRequested.set(true);
-            state.status = BenchmarkJobStatus.CANCELLED;
-            state.currentStepLabel = null;
+            terminalStatus = BenchmarkJobStatus.CANCELLED;
         } catch (Exception ex) {
             if (state.cancelRequested.get()) {
-                state.status = BenchmarkJobStatus.CANCELLED;
+                terminalStatus = BenchmarkJobStatus.CANCELLED;
             } else {
                 log.error("Benchmark job {} failed: {}", state.jobId, ex.getMessage(), ex);
-                state.errorMessage = ex.getMessage();
-                state.status = BenchmarkJobStatus.FAILED;
+                terminalError = ex.getMessage();
+                terminalStatus = BenchmarkJobStatus.FAILED;
             }
-            state.currentStepLabel = null;
         } finally {
             if (state.cancelRequested.get()) {
                 for (Future<?> f : state.futures) {
                     f.cancel(true);
                 }
             }
-            state.finishedAt = Instant.now();
+            Instant finishedAt = Instant.now();
+            synchronized (state) {
+                state.currentStepLabel = null;
+                state.errorMessage = terminalError;
+                state.finishedAt = finishedAt;
+                state.status = terminalStatus;
+            }
             activeJob.compareAndSet(state, null);
         }
     }
@@ -291,16 +296,29 @@ public class ForesightBenchmarkService {
     }
 
     private BenchmarkJobVm toVm(JobState state) {
-        int completed = state.completedTasks.get();
+        BenchmarkJobStatus status;
+        int completed;
+        String currentStepLabel;
+        Instant finishedAt;
+        String errorMessage;
+        List<RunMetrics> snapshot;
+        synchronized (state) {
+            status = state.status;
+            completed = state.completedTasks.get();
+            currentStepLabel = state.currentStepLabel;
+            finishedAt = state.finishedAt;
+            errorMessage = state.errorMessage;
+            snapshot = new ArrayList<>(state.runs);
+        }
+
         int total = Math.max(1, state.totalTasks);
-        int progressPct = state.status == BenchmarkJobStatus.COMPLETED
+        int progressPct = status == BenchmarkJobStatus.COMPLETED
                 ? 100
                 : Math.min(99, (int) Math.floor((completed * 100.0) / total));
 
-        Instant endInstant = state.finishedAt != null ? state.finishedAt : Instant.now();
+        Instant endInstant = finishedAt != null ? finishedAt : Instant.now();
         long elapsedMs = Math.max(0L, endInstant.toEpochMilli() - state.startedAt.toEpochMilli());
 
-        List<RunMetrics> snapshot = new ArrayList<>(state.runs);
         snapshot.sort(Comparator
                 .comparingInt((RunMetrics r) -> r.mode().ordinal())
                 .thenComparingLong(RunMetrics::seed));
@@ -358,15 +376,15 @@ public class ForesightBenchmarkService {
 
         return new BenchmarkJobVm(
                 state.jobId,
-                state.status,
+                status,
                 state.totalTasks,
                 completed,
                 progressPct,
-                state.currentStepLabel,
+                currentStepLabel,
                 state.startedAt.toString(),
-                state.finishedAt != null ? state.finishedAt.toString() : null,
+                finishedAt != null ? finishedAt.toString() : null,
                 elapsedMs,
-                state.errorMessage,
+                errorMessage,
                 state.config,
                 summaries,
                 items);
