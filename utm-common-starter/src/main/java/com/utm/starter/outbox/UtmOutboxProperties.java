@@ -8,6 +8,7 @@ public class UtmOutboxProperties {
     private boolean enabled = true;
     private String tableName = "outbox_events";
     private int batchSize = 50;
+    private long sendTimeoutMs = 10_000L;
 
     public boolean isEnabled() {
         return enabled;
@@ -31,5 +32,13 @@ public class UtmOutboxProperties {
 
     public void setBatchSize(int batchSize) {
         this.batchSize = batchSize;
+    }
+
+    public long getSendTimeoutMs() {
+        return sendTimeoutMs;
+    }
+
+    public void setSendTimeoutMs(long sendTimeoutMs) {
+        this.sendTimeoutMs = sendTimeoutMs > 0 ? sendTimeoutMs : 10_000L;
     }
 }
