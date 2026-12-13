@@ -42,6 +42,10 @@
             </exclusions>
         </dependency>
         <dependency>
+            <groupId>com.utm</groupId>
+            <artifactId>utm-common-starter</artifactId>
+        </dependency>
+        <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>
         </dependency>
