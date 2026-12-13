@@ -3,6 +3,7 @@ package com.utm.connectivity.protocol.websocket;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.utm.commonlibrary.config.CommonJacksonConfig;
+import com.utm.connectivity.kafka.ConnectivityDeviceEventPublisher;
 import com.utm.connectivity.model.DeviceCertificate;
 import com.utm.connectivity.model.DeviceRegistration;
 import com.utm.connectivity.model.enumeration.DeviceConnectionStatus;
@@ -16,7 +17,9 @@ import com.utm.connectivity.protocol.model.OutboundDroneCommand;
 import com.utm.connectivity.repository.DeviceCertificateRepository;
 import com.utm.connectivity.repository.DeviceRegistrationRepository;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
@@ -46,6 +49,8 @@ public class WebSocketProtocolAdapter extends TextWebSocketHandler implements Pr
     private final DeviceRegistrationRepository deviceRegistrationRepository;
     private final DeviceCertificateRepository deviceCertificateRepository;
     private final MessageNormalizerService normalizerService;
+    private final ConnectivityDeviceEventPublisher deviceEventPublisher;
+    private final TransactionTemplate transactionTemplate;
     private final ObjectMapper objectMapper = CommonJacksonConfig.SHARED_MAPPER;
 
     private final Map<String, WsDeviceSession> sessionsByDeviceId = new ConcurrentHashMap<>();
@@ -59,9 +64,21 @@ public class WebSocketProtocolAdapter extends TextWebSocketHandler implements Pr
             DeviceRegistrationRepository deviceRegistrationRepository,
             DeviceCertificateRepository deviceCertificateRepository,
             MessageNormalizerService normalizerService) {
+        this(deviceRegistrationRepository, deviceCertificateRepository, normalizerService, null, null);
+    }
+
+    @Autowired
+    public WebSocketProtocolAdapter(
+            DeviceRegistrationRepository deviceRegistrationRepository,
+            DeviceCertificateRepository deviceCertificateRepository,
+            MessageNormalizerService normalizerService,
+            ConnectivityDeviceEventPublisher deviceEventPublisher,
+            TransactionTemplate transactionTemplate) {
         this.deviceRegistrationRepository = deviceRegistrationRepository;
         this.deviceCertificateRepository = deviceCertificateRepository;
         this.normalizerService = normalizerService;
+        this.deviceEventPublisher = deviceEventPublisher;
+        this.transactionTemplate = transactionTemplate;
     }
 
     @Override
@@ -275,10 +292,16 @@ public class WebSocketProtocolAdapter extends TextWebSocketHandler implements Pr
         sessionsByDeviceId.put(reg.getId(), wsSession);
         sessionIdToDeviceId.put(session.getId(), reg.getId());
 
-        reg.setConnectionStatus(DeviceConnectionStatus.ONLINE);
-        reg.setSocketId(session.getId());
-        reg.setLastSeenAt(ZonedDateTime.now(ZoneOffset.UTC));
-        deviceRegistrationRepository.save(reg);
+        runInTransaction(() -> {
+            DeviceConnectionStatus previousStatus = reg.getConnectionStatus();
+            reg.setConnectionStatus(DeviceConnectionStatus.ONLINE);
+            reg.setSocketId(session.getId());
+            reg.setLastSeenAt(ZonedDateTime.now(ZoneOffset.UTC));
+            DeviceRegistration saved = deviceRegistrationRepository.save(reg);
+            if (previousStatus != DeviceConnectionStatus.ONLINE && deviceEventPublisher != null) {
+                deviceEventPublisher.publishDeviceConnected(saved != null ? saved : reg);
+            }
+        });
 
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("type", "device_connected");
@@ -413,7 +436,25 @@ public class WebSocketProtocolAdapter extends TextWebSocketHandler implements Pr
         if (nowMs - prevTouchMs >= HEARTBEAT_DB_TOUCH_INTERVAL_MS
                 && ws.lastDbTouchMs.compareAndSet(prevTouchMs, nowMs)) {
             try {
-                deviceRegistrationRepository.touchPresence(ws.deviceId, DeviceConnectionStatus.ONLINE, ws.lastSeenAt);
+                runInTransaction(() -> {
+                    Optional<DeviceRegistration> regOpt = deviceRegistrationRepository.findById(ws.deviceId);
+                    if (regOpt.isPresent()) {
+                        DeviceRegistration reg = regOpt.get();
+                        if (reg.getRegistrationStatus() == DeviceRegistrationStatus.REVOKED) {
+                            return;
+                        }
+                        if (reg.getConnectionStatus() != DeviceConnectionStatus.ONLINE) {
+                            reg.setConnectionStatus(DeviceConnectionStatus.ONLINE);
+                            reg.setLastSeenAt(ws.lastSeenAt);
+                            DeviceRegistration saved = deviceRegistrationRepository.save(reg);
+                            if (deviceEventPublisher != null) {
+                                deviceEventPublisher.publishDeviceConnected(saved != null ? saved : reg);
+                            }
+                            return;
+                        }
+                    }
+                    deviceRegistrationRepository.touchPresence(ws.deviceId, DeviceConnectionStatus.ONLINE, ws.lastSeenAt);
+                });
             } catch (Exception ex) {
                 log.debug("Failed to touch heartbeat presence for WebSocket device {}: {}", ws.deviceId, ex.getMessage());
             }
@@ -432,13 +473,25 @@ public class WebSocketProtocolAdapter extends TextWebSocketHandler implements Pr
 
     private void markDeviceOffline(String deviceId) {
         try {
-            deviceRegistrationRepository.findById(deviceId).ifPresent(reg -> {
+            runInTransaction(() -> deviceRegistrationRepository.findById(deviceId).ifPresent(reg -> {
+                DeviceConnectionStatus previousStatus = reg.getConnectionStatus();
                 reg.setConnectionStatus(DeviceConnectionStatus.OFFLINE);
                 reg.setSocketId(null);
-                deviceRegistrationRepository.save(reg);
-            });
+                DeviceRegistration saved = deviceRegistrationRepository.save(reg);
+                if (previousStatus == DeviceConnectionStatus.ONLINE && deviceEventPublisher != null) {
+                    deviceEventPublisher.publishDeviceDisconnected(saved != null ? saved : reg);
+                }
+            }));
         } catch (Exception ex) {
             log.debug("Failed to mark WebSocket device {} offline: {}", deviceId, ex.getMessage());
+        }
+    }
+
+    private void runInTransaction(Runnable action) {
+        if (transactionTemplate != null) {
+            transactionTemplate.executeWithoutResult(status -> action.run());
+        } else {
+            action.run();
         }
     }
 

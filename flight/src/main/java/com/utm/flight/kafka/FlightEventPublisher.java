@@ -13,6 +13,7 @@ import com.utm.flight.viewmodel.client.TelemetryBriefVm;
 import com.utm.starter.outbox.OutboxEvent;
 import com.utm.starter.outbox.OutboxPublisher;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -39,8 +40,14 @@ public class FlightEventPublisher {
     @Autowired
     public FlightEventPublisher(
             OutboxPublisher outboxPublisher,
-            @Autowired(required = false) ObjectMapper objectMapper) {
-        this.outboxPublisher = outboxPublisher;
+            ObjectProvider<ObjectMapper> objectMapperProvider) {
+        this(outboxPublisher, objectMapperProvider != null
+                ? objectMapperProvider.getIfAvailable(() -> CommonJacksonConfig.SHARED_MAPPER)
+                : CommonJacksonConfig.SHARED_MAPPER);
+    }
+
+    public FlightEventPublisher(OutboxPublisher outboxPublisher, ObjectMapper objectMapper) {
+        this.outboxPublisher = Objects.requireNonNull(outboxPublisher, "outboxPublisher must not be null");
         this.objectMapper = objectMapper != null ? objectMapper : CommonJacksonConfig.SHARED_MAPPER;
     }
 

@@ -1,5 +1,6 @@
 package com.utm.connectivity.protocol.mavlink;
 
+import com.utm.connectivity.kafka.ConnectivityDeviceEventPublisher;
 import com.utm.connectivity.model.DeviceRegistration;
 import com.utm.connectivity.model.enumeration.DeviceConnectionStatus;
 import com.utm.connectivity.model.enumeration.DeviceRegistrationStatus;
@@ -70,6 +71,10 @@ import java.util.function.BooleanSupplier;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("Unit Tests: MavlinkProtocolAdapter (UDP Loopback with Mock PX4 SITL)")
@@ -857,6 +862,74 @@ class MavlinkProtocolAdapterTest {
         NormalizedTelemetryMessage expiredWarn = receivedTelemetry.getLast();
         assertThat(expiredWarn.warnings()).isNull();
         assertThat(adapter.getRxParserCreationCount()).isEqualTo(1L);
+    }
+
+    @Test
+    @DisplayName("Should emit connected once on OFFLINE->ONLINE, skip repeated ONLINE heartbeats, and emit disconnected once on peer timeout")
+    void mavlinkConnectionTransitions_emitOutboxEventsOnlyOnActualStateChanges() throws Exception {
+        ConnectivityDeviceEventPublisher eventPublisher = mock(ConnectivityDeviceEventPublisher.class);
+        MavlinkProperties props = new MavlinkProperties();
+        props.setEnabled(true);
+        props.setUdpPort(0);
+        props.setGcsSystemId(255);
+        props.setGcsComponentId(190);
+        props.setPeerTimeoutSeconds(15);
+
+        MavlinkProtocolAdapter publisherAdapter = new MavlinkProtocolAdapter(
+                props, deviceRegistrationRepository, new MessageNormalizerService(), eventPublisher, null);
+        AtomicReference<Instant> nowRef = new AtomicReference<>(Instant.parse("2026-12-13T10:00:00Z"));
+        publisherAdapter.setClock(new Clock() {
+            @Override
+            public ZoneId getZone() {
+                return ZoneOffset.UTC;
+            }
+
+            @Override
+            public Clock withZone(ZoneId zone) {
+                return this;
+            }
+
+            @Override
+            public Instant instant() {
+                return nowRef.get();
+            }
+        });
+        publisherAdapter.startOnPort(0);
+        try {
+            InetSocketAddress target = new InetSocketAddress("127.0.0.1", publisherAdapter.getBoundPort());
+            Heartbeat hb = Heartbeat.builder()
+                    .type(MavType.MAV_TYPE_QUADROTOR)
+                    .autopilot(MavAutopilot.MAV_AUTOPILOT_PX4)
+                    .baseMode(EnumValue.create(0))
+                    .customMode(0L)
+                    .systemStatus(MavState.MAV_STATE_STANDBY)
+                    .mavlinkVersion(3)
+                    .build();
+
+            px4OutBuffer.reset();
+            px4OutConn.send2(1, 1, hb);
+            mockPx4Socket.send(new DatagramPacket(px4OutBuffer.toByteArray(), px4OutBuffer.size(), target));
+
+            awaitCondition(() -> px4Device.getConnectionStatus() == DeviceConnectionStatus.ONLINE, 2000L);
+            verify(eventPublisher, times(1)).publishDeviceConnected(px4Device);
+            verify(eventPublisher, never()).publishDeviceDisconnected(any());
+
+            nowRef.set(nowRef.get().plusSeconds(2));
+            px4OutBuffer.reset();
+            px4OutConn.send2(1, 1, hb);
+            mockPx4Socket.send(new DatagramPacket(px4OutBuffer.toByteArray(), px4OutBuffer.size(), target));
+            Thread.sleep(100L);
+
+            verify(eventPublisher, times(1)).publishDeviceConnected(px4Device);
+
+            nowRef.set(nowRef.get().plusSeconds(20));
+            publisherAdapter.sweepStalePeers();
+
+            assertThat(px4Device.getConnectionStatus()).isEqualTo(DeviceConnectionStatus.OFFLINE);
+            verify(eventPublisher, times(1)).publishDeviceDisconnected(px4Device);
+        } finally {
+            publisherAdapter.shutdown();
+        }
     }
 
     private void drainSetHomeCommand() throws IOException {

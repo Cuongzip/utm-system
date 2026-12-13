@@ -3,6 +3,7 @@ package com.utm.connectivity.service;
 import com.utm.commonlibrary.exception.AccessDeniedException;
 import com.utm.commonlibrary.exception.NotFoundException;
 import com.utm.commonlibrary.kafka.event.DroneCommandEvent;
+import com.utm.connectivity.kafka.ConnectivityDeviceEventPublisher;
 import com.utm.connectivity.model.DeviceCertificate;
 import com.utm.connectivity.model.DeviceRegistration;
 import com.utm.connectivity.model.ManufacturerApiKey;
@@ -47,6 +48,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -348,5 +351,53 @@ class ConnectivityPkiAndIntegrationTest {
         assertThat(saved.getSupportedProtocols()).containsExactly("rest_api");
         assertThat(saved.getMetadata()).containsExactlyInAnyOrderEntriesOf(Map.of("manufacturer", "DJI"));
         assertThat(saved.getLastSeenAt()).isNotNull();
+    }
+
+    @Test
+    @DisplayName("Should emit device connected once on OEM telemetry OFFLINE->ONLINE transition and skip re-emission when already ONLINE")
+    void ingestManufacturerTelemetry_offlineToOnlineTransition_emitsConnectedOnce() {
+        ConnectivityDeviceEventPublisher eventPublisher = mock(ConnectivityDeviceEventPublisher.class);
+        IntegrationServiceImpl publisherIntegrationService = new IntegrationServiceImpl(
+                apiKeyRepository, deviceRegistrationRepository, droneClientService, telemetryClientService,
+                null, null, null, eventPublisher);
+
+        String rawKey = "utm_live_oem_presence_transition_key_01";
+        ManufacturerApiKey stored = ManufacturerApiKey.builder()
+                .id("key-oem-pres")
+                .name("DJI Bridge")
+                .manufacturerName("DJI")
+                .keyPrefix(rawKey.substring(0, 14))
+                .keyHash(IntegrationServiceImpl.sha256Hex(rawKey))
+                .scopes(List.of("telemetry:write"))
+                .isActive(true)
+                .build();
+        DeviceRegistration offlineDevice = DeviceRegistration.builder()
+                .id("dev-oem-pres")
+                .deviceType(DeviceType.DRONE)
+                .droneId("drone-oem-pres")
+                .deviceIdentifier("OEM-VN-PRES")
+                .registrationStatus(DeviceRegistrationStatus.ACTIVE)
+                .connectionStatus(DeviceConnectionStatus.OFFLINE)
+                .supportedProtocols(List.of("rest_api"))
+                .build();
+
+        when(apiKeyRepository.findByKeyHash(stored.getKeyHash())).thenReturn(Optional.of(stored));
+        when(droneClientService.getDroneById("drone-oem-pres")).thenReturn(Optional.of(
+                new DroneBriefVm("drone-oem-pres", "VN-PRES", "DJI", "Matrice 350", "in_flight")));
+        when(deviceRegistrationRepository.findByDroneIdAndRegistrationStatusNot(
+                "drone-oem-pres", DeviceRegistrationStatus.REVOKED)).thenReturn(Optional.of(offlineDevice));
+        when(deviceRegistrationRepository.findById("dev-oem-pres")).thenReturn(Optional.of(offlineDevice));
+        when(deviceRegistrationRepository.save(any(DeviceRegistration.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        IntegrationTelemetryPostVm telemetry = new IntegrationTelemetryPostVm(
+                "drone-oem-pres", "flt-pres-1", 10.7769, 106.7009, 80.0,
+                90.0, 14.0, 82.0, 0.0, 0.0, 90.0, 95.0, "AUTO", true, null);
+
+        publisherIntegrationService.ingestManufacturerTelemetry(rawKey, telemetry);
+        assertThat(offlineDevice.getConnectionStatus()).isEqualTo(DeviceConnectionStatus.ONLINE);
+        verify(eventPublisher, times(1)).publishDeviceConnected(offlineDevice);
+
+        publisherIntegrationService.ingestManufacturerTelemetry(rawKey, telemetry);
+        verify(eventPublisher, times(1)).publishDeviceConnected(offlineDevice);
     }
 }

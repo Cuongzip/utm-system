@@ -2,6 +2,7 @@ package com.utm.connectivity.protocol.websocket;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.utm.connectivity.kafka.ConnectivityDeviceEventPublisher;
 import com.utm.connectivity.model.DeviceCertificate;
 import com.utm.connectivity.model.DeviceRegistration;
 import com.utm.connectivity.model.enumeration.DeviceConnectionStatus;
@@ -34,6 +35,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -47,6 +49,9 @@ class WebSocketProtocolAdapterTest {
     @Mock
     private DeviceCertificateRepository deviceCertificateRepository;
 
+    @Mock
+    private ConnectivityDeviceEventPublisher deviceEventPublisher;
+
     private WebSocketProtocolAdapter adapter;
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final List<NormalizedTelemetryMessage> telemetryReceived = new CopyOnWriteArrayList<>();
@@ -58,7 +63,9 @@ class WebSocketProtocolAdapterTest {
         adapter = new WebSocketProtocolAdapter(
                 deviceRegistrationRepository,
                 deviceCertificateRepository,
-                new MessageNormalizerService());
+                new MessageNormalizerService(),
+                deviceEventPublisher,
+                null);
         adapter.setTelemetryHandler(telemetryReceived::add);
         adapter.setAckHandler(acksReceived::add);
 
@@ -133,6 +140,40 @@ class WebSocketProtocolAdapterTest {
         assertThat(adapter.isDeviceConnected("dev-ws-1")).isFalse();
         assertThat(device.getConnectionStatus()).isEqualTo(DeviceConnectionStatus.OFFLINE);
         assertThat(device.getSocketId()).isNull();
+        verify(deviceEventPublisher, times(1)).publishDeviceConnected(device);
+        verify(deviceEventPublisher, times(1)).publishDeviceDisconnected(device);
+    }
+
+    @Test
+    @DisplayName("Should emit connected once on OFFLINE->ONLINE, skip re-emission while ONLINE, and emit disconnected once on ONLINE->OFFLINE")
+    void connectionTransitions_emitOutboxEventsOnlyOnActualStateChanges() throws Exception {
+        WebSocketSession session1 = mock(WebSocketSession.class);
+        when(session1.getId()).thenReturn("ws-sess-a");
+        when(session1.isOpen()).thenReturn(true);
+        WebSocketSession session2 = mock(WebSocketSession.class);
+        when(session2.getId()).thenReturn("ws-sess-b");
+        when(session2.isOpen()).thenReturn(true);
+        when(deviceRegistrationRepository.findByDeviceIdentifierIgnoreCaseAndRegistrationStatusNot(
+                "WS-DRONE-1", DeviceRegistrationStatus.REVOKED)).thenReturn(Optional.of(device));
+
+        adapter.handleTextMessage(session1, new TextMessage("""
+                {"type":"device_connect","payload":{"authMethod":"token","deviceIdentifier":"WS-DRONE-1"}}
+                """));
+        verify(deviceEventPublisher, times(1)).publishDeviceConnected(device);
+
+        adapter.handleTextMessage(session1, new TextMessage("""
+                {"type":"device_heartbeat"}
+                """));
+        adapter.handleTextMessage(session2, new TextMessage("""
+                {"type":"device_connect","payload":{"authMethod":"token","deviceIdentifier":"WS-DRONE-1"}}
+                """));
+        verify(deviceEventPublisher, times(1)).publishDeviceConnected(device);
+
+        adapter.afterConnectionClosed(session2, CloseStatus.NORMAL);
+        verify(deviceEventPublisher, times(1)).publishDeviceDisconnected(device);
+
+        adapter.afterConnectionClosed(session2, CloseStatus.NORMAL);
+        verify(deviceEventPublisher, times(1)).publishDeviceDisconnected(device);
     }
 
     @Test
