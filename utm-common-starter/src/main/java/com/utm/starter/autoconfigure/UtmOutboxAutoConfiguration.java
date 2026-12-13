@@ -18,6 +18,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+
 @AutoConfiguration
 @ConditionalOnClass({JdbcTemplate.class, TransactionSynchronizationManager.class})
 @ConditionalOnProperty(prefix = "utm.outbox", name = "enabled", havingValue = "true", matchIfMissing = true)
@@ -50,9 +54,27 @@ public class UtmOutboxAutoConfiguration {
         @ConditionalOnBean(KafkaTemplate.class)
         @ConditionalOnMissingBean(OutboxEventSender.class)
         @SuppressWarnings("unchecked")
-        public OutboxEventSender kafkaOutboxEventSender(KafkaTemplate<?, ?> kafkaTemplate) {
+        public OutboxEventSender kafkaOutboxEventSender(
+                KafkaTemplate<?, ?> kafkaTemplate,
+                UtmOutboxProperties properties) {
             KafkaTemplate<String, Object> typedTemplate = (KafkaTemplate<String, Object>) kafkaTemplate;
-            return event -> typedTemplate.send(event.topic(), event.aggregateId(), event.payload());
+            long timeoutMs = properties.getSendTimeoutMs() > 0 ? properties.getSendTimeoutMs() : 10_000L;
+            return event -> {
+                var future = typedTemplate.send(event.topic(), event.aggregateId(), event.payload());
+                if (future == null) {
+                    return;
+                }
+                try {
+                    future.get(timeoutMs, TimeUnit.MILLISECONDS);
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException("Interrupted while sending outbox event " + event.id(), ex);
+                } catch (ExecutionException | TimeoutException ex) {
+                    Throwable cause = ex instanceof ExecutionException && ex.getCause() != null ? ex.getCause() : ex;
+                    throw new IllegalStateException(
+                            "Failed to send outbox event " + event.id() + ": " + cause.getMessage(), cause);
+                }
+            };
         }
     }
 }

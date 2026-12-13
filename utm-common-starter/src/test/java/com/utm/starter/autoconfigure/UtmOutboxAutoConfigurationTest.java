@@ -11,11 +11,13 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -110,5 +112,31 @@ class UtmOutboxAutoConfigurationTest {
         JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
         assertThatThrownBy(() -> new JdbcOutboxEventRepository(jdbcTemplate, "outbox; DROP TABLE users"))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    @DisplayName("Should await Kafka send future and mark event FAILED when broker send fails asynchronously")
+    @SuppressWarnings("unchecked")
+    void kafkaOutboxSender_failedFuture_marksEventFailedInsteadOfPublished() {
+        JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
+        KafkaTemplate<String, Object> kafkaTemplate = mock(KafkaTemplate.class);
+        when(kafkaTemplate.send(any(), any(), any()))
+                .thenReturn(CompletableFuture.failedFuture(new RuntimeException("Broker unavailable")));
+
+        contextRunner
+                .withBean(JdbcTemplate.class, () -> jdbcTemplate)
+                .withBean(KafkaTemplate.class, () -> kafkaTemplate)
+                .run(context -> {
+                    OutboxEventSender sender = context.getBean(OutboxEventSender.class);
+                    OutboxEventRepository repository = mock(OutboxEventRepository.class);
+                    OutboxEvent event = OutboxEvent.pending("Flight", "flight-3", "FLIGHT_STARTED", "utm.flight.events", "{}");
+                    when(repository.save(event)).thenReturn(event);
+
+                    OutboxPublisher publisher = new OutboxPublisher(repository, sender);
+                    publisher.publish(event);
+
+                    verify(repository).markFailed(eq(event.id()), any());
+                    verify(repository, never()).markPublished(any(), any());
+                });
     }
 }

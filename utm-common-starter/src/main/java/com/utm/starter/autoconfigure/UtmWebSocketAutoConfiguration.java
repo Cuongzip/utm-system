@@ -22,6 +22,8 @@ import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
 import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerConfigurer;
 import org.springframework.web.socket.config.annotation.WebSocketTransportRegistration;
 
+import java.util.Arrays;
+
 @AutoConfiguration
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 @ConditionalOnClass({WebSocketMessageBrokerConfigurer.class, StompHeaderAccessor.class})
@@ -63,7 +65,10 @@ public class UtmWebSocketAutoConfiguration {
 
         @Override
         public void registerStompEndpoints(StompEndpointRegistry registry) {
-            String[] origins = properties.getAllowedOriginPatterns().split(",");
+            String[] origins = Arrays.stream(properties.getAllowedOriginPatterns().split(","))
+                    .map(String::trim)
+                    .filter(s -> !s.isEmpty())
+                    .toArray(String[]::new);
             registry.addEndpoint(properties.getEndpoint())
                     .setAllowedOriginPatterns(origins);
             if (properties.isSockJsEnabled()) {
