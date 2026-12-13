@@ -13,6 +13,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
+import org.springframework.boot.jdbc.autoconfigure.JdbcTemplateAutoConfiguration;
+import org.springframework.boot.kafka.autoconfigure.KafkaAutoConfiguration;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -50,10 +53,11 @@ class UtmOutboxAutoConfigurationTest {
     }
 
     @Test
-    @DisplayName("Should auto-configure repository and publisher when JdbcTemplate bean is present")
+    @DisplayName("Should auto-configure repository and publisher when utm.outbox.enabled=true and JdbcTemplate bean is present")
     void autoConfiguration_withJdbcTemplate_registersOutboxBeans() {
         JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
         contextRunner
+                .withPropertyValues("utm.outbox.enabled=true")
                 .withBean(JdbcTemplate.class, () -> jdbcTemplate)
                 .run(context -> {
                     assertThat(context).hasSingleBean(OutboxEventRepository.class);
@@ -64,10 +68,65 @@ class UtmOutboxAutoConfigurationTest {
     @Test
     @DisplayName("Should back off cleanly in DB-less services without JdbcTemplate")
     void autoConfiguration_withoutJdbcTemplate_doesNotRegisterOutboxBeans() {
-        contextRunner.run(context -> {
-            assertThat(context).doesNotHaveBean(OutboxEventRepository.class);
-            assertThat(context).doesNotHaveBean(OutboxPublisher.class);
-        });
+        contextRunner
+                .withPropertyValues("utm.outbox.enabled=true")
+                .run(context -> {
+                    assertThat(context).doesNotHaveBean(OutboxEventRepository.class);
+                    assertThat(context).doesNotHaveBean(OutboxPublisher.class);
+                });
+    }
+
+    @Test
+    @DisplayName("Should register all outbox beans after real JDBC and Kafka auto-configurations when utm.outbox.enabled=true")
+    void autoConfiguration_withRealJdbcAndKafkaAutoConfigsAndEnabled_registersAllOutboxBeans() {
+        new ApplicationContextRunner()
+                .withConfiguration(AutoConfigurations.of(
+                        UtmOutboxAutoConfiguration.class,
+                        DataSourceAutoConfiguration.class,
+                        JdbcTemplateAutoConfiguration.class,
+                        KafkaAutoConfiguration.class))
+                .withPropertyValues(
+                        "utm.outbox.enabled=true",
+                        "spring.datasource.url=jdbc:h2:mem:outbox_enabled_test;DB_CLOSE_DELAY=-1",
+                        "spring.datasource.driver-class-name=org.h2.Driver",
+                        "spring.datasource.username=sa",
+                        "spring.datasource.password=",
+                        "spring.kafka.bootstrap-servers=localhost:9092")
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context).hasSingleBean(JdbcTemplate.class);
+                    assertThat(context).hasSingleBean(KafkaTemplate.class);
+                    assertThat(context).hasSingleBean(OutboxEventRepository.class);
+                    assertThat(context).hasSingleBean(OutboxPublisher.class);
+                    assertThat(context).hasSingleBean(OutboxRelayScheduler.class);
+                    assertThat(context).hasSingleBean(OutboxEventSender.class);
+                });
+    }
+
+    @Test
+    @DisplayName("Should not register outbox beans or relay scheduler by default when utm.outbox.enabled is omitted")
+    void autoConfiguration_withRealJdbcAndKafkaAutoConfigsAndDefaultOptIn_doesNotRegisterOutboxBeans() {
+        new ApplicationContextRunner()
+                .withConfiguration(AutoConfigurations.of(
+                        UtmOutboxAutoConfiguration.class,
+                        DataSourceAutoConfiguration.class,
+                        JdbcTemplateAutoConfiguration.class,
+                        KafkaAutoConfiguration.class))
+                .withPropertyValues(
+                        "spring.datasource.url=jdbc:h2:mem:outbox_disabled_test;DB_CLOSE_DELAY=-1",
+                        "spring.datasource.driver-class-name=org.h2.Driver",
+                        "spring.datasource.username=sa",
+                        "spring.datasource.password=",
+                        "spring.kafka.bootstrap-servers=localhost:9092")
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context).hasSingleBean(JdbcTemplate.class);
+                    assertThat(context).hasSingleBean(KafkaTemplate.class);
+                    assertThat(context).doesNotHaveBean(OutboxEventRepository.class);
+                    assertThat(context).doesNotHaveBean(OutboxPublisher.class);
+                    assertThat(context).doesNotHaveBean(OutboxRelayScheduler.class);
+                    assertThat(context).doesNotHaveBean(OutboxEventSender.class);
+                });
     }
 
     @Test
@@ -130,6 +189,7 @@ class UtmOutboxAutoConfigurationTest {
                 .thenReturn(CompletableFuture.failedFuture(new RuntimeException("Broker unavailable")));
 
         contextRunner
+                .withPropertyValues("utm.outbox.enabled=true")
                 .withBean(JdbcTemplate.class, () -> jdbcTemplate)
                 .withBean(KafkaTemplate.class, () -> kafkaTemplate)
                 .run(context -> {
@@ -155,6 +215,7 @@ class UtmOutboxAutoConfigurationTest {
         when(kafkaTemplate.send(any(), any(), any())).thenReturn(CompletableFuture.completedFuture(null));
 
         contextRunner
+                .withPropertyValues("utm.outbox.enabled=true")
                 .withBean(JdbcTemplate.class, () -> jdbcTemplate)
                 .withBean(KafkaTemplate.class, () -> kafkaTemplate)
                 .run(context -> {
@@ -188,6 +249,7 @@ class UtmOutboxAutoConfigurationTest {
 
         String rawJson = "{\"eventType\":\"DEVICE_LINKED\"}";
         contextRunner
+                .withPropertyValues("utm.outbox.enabled=true")
                 .withBean(JdbcTemplate.class, () -> jdbcTemplate)
                 .withBean(KafkaTemplate.class, () -> kafkaTemplate)
                 .run(context -> {
@@ -209,7 +271,7 @@ class UtmOutboxAutoConfigurationTest {
         when(customPublisher.relayPendingBatch(25)).thenReturn(2);
 
         contextRunner
-                .withPropertyValues("utm.outbox.batch-size=25")
+                .withPropertyValues("utm.outbox.enabled=true", "utm.outbox.batch-size=25")
                 .withBean(JdbcTemplate.class, () -> jdbcTemplate)
                 .withBean(OutboxPublisher.class, () -> customPublisher)
                 .run(context -> {
@@ -219,7 +281,7 @@ class UtmOutboxAutoConfigurationTest {
                 });
 
         contextRunner
-                .withPropertyValues("utm.outbox.poller-enabled=false")
+                .withPropertyValues("utm.outbox.enabled=true", "utm.outbox.poller-enabled=false")
                 .withBean(JdbcTemplate.class, () -> jdbcTemplate)
                 .run(context -> assertThat(context).doesNotHaveBean(OutboxRelayScheduler.class));
     }

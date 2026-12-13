@@ -2,6 +2,7 @@ package com.utm.connectivity.protocol.mavlink;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.utm.commonlibrary.config.CommonJacksonConfig;
+import com.utm.connectivity.kafka.ConnectivityDeviceEventPublisher;
 import com.utm.connectivity.model.DeviceRegistration;
 import com.utm.connectivity.model.enumeration.DeviceConnectionStatus;
 import com.utm.connectivity.model.enumeration.DeviceRegistrationStatus;
@@ -44,8 +45,10 @@ import io.dronefleet.mavlink.util.EnumValue;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
@@ -117,6 +120,8 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
     private final MavlinkProperties properties;
     private final DeviceRegistrationRepository deviceRegistrationRepository;
     private final MessageNormalizerService normalizerService;
+    private final ConnectivityDeviceEventPublisher deviceEventPublisher;
+    private final TransactionTemplate transactionTemplate;
 
     private final ByteArrayOutputStream outboundBuffer = new ByteArrayOutputStream(512);
     private final MavlinkConnection outboundConnection =
@@ -143,9 +148,21 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
             MavlinkProperties properties,
             DeviceRegistrationRepository deviceRegistrationRepository,
             MessageNormalizerService normalizerService) {
+        this(properties, deviceRegistrationRepository, normalizerService, null, null);
+    }
+
+    @Autowired
+    public MavlinkProtocolAdapter(
+            MavlinkProperties properties,
+            DeviceRegistrationRepository deviceRegistrationRepository,
+            MessageNormalizerService normalizerService,
+            ConnectivityDeviceEventPublisher deviceEventPublisher,
+            TransactionTemplate transactionTemplate) {
         this.properties = properties != null ? properties : new MavlinkProperties();
         this.deviceRegistrationRepository = deviceRegistrationRepository;
         this.normalizerService = normalizerService;
+        this.deviceEventPublisher = deviceEventPublisher;
+        this.transactionTemplate = transactionTemplate;
     }
 
     @PostConstruct
@@ -1786,15 +1803,19 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
             return;
         }
         try {
-            deviceRegistrationRepository.findById(peer.deviceId).ifPresent(reg -> {
+            runInTransaction(() -> deviceRegistrationRepository.findById(peer.deviceId).ifPresent(reg -> {
                 if (reg.getRegistrationStatus() == DeviceRegistrationStatus.REVOKED) {
                     return;
                 }
+                DeviceConnectionStatus previousStatus = reg.getConnectionStatus();
                 reg.setConnectionStatus(DeviceConnectionStatus.ONLINE);
                 reg.setSocketId(peer.endpointString());
                 reg.setLastSeenAt(ZonedDateTime.now(ZoneOffset.UTC));
-                deviceRegistrationRepository.save(reg);
-            });
+                DeviceRegistration saved = deviceRegistrationRepository.save(reg);
+                if (previousStatus != DeviceConnectionStatus.ONLINE && deviceEventPublisher != null) {
+                    deviceEventPublisher.publishDeviceConnected(saved != null ? saved : reg);
+                }
+            }));
         } catch (Exception ex) {
             log.debug("Failed to update socketId for device {}: {}", peer.deviceId, ex.getMessage());
         }
@@ -1802,13 +1823,25 @@ public class MavlinkProtocolAdapter implements ProtocolAdapter {
 
     private void markDeviceOffline(String deviceId) {
         try {
-            deviceRegistrationRepository.findById(deviceId).ifPresent(reg -> {
+            runInTransaction(() -> deviceRegistrationRepository.findById(deviceId).ifPresent(reg -> {
+                DeviceConnectionStatus previousStatus = reg.getConnectionStatus();
                 reg.setConnectionStatus(DeviceConnectionStatus.OFFLINE);
                 reg.setSocketId(null);
-                deviceRegistrationRepository.save(reg);
-            });
+                DeviceRegistration saved = deviceRegistrationRepository.save(reg);
+                if (previousStatus == DeviceConnectionStatus.ONLINE && deviceEventPublisher != null) {
+                    deviceEventPublisher.publishDeviceDisconnected(saved != null ? saved : reg);
+                }
+            }));
         } catch (Exception ex) {
             log.debug("Failed to mark MAVLink device {} offline: {}", deviceId, ex.getMessage());
+        }
+    }
+
+    private void runInTransaction(Runnable action) {
+        if (transactionTemplate != null) {
+            transactionTemplate.executeWithoutResult(status -> action.run());
+        } else {
+            action.run();
         }
     }
 

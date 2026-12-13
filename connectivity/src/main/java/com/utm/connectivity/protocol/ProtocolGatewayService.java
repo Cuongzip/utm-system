@@ -1,5 +1,6 @@
 package com.utm.connectivity.protocol;
 
+import com.utm.connectivity.kafka.ConnectivityDeviceEventPublisher;
 import com.utm.connectivity.kafka.ConnectivityFlightProjectionHandler;
 import com.utm.connectivity.model.ConnectivityActiveFlightProjection;
 import com.utm.connectivity.model.DeviceRegistration;
@@ -20,8 +21,10 @@ import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -63,6 +66,8 @@ public class ProtocolGatewayService {
     private final MessageNormalizerService normalizerService;
     private final MavlinkProperties mavlinkProperties;
     private final ObjectProvider<CommandRouterService> commandRouterServiceProvider;
+    private final ConnectivityDeviceEventPublisher deviceEventPublisher;
+    private final TransactionTemplate transactionTemplate;
 
     private final Map<String, ProtocolAdapter> adaptersByName = new ConcurrentHashMap<>();
     private final Map<String, String> activeFlightByDrone = new ConcurrentHashMap<>();
@@ -85,6 +90,21 @@ public class ProtocolGatewayService {
             MessageNormalizerService normalizerService,
             MavlinkProperties mavlinkProperties,
             ObjectProvider<CommandRouterService> commandRouterServiceProvider) {
+        this(adapters, deviceRegistrationRepository, telemetryClientService, flightProjectionHandler,
+                normalizerService, mavlinkProperties, commandRouterServiceProvider, null, null);
+    }
+
+    @Autowired
+    public ProtocolGatewayService(
+            List<ProtocolAdapter> adapters,
+            DeviceRegistrationRepository deviceRegistrationRepository,
+            TelemetryClientService telemetryClientService,
+            ConnectivityFlightProjectionHandler flightProjectionHandler,
+            MessageNormalizerService normalizerService,
+            MavlinkProperties mavlinkProperties,
+            ObjectProvider<CommandRouterService> commandRouterServiceProvider,
+            ConnectivityDeviceEventPublisher deviceEventPublisher,
+            TransactionTemplate transactionTemplate) {
         this.adapters = adapters != null ? adapters : List.of();
         this.deviceRegistrationRepository = deviceRegistrationRepository;
         this.telemetryClientService = telemetryClientService;
@@ -92,6 +112,8 @@ public class ProtocolGatewayService {
         this.normalizerService = normalizerService;
         this.mavlinkProperties = mavlinkProperties != null ? mavlinkProperties : new MavlinkProperties();
         this.commandRouterServiceProvider = commandRouterServiceProvider;
+        this.deviceEventPublisher = deviceEventPublisher;
+        this.transactionTemplate = transactionTemplate;
     }
 
     @PostConstruct
@@ -411,12 +433,13 @@ public class ProtocolGatewayService {
         return true;
     }
 
-    private boolean touchDevicePresence(String deviceId) {
+    boolean touchDevicePresence(String deviceId) {
         if (deviceId == null || deviceId.isBlank()) {
             return false;
         }
         try {
-            if (!cachedModesByDevice.containsKey(deviceId)) {
+            return Boolean.TRUE.equals(runInTransactionResult(() -> {
+                ZonedDateTime now = ZonedDateTime.now(ZoneOffset.UTC);
                 Optional<DeviceRegistration> regOpt = deviceRegistrationRepository.findById(deviceId);
                 if (regOpt.isPresent()) {
                     DeviceRegistration reg = regOpt.get();
@@ -427,15 +450,30 @@ public class ProtocolGatewayService {
                     if (reg.getTelemetryMode() != null) {
                         cachedModesByDevice.put(deviceId, reg.getTelemetryMode());
                     }
+                    if (reg.getConnectionStatus() != DeviceConnectionStatus.ONLINE) {
+                        reg.setConnectionStatus(DeviceConnectionStatus.ONLINE);
+                        reg.setLastSeenAt(now);
+                        DeviceRegistration saved = deviceRegistrationRepository.save(reg);
+                        if (deviceEventPublisher != null) {
+                            deviceEventPublisher.publishDeviceConnected(saved != null ? saved : reg);
+                        }
+                        return true;
+                    }
                 }
-            }
-            deviceRegistrationRepository.touchPresence(
-                    deviceId, DeviceConnectionStatus.ONLINE, ZonedDateTime.now(ZoneOffset.UTC));
-            return true;
+                deviceRegistrationRepository.touchPresence(deviceId, DeviceConnectionStatus.ONLINE, now);
+                return true;
+            }));
         } catch (Exception ex) {
             log.debug("Failed periodic presence update for device {}: {}", deviceId, ex.getMessage());
             return true;
         }
+    }
+
+    private <T> T runInTransactionResult(java.util.function.Supplier<T> supplier) {
+        if (transactionTemplate != null) {
+            return transactionTemplate.execute(status -> supplier.get());
+        }
+        return supplier.get();
     }
 
     private String resolveActiveFlightId(String droneId, Instant now) {

@@ -154,11 +154,29 @@ public class IntegrationServiceImpl implements IntegrationService {
                 .findByDroneIdAndRegistrationStatusNot(resolvedDroneId, DeviceRegistrationStatus.REVOKED);
         String deviceId = null;
         if (regOpt.isPresent()) {
-            deviceId = regOpt.get().getId();
-            if (claimTouchIfDue(lastDeviceTouchAt, deviceId, nowMs, DEVICE_TOUCH_INTERVAL_MS)) {
+            DeviceRegistration reg = regOpt.get();
+            deviceId = reg.getId();
+            boolean needsOnlineTransition = reg.getConnectionStatus() != DeviceConnectionStatus.ONLINE;
+            if (needsOnlineTransition || claimTouchIfDue(lastDeviceTouchAt, deviceId, nowMs, DEVICE_TOUCH_INTERVAL_MS)) {
+                if (needsOnlineTransition) {
+                    lastDeviceTouchAt.put(deviceId, nowMs);
+                }
                 final String targetDeviceId = deviceId;
                 runInTransactionResult(() -> {
-                    deviceRegistrationRepository.touchPresence(targetDeviceId, DeviceConnectionStatus.ONLINE, now);
+                    DeviceRegistration target = deviceRegistrationRepository.findById(targetDeviceId).orElse(reg);
+                    if (target.getRegistrationStatus() == DeviceRegistrationStatus.REVOKED) {
+                        return null;
+                    }
+                    if (target.getConnectionStatus() != DeviceConnectionStatus.ONLINE) {
+                        target.setConnectionStatus(DeviceConnectionStatus.ONLINE);
+                        target.setLastSeenAt(now);
+                        DeviceRegistration saved = deviceRegistrationRepository.save(target);
+                        if (deviceEventPublisher != null) {
+                            deviceEventPublisher.publishDeviceConnected(saved != null ? saved : target);
+                        }
+                    } else {
+                        deviceRegistrationRepository.touchPresence(targetDeviceId, DeviceConnectionStatus.ONLINE, now);
+                    }
                     return null;
                 });
             }

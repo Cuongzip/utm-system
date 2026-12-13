@@ -5,7 +5,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties(prefix = "utm.outbox")
 public class UtmOutboxProperties {
 
-    private boolean enabled = true;
+    private boolean enabled = false;
     private String tableName = "outbox_events";
     private int batchSize = 50;
     private long sendTimeoutMs = 10_000L;

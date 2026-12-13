@@ -9,7 +9,6 @@ import com.utm.emergency.viewmodel.incident.EmergencyIncidentPostVm;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 @Slf4j
 @Service
@@ -20,7 +19,6 @@ public class EmergencyFlightConformanceHandler {
 
     private final EmergencyIncidentService emergencyIncidentService;
 
-    @Transactional
     public void handle(FlightConformanceBreachedEvent event) {
         if (event == null || !FlightConformanceBreachedEvent.CONFORMANCE_EMERGENCY_BREACHED.equals(event.eventType())) {
             return;

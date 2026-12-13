@@ -7,11 +7,13 @@ import com.utm.contracts.event.DeviceLinkContractEvent;
 import com.utm.starter.outbox.OutboxEvent;
 import com.utm.starter.outbox.OutboxPublisher;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
+import java.util.Objects;
 
 @Component
 @Slf4j
@@ -27,9 +29,15 @@ public class ConnectivityDeviceEventPublisher {
 
     @Autowired
     public ConnectivityDeviceEventPublisher(
-            @Autowired(required = false) OutboxPublisher outboxPublisher,
-            @Autowired(required = false) ObjectMapper objectMapper) {
-        this.outboxPublisher = outboxPublisher;
+            OutboxPublisher outboxPublisher,
+            ObjectProvider<ObjectMapper> objectMapperProvider) {
+        this(outboxPublisher, objectMapperProvider != null
+                ? objectMapperProvider.getIfAvailable(() -> CommonJacksonConfig.SHARED_MAPPER)
+                : CommonJacksonConfig.SHARED_MAPPER);
+    }
+
+    public ConnectivityDeviceEventPublisher(OutboxPublisher outboxPublisher, ObjectMapper objectMapper) {
+        this.outboxPublisher = Objects.requireNonNull(outboxPublisher, "outboxPublisher must not be null");
         this.objectMapper = objectMapper != null ? objectMapper : CommonJacksonConfig.SHARED_MAPPER;
     }
 
@@ -54,7 +62,7 @@ public class ConnectivityDeviceEventPublisher {
     }
 
     private void publishEvent(String eventType, DeviceRegistration device) {
-        if (outboxPublisher == null || device == null
+        if (device == null
                 || device.getDroneId() == null || device.getDroneId().isBlank()
                 || device.getId() == null || device.getId().isBlank()) {
             return;

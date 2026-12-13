@@ -19,6 +19,7 @@ import java.time.ZonedDateTime;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
@@ -60,5 +61,13 @@ class ConnectivityDeviceEventPublisherTest {
         assertThat(payload.deviceIdentifier()).isEqualTo("PX4-SN-01");
         assertThat(payload.connectionStatus()).isEqualTo("ONLINE");
         assertThat(payload.registrationStatus()).isEqualTo("ACTIVE");
+    }
+
+    @Test
+    @DisplayName("Should fail fast when OutboxPublisher dependency is missing")
+    void constructor_nullOutboxPublisher_throwsNullPointerException() {
+        assertThatThrownBy(() -> new ConnectivityDeviceEventPublisher(null, objectMapper))
+                .isInstanceOf(NullPointerException.class)
+                .hasMessageContaining("outboxPublisher");
     }
 }

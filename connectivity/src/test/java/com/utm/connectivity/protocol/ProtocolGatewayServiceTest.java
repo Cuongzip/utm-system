@@ -1,7 +1,9 @@
 package com.utm.connectivity.protocol;
 
+import com.utm.connectivity.kafka.ConnectivityDeviceEventPublisher;
 import com.utm.connectivity.kafka.ConnectivityFlightProjectionHandler;
 import com.utm.connectivity.model.DeviceRegistration;
+import com.utm.connectivity.model.enumeration.DeviceConnectionStatus;
 import com.utm.connectivity.model.enumeration.DeviceRegistrationStatus;
 import com.utm.connectivity.model.enumeration.TelemetryMode;
 import com.utm.connectivity.protocol.mavlink.MavlinkProperties;
@@ -15,12 +17,16 @@ import org.mockito.Mockito;
 import org.springframework.beans.factory.ObjectProvider;
 
 import java.time.Instant;
+import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -143,6 +149,48 @@ class ProtocolGatewayServiceTest {
             assertThat(gateway.resolveForwardIntervalMs(TelemetryMode.ENHANCED)).isEqualTo(1_000L);
             assertThat(gateway.resolveForwardIntervalMs(TelemetryMode.EMERGENCY)).isEqualTo(100L);
             assertThat(gateway.resolveForwardIntervalMs(TelemetryMode.IDLE)).isEqualTo(30_000L);
+        } finally {
+            gateway.shutdown();
+        }
+    }
+
+    @Test
+    @DisplayName("touchDevicePresence emits device connected once on OFFLINE->ONLINE and does not re-emit when already ONLINE")
+    @SuppressWarnings("unchecked")
+    void touchDevicePresence_offlineDevice_emitsConnectedOnceAndSkipsWhenAlreadyOnline() {
+        DeviceRegistrationRepository regRepo = mock(DeviceRegistrationRepository.class);
+        ConnectivityDeviceEventPublisher eventPublisher = mock(ConnectivityDeviceEventPublisher.class);
+        DeviceRegistration reg = DeviceRegistration.builder()
+                .id("dev-gw-1")
+                .droneId("drn-gw-1")
+                .deviceIdentifier("PX4-GW-1")
+                .registrationStatus(DeviceRegistrationStatus.ACTIVE)
+                .connectionStatus(DeviceConnectionStatus.OFFLINE)
+                .telemetryMode(TelemetryMode.NORMAL)
+                .build();
+        when(regRepo.findById("dev-gw-1")).thenReturn(Optional.of(reg));
+        when(regRepo.save(any(DeviceRegistration.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        ProtocolGatewayService gateway = new ProtocolGatewayService(
+                List.of(),
+                regRepo,
+                mock(TelemetryClientService.class),
+                mock(ConnectivityFlightProjectionHandler.class),
+                new MessageNormalizerService(),
+                new MavlinkProperties(),
+                Mockito.mock(ObjectProvider.class),
+                eventPublisher,
+                null);
+        try {
+            assertThat(gateway.touchDevicePresence("dev-gw-1")).isTrue();
+            assertThat(reg.getConnectionStatus()).isEqualTo(DeviceConnectionStatus.ONLINE);
+            verify(eventPublisher, times(1)).publishDeviceConnected(reg);
+            verify(eventPublisher, never()).publishDeviceDisconnected(any());
+
+            assertThat(gateway.touchDevicePresence("dev-gw-1")).isTrue();
+            verify(eventPublisher, times(1)).publishDeviceConnected(reg);
+            verify(regRepo, times(1)).touchPresence(
+                    Mockito.eq("dev-gw-1"), Mockito.eq(DeviceConnectionStatus.ONLINE), any(ZonedDateTime.class));
         } finally {
             gateway.shutdown();
         }
