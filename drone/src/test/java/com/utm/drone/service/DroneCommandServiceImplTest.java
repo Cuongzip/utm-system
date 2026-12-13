@@ -557,11 +557,11 @@ class DroneCommandServiceImplTest {
         @Test
         @DisplayName("DroneCommandAckConsumer enforces forward-only status progression and ignores regressive SENT after ACKNOWLEDGED")
         void ackConsumer_ignoresOutOfOrderRegressiveStatus() {
-                var ackConsumer = new com.utm.drone.kafka.DroneCommandAckConsumer(droneCommandRepository);
+                var ackHandler = new com.utm.drone.kafka.DroneCommandAckHandler(droneCommandRepository);
                 sampleCommand.setStatus(CommandStatus.ACKNOWLEDGED);
                 when(droneCommandRepository.findById(sampleCommand.getId())).thenReturn(Optional.of(sampleCommand));
 
-                ackConsumer.onCommandAckReceived(sampleCommand.getDroneId(),
+                ackHandler.onCommandAckReceived(sampleCommand.getDroneId(),
                                 new com.utm.commonlibrary.kafka.event.DroneCommandAckEvent(
                                                 sampleCommand.getId(), sampleCommand.getDroneId(),
                                                 sampleCommand.getFlightId(), "RTL", "SENT", 0,
@@ -601,12 +601,12 @@ class DroneCommandServiceImplTest {
         @Test
         @DisplayName("DroneCommandAckConsumer advances command through EXECUTING to COMPLETED with timestamps")
         void ackConsumer_advancesFromPendingThroughExecutingToCompleted() {
-                var ackConsumer = new com.utm.drone.kafka.DroneCommandAckConsumer(droneCommandRepository);
+                var ackHandler = new com.utm.drone.kafka.DroneCommandAckHandler(droneCommandRepository);
                 sampleCommand.setStatus(CommandStatus.SENT);
                 when(droneCommandRepository.findById(sampleCommand.getId())).thenReturn(Optional.of(sampleCommand));
 
                 ZonedDateTime execTime = ZonedDateTime.parse("2026-10-10T08:00:02Z");
-                ackConsumer.onCommandAckReceived(sampleCommand.getDroneId(),
+                ackHandler.onCommandAckReceived(sampleCommand.getDroneId(),
                                 new com.utm.commonlibrary.kafka.event.DroneCommandAckEvent(
                                                 sampleCommand.getId(), sampleCommand.getDroneId(),
                                                 sampleCommand.getFlightId(), "RTL", "EXECUTING", 0,
@@ -617,7 +617,7 @@ class DroneCommandServiceImplTest {
                 assertThat(sampleCommand.getCompletedAt()).isNull();
 
                 ZonedDateTime doneTime = ZonedDateTime.parse("2026-10-10T08:01:45Z");
-                ackConsumer.onCommandAckReceived(sampleCommand.getDroneId(),
+                ackHandler.onCommandAckReceived(sampleCommand.getDroneId(),
                                 new com.utm.commonlibrary.kafka.event.DroneCommandAckEvent(
                                                 sampleCommand.getId(), sampleCommand.getDroneId(),
                                                 sampleCommand.getFlightId(), "RTL", "COMPLETED", 0,
