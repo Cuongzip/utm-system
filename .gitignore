@@ -45,3 +45,9 @@ compact_disk.bat
 benchmarks/analysis/.venv/
 **/__pycache__/
 *.pyc
+
+# Large regulatory PDFs, generated benchmark plots, and built Keycloak theme jars
+docs/standards/references/**/*.pdf
+benchmarks/figures/**/*.png
+benchmarks/runs/*/figures/**/*.png
+identity/keycloak-theme/dist_keycloak/*.jar
