@@ -1,0 +1,58 @@
+package com.utm.starter.autoconfigure;
+
+import com.utm.starter.outbox.JdbcOutboxEventRepository;
+import com.utm.starter.outbox.OutboxEventRepository;
+import com.utm.starter.outbox.OutboxEventSender;
+import com.utm.starter.outbox.OutboxPublisher;
+import com.utm.starter.outbox.UtmOutboxProperties;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+
+@AutoConfiguration
+@ConditionalOnClass({JdbcTemplate.class, TransactionSynchronizationManager.class})
+@ConditionalOnProperty(prefix = "utm.outbox", name = "enabled", havingValue = "true", matchIfMissing = true)
+@EnableConfigurationProperties(UtmOutboxProperties.class)
+public class UtmOutboxAutoConfiguration {
+
+    @Bean
+    @ConditionalOnBean(JdbcTemplate.class)
+    @ConditionalOnMissingBean(OutboxEventRepository.class)
+    public OutboxEventRepository outboxEventRepository(
+            JdbcTemplate jdbcTemplate,
+            UtmOutboxProperties properties) {
+        return new JdbcOutboxEventRepository(jdbcTemplate, properties.getTableName());
+    }
+
+    @Bean
+    @ConditionalOnBean(OutboxEventRepository.class)
+    @ConditionalOnMissingBean(OutboxPublisher.class)
+    public OutboxPublisher outboxPublisher(
+            OutboxEventRepository repository,
+            ObjectProvider<OutboxEventSender> senderProvider) {
+        return new OutboxPublisher(repository, senderProvider.getIfAvailable());
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnClass(KafkaTemplate.class)
+    static class KafkaOutboxSenderConfiguration {
+
+        @Bean
+        @ConditionalOnBean(KafkaTemplate.class)
+        @ConditionalOnMissingBean(OutboxEventSender.class)
+        @SuppressWarnings("unchecked")
+        public OutboxEventSender kafkaOutboxEventSender(KafkaTemplate<?, ?> kafkaTemplate) {
+            KafkaTemplate<String, Object> typedTemplate = (KafkaTemplate<String, Object>) kafkaTemplate;
+            return event -> typedTemplate.send(event.topic(), event.aggregateId(), event.payload());
+        }
+    }
+}

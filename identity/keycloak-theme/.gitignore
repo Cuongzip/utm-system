@@ -53,7 +53,7 @@ jspm_packages
 /dist
 
 /dist_keycloak/*
-!/dist_keycloak/utm-theme.jar
+dist_keycloak/*.jar
 !/dist_keycloak/.gitignore
 /build
 /storybook-static

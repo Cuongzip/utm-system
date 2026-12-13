@@ -32,7 +32,10 @@ services:
   backoffice-bff:
     build:
       context: .
-      dockerfile: ./backoffice-bff/Dockerfile
+      dockerfile: docker/java-service.Dockerfile
+      args:
+        SERVICE_MODULE: backoffice-bff
+        SERVICE_PORT: 8082
     image: backoffice-bff:latest
     ports:
       - "8082:8082"
@@ -75,7 +78,10 @@ services:
   organization:
     build:
       context: .
-      dockerfile: ./organization/Dockerfile
+      dockerfile: docker/java-service.Dockerfile
+      args:
+        SERVICE_MODULE: organization
+        SERVICE_PORT: 8083
     image: organization:latest
     ports:
       - "8083:8083"
@@ -104,7 +110,10 @@ services:
   drone:
     build:
       context: .
-      dockerfile: ./drone/Dockerfile
+      dockerfile: docker/java-service.Dockerfile
+      args:
+        SERVICE_MODULE: drone
+        SERVICE_PORT: 8085
     image: drone:latest
     ports:
       - "8085:8085"
@@ -139,7 +148,10 @@ services:
   hub:
     build:
       context: .
-      dockerfile: ./hub/Dockerfile
+      dockerfile: docker/java-service.Dockerfile
+      args:
+        SERVICE_MODULE: hub
+        SERVICE_PORT: 8084
     image: hub:latest
     ports:
       - "8084:8084"
@@ -169,7 +181,10 @@ services:
   flight:
     build:
       context: .
-      dockerfile: ./flight/Dockerfile
+      dockerfile: docker/java-service.Dockerfile
+      args:
+        SERVICE_MODULE: flight
+        SERVICE_PORT: 8086
     image: flight:latest
     ports:
       - "8086:8086"
@@ -219,7 +234,10 @@ services:
   airspace:
     build:
       context: .
-      dockerfile: ./airspace/Dockerfile
+      dockerfile: docker/java-service.Dockerfile
+      args:
+        SERVICE_MODULE: airspace
+        SERVICE_PORT: 8087
     image: airspace:latest
     ports:
       - "8087:8087"
@@ -250,7 +268,10 @@ services:
   telemetry:
     build:
       context: .
-      dockerfile: ./telemetry/Dockerfile
+      dockerfile: docker/java-service.Dockerfile
+      args:
+        SERVICE_MODULE: telemetry
+        SERVICE_PORT: 8089
     image: telemetry:latest
     ports:
       - "8089:8089"
@@ -279,7 +300,10 @@ services:
   simulation:
     build:
       context: .
-      dockerfile: ./simulation/Dockerfile
+      dockerfile: docker/java-service.Dockerfile
+      args:
+        SERVICE_MODULE: simulation
+        SERVICE_PORT: 8090
     image: simulation:latest
     ports:
       - "8090:8090"
@@ -319,7 +343,10 @@ services:
   conflict:
     build:
       context: .
-      dockerfile: ./conflict/Dockerfile
+      dockerfile: docker/java-service.Dockerfile
+      args:
+        SERVICE_MODULE: conflict
+        SERVICE_PORT: 8092
     image: conflict:latest
     ports:
       - "8092:8092"
@@ -362,7 +389,10 @@ services:
   alert:
     build:
       context: .
-      dockerfile: ./alert/Dockerfile
+      dockerfile: docker/java-service.Dockerfile
+      args:
+        SERVICE_MODULE: alert
+        SERVICE_PORT: 8093
     image: alert:latest
     ports:
       - "8093:8093"
@@ -391,7 +421,10 @@ services:
   connectivity:
     build:
       context: .
-      dockerfile: ./connectivity/Dockerfile
+      dockerfile: docker/java-service.Dockerfile
+      args:
+        SERVICE_MODULE: connectivity
+        SERVICE_PORT: 8094
     image: connectivity:latest
     ports:
       - "8094:8094"
@@ -431,7 +464,10 @@ services:
   mission:
     build:
       context: .
-      dockerfile: ./mission/Dockerfile
+      dockerfile: docker/java-service.Dockerfile
+      args:
+        SERVICE_MODULE: mission
+        SERVICE_PORT: 8095
     image: mission:latest
     ports:
       - "8095:8095"
@@ -472,7 +508,10 @@ services:
   emergency:
     build:
       context: .
-      dockerfile: ./emergency/Dockerfile
+      dockerfile: docker/java-service.Dockerfile
+      args:
+        SERVICE_MODULE: emergency
+        SERVICE_PORT: 8096
     image: emergency:latest
     ports:
       - "8096:8096"
@@ -518,7 +557,10 @@ services:
   weather-ais:
     build:
       context: .
-      dockerfile: ./weather-ais/Dockerfile
+      dockerfile: docker/java-service.Dockerfile
+      args:
+        SERVICE_MODULE: weather-ais
+        SERVICE_PORT: 8097
     image: weather-ais:latest
     ports:
       - "8097:8097"
@@ -543,7 +585,10 @@ services:
   fleet:
     build:
       context: .
-      dockerfile: ./fleet/Dockerfile
+      dockerfile: docker/java-service.Dockerfile
+      args:
+        SERVICE_MODULE: fleet
+        SERVICE_PORT: 8098
     image: fleet:latest
     ports:
       - "8098:8098"
@@ -586,7 +631,10 @@ services:
   intelligence:
     build:
       context: .
-      dockerfile: ./intelligence/Dockerfile
+      dockerfile: docker/java-service.Dockerfile
+      args:
+        SERVICE_MODULE: intelligence
+        SERVICE_PORT: 8100
     image: intelligence:latest
     ports:
       - "8100:8100"
@@ -639,7 +687,10 @@ services:
       - utm-network
 
   identity:
-    image: quay.io/keycloak/keycloak:26.0.2
+    build:
+      context: ./identity
+      dockerfile: Dockerfile
+    image: utm-identity:latest
     mem_limit: 768m
     entrypoint: ["/bin/bash", "/opt/keycloak/scripts/docker-entrypoint.sh"]
     command: ["start-dev", "--import-realm"]
@@ -661,7 +712,6 @@ services:
     volumes:
       - ./identity/realm-export.json:/opt/keycloak/data/import-template/realm-export.json:ro
       - ./identity/docker-entrypoint.sh:/opt/keycloak/scripts/docker-entrypoint.sh:ro
-      - ./identity/keycloak-theme/dist_keycloak/utm-theme.jar:/opt/keycloak/providers/utm-theme.jar
     depends_on:
       postgres:
         condition: service_healthy

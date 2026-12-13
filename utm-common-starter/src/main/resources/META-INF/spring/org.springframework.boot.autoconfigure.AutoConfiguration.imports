@@ -1,0 +1,5 @@
+com.utm.starter.autoconfigure.UtmCommonLibraryAutoConfiguration
+com.utm.starter.autoconfigure.UtmOpenApiAutoConfiguration
+com.utm.starter.autoconfigure.UtmSecurityAutoConfiguration
+com.utm.starter.autoconfigure.UtmWebSocketAutoConfiguration
+com.utm.starter.autoconfigure.UtmOutboxAutoConfiguration
