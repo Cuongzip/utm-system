@@ -3,15 +3,16 @@ set -euo pipefail
 
 # Block oversized binary/data files from entering the repository.
 # Modes:
-#   default (PR/diff): checks ADDED or MODIFIED files relative to --base (or
-#                      origin/$GITHUB_BASE_REF / HEAD~1) so new >1MB files are
-#                      blocked immediately without failing on legacy files
-#                      scheduled for cleanup in PR 0.4.
+#   default (PR/diff): checks ADDED or MODIFIED files relative to --base / BASE_REF
+#                      (or origin/$GITHUB_BASE_REF / origin/main / HEAD~1) so new
+#                      >1 MiB files are blocked immediately without failing on
+#                      legacy files scheduled for cleanup in PR 0.4.
 #   --strict / --all : checks ALL tracked files in the repository (enable in P0.4+).
 
 MAX_BYTES=$((1024 * 1024)) # 1 MiB
 MODE="diff"
-BASE_REF=""
+BASE_REF="${BASE_REF:-}"
+ZERO_SHA="0000000000000000000000000000000000000000"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -40,32 +41,51 @@ done
 
 echo "=== Large File Check (mode=$MODE, limit=${MAX_BYTES} bytes) ==="
 
+HEAD_SHA="$(git rev-parse --verify HEAD 2>/dev/null || true)"
+
+is_usable_base() {
+  local ref="$1"
+  [[ -n "$ref" && "$ref" != "$ZERO_SHA" ]] || return 1
+  local resolved
+  resolved="$(git rev-parse --verify "${ref}^{commit}" 2>/dev/null || true)"
+  [[ -n "$resolved" ]] || return 1
+  if [[ -n "$HEAD_SHA" && "$resolved" == "$HEAD_SHA" ]]; then
+    return 1
+  fi
+  return 0
+}
+
 FILES=()
 if [[ "$MODE" == "all" ]]; then
-  while IFS= read -r f; do
+  while IFS= read -r -d '' f; do
     [[ -n "$f" ]] && FILES+=("$f")
-  done < <(git ls-files)
+  done < <(git -c core.quotepath=false ls-files -z)
 else
+  if [[ -n "$BASE_REF" ]] && ! is_usable_base "$BASE_REF"; then
+    echo "[INFO] Provided base ref '$BASE_REF' is unavailable or equals HEAD; falling back."
+    BASE_REF=""
+  fi
+
   if [[ -z "$BASE_REF" ]]; then
-    if [[ -n "${GITHUB_BASE_REF:-}" ]] && git rev-parse --verify "origin/${GITHUB_BASE_REF}" >/dev/null 2>&1; then
+    if [[ -n "${GITHUB_BASE_REF:-}" ]] && is_usable_base "origin/${GITHUB_BASE_REF}"; then
       BASE_REF="origin/${GITHUB_BASE_REF}"
-    elif git rev-parse --verify "origin/main" >/dev/null 2>&1; then
+    elif is_usable_base "origin/main"; then
       BASE_REF="origin/main"
-    elif git rev-parse --verify "HEAD~1" >/dev/null 2>&1; then
+    elif is_usable_base "HEAD~1"; then
       BASE_REF="HEAD~1"
     fi
   fi
 
   if [[ -n "$BASE_REF" ]]; then
     echo "[INFO] Comparing added/modified files against $BASE_REF...HEAD"
-    while IFS= read -r f; do
+    while IFS= read -r -d '' f; do
       [[ -n "$f" ]] && FILES+=("$f")
-    done < <(git diff --diff-filter=AM --name-only "${BASE_REF}...HEAD" || true)
+    done < <(git -c core.quotepath=false diff --diff-filter=AM --name-only -z "${BASE_REF}...HEAD")
   else
     echo "[INFO] No base ref available; checking staged/unstaged modified files."
-    while IFS= read -r f; do
+    while IFS= read -r -d '' f; do
       [[ -n "$f" ]] && FILES+=("$f")
-    done < <(git diff --diff-filter=AM --name-only || true)
+    done < <(git -c core.quotepath=false diff --diff-filter=AM --name-only -z)
   fi
 fi
 
