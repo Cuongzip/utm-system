@@ -1,2 +1,3 @@
 # fix line ending
 * text=auto
+identity/docker-entrypoint.sh text eol=lf
