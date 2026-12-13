@@ -4,14 +4,16 @@ import com.utm.commonlibrary.kafka.event.FlightLifecycleEvent;
 import com.utm.drone.model.Drone;
 import com.utm.drone.model.enumeration.DroneStatus;
 import com.utm.drone.repository.DroneRepository;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.messaging.MessageHeaders;
 
 import java.time.ZonedDateTime;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -19,14 +21,20 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
-@DisplayName("Unit Tests: FlightLifecycleConsumer (Battery & Stopover Charging Sync)")
+@DisplayName("Unit Tests: FlightLifecycleConsumer & DroneFlightSyncHandler")
 class FlightLifecycleConsumerTest {
 
     @Mock
     private DroneRepository droneRepository;
 
-    @InjectMocks
+    private DroneFlightSyncHandler handler;
     private FlightLifecycleConsumer consumer;
+
+    @BeforeEach
+    void setUp() {
+        handler = new DroneFlightSyncHandler(droneRepository);
+        consumer = new FlightLifecycleConsumer(handler);
+    }
 
     @Test
     @DisplayName("FLIGHT_COMPLETED at RECHARGE hub updates battery from telemetry and transitions drone to CHARGING")
@@ -47,7 +55,7 @@ class FlightLifecycleConsumerTest {
                 "completed", null, 0.5, null, ZonedDateTime.now(),
                 24.5, "recharge", null);
 
-        consumer.onFlightEventReceived("exec-1", event);
+        consumer.processMessage("exec-1", event, new MessageHeaders(Map.of()));
 
         assertThat(drone.getCurrentHubId()).isEqualTo("hub-b");
         assertThat(drone.getCurrentBatteryPct()).isEqualTo(24.5);
@@ -74,7 +82,7 @@ class FlightLifecycleConsumerTest {
                 "completed", null, 0.3, null, ZonedDateTime.now(),
                 28.0, "battery_swap", null);
 
-        consumer.onFlightEventReceived("exec-1", event);
+        consumer.processMessage("exec-1", event, new MessageHeaders(Map.of()));
 
         assertThat(drone.getCurrentBatteryPct()).isEqualTo(100.0);
         assertThat(drone.getStatus()).isEqualTo(DroneStatus.AVAILABLE);
@@ -99,7 +107,7 @@ class FlightLifecycleConsumerTest {
                 "completed", null, 0.2, null, ZonedDateTime.now(),
                 52.0, "payload_dropoff", null);
 
-        consumer.onFlightEventReceived("exec-1", event);
+        consumer.processMessage("exec-1", event, new MessageHeaders(Map.of()));
 
         assertThat(drone.getCurrentBatteryPct()).isEqualTo(52.0);
         assertThat(drone.getStatus()).isEqualTo(DroneStatus.AVAILABLE);
@@ -124,7 +132,7 @@ class FlightLifecycleConsumerTest {
                 "diverted", null, null, "RTH to departure hub", ZonedDateTime.now(),
                 84.0, null, null);
 
-        consumer.onFlightEventReceived("flt-4", divertedEvent);
+        consumer.processMessage("flt-4", divertedEvent, new MessageHeaders(Map.of()));
 
         assertThat(drone.getStatus()).isEqualTo(DroneStatus.IN_FLIGHT);
         assertThat(drone.getCurrentHubId()).isNull();
@@ -137,7 +145,7 @@ class FlightLifecycleConsumerTest {
                 "completed", null, 0.25, "RTH completed", ZonedDateTime.now(),
                 76.5, "none", null);
 
-        consumer.onFlightEventReceived("flt-4", completedAtDep);
+        consumer.processMessage("flt-4", completedAtDep, new MessageHeaders(Map.of()));
 
         assertThat(drone.getStatus()).isEqualTo(DroneStatus.AVAILABLE);
         assertThat(drone.getCurrentHubId()).isEqualTo("hub-dep");
