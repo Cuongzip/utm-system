@@ -9,6 +9,8 @@ public class UtmOutboxProperties {
     private String tableName = "outbox_events";
     private int batchSize = 50;
     private long sendTimeoutMs = 10_000L;
+    private long pollIntervalMs = 5_000L;
+    private boolean pollerEnabled = true;
 
     public boolean isEnabled() {
         return enabled;
@@ -40,5 +42,21 @@ public class UtmOutboxProperties {
 
     public void setSendTimeoutMs(long sendTimeoutMs) {
         this.sendTimeoutMs = sendTimeoutMs > 0 ? sendTimeoutMs : 10_000L;
+    }
+
+    public long getPollIntervalMs() {
+        return pollIntervalMs;
+    }
+
+    public void setPollIntervalMs(long pollIntervalMs) {
+        this.pollIntervalMs = pollIntervalMs > 0 ? pollIntervalMs : 5_000L;
+    }
+
+    public boolean isPollerEnabled() {
+        return pollerEnabled;
+    }
+
+    public void setPollerEnabled(boolean pollerEnabled) {
+        this.pollerEnabled = pollerEnabled;
     }
 }

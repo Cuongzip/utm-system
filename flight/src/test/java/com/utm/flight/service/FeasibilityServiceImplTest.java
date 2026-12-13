@@ -14,11 +14,9 @@ import com.utm.flight.model.enumeration.Verdict;
 import com.utm.flight.repository.FeasibilityEvaluationRepository;
 import com.utm.flight.repository.FlightRepository;
 import com.utm.flight.service.client.AirspaceClientService;
-import com.utm.flight.service.client.ConflictClientService;
 import com.utm.flight.service.client.DroneClientService;
 import com.utm.flight.viewmodel.client.AirspacePathCheckResultVm;
 import com.utm.flight.viewmodel.client.AirspacePathCheckResultVm.AirspacePathViolationVm;
-import com.utm.flight.viewmodel.client.TrajectoryConflictCheckResultClientVm;
 import com.utm.flight.viewmodel.feasibility.DroneEnergySpecVm;
 import com.utm.flight.viewmodel.feasibility.EnergyBreakdownVm;
 import com.utm.flight.viewmodel.feasibility.EnergyCalculationResultVm;
@@ -82,7 +80,7 @@ class FeasibilityServiceImplTest {
     private AirspaceClientService airspaceClientService;
 
     @Mock
-    private ConflictClientService conflictClientService;
+    private LocalTrajectory4DChecker trajectory4DChecker;
 
     @InjectMocks
     private FeasibilityServiceImpl feasibilityService;
@@ -334,8 +332,8 @@ class FeasibilityServiceImplTest {
             when(flightRepository.findById(FLIGHT_ID)).thenReturn(Optional.of(testFlight));
             when(airspaceClientService.checkPath(testFlight.getPlannedRoute().coordinates(), null))
                     .thenReturn(new AirspacePathCheckResultVm(true, List.of()));
-            when(conflictClientService.checkTrajectory4D(testFlight)).thenReturn(Optional.of(
-                    new TrajectoryConflictCheckResultClientVm(false, 1, List.of(), "Hold 5 minutes")));
+            when(trajectory4DChecker.checkTrajectory4D(testFlight)).thenReturn(Optional.of(
+                    new TrajectoryDeconflictionResult(false, 1, List.of(), "Hold 5 minutes")));
 
             FeasibilityOverridePostVm request = new FeasibilityOverridePostVm("Medical transport urgent", "ATC Officer Smith");
             assertThatThrownBy(() -> feasibilityService.overrideFeasibility(FLIGHT_ID, request))
@@ -382,8 +380,8 @@ class FeasibilityServiceImplTest {
             testFlight.setScheduledArrival(ZonedDateTime.now().plusHours(2));
             when(airspaceClientService.checkPath(any(), any(), any(), any()))
                     .thenReturn(new AirspacePathCheckResultVm(true, List.of()));
-            when(conflictClientService.checkTrajectory4D(testFlight)).thenReturn(Optional.of(
-                    new TrajectoryConflictCheckResultClientVm(true, 0, List.of(), "Clear")));
+            when(trajectory4DChecker.checkTrajectory4D(testFlight)).thenReturn(Optional.of(
+                    new TrajectoryDeconflictionResult(true, 0, List.of(), "Clear")));
             when(flightRepository.save(testFlight)).thenReturn(testFlight);
             when(flightMapper.toVm(testFlight)).thenReturn(org.mockito.Mockito.mock(
                     com.utm.flight.viewmodel.flight.FlightVm.class));

@@ -12,8 +12,8 @@ import com.utm.airspace.model.enumeration.AirspaceZoneType;
 import com.utm.airspace.model.enumeration.VerticalReferenceType;
 import com.utm.airspace.repository.AirspaceZoneRepository;
 import com.utm.airspace.service.client.HubClientService;
-import com.utm.airspace.service.client.WeatherAisClientService;
 import com.utm.airspace.viewmodel.client.OpenaipFeedClientVm.OpenaipAirspaceItemVm;
+import com.utm.contracts.common.DegradedData;
 import com.utm.airspace.viewmodel.check.AirspaceCheckPathResultVm;
 import com.utm.airspace.viewmodel.check.AirspaceCheckPathVm;
 import com.utm.airspace.viewmodel.check.AirspaceCheckPointVm;
@@ -70,7 +70,7 @@ class AirspaceServiceImplTest {
     private HubClientService hubClientService;
 
     @Mock
-    private WeatherAisClientService weatherAisClientService;
+    private OpenaipFeedReader openaipFeedReader;
 
     @InjectMocks
     private AirspaceServiceImpl airspaceService;
@@ -231,7 +231,7 @@ class AirspaceServiceImplTest {
 
             when(airspaceZoneRepository.findByStatus(AirspaceZoneStatus.ACTIVE)).thenReturn(List.of());
             when(airspaceZoneMapper.toVmList(List.of())).thenReturn(List.of());
-            when(weatherAisClientService.getOpenaipAirspaces()).thenReturn(List.of(extZone));
+            when(openaipFeedReader.getOpenaipAirspaces()).thenReturn(DegradedData.live(List.of(extZone)));
             when(spatialCalculationService.isPointInPolygon(10.8200, 106.6500, testPolygon)).thenReturn(true);
 
             AirspaceCheckResultVm result = airspaceService.checkPoint(checkVm);
@@ -1276,7 +1276,7 @@ class AirspaceServiceImplTest {
                     airspaceZoneMapper,
                     new SpatialCalculationService(),
                     hubClientService,
-                    weatherAisClientService,
+                    openaipFeedReader,
                     null);
         }
 

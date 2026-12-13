@@ -25,14 +25,13 @@ import com.utm.flight.model.enumeration.SailLevel;
 import com.utm.flight.model.enumeration.Verdict;
 import com.utm.flight.repository.FeasibilityEvaluationRepository;
 import com.utm.flight.repository.FlightRepository;
+import com.utm.contracts.ais.WeatherGoNoGoSnapshot;
+import com.utm.contracts.common.DegradedData;
 import com.utm.flight.service.client.AirspaceClientService;
-import com.utm.flight.service.client.ConflictClientService;
 import com.utm.flight.service.client.DroneClientService;
 import com.utm.flight.service.client.MissionClientService;
-import com.utm.flight.service.client.WeatherAisClientService;
 import com.utm.flight.viewmodel.client.DroneBriefVm;
 import com.utm.flight.viewmodel.client.MissionBriefClientVm;
-import com.utm.flight.viewmodel.client.WeatherGoNoGoClientVm;
 import com.utm.flight.viewmodel.feasibility.DroneEnergySpecVm;
 import com.utm.flight.viewmodel.feasibility.EnergyCalculationResultVm;
 import com.utm.flight.viewmodel.feasibility.EnvConditionsVm;
@@ -88,12 +87,12 @@ public class FeasibilityServiceImpl implements FeasibilityService {
     private final FeasibilityMapper feasibilityMapper;
     private final FlightMapper flightMapper;
     private final FlightEventPublisher flightEventPublisher;
-    private final WeatherAisClientService weatherAisClientService;
+    private final WeatherFeedReader weatherFeedReader;
     private final MissionClientService missionClientService;
     private final LlmReasoningClient llmReasoningClient;
     private final TransactionTemplate transactionTemplate;
     private final AirspaceClientService airspaceClientService;
-    private final ConflictClientService conflictClientService;
+    private final LocalTrajectory4DChecker trajectory4DChecker;
     private final SoraAssessmentService soraAssessmentService;
     private final ExecutorService llmEnrichmentExecutor = Executors.newVirtualThreadPerTaskExecutor();
 
@@ -110,12 +109,12 @@ public class FeasibilityServiceImpl implements FeasibilityService {
             FeasibilityMapper feasibilityMapper,
             FlightMapper flightMapper,
             FlightEventPublisher flightEventPublisher,
-            WeatherAisClientService weatherAisClientService,
+            WeatherFeedReader weatherFeedReader,
             MissionClientService missionClientService,
             LlmReasoningClient llmReasoningClient,
             TransactionTemplate transactionTemplate) {
         this(flightRepository, evaluationRepository, energyModelService, droneClientService,
-                feasibilityMapper, flightMapper, flightEventPublisher, weatherAisClientService,
+                feasibilityMapper, flightMapper, flightEventPublisher, weatherFeedReader,
                 missionClientService, llmReasoningClient, transactionTemplate, null, null, null);
     }
 
@@ -127,16 +126,16 @@ public class FeasibilityServiceImpl implements FeasibilityService {
             FeasibilityMapper feasibilityMapper,
             FlightMapper flightMapper,
             FlightEventPublisher flightEventPublisher,
-            WeatherAisClientService weatherAisClientService,
+            WeatherFeedReader weatherFeedReader,
             MissionClientService missionClientService,
             LlmReasoningClient llmReasoningClient,
             TransactionTemplate transactionTemplate,
             AirspaceClientService airspaceClientService,
-            ConflictClientService conflictClientService) {
+            LocalTrajectory4DChecker trajectory4DChecker) {
         this(flightRepository, evaluationRepository, energyModelService, droneClientService,
-                feasibilityMapper, flightMapper, flightEventPublisher, weatherAisClientService,
+                feasibilityMapper, flightMapper, flightEventPublisher, weatherFeedReader,
                 missionClientService, llmReasoningClient, transactionTemplate,
-                airspaceClientService, conflictClientService, null);
+                airspaceClientService, trajectory4DChecker, null);
     }
 
     @Autowired
@@ -148,12 +147,12 @@ public class FeasibilityServiceImpl implements FeasibilityService {
             FeasibilityMapper feasibilityMapper,
             FlightMapper flightMapper,
             @Autowired(required = false) FlightEventPublisher flightEventPublisher,
-            @Autowired(required = false) WeatherAisClientService weatherAisClientService,
+            @Autowired(required = false) WeatherFeedReader weatherFeedReader,
             @Autowired(required = false) MissionClientService missionClientService,
             @Autowired(required = false) LlmReasoningClient llmReasoningClient,
             @Autowired(required = false) TransactionTemplate transactionTemplate,
             @Autowired(required = false) AirspaceClientService airspaceClientService,
-            @Autowired(required = false) ConflictClientService conflictClientService,
+            @Autowired(required = false) LocalTrajectory4DChecker trajectory4DChecker,
             @Autowired(required = false) SoraAssessmentService soraAssessmentService) {
         this.flightRepository = flightRepository;
         this.evaluationRepository = evaluationRepository;
@@ -162,12 +161,12 @@ public class FeasibilityServiceImpl implements FeasibilityService {
         this.feasibilityMapper = feasibilityMapper;
         this.flightMapper = flightMapper;
         this.flightEventPublisher = flightEventPublisher;
-        this.weatherAisClientService = weatherAisClientService;
+        this.weatherFeedReader = weatherFeedReader;
         this.missionClientService = missionClientService;
         this.llmReasoningClient = llmReasoningClient;
         this.transactionTemplate = transactionTemplate;
         this.airspaceClientService = airspaceClientService;
-        this.conflictClientService = conflictClientService;
+        this.trajectory4DChecker = trajectory4DChecker;
         this.soraAssessmentService = soraAssessmentService;
     }
 
@@ -221,23 +220,27 @@ public class FeasibilityServiceImpl implements FeasibilityService {
         Double windDirectionDeg = null;
         Double windGustMs = null;
         String windSource = "default";
-        Optional<WeatherGoNoGoClientVm> liveWeather = Optional.empty();
+        WeatherGoNoGoSnapshot weatherSnapshot = null;
         if (request != null && request.weatherOverride() != null && request.weatherOverride().windSpeedMs() != null) {
             windSpeedMs = Math.max(0.0, request.weatherOverride().windSpeedMs());
             windSource = "override";
-        } else if (weatherAisClientService != null && flight.getDepartureHubId() != null) {
-            liveWeather = weatherAisClientService.getWeatherGoNoGo(flight.getDepartureHubId());
-            if (liveWeather.isPresent()) {
-                WeatherGoNoGoClientVm weather = liveWeather.get();
-                if (weather.windSpeedMs() != null) {
-                    windSpeedMs = Math.max(0.0, weather.windSpeedMs());
-                    windSource = weather.windSource() != null ? weather.windSource() : "metar";
+        } else if (weatherFeedReader != null && flight.getDepartureHubId() != null) {
+            DegradedData<WeatherGoNoGoSnapshot> weatherData = weatherFeedReader.getWeatherGoNoGo(flight.getDepartureHubId());
+            if (weatherData != null && weatherData.isDegraded()) {
+                log.warn("Degraded weather feed during feasibility evaluation for hub {}: status={}, sources={}",
+                        flight.getDepartureHubId(), weatherData.status(), weatherData.degradedSources());
+            }
+            if (weatherData != null && weatherData.isAvailable()) {
+                weatherSnapshot = weatherData.data();
+                if (weatherSnapshot.windSpeedMs() != null) {
+                    windSpeedMs = Math.max(0.0, weatherSnapshot.windSpeedMs());
+                    windSource = weatherSnapshot.windSource() != null ? weatherSnapshot.windSource() : "metar";
                 }
-                if (weather.windDirectionDeg() != null) {
-                    windDirectionDeg = weather.windDirectionDeg().doubleValue();
+                if (weatherSnapshot.windDirectionDeg() != null) {
+                    windDirectionDeg = weatherSnapshot.windDirectionDeg().doubleValue();
                 }
-                if (weather.windGustMs() != null && weather.windGustMs() > 0) {
-                    windGustMs = weather.windGustMs();
+                if (weatherSnapshot.windGustMs() != null && weatherSnapshot.windGustMs() > 0) {
+                    windGustMs = weatherSnapshot.windGustMs();
                 }
             }
         }
@@ -252,7 +255,6 @@ public class FeasibilityServiceImpl implements FeasibilityService {
                 : enrichExplanationWithLlm(deterministic, flight.getDroneId(), missionProfile, windSpeedMs, windSource);
         boolean hasWindOverride = request != null && request.weatherOverride() != null
                 && request.weatherOverride().windSpeedMs() != null;
-        WeatherGoNoGoClientVm weatherSnapshot = liveWeather.orElse(null);
         EnergyCalculationResultVm result = applyWeatherNoGoIfNeeded(calculated, weatherSnapshot, hasWindOverride);
 
         final Double finalWindSpeedMs = windSpeedMs;
@@ -303,24 +305,28 @@ public class FeasibilityServiceImpl implements FeasibilityService {
         Double windDirectionDeg = null;
         Double windGustMs = null;
         String windSource = "default";
-        Optional<WeatherGoNoGoClientVm> liveWeather = Optional.empty();
+        WeatherGoNoGoSnapshot weatherSnapshot = null;
         boolean hasWindOverride = request.windSpeedMs() != null;
         if (hasWindOverride) {
             windSpeedMs = Math.max(0.0, request.windSpeedMs());
             windSource = "override";
-        } else if (weatherAisClientService != null && hubId != null) {
-            liveWeather = weatherAisClientService.getWeatherGoNoGo(hubId);
-            if (liveWeather.isPresent()) {
-                WeatherGoNoGoClientVm weather = liveWeather.get();
-                if (weather.windSpeedMs() != null) {
-                    windSpeedMs = Math.max(0.0, weather.windSpeedMs());
-                    windSource = weather.windSource() != null ? weather.windSource() : "metar";
+        } else if (weatherFeedReader != null && hubId != null) {
+            DegradedData<WeatherGoNoGoSnapshot> weatherData = weatherFeedReader.getWeatherGoNoGo(hubId);
+            if (weatherData != null && weatherData.isDegraded()) {
+                log.warn("Degraded weather feed during standalone feasibility check for hub {}: status={}, sources={}",
+                        hubId, weatherData.status(), weatherData.degradedSources());
+            }
+            if (weatherData != null && weatherData.isAvailable()) {
+                weatherSnapshot = weatherData.data();
+                if (weatherSnapshot.windSpeedMs() != null) {
+                    windSpeedMs = Math.max(0.0, weatherSnapshot.windSpeedMs());
+                    windSource = weatherSnapshot.windSource() != null ? weatherSnapshot.windSource() : "metar";
                 }
-                if (weather.windDirectionDeg() != null) {
-                    windDirectionDeg = weather.windDirectionDeg().doubleValue();
+                if (weatherSnapshot.windDirectionDeg() != null) {
+                    windDirectionDeg = weatherSnapshot.windDirectionDeg().doubleValue();
                 }
-                if (weather.windGustMs() != null && weather.windGustMs() > 0) {
-                    windGustMs = weather.windGustMs();
+                if (weatherSnapshot.windGustMs() != null && weatherSnapshot.windGustMs() > 0) {
+                    windGustMs = weatherSnapshot.windGustMs();
                 }
             }
         }
@@ -332,7 +338,7 @@ public class FeasibilityServiceImpl implements FeasibilityService {
         EnergyCalculationResultVm calculated = enrichExplanationWithLlm(
                 energyModelService.calculateEnergy(droneSpec, missionProfile, envConditions),
                 droneId, missionProfile, windSpeedMs, windSource);
-        EnergyCalculationResultVm result = applyWeatherNoGoIfNeeded(calculated, liveWeather.orElse(null), hasWindOverride);
+        EnergyCalculationResultVm result = applyWeatherNoGoIfNeeded(calculated, weatherSnapshot, hasWindOverride);
 
         final Double finalWindSpeedMs = windSpeedMs;
         if (transactionTemplate != null) {
@@ -524,7 +530,7 @@ public class FeasibilityServiceImpl implements FeasibilityService {
                         executor);
                 CompletableFuture<Void> conflictFuture = CompletableFuture.runAsync(
                         withSecurityContextRunnable(callerContext,
-                                () -> FlightAuthorizationSafetyGuard.validateStrategicTrajectoryDeconfliction(conflictClientService, flight)),
+                                () -> FlightAuthorizationSafetyGuard.validateStrategicTrajectoryDeconfliction(trajectory4DChecker, flight)),
                         executor);
 
                 resolvedDroneBrief = joinUnchecked(droneFuture);
@@ -559,9 +565,6 @@ public class FeasibilityServiceImpl implements FeasibilityService {
         } else {
             saved = applyOverrideAndSave(flight, pendingAuthorization, justification, approver, finalDroneBrief, finalAssessedSora, newlyAuthorized);
         }
-        if (newlyAuthorized.get() && flightEventPublisher != null) {
-            flightEventPublisher.publish(FlightLifecycleEvent.FLIGHT_AUTHORIZED, saved, null, null, justification);
-        }
         log.info("Feasibility override applied to flight {} by {}", flightId, approver);
         return flightMapper.toVm(saved);
     }
@@ -578,7 +581,7 @@ public class FeasibilityServiceImpl implements FeasibilityService {
 
     private EnergyCalculationResultVm applyWeatherNoGoIfNeeded(
             EnergyCalculationResultVm calculated,
-            WeatherGoNoGoClientVm weather,
+            WeatherGoNoGoSnapshot weather,
             boolean hasWindOverride) {
         if (calculated == null || hasWindOverride || weather == null
                 || !"NO_GO".equalsIgnoreCase(weather.verdict())) {
@@ -713,7 +716,7 @@ public class FeasibilityServiceImpl implements FeasibilityService {
             MissionProfileVm missionProfile,
             Double windSpeedMs,
             String windSource,
-            WeatherGoNoGoClientVm weatherSnapshot,
+            WeatherGoNoGoSnapshot weatherSnapshot,
             boolean hasWindOverride) {
         SecurityContext callerContext = SecurityContextHolder.getContext();
         Locale callerLocale = LocaleUtils.currentLocale();
@@ -797,7 +800,11 @@ public class FeasibilityServiceImpl implements FeasibilityService {
             target.setAuthorizedAt(ZonedDateTime.now());
             newlyAuthorized.set(true);
         }
-        return flightRepository.save(target);
+        Flight persisted = flightRepository.save(target);
+        if (newlyAuthorized.get() && flightEventPublisher != null) {
+            flightEventPublisher.publish(FlightLifecycleEvent.FLIGHT_AUTHORIZED, persisted, null, null, justification);
+        }
+        return persisted;
     }
 
     private static <T> Supplier<T> withSecurityContext(SecurityContext context, Supplier<T> delegate) {

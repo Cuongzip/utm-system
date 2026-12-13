@@ -4,10 +4,8 @@ import com.utm.commonlibrary.constants.MessageCode;
 import com.utm.commonlibrary.exception.BadRequestException;
 import com.utm.flight.model.Flight;
 import com.utm.flight.service.client.AirspaceClientService;
-import com.utm.flight.service.client.ConflictClientService;
 import com.utm.flight.viewmodel.client.AirspacePathCheckResultVm;
 import com.utm.flight.viewmodel.client.AirspacePathCheckResultVm.AirspacePathViolationVm;
-import com.utm.flight.viewmodel.client.TrajectoryConflictCheckResultClientVm;
 
 import java.time.ZonedDateTime;
 import java.util.List;
@@ -68,15 +66,15 @@ final class FlightAuthorizationSafetyGuard {
         }
     }
 
-    static List<String> validateStrategicTrajectoryDeconfliction(ConflictClientService conflictClientService, Flight flight) {
-        if (conflictClientService == null || flight == null) {
+    static List<String> validateStrategicTrajectoryDeconfliction(LocalTrajectory4DChecker trajectory4DChecker, Flight flight) {
+        if (trajectory4DChecker == null || flight == null) {
             return List.of();
         }
-        Optional<TrajectoryConflictCheckResultClientVm> checkOpt = conflictClientService.checkTrajectory4D(flight);
+        Optional<TrajectoryDeconflictionResult> checkOpt = trajectory4DChecker.checkTrajectory4D(flight);
         if (checkOpt.isEmpty()) {
             return List.of();
         }
-        TrajectoryConflictCheckResultClientVm check = checkOpt.get();
+        TrajectoryDeconflictionResult check = checkOpt.get();
         if (!check.clear()) {
             throw new BadRequestException(MessageCode.TRAJECTORY_CONFLICT_DETECTED,
                     "recommendation", check.recommendation() != null

@@ -1,22 +1,20 @@
 package com.utm.connectivity.protocol;
 
-import com.utm.commonlibrary.kafka.event.FlightLifecycleEvent;
+import com.utm.connectivity.kafka.ConnectivityFlightProjectionHandler;
 import com.utm.connectivity.model.DeviceRegistration;
 import com.utm.connectivity.model.enumeration.DeviceRegistrationStatus;
 import com.utm.connectivity.model.enumeration.TelemetryMode;
 import com.utm.connectivity.protocol.mavlink.MavlinkProperties;
 import com.utm.connectivity.repository.DeviceRegistrationRepository;
-import com.utm.connectivity.service.client.FlightClientService;
 import com.utm.connectivity.service.client.TelemetryClientService;
-import com.utm.connectivity.viewmodel.client.FlightBriefVm;
-import com.utm.connectivity.viewmodel.client.FlightWaypointBriefVm;
-import com.utm.connectivity.viewmodel.client.GeoJsonLineStringBriefVm;
+import com.utm.contracts.event.FlightLifecycleContractEvent;
+import com.utm.contracts.event.FlightLifecycleContractEvent.WaypointSummary;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.ObjectProvider;
 
-import java.time.ZonedDateTime;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -32,23 +30,24 @@ class ProtocolGatewayServiceTest {
     @Test
     @DisplayName("extractWaypoints - prefers plannedRoute over ground waypoints and strips redundant departure 0m anchor")
     void extractWaypoints_prefersPlannedRouteAndStripsGroundDepartureAnchor() {
-        GeoJsonLineStringBriefVm plannedRoute = new GeoJsonLineStringBriefVm(
-                "LineString",
-                List.of(
-                        List.of(106.7009, 10.7769, 0.0),
-                        List.of(106.7009, 10.7769, 20.0),
-                        List.of(106.7021, 10.7772, 60.0),
-                        List.of(106.7338, 10.7847, 60.0),
-                        List.of(106.7350, 10.7850, 20.0),
-                        List.of(106.7350, 10.7850, 0.0)
-                )
+        List<List<Double>> plannedRoute = List.of(
+                List.of(106.7009, 10.7769, 0.0),
+                List.of(106.7009, 10.7769, 20.0),
+                List.of(106.7021, 10.7772, 60.0),
+                List.of(106.7338, 10.7847, 60.0),
+                List.of(106.7350, 10.7850, 20.0),
+                List.of(106.7350, 10.7850, 0.0)
         );
-        List<FlightWaypointBriefVm> groundHubWaypoints = List.of(
-                new FlightWaypointBriefVm(1, "Departure: Saigon Central Vertiport", 10.7769, 106.7009, 12.5, null, null),
-                new FlightWaypointBriefVm(2, "Arrival: Thu Thiem Waterfront Vertiport", 10.7850, 106.7350, 8.0, null, null)
+        List<WaypointSummary> groundHubWaypoints = List.of(
+                new WaypointSummary(1, "Departure: Saigon Central Vertiport", 10.7769, 106.7009, 12.5),
+                new WaypointSummary(2, "Arrival: Thu Thiem Waterfront Vertiport", 10.7850, 106.7350, 8.0)
         );
-        FlightBriefVm flight = new FlightBriefVm(
-                "flt-1", "FLT-20261205-TEST", "drn-1", "ACTIVE", 60.0, plannedRoute, groundHubWaypoints
+        FlightLifecycleContractEvent flight = new FlightLifecycleContractEvent(
+                FlightLifecycleContractEvent.FLIGHT_STARTED,
+                "flt-1", "FLT-20261205-TEST", null, null, null, null,
+                "drn-1", "hub-a", "hub-b", "hub-b", "ACTIVE",
+                null, null, null, Instant.now(), null, null, null,
+                60.0, plannedRoute, groundHubWaypoints
         );
 
         List<double[]> extracted = ProtocolGatewayService.extractWaypoints(flight);
@@ -68,11 +67,17 @@ class ProtocolGatewayServiceTest {
     @Test
     @DisplayName("extractWaypoints - falls back to waypoints using cruisingAltitudeM when plannedRoute has fewer than 2 points")
     void extractWaypoints_whenPlannedRouteMissing_fallsBackToWaypointsWithSafeDefaultAlt() {
-        List<FlightWaypointBriefVm> wps = List.of(
-                new FlightWaypointBriefVm(1, "WP1", 10.7769, 106.7009, 0.0, null, null),
-                new FlightWaypointBriefVm(2, "WP2", 10.7850, 106.7350, 45.0, null, null)
+        List<WaypointSummary> wps = List.of(
+                new WaypointSummary(1, "WP1", 10.7769, 106.7009, 0.0),
+                new WaypointSummary(2, "WP2", 10.7850, 106.7350, 45.0)
         );
-        FlightBriefVm flight = new FlightBriefVm("flt-2", "FLT-2", "drn-2", "ACTIVE", 60.0, null, wps);
+        FlightLifecycleContractEvent flight = new FlightLifecycleContractEvent(
+                FlightLifecycleContractEvent.FLIGHT_STARTED,
+                "flt-2", "FLT-2", null, null, null, null,
+                "drn-2", "hub-a", "hub-b", "hub-b", "ACTIVE",
+                null, null, null, Instant.now(), null, null, null,
+                60.0, null, wps
+        );
 
         List<double[]> extracted = ProtocolGatewayService.extractWaypoints(flight);
 
@@ -104,16 +109,16 @@ class ProtocolGatewayServiceTest {
                 List.of(adapter),
                 regRepo,
                 mock(TelemetryClientService.class),
-                mock(FlightClientService.class),
+                mock(ConnectivityFlightProjectionHandler.class),
                 new MessageNormalizerService(),
                 new MavlinkProperties(),
                 Mockito.mock(ObjectProvider.class));
 
-        gateway.onFlightLifecycleEvent(new FlightLifecycleEvent(
-                FlightLifecycleEvent.FLIGHT_COMPLETED,
+        gateway.onFlightLifecycleEvent(new FlightLifecycleContractEvent(
+                FlightLifecycleContractEvent.FLIGHT_COMPLETED,
                 "flt-1", "FLT-1", null, null, null, null,
                 "drn-1", "hub-a", "hub-b", "hub-b", "COMPLETED",
-                null, 0.2, null, ZonedDateTime.now()));
+                null, 0.2, null, Instant.now(), null, null, null));
 
         verify(adapter).clearFlightMission("dev-1");
         gateway.shutdown();
@@ -129,7 +134,7 @@ class ProtocolGatewayServiceTest {
                 List.of(),
                 mock(DeviceRegistrationRepository.class),
                 mock(TelemetryClientService.class),
-                mock(FlightClientService.class),
+                mock(ConnectivityFlightProjectionHandler.class),
                 new MessageNormalizerService(),
                 props,
                 Mockito.mock(ObjectProvider.class));

@@ -11,3 +11,5 @@ databaseChangeLog:
       file: db/changelog/changes/05-add-vietnam-registration-and-cta2063-fields.yaml
   - include:
       file: db/changelog/changes/06-add-drone-created-on-index.yaml
+  - include:
+      file: db/changelog/changes/07-create-drone-device-link-projection-table.yaml

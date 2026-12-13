@@ -6,8 +6,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties(prefix = "utm.services")
 public record ServiceUrlConfig(
         String hub,
-        String organization,
-        String connectivity
+        String organization
 ) {
 
     public String getHubUrl() {
@@ -16,9 +15,5 @@ public record ServiceUrlConfig(
 
     public String getOrganizationUrl() {
         return ClientUrlUtils.normalizeBaseUrl(organization, "http://organization:8083", "organization");
-    }
-
-    public String getConnectivityUrl() {
-        return ClientUrlUtils.normalizeBaseUrl(connectivity, "http://connectivity:8094", "connectivity");
     }
 }

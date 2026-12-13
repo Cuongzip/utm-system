@@ -11,7 +11,6 @@ public record ServiceUrlConfig(
         String hub,
         String alert,
         String telemetry,
-        String weatherAis,
         String airspace
 ) {
     @ConstructorBinding
@@ -19,11 +18,7 @@ public record ServiceUrlConfig(
     }
 
     public ServiceUrlConfig(String flight, String drone, String hub, String alert, String telemetry) {
-        this(flight, drone, hub, alert, telemetry, null, null);
-    }
-
-    public ServiceUrlConfig(String flight, String drone, String hub, String alert, String telemetry, String weatherAis) {
-        this(flight, drone, hub, alert, telemetry, weatherAis, null);
+        this(flight, drone, hub, alert, telemetry, null);
     }
 
     public String getFlightUrl() {
@@ -44,10 +39,6 @@ public record ServiceUrlConfig(
 
     public String getTelemetryUrl() {
         return ClientUrlUtils.normalizeBaseUrl(telemetry, "http://telemetry:8089", "telemetry");
-    }
-
-    public String getWeatherAisUrl() {
-        return ClientUrlUtils.normalizeBaseUrl(weatherAis, "http://weather-ais:8097", "weather-ais");
     }
 
     public String getAirspaceUrl() {

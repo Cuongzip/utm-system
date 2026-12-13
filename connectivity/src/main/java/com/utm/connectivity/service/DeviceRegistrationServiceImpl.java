@@ -6,6 +6,7 @@ import com.utm.commonlibrary.exception.DuplicatedException;
 import com.utm.commonlibrary.exception.NotFoundException;
 import com.utm.commonlibrary.generator.BusinessCodeGenerator;
 import com.utm.commonlibrary.generator.CodePatternRule;
+import com.utm.connectivity.kafka.ConnectivityDeviceEventPublisher;
 import com.utm.connectivity.mapper.DeviceRegistrationMapper;
 import com.utm.connectivity.model.DeviceRegistration;
 import com.utm.connectivity.model.enumeration.DeviceConnectionStatus;
@@ -60,12 +61,13 @@ public class DeviceRegistrationServiceImpl implements DeviceRegistrationService 
     private final DeviceRegistrationMapper mapper;
     private final TransactionTemplate transactionTemplate;
     private final ProtocolGatewayService protocolGatewayService;
+    private final ConnectivityDeviceEventPublisher deviceEventPublisher;
 
     public DeviceRegistrationServiceImpl(
             DeviceRegistrationRepository deviceRegistrationRepository,
             DroneClientService droneClientService,
             DeviceRegistrationMapper mapper) {
-        this(deviceRegistrationRepository, droneClientService, null, mapper, null, null);
+        this(deviceRegistrationRepository, droneClientService, null, mapper, null, null, null);
     }
 
     public DeviceRegistrationServiceImpl(
@@ -73,7 +75,7 @@ public class DeviceRegistrationServiceImpl implements DeviceRegistrationService 
             DroneClientService droneClientService,
             HubClientService hubClientService,
             DeviceRegistrationMapper mapper) {
-        this(deviceRegistrationRepository, droneClientService, hubClientService, mapper, null, null);
+        this(deviceRegistrationRepository, droneClientService, hubClientService, mapper, null, null, null);
     }
 
     @Autowired
@@ -83,13 +85,15 @@ public class DeviceRegistrationServiceImpl implements DeviceRegistrationService 
             @Autowired(required = false) HubClientService hubClientService,
             DeviceRegistrationMapper mapper,
             @Autowired(required = false) TransactionTemplate transactionTemplate,
-            @Autowired(required = false) ProtocolGatewayService protocolGatewayService) {
+            @Autowired(required = false) ProtocolGatewayService protocolGatewayService,
+            @Autowired(required = false) ConnectivityDeviceEventPublisher deviceEventPublisher) {
         this.deviceRegistrationRepository = deviceRegistrationRepository;
         this.droneClientService = droneClientService;
         this.hubClientService = hubClientService;
         this.mapper = mapper;
         this.transactionTemplate = transactionTemplate;
         this.protocolGatewayService = protocolGatewayService;
+        this.deviceEventPublisher = deviceEventPublisher;
     }
 
     @Override
@@ -175,6 +179,9 @@ public class DeviceRegistrationServiceImpl implements DeviceRegistrationService 
             }
 
             DeviceRegistration saved = deviceRegistrationRepository.save(registration);
+            if (deviceEventPublisher != null) {
+                deviceEventPublisher.publishDeviceBound(saved);
+            }
             invalidateNegativeLookupCache(saved);
             log.info("Registered {} device {} (drone={}, hub={}, reactivated={})",
                     effectiveType, trimmedIdentifier, finalDroneId, trimmedHubId, revokedMatch.isPresent());
@@ -249,7 +256,15 @@ public class DeviceRegistrationServiceImpl implements DeviceRegistrationService 
             }
         }
         if (!expired.isEmpty()) {
-            runInTransactionResult(() -> deviceRegistrationRepository.saveAll(expired));
+            runInTransactionResult(() -> {
+                List<DeviceRegistration> savedExpired = deviceRegistrationRepository.saveAll(expired);
+                if (deviceEventPublisher != null) {
+                    for (DeviceRegistration dev : (savedExpired != null ? savedExpired : expired)) {
+                        deviceEventPublisher.publishDeviceDisconnected(dev);
+                    }
+                }
+                return savedExpired;
+            });
         }
         return enrichWithDrones(activeOnline);
     }
@@ -283,6 +298,11 @@ public class DeviceRegistrationServiceImpl implements DeviceRegistrationService 
         }
         if (!expired.isEmpty()) {
             deviceRegistrationRepository.saveAll(expired);
+            if (deviceEventPublisher != null) {
+                for (DeviceRegistration dev : expired) {
+                    deviceEventPublisher.publishDeviceDisconnected(dev);
+                }
+            }
             log.info("Connectivity sweeper marked {} stale device(s) OFFLINE (cutoff: 30s)", expired.size());
         }
     }
@@ -379,6 +399,7 @@ public class DeviceRegistrationServiceImpl implements DeviceRegistrationService 
             throw new BadRequestException(MessageCode.DEVICE_REGISTRATION_REVOKED);
         }
 
+        DeviceConnectionStatus previousStatus = reg.getConnectionStatus();
         reg.setConnectionStatus(DeviceConnectionStatus.ONLINE);
         reg.setLastSeenAt(ZonedDateTime.now());
         if (heartbeatVm != null && heartbeatVm.socketId() != null && !heartbeatVm.socketId().isBlank()) {
@@ -386,6 +407,9 @@ public class DeviceRegistrationServiceImpl implements DeviceRegistrationService 
         }
 
         deviceRegistrationRepository.save(reg);
+        if (deviceEventPublisher != null && previousStatus != DeviceConnectionStatus.ONLINE) {
+            deviceEventPublisher.publishDeviceConnected(reg);
+        }
         invalidateNegativeLookupCache(reg);
         return new HeartbeatResultVm(true, ZonedDateTime.now());
     }
@@ -397,6 +421,9 @@ public class DeviceRegistrationServiceImpl implements DeviceRegistrationService 
         reg.setConnectionStatus(DeviceConnectionStatus.OFFLINE);
         reg.setSocketId(null);
         deviceRegistrationRepository.save(reg);
+        if (deviceEventPublisher != null) {
+            deviceEventPublisher.publishDeviceDisconnected(reg);
+        }
         if (protocolGatewayService != null) {
             protocolGatewayService.evictDeviceState(reg.getId());
         }
@@ -424,6 +451,9 @@ public class DeviceRegistrationServiceImpl implements DeviceRegistrationService 
             reg.setConnectionStatus(DeviceConnectionStatus.OFFLINE);
             reg.setSocketId(null);
             deviceRegistrationRepository.save(reg);
+            if (deviceEventPublisher != null) {
+                deviceEventPublisher.publishDeviceRevoked(reg);
+            }
             invalidateNegativeLookupCache(reg);
             return null;
         });

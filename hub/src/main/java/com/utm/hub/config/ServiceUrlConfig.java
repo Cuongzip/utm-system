@@ -6,19 +6,10 @@ import org.springframework.boot.context.properties.bind.ConstructorBinding;
 
 @ConfigurationProperties(prefix = "utm.services")
 public record ServiceUrlConfig(
-        String flight,
         String drone
 ) {
     @ConstructorBinding
     public ServiceUrlConfig {
-    }
-
-    public ServiceUrlConfig(String flight) {
-        this(flight, "http://drone:8085");
-    }
-
-    public String getFlightUrl() {
-        return ClientUrlUtils.normalizeBaseUrl(flight, "http://flight:8086", "flight");
     }
 
     public String getDroneUrl() {

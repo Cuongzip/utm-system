@@ -237,11 +237,11 @@ class FlightMultiLegAndSafetyTest {
     @Test
     @DisplayName("authorizeFlight rejects flight when strategic 4D trajectory check reports conflict")
     void authorizeFlight_when4DConflictDetected_throwsTrajectoryConflictDetected() {
-        com.utm.flight.service.client.ConflictClientService conflictClient = mock(com.utm.flight.service.client.ConflictClientService.class);
+        LocalTrajectory4DChecker trajectoryChecker = mock(LocalTrajectory4DChecker.class);
         FlightServiceImpl serviceWithConflict = new FlightServiceImpl(
                 flightRepository, flightMapper, droneClientService, hubClientService,
                 airspaceClientService, telemetryClientService, null, feasibilityService,
-                flightEventPublisher, null, conflictClient, null);
+                flightEventPublisher, null, trajectoryChecker, null);
 
         Flight flight = Flight.builder()
                 .id("flt-conf-1")
@@ -256,8 +256,8 @@ class FlightMultiLegAndSafetyTest {
                 .build();
 
         when(flightRepository.findById("flt-conf-1")).thenReturn(Optional.of(flight));
-        when(conflictClient.checkTrajectory4D(flight)).thenReturn(Optional.of(
-                new com.utm.flight.viewmodel.client.TrajectoryConflictCheckResultClientVm(
+        when(trajectoryChecker.checkTrajectory4D(flight)).thenReturn(Optional.of(
+                new TrajectoryDeconflictionResult(
                         false, 2, List.of(), "Adjust departure +5 min")));
 
         assertThatThrownBy(() -> serviceWithConflict.authorizeFlight("flt-conf-1"))
@@ -321,11 +321,11 @@ class FlightMultiLegAndSafetyTest {
     @Test
     @DisplayName("updateActiveCruisingAltitude clamps altitude, updates airborne Z coordinates while preserving 0m pad anchors, and resolves conformance conflicts")
     void updateActiveCruisingAltitude_activeFlight_clampsUpdatesAirborneRouteAndResolvesConflicts() {
-        com.utm.flight.service.client.ConflictClientService conflictClient = mock(com.utm.flight.service.client.ConflictClientService.class);
+        LocalTrajectory4DChecker trajectoryChecker = mock(LocalTrajectory4DChecker.class);
         FlightServiceImpl serviceWithConflict = new FlightServiceImpl(
                 flightRepository, flightMapper, droneClientService, hubClientService,
                 airspaceClientService, telemetryClientService, null, feasibilityService,
-                flightEventPublisher, null, conflictClient, null);
+                flightEventPublisher, null, trajectoryChecker, null);
 
         Flight activeFlight = Flight.builder()
                 .id("flt-alt-c2")
@@ -359,8 +359,8 @@ class FlightMultiLegAndSafetyTest {
                 List.of(106.7150, 10.7850, 115.0),
                 List.of(106.7300, 10.8000, 115.0),
                 List.of(106.7300, 10.8000, 0.0));
-        verify(conflictClient).resolveConformanceConflicts(
-                eq("flt-alt-c2"), eq("Cruising altitude updated via C2 SET_ALTITUDE"));
+        verify(flightEventPublisher).publishConformanceResolved(
+                eq(activeFlight), eq("Cruising altitude updated via C2 SET_ALTITUDE"));
 
         serviceWithConflict.updateActiveCruisingAltitude("flt-alt-c2", 650.0);
         assertThat(activeFlight.getCruisingAltitudeM()).isEqualTo(500.0);
@@ -369,11 +369,11 @@ class FlightMultiLegAndSafetyTest {
     @Test
     @DisplayName("tacticalGoto, resumePlannedRoute, and C2 SET_ALTITUDE keep ATC plannedRoute and cruisingAltitudeM immutable")
     void tacticalGotoResumeAndSetAltitudeCommand_keepPlannedRouteAndCruisingAltitudeImmutable() {
-        com.utm.flight.service.client.ConflictClientService conflictClient = mock(com.utm.flight.service.client.ConflictClientService.class);
+        LocalTrajectory4DChecker trajectoryChecker = mock(LocalTrajectory4DChecker.class);
         FlightServiceImpl serviceWithConflict = new FlightServiceImpl(
                 flightRepository, flightMapper, droneClientService, hubClientService,
                 airspaceClientService, telemetryClientService, null, feasibilityService,
-                flightEventPublisher, null, conflictClient, null);
+                flightEventPublisher, null, trajectoryChecker, null);
 
         List<com.utm.flight.model.FlightWaypoint> originalWaypoints = List.of(
                 new com.utm.flight.model.FlightWaypoint(1, "Corridor Entry", 10.7800, 106.7100, 65.0, null, null),
@@ -430,19 +430,19 @@ class FlightMultiLegAndSafetyTest {
         assertThat(activeFlight.getStatus()).isEqualTo(FlightStatus.ACTIVE);
         assertThat(activeFlight.getCruisingAltitudeM()).isEqualTo(65.0);
         assertThat(activeFlight.getPlannedRoute().coordinates()).containsExactlyElementsOf(approvedCoords);
-        verify(conflictClient).resolveConformanceConflicts(
-                eq("flt-goto-c2"), eq("Flight resumed planned corridor"));
+        verify(flightEventPublisher).publishConformanceResolved(
+                eq(activeFlight), eq("Flight resumed planned corridor"));
     }
 
     @Test
     @DisplayName("divertFlight preserves immutable plannedRoute and registers active 3D diversion corridor to alternate hub")
     void divertFlight_withLiveTelemetry_preservesPlannedRouteAndRecordsDivertCorridor() {
-        com.utm.flight.service.client.ConflictClientService conflictClient = mock(com.utm.flight.service.client.ConflictClientService.class);
+        LocalTrajectory4DChecker trajectoryChecker = mock(LocalTrajectory4DChecker.class);
         FlightConformanceService localConformance = mock(FlightConformanceService.class);
         FlightServiceImpl serviceWithConflict = new FlightServiceImpl(
                 flightRepository, flightMapper, droneClientService, hubClientService,
                 airspaceClientService, telemetryClientService, null, feasibilityService,
-                flightEventPublisher, null, conflictClient, null);
+                flightEventPublisher, null, trajectoryChecker, null);
         serviceWithConflict.setConformanceService(localConformance);
 
         List<List<Double>> approvedCoords = List.of(
@@ -489,8 +489,8 @@ class FlightMultiLegAndSafetyTest {
         verify(flightEventPublisher).publish(
                 eq(FlightLifecycleEvent.FLIGHT_DIVERTED), eq(activeFlight), eq("hub-divert-charlie"),
                 eq(null), eq("Operator GOTO hub diversion command"));
-        verify(conflictClient).resolveConformanceConflicts(
-                eq("flt-divert-1"), eq("Flight diverted along updated corridor"));
+        verify(flightEventPublisher).publishConformanceResolved(
+                eq(activeFlight), eq("Flight diverted along updated corridor"));
     }
 
     @Test
@@ -550,16 +550,12 @@ class FlightMultiLegAndSafetyTest {
     void evaluateFlightConformance_duringVerticalClimbAndLandingWithGpsJitter_remainsConformantWithZeroVerticalError() {
         com.utm.flight.repository.FlightConformanceRepository conformanceRepo =
                 mock(com.utm.flight.repository.FlightConformanceRepository.class);
-        com.utm.flight.service.client.ConflictClientService conflictClient =
-                mock(com.utm.flight.service.client.ConflictClientService.class);
-        com.utm.flight.service.client.EmergencyClientService emergencyClient =
-                mock(com.utm.flight.service.client.EmergencyClientService.class);
         com.utm.flight.mapper.FlightConformanceMapper conformanceMapper =
                 org.mapstruct.factory.Mappers.getMapper(com.utm.flight.mapper.FlightConformanceMapper.class);
 
         FlightConformanceServiceImpl conformanceService = new FlightConformanceServiceImpl(
-                flightRepository, conformanceRepo, telemetryClientService, conflictClient,
-                emergencyClient, conformanceMapper, null, flightEventPublisher, null);
+                flightRepository, conformanceRepo, telemetryClientService,
+                conformanceMapper, null, flightEventPublisher, null);
 
         Flight vtolFlight = Flight.builder()
                 .id("flt-vtol-conf-1")
@@ -612,10 +608,10 @@ class FlightMultiLegAndSafetyTest {
         assertThat(conformance.getVerticalErrorM()).isEqualTo(0.0);
         assertThat(conformance.getCrossTrackErrorM()).isLessThanOrEqualTo(2.0);
         assertThat(conformance.getViolations()).isNull();
-        verify(conflictClient, org.mockito.Mockito.never())
-                .reportConformanceConflict(any(), any(), any(), any(), any(), any());
-        verify(emergencyClient, org.mockito.Mockito.never())
-                .reportIncident(any(), any(), any(), any(), any(), any());
+        verify(flightEventPublisher, org.mockito.Mockito.never())
+                .publishConformanceConflictBreach(any(), any(), any(), any(), any(), any());
+        verify(flightEventPublisher, org.mockito.Mockito.never())
+                .publishConformanceEmergencyBreach(any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -758,11 +754,11 @@ class FlightMultiLegAndSafetyTest {
     @Test
     @DisplayName("authorizeFlight with NO_GO and feasibilityOverride still rejects 4D strategic trajectory conflicts")
     void authorizeFlight_withNoGoAndFeasibilityOverride_stillBlocks4DTrajectoryConflict() {
-        com.utm.flight.service.client.ConflictClientService conflictClient = mock(com.utm.flight.service.client.ConflictClientService.class);
+        LocalTrajectory4DChecker trajectoryChecker = mock(LocalTrajectory4DChecker.class);
         FlightServiceImpl serviceWithConflict = new FlightServiceImpl(
                 flightRepository, flightMapper, droneClientService, hubClientService,
                 airspaceClientService, telemetryClientService, null, feasibilityService,
-                flightEventPublisher, null, conflictClient, null);
+                flightEventPublisher, null, trajectoryChecker, null);
 
         ZonedDateTime dep = ZonedDateTime.parse("2026-12-10T10:00:00Z");
         ZonedDateTime arr = dep.plusMinutes(30);
@@ -786,8 +782,8 @@ class FlightMultiLegAndSafetyTest {
         when(flightRepository.findById("flt-ovr-4d")).thenReturn(Optional.of(flight));
         when(airspaceClientService.checkPath(coords, 50.0, dep, arr))
                 .thenReturn(new com.utm.flight.viewmodel.client.AirspacePathCheckResultVm(true, List.of()));
-        when(conflictClient.checkTrajectory4D(flight)).thenReturn(Optional.of(
-                new com.utm.flight.viewmodel.client.TrajectoryConflictCheckResultClientVm(
+        when(trajectoryChecker.checkTrajectory4D(flight)).thenReturn(Optional.of(
+                new TrajectoryDeconflictionResult(
                         false, 1, List.of(), "Delay takeoff by 5 minutes")));
 
         assertThatThrownBy(() -> serviceWithConflict.authorizeFlight("flt-ovr-4d"))
@@ -799,11 +795,11 @@ class FlightMultiLegAndSafetyTest {
     @Test
     @DisplayName("authorizeFlight with NO_GO and feasibilityOverride succeeds when airspace only flags REQ_AUTHORISATION and 4D is clear")
     void authorizeFlight_withNoGoAndFeasibilityOverride_allowsAtcClearanceOfReqAuthorisationZone() {
-        com.utm.flight.service.client.ConflictClientService conflictClient = mock(com.utm.flight.service.client.ConflictClientService.class);
+        LocalTrajectory4DChecker trajectoryChecker = mock(LocalTrajectory4DChecker.class);
         FlightServiceImpl serviceWithConflict = new FlightServiceImpl(
                 flightRepository, flightMapper, droneClientService, hubClientService,
                 airspaceClientService, telemetryClientService, null, feasibilityService,
-                flightEventPublisher, null, conflictClient, null);
+                flightEventPublisher, null, trajectoryChecker, null);
 
         ZonedDateTime dep = ZonedDateTime.parse("2026-12-10T11:00:00Z");
         ZonedDateTime arr = dep.plusMinutes(30);
@@ -838,8 +834,8 @@ class FlightMultiLegAndSafetyTest {
 
         when(flightRepository.findById("flt-ovr-ok")).thenReturn(Optional.of(flight));
         when(airspaceClientService.checkPath(coords, 50.0, dep, arr)).thenReturn(reqAuthOnly);
-        when(conflictClient.checkTrajectory4D(flight)).thenReturn(Optional.of(
-                new com.utm.flight.viewmodel.client.TrajectoryConflictCheckResultClientVm(true, 0, List.of(), "Clear")));
+        when(trajectoryChecker.checkTrajectory4D(flight)).thenReturn(Optional.of(
+                new TrajectoryDeconflictionResult(true, 0, List.of(), "Clear")));
         when(flightRepository.saveAndFlush(flight)).thenReturn(flight);
         when(flightMapper.toVm(flight)).thenReturn(mock(FlightVm.class));
 

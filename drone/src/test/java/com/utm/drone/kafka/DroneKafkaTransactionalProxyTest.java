@@ -2,11 +2,14 @@ package com.utm.drone.kafka;
 
 import com.utm.commonlibrary.kafka.event.DroneCommandAckEvent;
 import com.utm.commonlibrary.kafka.event.FlightLifecycleEvent;
+import com.utm.contracts.event.DeviceLinkContractEvent;
 import com.utm.drone.model.Drone;
 import com.utm.drone.model.DroneCommand;
+import com.utm.drone.model.DroneDeviceLinkProjection;
 import com.utm.drone.model.enumeration.CommandStatus;
 import com.utm.drone.model.enumeration.DroneStatus;
 import com.utm.drone.repository.DroneCommandRepository;
+import com.utm.drone.repository.DroneDeviceLinkProjectionRepository;
 import com.utm.drone.repository.DroneRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -81,6 +84,22 @@ class DroneKafkaTransactionalProxyTest {
         DroneCommandAckConsumer droneCommandAckConsumer(DroneCommandAckHandler handler) {
             return new DroneCommandAckConsumer(handler);
         }
+
+        @Bean
+        DroneDeviceLinkProjectionRepository deviceLinkProjectionRepository() {
+            return mock(DroneDeviceLinkProjectionRepository.class);
+        }
+
+        @Bean
+        DroneDeviceLinkProjectionHandler deviceLinkProjectionHandler(
+                DroneDeviceLinkProjectionRepository repository) {
+            return new DroneDeviceLinkProjectionHandler(repository);
+        }
+
+        @Bean
+        DeviceLinkEventConsumer deviceLinkEventConsumer(DroneDeviceLinkProjectionHandler handler) {
+            return new DeviceLinkEventConsumer(handler);
+        }
     }
 
     static class RecordingTransactionManager extends AbstractPlatformTransactionManager {
@@ -136,10 +155,19 @@ class DroneKafkaTransactionalProxyTest {
     @Autowired
     private DroneCommandAckConsumer droneCommandAckConsumer;
 
+    @Autowired
+    private DroneDeviceLinkProjectionRepository deviceLinkProjectionRepository;
+
+    @Autowired
+    private DroneDeviceLinkProjectionHandler deviceLinkProjectionHandler;
+
+    @Autowired
+    private DeviceLinkEventConsumer deviceLinkEventConsumer;
+
     @BeforeEach
     void setUp() {
         transactionManager.resetCounters();
-        reset(droneRepository, droneCommandRepository);
+        reset(droneRepository, droneCommandRepository, deviceLinkProjectionRepository);
     }
 
     @Test
@@ -147,11 +175,15 @@ class DroneKafkaTransactionalProxyTest {
     void handlersAreProxiedAndConsumersHaveNoTransactionalMethods() {
         assertThat(AopUtils.isAopProxy(droneFlightSyncHandler)).isTrue();
         assertThat(AopUtils.isAopProxy(droneCommandAckHandler)).isTrue();
+        assertThat(AopUtils.isAopProxy(deviceLinkProjectionHandler)).isTrue();
 
         for (Method m : FlightLifecycleConsumer.class.getDeclaredMethods()) {
             assertThat(m.isAnnotationPresent(Transactional.class)).isFalse();
         }
         for (Method m : DroneCommandAckConsumer.class.getDeclaredMethods()) {
+            assertThat(m.isAnnotationPresent(Transactional.class)).isFalse();
+        }
+        for (Method m : DeviceLinkEventConsumer.class.getDeclaredMethods()) {
             assertThat(m.isAnnotationPresent(Transactional.class)).isFalse();
         }
     }
@@ -221,6 +253,29 @@ class DroneKafkaTransactionalProxyTest {
                 "cmd-tx-1", "drone-1", "flt-1", "RTL", "acknowledged", 0, null, ZonedDateTime.now());
 
         droneCommandAckConsumer.processMessage("cmd-tx-1", ack, new MessageHeaders(Map.of()));
+
+        assertThat(txActiveDuringSave).isTrue();
+        assertThat(transactionManager.beginCount.get()).isEqualTo(1);
+        assertThat(transactionManager.commitCount.get()).isEqualTo(1);
+        assertThat(transactionManager.rollbackCount.get()).isZero();
+    }
+
+    @Test
+    @DisplayName("DeviceLinkEventConsumer.processMessage executes projection upsert inside active Spring transaction")
+    void deviceLinkEventConsumer_opensAndCommitsTransactionViaProxy() {
+        AtomicBoolean txActiveDuringSave = new AtomicBoolean(false);
+        when(deviceLinkProjectionRepository.findById("drone-dev-1")).thenReturn(Optional.empty());
+        when(deviceLinkProjectionRepository.save(any(DroneDeviceLinkProjection.class))).thenAnswer(inv -> {
+            txActiveDuringSave.set(TransactionSynchronizationManager.isActualTransactionActive());
+            return inv.getArgument(0);
+        });
+
+        DeviceLinkContractEvent event = new DeviceLinkContractEvent(
+                DeviceLinkContractEvent.DEVICE_CONNECTED,
+                "dev-tx-1", "drone-dev-1", "MAC-TX-1", "MAVLINK", "ONLINE", "ACTIVE",
+                java.time.Instant.now(), java.time.Instant.now());
+
+        deviceLinkEventConsumer.processMessage("drone-dev-1", event, new MessageHeaders(Map.of()));
 
         assertThat(txActiveDuringSave).isTrue();
         assertThat(transactionManager.beginCount.get()).isEqualTo(1);

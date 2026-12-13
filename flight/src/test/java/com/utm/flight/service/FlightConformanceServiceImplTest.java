@@ -1,6 +1,7 @@
 package com.utm.flight.service;
 
 import com.utm.commonlibrary.exception.NotFoundException;
+import com.utm.flight.kafka.FlightEventPublisher;
 import com.utm.flight.mapper.FlightConformanceMapper;
 import com.utm.flight.model.Flight;
 import com.utm.flight.model.FlightConformance;
@@ -9,8 +10,6 @@ import com.utm.flight.model.enumeration.ConformanceStatus;
 import com.utm.flight.model.enumeration.FlightStatus;
 import com.utm.flight.repository.FlightConformanceRepository;
 import com.utm.flight.repository.FlightRepository;
-import com.utm.flight.service.client.ConflictClientService;
-import com.utm.flight.service.client.EmergencyClientService;
 import com.utm.flight.service.client.TelemetryClientService;
 import com.utm.flight.viewmodel.client.TelemetryBriefVm;
 import com.utm.flight.viewmodel.flight.FlightConformanceVm;
@@ -49,10 +48,7 @@ class FlightConformanceServiceImplTest {
     private TelemetryClientService telemetryClientService;
 
     @Mock
-    private ConflictClientService conflictClientService;
-
-    @Mock
-    private EmergencyClientService emergencyClientService;
+    private FlightEventPublisher flightEventPublisher;
 
     @Mock
     private FlightConformanceMapper conformanceMapper;
@@ -209,8 +205,8 @@ class FlightConformanceServiceImplTest {
         conformanceService.evaluateFlightConformance(FLIGHT_ID);
 
         assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.NON_CONFORMING);
-        verify(conflictClientService, never()).reportConformanceConflict(any(), any(), any(), anyString(), any(), any());
-        verify(emergencyClientService).reportIncident(
+        verify(flightEventPublisher, never()).publishConformanceConflictBreach(any(), any(), any(), anyString(), any(), any());
+        verify(flightEventPublisher).publishConformanceEmergencyBreach(
                 eq(testFlight), eq("signal_weak"), eq("warning"), anyString(), eq(lateTelemetry), any());
     }
 
@@ -230,8 +226,8 @@ class FlightConformanceServiceImplTest {
         conformanceService.evaluateFlightConformance(FLIGHT_ID);
 
         assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONTINGENT);
-        verify(conflictClientService, never()).reportConformanceConflict(any(), any(), any(), anyString(), any(), any());
-        verify(emergencyClientService).reportIncident(eq(testFlight), eq("signal_lost"), eq("critical"), anyString(), eq(lostTelemetry), any());
+        verify(flightEventPublisher, never()).publishConformanceConflictBreach(any(), any(), any(), anyString(), any(), any());
+        verify(flightEventPublisher).publishConformanceEmergencyBreach(eq(testFlight), eq("signal_lost"), eq("critical"), anyString(), eq(lostTelemetry), any());
     }
 
     @Test
@@ -249,7 +245,7 @@ class FlightConformanceServiceImplTest {
 
         assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONTINGENT);
         org.mockito.ArgumentCaptor<TelemetryBriefVm> telCaptor = org.mockito.ArgumentCaptor.forClass(TelemetryBriefVm.class);
-        verify(emergencyClientService).reportIncident(
+        verify(flightEventPublisher).publishConformanceEmergencyBreach(
                 eq(testFlight), eq("signal_lost"), eq("critical"), anyString(), telCaptor.capture(), any());
         assertThat(telCaptor.getValue().latitude()).isEqualTo(10.7769);
         assertThat(telCaptor.getValue().longitude()).isEqualTo(106.7009);
@@ -262,7 +258,7 @@ class FlightConformanceServiceImplTest {
         conformanceService.evaluateFlightConformance(FLIGHT_ID);
 
         assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONFORMANT);
-        verify(conflictClientService).resolveConformanceConflicts(eq(FLIGHT_ID), anyString());
+        verify(flightEventPublisher).publishConformanceResolved(eq(testFlight), anyString());
     }
 
     @Test
@@ -284,7 +280,7 @@ class FlightConformanceServiceImplTest {
         conformanceService.evaluateFlightConformance(FLIGHT_ID);
 
         assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONTINGENT);
-        verify(emergencyClientService).reportIncident(eq(testFlight), eq("motor_failure"), eq("critical"), anyString(), eq(fallingTelemetry), any());
+        verify(flightEventPublisher).publishConformanceEmergencyBreach(eq(testFlight), eq("motor_failure"), eq("critical"), anyString(), eq(fallingTelemetry), any());
     }
 
     @Test
@@ -303,7 +299,7 @@ class FlightConformanceServiceImplTest {
         conformanceService.evaluateFlightConformance(FLIGHT_ID);
 
         assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONTINGENT);
-        verify(emergencyClientService).reportIncident(eq(testFlight), eq("battery_critical"), eq("critical"), anyString(), eq(criticalBatteryTelemetry), any());
+        verify(flightEventPublisher).publishConformanceEmergencyBreach(eq(testFlight), eq("battery_critical"), eq("critical"), anyString(), eq(criticalBatteryTelemetry), any());
     }
 
     @Test
@@ -323,7 +319,7 @@ class FlightConformanceServiceImplTest {
         conformanceService.evaluateFlightConformance(FLIGHT_ID);
 
         assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.NON_CONFORMING);
-        verify(emergencyClientService).reportIncident(eq(testFlight), eq("battery_low"), eq("warning"), anyString(), eq(lowBatteryTelemetry), any());
+        verify(flightEventPublisher).publishConformanceEmergencyBreach(eq(testFlight), eq("battery_low"), eq("warning"), anyString(), eq(lowBatteryTelemetry), any());
     }
 
     @Test
@@ -432,9 +428,9 @@ class FlightConformanceServiceImplTest {
 
         conformanceService.evaluateFlightConformance(FLIGHT_ID);
 
-        verify(emergencyClientService).reportIncident(eq(testFlight), eq("geofence_breach"), eq("critical"),
+        verify(flightEventPublisher).publishConformanceEmergencyBreach(eq(testFlight), eq("geofence_breach"), eq("critical"),
                 anyString(), eq(deviatedTelemetry), any());
-        verify(emergencyClientService).reportIncident(eq(testFlight), eq("motor_failure"), eq("critical"),
+        verify(flightEventPublisher).publishConformanceEmergencyBreach(eq(testFlight), eq("motor_failure"), eq("critical"),
                 anyString(), eq(fallingTelemetry), any());
     }
 
@@ -477,7 +473,7 @@ class FlightConformanceServiceImplTest {
 
         assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONFORMANT);
         assertThat(testConformance.getVerticalErrorM()).isEqualTo(0.0);
-        verify(conflictClientService, never()).reportConformanceConflict(any(), any(), any(), anyString(), any(), any());
+        verify(flightEventPublisher, never()).publishConformanceConflictBreach(any(), any(), any(), anyString(), any(), any());
 
         conformanceService.releaseCommandedAltitudeOverrideWithGrace(FLIGHT_ID, 25L);
         conformanceService.evaluateFlightConformance(FLIGHT_ID);
@@ -487,7 +483,7 @@ class FlightConformanceServiceImplTest {
         conformanceService.evaluateFlightConformance(FLIGHT_ID);
 
         assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.NON_CONFORMING);
-        verify(conflictClientService).reportConformanceConflict(
+        verify(flightEventPublisher).publishConformanceConflictBreach(
                 eq(testFlight), eq(testConformance), eq(acasShiftedTelemetry), anyString(),
                 eq("geofence_violation"), eq("VERTICAL_ALTITUDE_BREACH"));
     }
@@ -510,11 +506,11 @@ class FlightConformanceServiceImplTest {
         conformanceService.evaluateFlightConformance(FLIGHT_ID);
 
         assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONTINGENT);
-        verify(conflictClientService).reportConformanceConflict(
+        verify(flightEventPublisher).publishConformanceConflictBreach(
                 eq(testFlight), eq(testConformance), eq(lowAltTelemetry),
                 org.mockito.ArgumentMatchers.contains("minimum safe altitude"),
                 eq("geofence_violation"), eq("VERTICAL_ALTITUDE_BREACH"));
-        verify(emergencyClientService).reportIncident(
+        verify(flightEventPublisher).publishConformanceEmergencyBreach(
                 eq(testFlight), eq("geofence_breach"), eq("critical"),
                 anyString(), eq(lowAltTelemetry), any());
     }
@@ -541,15 +537,15 @@ class FlightConformanceServiceImplTest {
         conformanceService.evaluateFlightConformance(FLIGHT_ID);
 
         assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONTINGENT);
-        verify(conflictClientService).reportConformanceConflict(
+        verify(flightEventPublisher).publishConformanceConflictBreach(
                 eq(testFlight), eq(testConformance), eq(droppedTelemetry), anyString(),
                 eq("geofence_violation"), eq("VERTICAL_ALTITUDE_BREACH"));
-        verify(emergencyClientService, never()).reportIncident(any(), anyString(), anyString(), anyString(), any(), any());
+        verify(flightEventPublisher, never()).publishConformanceEmergencyBreach(any(), anyString(), anyString(), anyString(), any(), any());
 
         conformanceService.evaluateFlightConformance(FLIGHT_ID);
 
         assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONTINGENT);
-        verify(emergencyClientService).reportIncident(
+        verify(flightEventPublisher).publishConformanceEmergencyBreach(
                 eq(testFlight), eq("geofence_breach"), eq("critical"),
                 anyString(), eq(severeDropTelemetry), any());
     }
@@ -577,15 +573,15 @@ class FlightConformanceServiceImplTest {
         conformanceService.recordCommandedAltitudeOverride(FLIGHT_ID, 50.0);
         conformanceService.evaluateFlightConformance(FLIGHT_ID);
         assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONFORMANT);
-        verify(conflictClientService, never()).reportConformanceConflict(any(), any(), any(), anyString(), any(), any());
+        verify(flightEventPublisher, never()).publishConformanceConflictBreach(any(), any(), any(), anyString(), any(), any());
 
         conformanceService.recordCommandedAltitudeOverride(FLIGHT_ID, 130.0);
         conformanceService.evaluateFlightConformance(FLIGHT_ID);
         assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONTINGENT);
-        verify(conflictClientService).reportConformanceConflict(
+        verify(flightEventPublisher).publishConformanceConflictBreach(
                 eq(testFlight), eq(testConformance), eq(ceilingBreachTelemetry), anyString(),
                 eq("geofence_violation"), eq("VERTICAL_ALTITUDE_BREACH"));
-        verify(emergencyClientService, never()).reportIncident(any(), anyString(), anyString(), anyString(), any(), any());
+        verify(flightEventPublisher, never()).publishConformanceEmergencyBreach(any(), anyString(), anyString(), anyString(), any(), any());
     }
 
     @Test
@@ -610,7 +606,7 @@ class FlightConformanceServiceImplTest {
         assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.NON_CONFORMING);
 
         conformanceService.evaluateFlightConformance(FLIGHT_ID);
-        verify(conflictClientService).reportConformanceConflict(
+        verify(flightEventPublisher).publishConformanceConflictBreach(
                 eq(testFlight), eq(testConformance), eq(lowBatteryDeviated), anyString(),
                 eq("geofence_violation"), anyString());
     }
@@ -638,8 +634,8 @@ class FlightConformanceServiceImplTest {
 
         assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONFORMANT);
         assertThat(testConformance.getVerticalErrorM()).isEqualTo(0.0);
-        verify(conflictClientService, never()).reportConformanceConflict(any(), any(), any(), anyString(), any(), any());
-        verify(emergencyClientService, never()).reportIncident(any(), anyString(), anyString(), anyString(), any(), any());
+        verify(flightEventPublisher, never()).publishConformanceConflictBreach(any(), any(), any(), anyString(), any(), any());
+        verify(flightEventPublisher, never()).publishConformanceEmergencyBreach(any(), anyString(), anyString(), anyString(), any(), any());
     }
 
     @Test
@@ -666,8 +662,8 @@ class FlightConformanceServiceImplTest {
         conformanceService.evaluateFlightConformance(FLIGHT_ID);
 
         assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONFORMANT);
-        verify(conflictClientService, never()).reportConformanceConflict(any(), any(), any(), anyString(), any(), any());
-        verify(emergencyClientService, never()).reportIncident(any(), anyString(), anyString(), anyString(), any(), any());
+        verify(flightEventPublisher, never()).publishConformanceConflictBreach(any(), any(), any(), anyString(), any(), any());
+        verify(flightEventPublisher, never()).publishConformanceEmergencyBreach(any(), anyString(), anyString(), anyString(), any(), any());
     }
 
     @Test
@@ -692,7 +688,7 @@ class FlightConformanceServiceImplTest {
         conformanceService.evaluateFlightConformance(FLIGHT_ID);
 
         assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONTINGENT);
-        verify(emergencyClientService).reportIncident(
+        verify(flightEventPublisher).publishConformanceEmergencyBreach(
                 eq(testFlight), eq("geofence_breach"), eq("critical"),
                 anyString(), eq(midCruiseDrop), any());
     }
@@ -732,8 +728,8 @@ class FlightConformanceServiceImplTest {
         conformanceService.evaluateFlightConformance(FLIGHT_ID);
         assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONFORMANT);
         assertThat(testConformance.getVerticalErrorM()).isEqualTo(0.0);
-        verify(conflictClientService, never()).reportConformanceConflict(any(), any(), any(), anyString(), any(), any());
-        verify(emergencyClientService, never()).reportIncident(any(), anyString(), anyString(), anyString(), any(), any());
+        verify(flightEventPublisher, never()).publishConformanceConflictBreach(any(), any(), any(), anyString(), any(), any());
+        verify(flightEventPublisher, never()).publishConformanceEmergencyBreach(any(), anyString(), anyString(), anyString(), any(), any());
     }
 
     @Test
@@ -766,13 +762,13 @@ class FlightConformanceServiceImplTest {
 
         conformanceService.evaluateFlightConformance(FLIGHT_ID);
         assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONTINGENT);
-        verify(emergencyClientService).reportIncident(
+        verify(flightEventPublisher).publishConformanceEmergencyBreach(
                 eq(testFlight), eq("geofence_breach"), eq("critical"),
                 anyString(), eq(dropBelowClimbFloor), any());
 
         conformanceService.evaluateFlightConformance(FLIGHT_ID);
         assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.NON_CONFORMING);
-        verify(conflictClientService).reportConformanceConflict(
+        verify(flightEventPublisher).publishConformanceConflictBreach(
                 eq(testFlight), eq(testConformance), eq(dropPastTocCruise), anyString(),
                 eq("geofence_violation"), eq("VERTICAL_ALTITUDE_BREACH"));
     }
@@ -808,7 +804,7 @@ class FlightConformanceServiceImplTest {
         conformanceService.evaluateFlightConformance(FLIGHT_ID);
 
         assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONFORMANT);
-        verify(conflictClientService, never()).reportConformanceConflict(any(), any(), any(), anyString(), any(), any());
+        verify(flightEventPublisher, never()).publishConformanceConflictBreach(any(), any(), any(), anyString(), any(), any());
 
         conformanceService.clearContingencyCorridor(FLIGHT_ID);
         testFlight.setStatus(com.utm.flight.model.enumeration.FlightStatus.ACTIVE);
@@ -816,7 +812,7 @@ class FlightConformanceServiceImplTest {
         conformanceService.evaluateFlightConformance(FLIGHT_ID);
 
         assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONTINGENT);
-        verify(conflictClientService).reportConformanceConflict(
+        verify(flightEventPublisher).publishConformanceConflictBreach(
                 eq(testFlight), eq(testConformance), eq(rthTelemetry), anyString(),
                 eq("geofence_violation"), eq("LATERAL_CORRIDOR_BREACH"));
     }
@@ -864,7 +860,7 @@ class FlightConformanceServiceImplTest {
         assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONTINGENT);
         assertThat(testConformance.getOperationalStatus()).isEqualTo("EMERGENCY");
         assertThat(testConformance.getExcursionCount()).isEqualTo(1);
-        verify(emergencyClientService).reportIncident(
+        verify(flightEventPublisher).publishConformanceEmergencyBreach(
                 eq(testFlight), eq("rid_emergency"), eq("critical"), anyString(), eq(emergencyTelemetry), any());
     }
 
@@ -888,7 +884,7 @@ class FlightConformanceServiceImplTest {
         assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.NON_CONFORMING);
         assertThat(testConformance.getOperationalStatus()).isEqualTo("REMOTE_ID_SYSTEM_FAILURE");
         assertThat(testConformance.getViolations()).anySatisfy(v -> assertThat(v.toString()).contains("Remote ID"));
-        verify(conflictClientService, never()).reportConformanceConflict(any(), any(), any(), anyString(), any(), any());
+        verify(flightEventPublisher, never()).publishConformanceConflictBreach(any(), any(), any(), anyString(), any(), any());
     }
 
     @Test
@@ -1025,7 +1021,7 @@ class FlightConformanceServiceImplTest {
         conformanceService.evaluateFlightConformance(FLIGHT_ID);
 
         assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONTINGENT);
-        verify(emergencyClientService).reportIncident(
+        verify(flightEventPublisher).publishConformanceEmergencyBreach(
                 eq(testFlight), eq("conformance_timeout"), eq("critical"), anyString(), eq(offAltTelemetry), any());
 
         TelemetryBriefVm recoveredTelemetry = new TelemetryBriefVm(
@@ -1038,7 +1034,7 @@ class FlightConformanceServiceImplTest {
         assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONFORMANT);
         assertThat(testConformance.getNonConformingSince()).isNull();
         assertThat(testConformance.getCurrentExcursionStartedAt()).isNull();
-        verify(conflictClientService).resolveConformanceConflicts(eq(FLIGHT_ID), anyString());
+        verify(flightEventPublisher).publishConformanceResolved(eq(testFlight), anyString());
     }
 
     @Test
@@ -1093,8 +1089,8 @@ class FlightConformanceServiceImplTest {
             assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONFORMANT);
         }
 
-        verify(emergencyClientService, never()).reportIncident(any(), eq("battery_low"), any(), any(), any(), any());
-        verify(conflictClientService, never()).reportConformanceConflict(any(), any(), any(), any(), any(), any());
+        verify(flightEventPublisher, never()).publishConformanceEmergencyBreach(any(), eq("battery_low"), any(), any(), any(), any());
+        verify(flightEventPublisher, never()).publishConformanceConflictBreach(any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -1180,7 +1176,7 @@ class FlightConformanceServiceImplTest {
         conformanceService.evaluateFlightConformance(FLIGHT_ID);
 
         assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.NON_CONFORMING);
-        verify(emergencyClientService, never()).reportIncident(
+        verify(flightEventPublisher, never()).publishConformanceEmergencyBreach(
                 any(), eq("conformance_timeout"), any(), any(), any(), any());
     }
 
@@ -1215,8 +1211,8 @@ class FlightConformanceServiceImplTest {
 
         assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONFORMANT);
         assertThat(testConformance.getCrossTrackErrorM()).isLessThan(15.0);
-        verify(conflictClientService, never()).reportConformanceConflict(any(), any(), any(), any(), any(), any());
-        verify(emergencyClientService, never()).reportIncident(any(), eq("geofence_breach"), any(), any(), any(), any());
+        verify(flightEventPublisher, never()).publishConformanceConflictBreach(any(), any(), any(), any(), any(), any());
+        verify(flightEventPublisher, never()).publishConformanceEmergencyBreach(any(), eq("geofence_breach"), any(), any(), any(), any());
     }
 
     @Test
@@ -1245,7 +1241,7 @@ class FlightConformanceServiceImplTest {
         conformanceService.evaluateFlightConformance(FLIGHT_ID);
 
         assertThat(testConformance.getStatus()).isEqualTo(ConformanceStatus.CONTINGENT);
-        verify(emergencyClientService).reportIncident(
+        verify(flightEventPublisher).publishConformanceEmergencyBreach(
                 eq(testFlight), eq("geofence_breach"), eq("critical"), anyString(), any(), any());
     }
 

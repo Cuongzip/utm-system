@@ -17,16 +17,14 @@ import com.utm.flight.model.enumeration.PopulationDensityClass;
 import com.utm.flight.model.enumeration.SailLevel;
 import com.utm.flight.model.enumeration.Verdict;
 import com.utm.flight.repository.FlightRepository;
+import com.utm.contracts.ais.WeatherGoNoGoSnapshot;
+import com.utm.contracts.common.DegradedData;
 import com.utm.flight.service.client.AirspaceClientService;
-import com.utm.flight.service.client.ConflictClientService;
 import com.utm.flight.service.client.DroneClientService;
 import com.utm.flight.service.client.HubClientService;
-import com.utm.flight.service.client.WeatherAisClientService;
 import com.utm.flight.viewmodel.client.AirspacePathCheckResultVm;
 import com.utm.flight.viewmodel.client.DroneBriefVm;
 import com.utm.flight.viewmodel.client.HubBriefVm;
-import com.utm.flight.viewmodel.client.TrajectoryConflictCheckResultClientVm;
-import com.utm.flight.viewmodel.client.WeatherGoNoGoClientVm;
 import com.utm.flight.viewmodel.flight.FlightAbortVm;
 import com.utm.flight.viewmodel.flight.FlightListVm;
 import com.utm.flight.viewmodel.flight.FlightPostVm;
@@ -836,16 +834,16 @@ class FlightServiceImplTest {
     class Wave3ComplianceTests {
 
         private AirspaceClientService airspaceClientService;
-        private ConflictClientService conflictClientService;
-        private WeatherAisClientService weatherAisClientService;
+        private LocalTrajectory4DChecker trajectory4DChecker;
+        private WeatherFeedReader weatherFeedReader;
         private SoraAssessmentServiceImpl soraAssessmentService;
         private FlightServiceImpl wave3Service;
 
         @BeforeEach
         void setUpWave3() {
             airspaceClientService = org.mockito.Mockito.mock(AirspaceClientService.class);
-            conflictClientService = org.mockito.Mockito.mock(ConflictClientService.class);
-            weatherAisClientService = org.mockito.Mockito.mock(WeatherAisClientService.class);
+            trajectory4DChecker = org.mockito.Mockito.mock(LocalTrajectory4DChecker.class);
+            weatherFeedReader = org.mockito.Mockito.mock(WeatherFeedReader.class);
             soraAssessmentService = new SoraAssessmentServiceImpl(flightRepository, droneClientService);
             wave3Service = new FlightServiceImpl(
                     flightRepository,
@@ -854,11 +852,11 @@ class FlightServiceImplTest {
                     hubClientService,
                     airspaceClientService,
                     null,
-                    weatherAisClientService,
+                    weatherFeedReader,
                     null,
                     null,
                     null,
-                    conflictClientService,
+                    trajectory4DChecker,
                     null);
             wave3Service.setSoraAssessmentService(soraAssessmentService);
         }
@@ -986,8 +984,10 @@ class FlightServiceImplTest {
             when(droneClientService.getDroneById("drone-123")).thenReturn(Optional.empty());
             when(airspaceClientService.checkPath(any(), any(), any(), any()))
                     .thenReturn(new AirspacePathCheckResultVm(true, List.of()));
-            when(conflictClientService.checkTrajectory4D(any()))
-                    .thenReturn(Optional.of(new TrajectoryConflictCheckResultClientVm(true, 0, List.of(), "Clear")));
+            when(trajectory4DChecker.checkTrajectory4D(any()))
+                    .thenReturn(Optional.of(new TrajectoryDeconflictionResult(true, 0, List.of(), "Clear")));
+            when(weatherFeedReader.getWeatherGoNoGo("hub-dep"))
+                    .thenReturn(DegradedData.unavailable("weather-ais-redis"));
             when(flightRepository.saveAndFlush(any(Flight.class))).thenAnswer(inv -> inv.getArgument(0));
             when(flightMapper.toVm(any(Flight.class))).thenAnswer(inv -> createTestFlightVm(inv.getArgument(0)));
 
@@ -1027,8 +1027,8 @@ class FlightServiceImplTest {
             testFlight.setFeasibilityOverride(null);
 
             when(flightRepository.findById("flight-123")).thenReturn(Optional.of(testFlight));
-            when(weatherAisClientService.getWeatherGoNoGo("hub-dep"))
-                    .thenReturn(Optional.of(new WeatherGoNoGoClientVm(
+            when(weatherFeedReader.getWeatherGoNoGo("hub-dep"))
+                    .thenReturn(DegradedData.live(new WeatherGoNoGoSnapshot(
                             "hub-dep", "Dep Hub", "NO_GO", 18.0, 24.0, 90, 2000.0, "IFR", "VVTS", "METAR",
                             List.of("High wind"))));
 
@@ -1051,9 +1051,10 @@ class FlightServiceImplTest {
             when(flightRepository.findById("flight-123")).thenReturn(Optional.of(testFlight));
             when(airspaceClientService.checkPath(any(), any(), any(), any()))
                     .thenReturn(new AirspacePathCheckResultVm(true, List.of()));
-            when(conflictClientService.checkTrajectory4D(any()))
-                    .thenReturn(Optional.of(new TrajectoryConflictCheckResultClientVm(true, 0, List.of(), "Clear")));
-            when(weatherAisClientService.getWeatherGoNoGo("hub-dep")).thenReturn(Optional.empty());
+            when(trajectory4DChecker.checkTrajectory4D(any()))
+                    .thenReturn(Optional.of(new TrajectoryDeconflictionResult(true, 0, List.of(), "Clear")));
+            when(weatherFeedReader.getWeatherGoNoGo("hub-dep"))
+                    .thenReturn(DegradedData.unavailable("weather-ais-redis"));
             when(droneClientService.getDroneById("drone-123")).thenReturn(Optional.empty());
             when(flightRepository.saveAndFlush(any(Flight.class))).thenAnswer(inv -> inv.getArgument(0));
             when(flightMapper.toVm(any(Flight.class))).thenAnswer(inv -> createTestFlightVm(inv.getArgument(0)));
@@ -1212,10 +1213,10 @@ class FlightServiceImplTest {
         void executeReturnToHome_clearBacktrack_validatesAndDispatchesWaypoints() {
             var airspaceClient = org.mockito.Mockito.mock(com.utm.flight.service.client.AirspaceClientService.class);
             var telemetryClient = org.mockito.Mockito.mock(com.utm.flight.service.client.TelemetryClientService.class);
-            var conflictClient = org.mockito.Mockito.mock(com.utm.flight.service.client.ConflictClientService.class);
+            var trajectoryChecker = org.mockito.Mockito.mock(LocalTrajectory4DChecker.class);
             FlightServiceImpl rthService = new FlightServiceImpl(
                     flightRepository, flightMapper, droneClientService, hubClientService,
-                    airspaceClient, telemetryClient, null, null, null, null, conflictClient, null);
+                    airspaceClient, telemetryClient, null, null, null, null, trajectoryChecker, null);
 
             Flight activeFlight = Flight.builder()
                     .id("flt-orch-rth")
@@ -1244,8 +1245,8 @@ class FlightServiceImplTest {
                             "AUTONOMOUS", 0.0, 120.0, "simulation")));
             when(airspaceClient.checkPath(any(), any(), any(), any()))
                     .thenReturn(new com.utm.flight.viewmodel.client.AirspacePathCheckResultVm(true, List.of()));
-            when(conflictClient.checkCorridor4D(eq(activeFlight), any(), any(), any(), any()))
-                    .thenReturn(Optional.of(new com.utm.flight.viewmodel.client.TrajectoryConflictCheckResultClientVm(
+            when(trajectoryChecker.checkCorridor4D(eq(activeFlight), any(), any(), any(), any()))
+                    .thenReturn(Optional.of(new TrajectoryDeconflictionResult(
                             true, 1, List.of(), "Clear")));
             when(droneClientService.dispatchDroneCommand(eq("drone-orch-1"), eq("rtl"), eq("flt-orch-rth"), any()))
                     .thenReturn(true);
@@ -1278,10 +1279,10 @@ class FlightServiceImplTest {
         void executeReturnToHome_headOn4DConflict_appliesVerticalSeparationOffset() {
             var airspaceClient = org.mockito.Mockito.mock(com.utm.flight.service.client.AirspaceClientService.class);
             var telemetryClient = org.mockito.Mockito.mock(com.utm.flight.service.client.TelemetryClientService.class);
-            var conflictClient = org.mockito.Mockito.mock(com.utm.flight.service.client.ConflictClientService.class);
+            var trajectoryChecker = org.mockito.Mockito.mock(LocalTrajectory4DChecker.class);
             FlightServiceImpl rthService = new FlightServiceImpl(
                     flightRepository, flightMapper, droneClientService, hubClientService,
-                    airspaceClient, telemetryClient, null, null, null, null, conflictClient, null);
+                    airspaceClient, telemetryClient, null, null, null, null, trajectoryChecker, null);
 
             Flight activeFlight = Flight.builder()
                     .id("flt-orch-sep")
@@ -1308,10 +1309,10 @@ class FlightServiceImplTest {
                             "AUTONOMOUS", 0.0, 100.0, "simulation")));
             when(airspaceClient.checkPath(any(), any(), any(), any()))
                     .thenReturn(new com.utm.flight.viewmodel.client.AirspacePathCheckResultVm(true, List.of()));
-            when(conflictClient.checkCorridor4D(eq(activeFlight), any(), any(), any(), any()))
-                    .thenReturn(Optional.of(new com.utm.flight.viewmodel.client.TrajectoryConflictCheckResultClientVm(
+            when(trajectoryChecker.checkCorridor4D(eq(activeFlight), any(), any(), any(), any()))
+                    .thenReturn(Optional.of(new TrajectoryDeconflictionResult(
                             false, 1, List.of(java.util.Map.of("conflictFlightId", "flt-other")), "Head-on conflict")))
-                    .thenReturn(Optional.of(new com.utm.flight.viewmodel.client.TrajectoryConflictCheckResultClientVm(
+                    .thenReturn(Optional.of(new TrajectoryDeconflictionResult(
                             true, 1, List.of(), "Clear at +20m")));
             when(droneClientService.dispatchDroneCommand(eq("drone-orch-2"), eq("rtl"), eq("flt-orch-sep"), any()))
                     .thenReturn(true);
@@ -1334,10 +1335,10 @@ class FlightServiceImplTest {
         void executeReturnToHome_dynamicAirspaceBlocksRth_fallsBackToSafeDivert() {
             var airspaceClient = org.mockito.Mockito.mock(com.utm.flight.service.client.AirspaceClientService.class);
             var telemetryClient = org.mockito.Mockito.mock(com.utm.flight.service.client.TelemetryClientService.class);
-            var conflictClient = org.mockito.Mockito.mock(com.utm.flight.service.client.ConflictClientService.class);
+            var trajectoryChecker = org.mockito.Mockito.mock(LocalTrajectory4DChecker.class);
             FlightServiceImpl rthService = new FlightServiceImpl(
                     flightRepository, flightMapper, droneClientService, hubClientService,
-                    airspaceClient, telemetryClient, null, null, null, null, conflictClient, null);
+                    airspaceClient, telemetryClient, null, null, null, null, trajectoryChecker, null);
 
             Flight activeFlight = Flight.builder()
                     .id("flt-orch-divert")
@@ -1378,8 +1379,8 @@ class FlightServiceImplTest {
                     .thenReturn(blockedAirspace)
                     .thenReturn(blockedAirspace)
                     .thenReturn(clearAirspace);
-            when(conflictClient.checkCorridor4D(eq(activeFlight), any(), any(), any(), any()))
-                    .thenReturn(Optional.of(new com.utm.flight.viewmodel.client.TrajectoryConflictCheckResultClientVm(
+            when(trajectoryChecker.checkCorridor4D(eq(activeFlight), any(), any(), any(), any()))
+                    .thenReturn(Optional.of(new TrajectoryDeconflictionResult(
                             true, 0, List.of(), "Clear")));
             when(droneClientService.dispatchDroneCommand(eq("drone-orch-3"), eq("goto"), eq("flt-orch-divert"), any()))
                     .thenReturn(true);

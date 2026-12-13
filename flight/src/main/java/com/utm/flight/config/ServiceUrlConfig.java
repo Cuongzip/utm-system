@@ -10,10 +10,7 @@ public record ServiceUrlConfig(
         String hub,
         String airspace,
         String telemetry,
-        String conflict,
-        String emergency,
-        String mission,
-        String weatherAis
+        String mission
 ) {
     @ConstructorBinding
     public ServiceUrlConfig {
@@ -35,19 +32,7 @@ public record ServiceUrlConfig(
         return ClientUrlUtils.normalizeBaseUrl(telemetry, "http://telemetry:8089", "telemetry");
     }
 
-    public String getConflictUrl() {
-        return ClientUrlUtils.normalizeBaseUrl(conflict, "http://conflict:8092", "conflict");
-    }
-
-    public String getEmergencyUrl() {
-        return ClientUrlUtils.normalizeBaseUrl(emergency, "http://emergency:8096", "emergency");
-    }
-
     public String getMissionUrl() {
         return ClientUrlUtils.normalizeBaseUrl(mission, "http://mission:8095", "mission");
-    }
-
-    public String getWeatherAisUrl() {
-        return ClientUrlUtils.normalizeBaseUrl(weatherAis, "http://weather-ais:8097", "weather-ais");
     }
 }

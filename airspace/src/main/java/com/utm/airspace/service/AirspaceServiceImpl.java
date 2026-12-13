@@ -9,7 +9,7 @@ import com.utm.airspace.model.enumeration.AirspaceZoneType;
 import com.utm.airspace.model.enumeration.VerticalReferenceType;
 import com.utm.airspace.repository.AirspaceZoneRepository;
 import com.utm.airspace.service.client.HubClientService;
-import com.utm.airspace.service.client.WeatherAisClientService;
+import com.utm.contracts.common.DegradedData;
 import com.utm.airspace.viewmodel.check.AirspaceCheckPathResultVm;
 import com.utm.airspace.viewmodel.check.AirspaceCheckPathVm;
 import com.utm.airspace.viewmodel.check.AirspaceCheckPointVm;
@@ -79,7 +79,7 @@ public class AirspaceServiceImpl implements AirspaceService {
     private final AirspaceZoneMapper airspaceZoneMapper;
     private final SpatialCalculationService spatialCalculationService;
     private final HubClientService hubClientService;
-    private final WeatherAisClientService weatherAisClientService;
+    private final OpenaipFeedReader openaipFeedReader;
     private final TransactionTemplate transactionTemplate;
     private final ReentrantLock localZonesLock = new ReentrantLock();
     private volatile LocalZonesSnapshot localZonesCache;
@@ -92,13 +92,13 @@ public class AirspaceServiceImpl implements AirspaceService {
             AirspaceZoneMapper airspaceZoneMapper,
             SpatialCalculationService spatialCalculationService,
             HubClientService hubClientService,
-            @Autowired(required = false) WeatherAisClientService weatherAisClientService,
+            @Autowired(required = false) OpenaipFeedReader openaipFeedReader,
             @Autowired(required = false) TransactionTemplate transactionTemplate) {
         this.airspaceZoneRepository = airspaceZoneRepository;
         this.airspaceZoneMapper = airspaceZoneMapper;
         this.spatialCalculationService = spatialCalculationService;
         this.hubClientService = hubClientService;
-        this.weatherAisClientService = weatherAisClientService;
+        this.openaipFeedReader = openaipFeedReader;
         this.transactionTemplate = transactionTemplate;
     }
 
@@ -1260,7 +1260,7 @@ public class AirspaceServiceImpl implements AirspaceService {
     }
 
     private ExternalZonesSnapshot fetchExternalAirspacesCached() {
-        if (weatherAisClientService == null) {
+        if (openaipFeedReader == null) {
             return ExternalZonesSnapshot.EMPTY;
         }
         long now = System.nanoTime();
@@ -1275,7 +1275,12 @@ public class AirspaceServiceImpl implements AirspaceService {
             if (snap != null && now < snap.expiresAtNanos()) {
                 return snap;
             }
-            List<OpenaipAirspaceItemVm> list = weatherAisClientService.getOpenaipAirspaces();
+            DegradedData<List<OpenaipAirspaceItemVm>> feed = openaipFeedReader.getOpenaipAirspaces();
+            if (feed != null && feed.isDegraded()) {
+                log.warn("Degraded OpenAIP feed read in airspace service: status={}, sources={}, asOf={}",
+                        feed.status(), feed.degradedSources(), feed.asOf());
+            }
+            List<OpenaipAirspaceItemVm> list = (feed != null && feed.isAvailable()) ? feed.data() : List.of();
             if (list == null || list.isEmpty()) {
                 ExternalZonesSnapshot base = snap != null ? snap : ExternalZonesSnapshot.EMPTY;
                 ExternalZonesSnapshot backedOff = new ExternalZonesSnapshot(

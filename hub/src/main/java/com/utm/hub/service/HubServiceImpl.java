@@ -10,9 +10,9 @@ import com.utm.hub.mapper.HubMapper;
 import com.utm.hub.model.Hub;
 import com.utm.hub.model.enumeration.HubStatus;
 import com.utm.hub.model.enumeration.VertiportClass;
+import com.utm.hub.repository.HubActiveFlightProjectionRepository;
 import com.utm.hub.repository.HubRepository;
 import com.utm.hub.service.client.DroneClientService;
-import com.utm.hub.service.client.FlightClientService;
 import com.utm.hub.viewmodel.hub.HubListVm;
 import com.utm.hub.viewmodel.hub.HubOperationalStatusVm;
 import com.utm.hub.viewmodel.hub.HubPostVm;
@@ -41,7 +41,7 @@ public class HubServiceImpl implements HubService {
 
     private final HubRepository hubRepository;
     private final HubMapper hubMapper;
-    private final FlightClientService flightClientService;
+    private final HubActiveFlightProjectionRepository activeFlightProjectionRepository;
     private final DroneClientService droneClientService;
     private final TransactionTemplate transactionTemplate;
 
@@ -49,12 +49,12 @@ public class HubServiceImpl implements HubService {
     public HubServiceImpl(
             HubRepository hubRepository,
             HubMapper hubMapper,
-            FlightClientService flightClientService,
+            HubActiveFlightProjectionRepository activeFlightProjectionRepository,
             @Autowired(required = false) DroneClientService droneClientService,
             @Autowired(required = false) TransactionTemplate transactionTemplate) {
         this.hubRepository = hubRepository;
         this.hubMapper = hubMapper;
-        this.flightClientService = flightClientService;
+        this.activeFlightProjectionRepository = activeFlightProjectionRepository;
         this.droneClientService = droneClientService;
         this.transactionTemplate = transactionTemplate;
     }
@@ -103,7 +103,9 @@ public class HubServiceImpl implements HubService {
                 .orElseThrow(() -> new NotFoundException(MessageCode.HUB_NOT_FOUND, "id", id));
         int maxCap = hub.getMaxSimultaneousDrones() != null ? hub.getMaxSimultaneousDrones() : 10;
         int stationed = droneClientService != null ? droneClientService.countStationedDronesAtHub(id) : 0;
-        int activeFlights = flightClientService != null ? flightClientService.countActiveFlightsAtHub(id) : 0;
+        int activeFlights = activeFlightProjectionRepository != null
+                ? activeFlightProjectionRepository.countActiveFlightsAtHub(id)
+                : 0;
         int occupied = Math.max(stationed, activeFlights);
         int available = Math.max(0, maxCap - occupied);
         double utilPct = maxCap > 0 ? Math.min(100.0, Math.round((occupied * 1000.0) / maxCap) / 10.0) : 0.0;
@@ -176,7 +178,8 @@ public class HubServiceImpl implements HubService {
                 && (hubPutVm.status() == HubStatus.INACTIVE
                 || hubPutVm.status() == HubStatus.MAINTENANCE
                 || hubPutVm.status() == HubStatus.OFFLINE);
-        if (closingActiveHub && flightClientService.hasActiveFlightsAtHub(id)) {
+        if (closingActiveHub && activeFlightProjectionRepository != null
+                && activeFlightProjectionRepository.hasActiveFlightsAtHub(id)) {
             throw new BadRequestException(MessageCode.HUB_HAS_ACTIVE_FLIGHTS);
         }
 
@@ -205,7 +208,8 @@ public class HubServiceImpl implements HubService {
         Hub hub = hubRepository.findById(id)
                 .orElseThrow(() -> new NotFoundException(MessageCode.HUB_NOT_FOUND, "id", id));
 
-        if (flightClientService.hasActiveFlightsAtHub(id)) {
+        if (activeFlightProjectionRepository != null
+                && activeFlightProjectionRepository.hasActiveFlightsAtHub(id)) {
             throw new BadRequestException(MessageCode.HUB_HAS_ACTIVE_FLIGHTS);
         }
 
