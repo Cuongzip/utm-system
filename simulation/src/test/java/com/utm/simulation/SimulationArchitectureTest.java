@@ -1,0 +1,220 @@
+package com.utm.simulation;
+
+import com.tngtech.archunit.core.domain.JavaClass;
+import com.tngtech.archunit.core.domain.JavaClasses;
+import com.tngtech.archunit.core.domain.JavaCodeUnit;
+import com.tngtech.archunit.core.domain.JavaMethod;
+import com.tngtech.archunit.core.domain.JavaMethodCall;
+import com.tngtech.archunit.core.domain.JavaParameter;
+import com.tngtech.archunit.core.importer.ClassFileImporter;
+import com.tngtech.archunit.core.importer.ImportOption;
+import com.tngtech.archunit.lang.ArchCondition;
+import com.tngtech.archunit.lang.ConditionEvents;
+import com.tngtech.archunit.lang.SimpleConditionEvent;
+import com.utm.starter.security.PublicEndpoint;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.io.IOException;
+import java.lang.annotation.Annotation;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Stream;
+
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+import static org.assertj.core.api.Assertions.assertThat;
+
+@DisplayName("Architecture Tests: Simulation 4-Layer Boundaries & Hygiene")
+class SimulationArchitectureTest {
+
+    private static final int DEFAULT_MAX_LOC = 400;
+    private static final int APPLICATION_MAX_LOC = 300;
+    private static final Map<String, Integer> ALLOWLISTED_LOC_FLOORS = Map.of(
+            "UavKinematicsEngine.java", 500);
+
+    private static final List<Class<? extends Annotation>> MAPPING_ANNOTATIONS = List.of(
+            RequestMapping.class,
+            GetMapping.class,
+            PostMapping.class,
+            PutMapping.class,
+            PatchMapping.class,
+            DeleteMapping.class);
+
+    private static JavaClasses importedClasses;
+
+    @BeforeAll
+    static void importProductionClasses() {
+        importedClasses = new ClassFileImporter()
+                .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
+                .importPackages("com.utm.simulation");
+    }
+
+    @Test
+    @DisplayName("Domain layer has zero dependencies on Spring, JPA, Hibernate, RestClient, or outer layers")
+    void domainLayer_mustBePureJavaWithoutFrameworkOrOuterLayerDependencies() {
+        noClasses()
+                .that().resideInAPackage("..domain..")
+                .should().dependOnClassesThat().resideInAnyPackage(
+                        "org.springframework..",
+                        "jakarta.persistence..",
+                        "org.hibernate..",
+                        "..api..",
+                        "..application..",
+                        "..infrastructure..")
+                .check(importedClasses);
+    }
+
+    @Test
+    @DisplayName("API layer must not depend directly on infrastructure layer")
+    void apiLayer_mustNotDependOnInfrastructure() {
+        noClasses()
+                .that().resideInAPackage("..api..")
+                .should().dependOnClassesThat().resideInAPackage("..infrastructure..")
+                .check(importedClasses);
+    }
+
+    @Test
+    @DisplayName("Zero @Autowired field, method, constructor, or parameter injection across simulation")
+    void simulationClasses_mustNotUseAutowiredInjection() {
+        ArchCondition<JavaClass> haveNoAutowiredAnywhere = new ArchCondition<>("not use @Autowired anywhere") {
+            @Override
+            public void check(JavaClass item, ConditionEvents events) {
+                item.getFields().forEach(field -> {
+                    if (field.isAnnotatedWith(Autowired.class)) {
+                        events.add(SimpleConditionEvent.violated(field,
+                                "Field " + field.getFullName() + " uses @Autowired"));
+                    }
+                });
+                item.getCodeUnits().forEach(unit -> {
+                    if (unit.isAnnotatedWith(Autowired.class)) {
+                        events.add(SimpleConditionEvent.violated(unit,
+                                "Code unit " + unit.getFullName() + " uses @Autowired"));
+                    }
+                    for (JavaParameter parameter : unit.getParameters()) {
+                        if (parameter.isAnnotatedWith(Autowired.class)) {
+                            events.add(SimpleConditionEvent.violated(unit,
+                                    "Parameter in " + unit.getFullName() + " uses @Autowired"));
+                        }
+                    }
+                });
+            }
+        };
+
+        classes().should(haveNoAutowiredAnywhere).check(importedClasses);
+    }
+
+    @Test
+    @DisplayName("Zero @Transactional self-invocation within the same class")
+    void simulationClasses_mustNotSelfInvokeTransactionalMethods() {
+        ArchCondition<JavaClass> haveNoTransactionalSelfInvocation =
+                new ArchCondition<>("not self-invoke @Transactional methods") {
+                    @Override
+                    public void check(JavaClass item, ConditionEvents events) {
+                        for (JavaCodeUnit unit : item.getCodeUnits()) {
+                            for (JavaMethodCall call : unit.getMethodCallsFromSelf()) {
+                                if (!call.getOriginOwner().equals(call.getTargetOwner())) {
+                                    continue;
+                                }
+                                call.getTarget().resolveMember().ifPresent(targetMethod -> {
+                                    if (targetMethod.isAnnotatedWith(Transactional.class)) {
+                                        events.add(SimpleConditionEvent.violated(call,
+                                                unit.getFullName() + " self-invokes @Transactional method "
+                                                        + targetMethod.getFullName()));
+                                    }
+                                });
+                            }
+                        }
+                    }
+                };
+
+        classes().should(haveNoTransactionalSelfInvocation).check(importedClasses);
+    }
+
+    @Test
+    @DisplayName("All @RestController request-mapping methods declare @PreAuthorize or @PublicEndpoint")
+    void restControllerEndpoints_mustDeclarePreAuthorizeOrPublicEndpoint() {
+        ArchCondition<JavaMethod> declareSecurityAnnotation =
+                new ArchCondition<>("declare @PreAuthorize or @PublicEndpoint") {
+                    @Override
+                    public void check(JavaMethod method, ConditionEvents events) {
+                        boolean isRequestMapping = MAPPING_ANNOTATIONS.stream().anyMatch(method::isAnnotatedWith);
+                        if (!isRequestMapping) {
+                            return;
+                        }
+                        boolean secured = method.isAnnotatedWith(PreAuthorize.class)
+                                || method.isAnnotatedWith(PublicEndpoint.class)
+                                || method.getOwner().isAnnotatedWith(PreAuthorize.class);
+                        if (!secured) {
+                            events.add(SimpleConditionEvent.violated(method,
+                                    "Controller endpoint " + method.getFullName()
+                                            + " is missing @PreAuthorize or @PublicEndpoint"));
+                        }
+                    }
+                };
+
+        methods()
+                .that().areDeclaredInClassesThat().areAnnotatedWith(RestController.class)
+                .should(declareSecurityAnnotation)
+                .check(importedClasses);
+    }
+
+    @Test
+    @DisplayName("All simulation main Java source files satisfy strict LOC budgets")
+    void mainJavaFiles_mustSatisfyLocLimits() throws IOException {
+        Path sourceRoot = resolveMainJavaRoot();
+        assertThat(Files.isDirectory(sourceRoot))
+                .as("Simulation main Java source root must exist: %s", sourceRoot)
+                .isTrue();
+
+        List<String> violations = new ArrayList<>();
+        try (Stream<Path> paths = Files.walk(sourceRoot)) {
+            List<Path> javaFiles = paths
+                    .filter(Files::isRegularFile)
+                    .filter(p -> p.getFileName().toString().endsWith(".java"))
+                    .toList();
+            assertThat(javaFiles).isNotEmpty();
+
+            for (Path file : javaFiles) {
+                long lineCount = Files.readAllLines(file).size();
+                String normalized = sourceRoot.relativize(file).toString().replace('\\', '/');
+                String fileName = file.getFileName().toString();
+                int limit;
+                if (ALLOWLISTED_LOC_FLOORS.containsKey(fileName)) {
+                    limit = ALLOWLISTED_LOC_FLOORS.get(fileName);
+                } else if (normalized.contains("/application/")) {
+                    limit = APPLICATION_MAX_LOC;
+                } else {
+                    limit = DEFAULT_MAX_LOC;
+                }
+                if (lineCount > limit) {
+                    violations.add(String.format("%s has %d LOC (max %d)", normalized, lineCount, limit));
+                }
+            }
+        }
+        assertThat(violations).isEmpty();
+    }
+
+    private Path resolveMainJavaRoot() {
+        Path direct = Path.of("src/main/java/com/utm/simulation");
+        if (Files.isDirectory(direct)) {
+            return direct;
+        }
+        return Path.of("simulation/src/main/java/com/utm/simulation");
+    }
+}
