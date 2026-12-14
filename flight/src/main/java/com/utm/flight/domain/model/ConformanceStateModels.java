@@ -121,7 +121,7 @@ public final class ConformanceStateModels {
                     Set.of(), null, null, null, null, null, null, null, null, false, null);
         }
 
-        public boolean isEmpty() {
+        public boolean hasNoState() {
             return reportedEmergencyTypes.isEmpty()
                     && lastReachedWaypointIndex == null
                     && lastKnownBatteryPct == null

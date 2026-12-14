@@ -24,10 +24,10 @@ import com.utm.flight.infrastructure.persistence.repository.FlightRepository;
 import com.utm.flight.infrastructure.redis.ConformanceStateStore;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -35,8 +35,6 @@ import java.util.Optional;
 @Service
 @Slf4j
 public class FlightTacticalControlUseCase {
-
-    private static final long DEFAULT_TRANSITION_GRACE_SEC = 15L;
 
     private final FlightRepository flightRepository;
     private final FlightMapper flightMapper;
@@ -48,6 +46,7 @@ public class FlightTacticalControlUseCase {
     private final ObjectProvider<FlightEventPublisher> eventPublisherProvider;
     private final ObjectProvider<ConformanceStateStore> conformanceStateStoreProvider;
     private final ObjectProvider<TransactionTemplate> transactionTemplateProvider;
+    private final long contingencyTransitionGraceSec;
 
     public FlightTacticalControlUseCase(
             FlightRepository flightRepository,
@@ -59,7 +58,8 @@ public class FlightTacticalControlUseCase {
             ObjectProvider<TelemetryClientService> telemetryClientProvider,
             ObjectProvider<FlightEventPublisher> eventPublisherProvider,
             ObjectProvider<ConformanceStateStore> conformanceStateStoreProvider,
-            ObjectProvider<TransactionTemplate> transactionTemplateProvider) {
+            ObjectProvider<TransactionTemplate> transactionTemplateProvider,
+            @Value("${utm.conformance.contingency-transition-grace-sec:15}") long contingencyTransitionGraceSec) {
         this.flightRepository = flightRepository;
         this.flightMapper = flightMapper;
         this.hubClientService = hubClientService;
@@ -70,6 +70,7 @@ public class FlightTacticalControlUseCase {
         this.eventPublisherProvider = eventPublisherProvider;
         this.conformanceStateStoreProvider = conformanceStateStoreProvider;
         this.transactionTemplateProvider = transactionTemplateProvider;
+        this.contingencyTransitionGraceSec = contingencyTransitionGraceSec;
     }
 
     public FlightVm divertFlight(String id, String targetHubId, String reason) {
@@ -277,8 +278,10 @@ public class FlightTacticalControlUseCase {
 
     private void recordCorridorInStore(String id, List<List<Double>> corridor) {
         ConformanceStateStore store = resolve(conformanceStateStoreProvider);
-        if (store != null && corridor != null && corridor.size() >= 2) {
-            store.recordContingencyCorridor(id, corridor, Instant.now().plusSeconds(DEFAULT_TRANSITION_GRACE_SEC));
+        List<List<Double>> sanitized = FlightApplicationSupport.sanitizeCorridorCoordinates(corridor);
+        if (store != null && sanitized.size() >= 2) {
+            store.recordContingencyCorridor(id, sanitized,
+                    FlightApplicationSupport.resolveContingencyTransitionGraceUntil(contingencyTransitionGraceSec));
         }
     }
 

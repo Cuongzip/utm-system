@@ -8,6 +8,6 @@ public record ScoringWeights(
         double maintenance) {
 
     public static ScoringWeights balancedDefault() {
-        return new ScoringWeights(0.30, 0.25, 0.20, 0.15, 0.10);
+        return new ScoringWeights(0.25, 0.20, 0.25, 0.15, 0.15);
     }
 }

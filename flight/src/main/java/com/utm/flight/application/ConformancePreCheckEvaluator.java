@@ -71,22 +71,24 @@ final class ConformancePreCheckEvaluator {
         }
         String modeUpper = telemetry.flightMode() != null ? telemetry.flightMode().trim().toUpperCase() : "";
         boolean commandedVert = envelopeEvaluator.isCommandedVerticalPhase(normalizedOpStatus, modeUpper);
-        Double vz = envelopeEvaluator.computeVerticalSpeedMs(
-                telemetry.verticalSpeed(), effectiveAlt, prevAlt, prevTime, telemetry.getEffectiveTimestamp());
-        if (envelopeEvaluator.isRapidDescent(commandedVert, vz)) {
-            String msg = String.format("Rapid descent rate %.1f m/s detected! Suspected motor or propulsion failure", vz);
-            slaCoordinator.recordNonNominalSla(flight.getId(), conformance, ConformanceStatus.CONTINGENT, evalDeltaSec, now, List.of(msg));
-            slaCoordinator.transitionStatus(flight, conformance, ConformanceStatus.CONTINGENT, msg, effectiveTel, null, null, conflictNotices, false);
-            if (stateStore.markEmergencyReported(flight.getId(), "motor_failure")) {
-                Map<String, Object> data = new LinkedHashMap<>();
-                data.put("descentRateMs", Math.round(vz * 10.0) / 10.0);
-                if (prevAlt != null) {
-                    data.put("previousAltitude", prevAlt);
+        if (effectiveAlt != null) {
+            Double vz = envelopeEvaluator.computeVerticalSpeedMs(
+                    telemetry.verticalSpeed(), effectiveAlt, prevAlt, prevTime, telemetry.getEffectiveTimestamp());
+            if (envelopeEvaluator.isRapidDescent(commandedVert, vz)) {
+                String msg = String.format("Rapid descent rate %.1f m/s detected! Suspected motor or propulsion failure", vz);
+                slaCoordinator.recordNonNominalSla(flight.getId(), conformance, ConformanceStatus.CONTINGENT, evalDeltaSec, now, List.of(msg));
+                slaCoordinator.transitionStatus(flight, conformance, ConformanceStatus.CONTINGENT, msg, effectiveTel, null, null, conflictNotices, false);
+                if (stateStore.markEmergencyReported(flight.getId(), "motor_failure")) {
+                    Map<String, Object> data = new LinkedHashMap<>();
+                    data.put("descentRateMs", Math.round(vz * 10.0) / 10.0);
+                    if (prevAlt != null) {
+                        data.put("previousAltitude", prevAlt);
+                    }
+                    data.put("currentAltitude", effectiveAlt);
+                    emergencyNotices.add(new EmergencyNotice(flight, "motor_failure", "critical", msg, effectiveTel, data));
                 }
-                data.put("currentAltitude", effectiveAlt);
-                emergencyNotices.add(new EmergencyNotice(flight, "motor_failure", "critical", msg, effectiveTel, data));
+                return saveOutcome(conformanceRepository, slaCoordinator, flight, conformance, conflictNotices, emergencyNotices);
             }
-            return saveOutcome(conformanceRepository, slaCoordinator, flight, conformance, conflictNotices, emergencyNotices);
         }
         Double battery = telemetry.batteryPercentage();
         if (battery != null && battery <= 10.0) {

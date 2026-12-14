@@ -22,7 +22,6 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -157,21 +156,14 @@ public class ConformanceEvaluationUseCase {
     }
 
     public void recordContingencyCorridor(String flightId, List<List<Double>> corridorCoordinates) {
-        if (flightId == null || flightId.isBlank() || corridorCoordinates == null || corridorCoordinates.size() < 2) {
+        if (flightId == null || flightId.isBlank()) {
             return;
         }
-        List<List<Double>> sanitized = new ArrayList<>(corridorCoordinates.size());
-        for (List<Double> pt : corridorCoordinates) {
-            if (pt != null && pt.size() >= 2 && pt.get(0) != null && pt.get(1) != null) {
-                sanitized.add(pt.size() >= 3 && pt.get(2) != null
-                        ? List.of(pt.get(0), pt.get(1), pt.get(2))
-                        : List.of(pt.get(0), pt.get(1)));
-            }
-        }
+        List<List<Double>> sanitized = FlightApplicationSupport.sanitizeCorridorCoordinates(corridorCoordinates);
         if (sanitized.size() >= 2) {
-            Instant graceUntil = tuning.contingencyTransitionGraceSec() > 0L
-                    ? Instant.now().plusSeconds(tuning.contingencyTransitionGraceSec()) : null;
-            stateStore.recordContingencyCorridor(flightId.trim(), List.copyOf(sanitized), graceUntil);
+            Instant graceUntil = FlightApplicationSupport.resolveContingencyTransitionGraceUntil(
+                    tuning.contingencyTransitionGraceSec());
+            stateStore.recordContingencyCorridor(flightId.trim(), sanitized, graceUntil);
         }
     }
 
