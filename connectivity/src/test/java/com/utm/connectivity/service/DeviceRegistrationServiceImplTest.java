@@ -3,25 +3,26 @@ package com.utm.connectivity.service;
 import com.utm.commonlibrary.exception.BadRequestException;
 import com.utm.commonlibrary.exception.DuplicatedException;
 import com.utm.commonlibrary.exception.NotFoundException;
-import com.utm.connectivity.mapper.DeviceRegistrationMapper;
-import com.utm.connectivity.model.DeviceRegistration;
-import com.utm.connectivity.model.enumeration.DeviceConnectionStatus;
-import com.utm.connectivity.model.enumeration.DeviceRegistrationStatus;
-import com.utm.connectivity.repository.DeviceRegistrationRepository;
-import com.utm.connectivity.service.client.DroneClientService;
-import com.utm.connectivity.viewmodel.client.DroneBriefVm;
-import com.utm.connectivity.viewmodel.device.DeviceHeartbeatPostVm;
-import com.utm.connectivity.viewmodel.device.DeviceRegistrationListVm;
-import com.utm.connectivity.viewmodel.device.DeviceRegistrationPostVm;
-import com.utm.connectivity.viewmodel.device.DeviceRegistrationVm;
-import com.utm.connectivity.viewmodel.device.HeartbeatResultVm;
-import com.utm.connectivity.viewmodel.device.RevokeResultVm;
+import com.utm.connectivity.api.viewmodel.client.DroneBriefVm;
+import com.utm.connectivity.api.viewmodel.device.DeviceHeartbeatPostVm;
+import com.utm.connectivity.api.viewmodel.device.DeviceRegistrationListVm;
+import com.utm.connectivity.api.viewmodel.device.DeviceRegistrationPostVm;
+import com.utm.connectivity.api.viewmodel.device.DeviceRegistrationVm;
+import com.utm.connectivity.api.viewmodel.device.HeartbeatResultVm;
+import com.utm.connectivity.api.viewmodel.device.RevokeResultVm;
+import com.utm.connectivity.application.DeviceLookupSupport;
+import com.utm.connectivity.application.DeviceRegistrationServiceImpl;
+import com.utm.connectivity.domain.model.DeviceConnectionStatus;
+import com.utm.connectivity.domain.model.DeviceRegistrationStatus;
+import com.utm.connectivity.infrastructure.client.DroneClientService;
+import com.utm.connectivity.infrastructure.mapper.DeviceRegistrationMapper;
+import com.utm.connectivity.infrastructure.persistence.entity.DeviceRegistration;
+import com.utm.connectivity.infrastructure.persistence.repository.DeviceRegistrationRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Page;
@@ -53,7 +54,6 @@ class DeviceRegistrationServiceImplTest {
         @Mock
         private DeviceRegistrationMapper mapper;
 
-        @InjectMocks
         private DeviceRegistrationServiceImpl deviceRegistrationService;
 
         private DeviceRegistration testRegistration;
@@ -63,6 +63,11 @@ class DeviceRegistrationServiceImplTest {
 
         @BeforeEach
         void setUp() {
+                DeviceLookupSupport lookupSupport = new DeviceLookupSupport(
+                                deviceRegistrationRepository, droneClientService, mapper);
+                deviceRegistrationService = new DeviceRegistrationServiceImpl(
+                                deviceRegistrationRepository, lookupSupport, droneClientService,
+                                null, mapper, null, null, null);
                 testDrone = new DroneBriefVm(
                                 "d1b2c3d4-e5f6-7890-abcd-ef1234567890",
                                 "VN-UAV-001",

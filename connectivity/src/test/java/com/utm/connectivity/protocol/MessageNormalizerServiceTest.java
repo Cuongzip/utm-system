@@ -1,7 +1,9 @@
 package com.utm.connectivity.protocol;
 
-import com.utm.connectivity.protocol.model.NormalizedTelemetryMessage;
-import com.utm.connectivity.viewmodel.client.TelemetryIngestClientVm;
+import com.utm.connectivity.api.viewmodel.client.TelemetryIngestClientVm;
+import com.utm.connectivity.application.MessageNormalizerService;
+import com.utm.connectivity.domain.model.NormalizedTelemetryMessage;
+import com.utm.connectivity.domain.policy.TelemetryProtocolNormalizer;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -14,7 +16,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @DisplayName("Unit Tests: MessageNormalizerService (PX4/ArduPilot Modes, Units, Validation)")
 class MessageNormalizerServiceTest {
 
-    private final MessageNormalizerService normalizer = new MessageNormalizerService();
+    private final MessageNormalizerService normalizer = new MessageNormalizerService(new TelemetryProtocolNormalizer());
 
     @Test
     @DisplayName("Should decode PX4 custom_mode main and sub modes accurately")

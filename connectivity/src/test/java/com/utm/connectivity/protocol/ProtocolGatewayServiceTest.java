@@ -1,14 +1,20 @@
 package com.utm.connectivity.protocol;
 
-import com.utm.connectivity.kafka.ConnectivityDeviceEventPublisher;
-import com.utm.connectivity.kafka.ConnectivityFlightProjectionHandler;
-import com.utm.connectivity.model.DeviceRegistration;
-import com.utm.connectivity.model.enumeration.DeviceConnectionStatus;
-import com.utm.connectivity.model.enumeration.DeviceRegistrationStatus;
-import com.utm.connectivity.model.enumeration.TelemetryMode;
-import com.utm.connectivity.protocol.mavlink.MavlinkProperties;
-import com.utm.connectivity.repository.DeviceRegistrationRepository;
-import com.utm.connectivity.service.client.TelemetryClientService;
+import com.utm.connectivity.application.MessageNormalizerService;
+import com.utm.connectivity.application.ProtocolGatewayService;
+import com.utm.connectivity.application.TelemetryForwardingCoordinator;
+import com.utm.connectivity.application.port.ProtocolAdapter;
+import com.utm.connectivity.domain.model.DeviceConnectionStatus;
+import com.utm.connectivity.domain.model.DeviceRegistrationStatus;
+import com.utm.connectivity.domain.model.TelemetryMode;
+import com.utm.connectivity.domain.policy.AdaptiveRatePolicy;
+import com.utm.connectivity.domain.policy.TelemetryProtocolNormalizer;
+import com.utm.connectivity.infrastructure.client.TelemetryClientService;
+import com.utm.connectivity.infrastructure.kafka.ConnectivityDeviceEventPublisher;
+import com.utm.connectivity.infrastructure.kafka.ConnectivityFlightProjectionHandler;
+import com.utm.connectivity.infrastructure.mavlink.MavlinkProperties;
+import com.utm.connectivity.infrastructure.persistence.entity.DeviceRegistration;
+import com.utm.connectivity.infrastructure.persistence.repository.DeviceRegistrationRepository;
 import com.utm.contracts.event.FlightLifecycleContractEvent;
 import com.utm.contracts.event.FlightLifecycleContractEvent.WaypointSummary;
 import org.junit.jupiter.api.DisplayName;
@@ -111,14 +117,24 @@ class ProtocolGatewayServiceTest {
         when(regRepo.findByDroneIdAndRegistrationStatusNot("drn-1", DeviceRegistrationStatus.REVOKED))
                 .thenReturn(Optional.of(reg));
 
+        ConnectivityFlightProjectionHandler projectionHandler = mock(ConnectivityFlightProjectionHandler.class);
+        MavlinkProperties props = new MavlinkProperties();
+        TelemetryForwardingCoordinator coordinator = new TelemetryForwardingCoordinator(
+                regRepo,
+                mock(TelemetryClientService.class),
+                projectionHandler,
+                new MessageNormalizerService(new TelemetryProtocolNormalizer()),
+                props,
+                new AdaptiveRatePolicy(),
+                null,
+                null);
         ProtocolGatewayService gateway = new ProtocolGatewayService(
                 List.of(adapter),
                 regRepo,
-                mock(TelemetryClientService.class),
-                mock(ConnectivityFlightProjectionHandler.class),
-                new MessageNormalizerService(),
-                new MavlinkProperties(),
-                Mockito.mock(ObjectProvider.class));
+                projectionHandler,
+                props,
+                Mockito.mock(ObjectProvider.class),
+                coordinator);
 
         gateway.onFlightLifecycleEvent(new FlightLifecycleContractEvent(
                 FlightLifecycleContractEvent.FLIGHT_COMPLETED,
@@ -136,14 +152,24 @@ class ProtocolGatewayServiceTest {
     void resolveForwardIntervalMs_enforcesAstm1HzAirborneCeilingAndEmergency10Hz() {
         MavlinkProperties props = new MavlinkProperties();
         props.setTelemetryMinIntervalMs(2_000L);
+        DeviceRegistrationRepository regRepo = mock(DeviceRegistrationRepository.class);
+        ConnectivityFlightProjectionHandler projectionHandler = mock(ConnectivityFlightProjectionHandler.class);
+        TelemetryForwardingCoordinator coordinator = new TelemetryForwardingCoordinator(
+                regRepo,
+                mock(TelemetryClientService.class),
+                projectionHandler,
+                new MessageNormalizerService(new TelemetryProtocolNormalizer()),
+                props,
+                new AdaptiveRatePolicy(),
+                null,
+                null);
         ProtocolGatewayService gateway = new ProtocolGatewayService(
                 List.of(),
-                mock(DeviceRegistrationRepository.class),
-                mock(TelemetryClientService.class),
-                mock(ConnectivityFlightProjectionHandler.class),
-                new MessageNormalizerService(),
+                regRepo,
+                projectionHandler,
                 props,
-                Mockito.mock(ObjectProvider.class));
+                Mockito.mock(ObjectProvider.class),
+                coordinator);
         try {
             assertThat(gateway.resolveForwardIntervalMs(TelemetryMode.NORMAL)).isEqualTo(1_000L);
             assertThat(gateway.resolveForwardIntervalMs(TelemetryMode.ENHANCED)).isEqualTo(1_000L);
@@ -171,16 +197,24 @@ class ProtocolGatewayServiceTest {
         when(regRepo.findById("dev-gw-1")).thenReturn(Optional.of(reg));
         when(regRepo.save(any(DeviceRegistration.class))).thenAnswer(inv -> inv.getArgument(0));
 
+        ConnectivityFlightProjectionHandler projectionHandler = mock(ConnectivityFlightProjectionHandler.class);
+        MavlinkProperties props = new MavlinkProperties();
+        TelemetryForwardingCoordinator coordinator = new TelemetryForwardingCoordinator(
+                regRepo,
+                mock(TelemetryClientService.class),
+                projectionHandler,
+                new MessageNormalizerService(new TelemetryProtocolNormalizer()),
+                props,
+                new AdaptiveRatePolicy(),
+                eventPublisher,
+                null);
         ProtocolGatewayService gateway = new ProtocolGatewayService(
                 List.of(),
                 regRepo,
-                mock(TelemetryClientService.class),
-                mock(ConnectivityFlightProjectionHandler.class),
-                new MessageNormalizerService(),
-                new MavlinkProperties(),
+                projectionHandler,
+                props,
                 Mockito.mock(ObjectProvider.class),
-                eventPublisher,
-                null);
+                coordinator);
         try {
             assertThat(gateway.touchDevicePresence("dev-gw-1")).isTrue();
             assertThat(reg.getConnectionStatus()).isEqualTo(DeviceConnectionStatus.ONLINE);

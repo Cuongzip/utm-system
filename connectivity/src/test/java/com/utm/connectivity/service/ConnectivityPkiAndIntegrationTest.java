@@ -3,33 +3,44 @@ package com.utm.connectivity.service;
 import com.utm.commonlibrary.exception.AccessDeniedException;
 import com.utm.commonlibrary.exception.NotFoundException;
 import com.utm.commonlibrary.kafka.event.DroneCommandEvent;
-import com.utm.connectivity.kafka.ConnectivityDeviceEventPublisher;
-import com.utm.connectivity.model.DeviceCertificate;
-import com.utm.connectivity.model.DeviceRegistration;
-import com.utm.connectivity.model.ManufacturerApiKey;
-import com.utm.connectivity.model.enumeration.DeviceConnectionStatus;
-import com.utm.connectivity.model.enumeration.DeviceRegistrationStatus;
-import com.utm.connectivity.model.enumeration.DeviceType;
-import com.utm.connectivity.model.enumeration.TelemetryMode;
-import com.utm.connectivity.protocol.ProtocolGatewayService;
-import com.utm.connectivity.protocol.model.OutboundDroneCommand;
-import com.utm.connectivity.repository.DeviceCertificateRepository;
-import com.utm.connectivity.repository.DeviceRegistrationRepository;
-import com.utm.connectivity.repository.ManufacturerApiKeyRepository;
-import com.utm.connectivity.service.client.DroneClientService;
-import com.utm.connectivity.service.client.TelemetryClientService;
-import com.utm.connectivity.viewmodel.certificate.CaCertificateVm;
-import com.utm.connectivity.viewmodel.certificate.DeviceCertificateBundleVm;
-import com.utm.connectivity.viewmodel.client.DroneBriefVm;
-import com.utm.connectivity.viewmodel.client.DroneCreateClientVm;
-import com.utm.connectivity.viewmodel.integration.IntegrationDroneRegisteredVm;
-import com.utm.connectivity.viewmodel.integration.IntegrationRegisterDronePostVm;
-import com.utm.connectivity.viewmodel.integration.IntegrationTelemetryPostVm;
-import com.utm.connectivity.viewmodel.integration.IntegrationTelemetryResultVm;
-import com.utm.connectivity.viewmodel.integration.ManufacturerApiKeyCreatedVm;
-import com.utm.connectivity.viewmodel.integration.ManufacturerApiKeyPostVm;
-import com.utm.connectivity.viewmodel.stats.CommandStatsVm;
-import com.utm.connectivity.viewmodel.telemetry.DeviceTelemetryModeVm;
+import com.utm.connectivity.api.viewmodel.certificate.CaCertificateVm;
+import com.utm.connectivity.api.viewmodel.certificate.DeviceCertificateBundleVm;
+import com.utm.connectivity.api.viewmodel.client.DroneBriefVm;
+import com.utm.connectivity.api.viewmodel.client.DroneCreateClientVm;
+import com.utm.connectivity.api.viewmodel.client.TelemetryIngestClientVm;
+import com.utm.connectivity.api.viewmodel.integration.IntegrationDroneRegisteredVm;
+import com.utm.connectivity.api.viewmodel.integration.IntegrationRegisterDronePostVm;
+import com.utm.connectivity.api.viewmodel.integration.IntegrationTelemetryPostVm;
+import com.utm.connectivity.api.viewmodel.integration.IntegrationTelemetryResultVm;
+import com.utm.connectivity.api.viewmodel.integration.ManufacturerApiKeyCreatedVm;
+import com.utm.connectivity.api.viewmodel.integration.ManufacturerApiKeyPostVm;
+import com.utm.connectivity.api.viewmodel.stats.CommandStatsVm;
+import com.utm.connectivity.api.viewmodel.telemetry.DeviceTelemetryModeVm;
+import com.utm.connectivity.application.AdaptiveRateServiceImpl;
+import com.utm.connectivity.application.CertificateServiceImpl;
+import com.utm.connectivity.application.CommandRouterServiceImpl;
+import com.utm.connectivity.application.ConnectivityStatsQueryService;
+import com.utm.connectivity.application.DeviceRegistrationService;
+import com.utm.connectivity.application.IntegrationServiceImpl;
+import com.utm.connectivity.application.ManufacturerApiKeyAuthService;
+import com.utm.connectivity.application.ProtocolGatewayService;
+import com.utm.connectivity.domain.model.DeviceConnectionStatus;
+import com.utm.connectivity.domain.model.DeviceRegistrationStatus;
+import com.utm.connectivity.domain.model.DeviceType;
+import com.utm.connectivity.domain.model.OutboundDroneCommand;
+import com.utm.connectivity.domain.model.TelemetryMode;
+import com.utm.connectivity.domain.policy.AdaptiveRatePolicy;
+import com.utm.connectivity.domain.policy.CommandPriorityPolicy;
+import com.utm.connectivity.infrastructure.client.DroneClientService;
+import com.utm.connectivity.infrastructure.client.TelemetryClientService;
+import com.utm.connectivity.infrastructure.kafka.CommandAckPublisher;
+import com.utm.connectivity.infrastructure.kafka.ConnectivityDeviceEventPublisher;
+import com.utm.connectivity.infrastructure.persistence.entity.DeviceCertificate;
+import com.utm.connectivity.infrastructure.persistence.entity.DeviceRegistration;
+import com.utm.connectivity.infrastructure.persistence.entity.ManufacturerApiKey;
+import com.utm.connectivity.infrastructure.persistence.repository.DeviceCertificateRepository;
+import com.utm.connectivity.infrastructure.persistence.repository.DeviceRegistrationRepository;
+import com.utm.connectivity.infrastructure.persistence.repository.ManufacturerApiKeyRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -90,18 +101,24 @@ class ConnectivityPkiAndIntegrationTest {
     @BeforeEach
     void setUp() {
         certificateService = new CertificateServiceImpl(
-                deviceRegistrationService, deviceRegistrationRepository, certificateRepository);
+                deviceRegistrationService, deviceRegistrationRepository, certificateRepository, null, null);
         certificateService.initializeRootCa();
 
         adaptiveRateService = new AdaptiveRateServiceImpl(
-                deviceRegistrationService, deviceRegistrationRepository);
+                deviceRegistrationService, deviceRegistrationRepository, null,
+                new AdaptiveRatePolicy(), AdaptiveRateServiceImpl.DEFAULT_DOWNGRADE_DWELL_MS, java.time.Clock.systemUTC());
 
+        ConnectivityStatsQueryService statsQueryService = new ConnectivityStatsQueryService(
+                deviceRegistrationRepository, adaptiveRateService, protocolGatewayService);
         commandRouterService = new CommandRouterServiceImpl(
-                deviceRegistrationRepository, adaptiveRateService, kafkaTemplate,
-                protocolGatewayService, "utm.drone.command.acks");
+                deviceRegistrationRepository, statsQueryService, new CommandPriorityPolicy(),
+                new CommandAckPublisher(kafkaTemplate, "utm.drone.command.acks"), protocolGatewayService);
 
+        ManufacturerApiKeyAuthService apiKeyAuthService = new ManufacturerApiKeyAuthService(
+                apiKeyRepository, null, null);
         integrationService = new IntegrationServiceImpl(
-                apiKeyRepository, deviceRegistrationRepository, droneClientService, telemetryClientService);
+                apiKeyAuthService, deviceRegistrationRepository, droneClientService,
+                telemetryClientService, null, null, null);
 
         sampleDevice = DeviceRegistration.builder()
                 .id("dev-001")
@@ -259,7 +276,7 @@ class ConnectivityPkiAndIntegrationTest {
         assertThat(res.success()).isTrue();
         assertThat(res.droneId()).isEqualTo("drone-001");
         assertThat(res.deviceId()).isEqualTo("dev-001");
-        var captor = org.mockito.ArgumentCaptor.forClass(com.utm.connectivity.viewmodel.client.TelemetryIngestClientVm.class);
+        var captor = org.mockito.ArgumentCaptor.forClass(TelemetryIngestClientVm.class);
         verify(telemetryClientService).forwardTelemetry(captor.capture());
         assertThat(captor.getValue().signalStrength()).isEqualTo(95.0);
         assertThat(captor.getValue().flightMode()).isEqualTo("AUTO");
@@ -270,7 +287,8 @@ class ConnectivityPkiAndIntegrationTest {
     @DisplayName("Should transition telemetry mode atomically via updateTelemetryMode without full entity save")
     void onDroneModeTransition_updatesModeWithoutOptimisticSave() {
         AdaptiveRateServiceImpl rateService = new AdaptiveRateServiceImpl(
-                deviceRegistrationService, deviceRegistrationRepository, protocolGatewayService);
+                deviceRegistrationService, deviceRegistrationRepository, protocolGatewayService,
+                new AdaptiveRatePolicy(), AdaptiveRateServiceImpl.DEFAULT_DOWNGRADE_DWELL_MS, java.time.Clock.systemUTC());
         when(deviceRegistrationRepository.findByDroneIdAndRegistrationStatusNot(
                 "drone-001", DeviceRegistrationStatus.REVOKED)).thenReturn(Optional.of(sampleDevice));
 
@@ -357,9 +375,11 @@ class ConnectivityPkiAndIntegrationTest {
     @DisplayName("Should emit device connected once on OEM telemetry OFFLINE->ONLINE transition and skip re-emission when already ONLINE")
     void ingestManufacturerTelemetry_offlineToOnlineTransition_emitsConnectedOnce() {
         ConnectivityDeviceEventPublisher eventPublisher = mock(ConnectivityDeviceEventPublisher.class);
+        ManufacturerApiKeyAuthService apiKeyAuthService = new ManufacturerApiKeyAuthService(
+                apiKeyRepository, null, null);
         IntegrationServiceImpl publisherIntegrationService = new IntegrationServiceImpl(
-                apiKeyRepository, deviceRegistrationRepository, droneClientService, telemetryClientService,
-                null, null, null, eventPublisher);
+                apiKeyAuthService, deviceRegistrationRepository, droneClientService, telemetryClientService,
+                null, null, eventPublisher);
 
         String rawKey = "utm_live_oem_presence_transition_key_01";
         ManufacturerApiKey stored = ManufacturerApiKey.builder()

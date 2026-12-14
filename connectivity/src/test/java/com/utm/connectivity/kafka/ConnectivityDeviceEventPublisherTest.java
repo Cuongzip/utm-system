@@ -2,9 +2,10 @@ package com.utm.connectivity.kafka;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.utm.commonlibrary.config.CommonJacksonConfig;
-import com.utm.connectivity.model.DeviceRegistration;
-import com.utm.connectivity.model.enumeration.DeviceConnectionStatus;
-import com.utm.connectivity.model.enumeration.DeviceRegistrationStatus;
+import com.utm.connectivity.domain.model.DeviceConnectionStatus;
+import com.utm.connectivity.domain.model.DeviceRegistrationStatus;
+import com.utm.connectivity.infrastructure.kafka.ConnectivityDeviceEventPublisher;
+import com.utm.connectivity.infrastructure.persistence.entity.DeviceRegistration;
 import com.utm.contracts.event.DeviceLinkContractEvent;
 import com.utm.starter.outbox.OutboxEvent;
 import com.utm.starter.outbox.OutboxPublisher;
@@ -34,7 +35,8 @@ class ConnectivityDeviceEventPublisherTest {
     @Test
     @DisplayName("Should publish DeviceLinkContractEvent via OutboxPublisher for drone-bound device changes")
     void publishDeviceConnected_persistsOutboxEvent() throws Exception {
-        ConnectivityDeviceEventPublisher publisher = new ConnectivityDeviceEventPublisher(outboxPublisher, objectMapper);
+        ConnectivityDeviceEventPublisher publisher = new ConnectivityDeviceEventPublisher(
+                outboxPublisher, null, "utm.connectivity.device.events");
         DeviceRegistration device = DeviceRegistration.builder()
                 .id("dev-1")
                 .droneId("drone-1")
@@ -66,7 +68,7 @@ class ConnectivityDeviceEventPublisherTest {
     @Test
     @DisplayName("Should fail fast when OutboxPublisher dependency is missing")
     void constructor_nullOutboxPublisher_throwsNullPointerException() {
-        assertThatThrownBy(() -> new ConnectivityDeviceEventPublisher(null, objectMapper))
+        assertThatThrownBy(() -> new ConnectivityDeviceEventPublisher(null, null, "utm.connectivity.device.events"))
                 .isInstanceOf(NullPointerException.class)
                 .hasMessageContaining("outboxPublisher");
     }

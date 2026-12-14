@@ -1,19 +1,24 @@
 package com.utm.connectivity.service;
 
 import com.utm.commonlibrary.kafka.event.EmergencyStateEvent;
-import com.utm.connectivity.kafka.ConnectivityFlightProjectionHandler;
-import com.utm.connectivity.kafka.ConnectivityKafkaConsumer;
-import com.utm.connectivity.model.DeviceRegistration;
-import com.utm.connectivity.model.enumeration.DeviceConnectionStatus;
-import com.utm.connectivity.model.enumeration.DeviceRegistrationStatus;
-import com.utm.connectivity.model.enumeration.DeviceType;
-import com.utm.connectivity.model.enumeration.TelemetryMode;
-import com.utm.connectivity.protocol.MessageNormalizerService;
-import com.utm.connectivity.protocol.ProtocolGatewayService;
-import com.utm.connectivity.protocol.mavlink.MavlinkProperties;
-import com.utm.connectivity.repository.DeviceRegistrationRepository;
-import com.utm.connectivity.service.client.TelemetryClientService;
-import com.utm.connectivity.viewmodel.telemetry.DeviceTelemetryModeVm;
+import com.utm.connectivity.api.viewmodel.telemetry.DeviceTelemetryModeVm;
+import com.utm.connectivity.application.AdaptiveRateServiceImpl;
+import com.utm.connectivity.application.DeviceRegistrationService;
+import com.utm.connectivity.application.MessageNormalizerService;
+import com.utm.connectivity.application.ProtocolGatewayService;
+import com.utm.connectivity.application.TelemetryForwardingCoordinator;
+import com.utm.connectivity.domain.model.DeviceConnectionStatus;
+import com.utm.connectivity.domain.model.DeviceRegistrationStatus;
+import com.utm.connectivity.domain.model.DeviceType;
+import com.utm.connectivity.domain.model.TelemetryMode;
+import com.utm.connectivity.domain.policy.AdaptiveRatePolicy;
+import com.utm.connectivity.domain.policy.TelemetryProtocolNormalizer;
+import com.utm.connectivity.infrastructure.client.TelemetryClientService;
+import com.utm.connectivity.infrastructure.kafka.ConnectivityFlightProjectionHandler;
+import com.utm.connectivity.infrastructure.kafka.ConnectivityKafkaConsumer;
+import com.utm.connectivity.infrastructure.mavlink.MavlinkProperties;
+import com.utm.connectivity.infrastructure.persistence.entity.DeviceRegistration;
+import com.utm.connectivity.infrastructure.persistence.repository.DeviceRegistrationRepository;
 import com.utm.contracts.event.FlightLifecycleContractEvent;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -73,6 +78,7 @@ class AdaptiveRateServiceImplTest {
                 deviceRegistrationService,
                 deviceRegistrationRepository,
                 protocolGatewayService,
+                new AdaptiveRatePolicy(),
                 10_000L,
                 clock
         );
@@ -160,7 +166,7 @@ class AdaptiveRateServiceImplTest {
     @DisplayName("Flight completion followed by incident resolution steps down directly to IDLE without bouncing to NORMAL")
     void flightEndedBeforeIncidentResolved_downgradesToIdleAfterDwell() {
         ConnectivityKafkaConsumer.FlightEventsConsumer flightConsumer =
-                new ConnectivityKafkaConsumer.FlightEventsConsumer(adaptiveRateService);
+                new ConnectivityKafkaConsumer.FlightEventsConsumer(adaptiveRateService, null, null);
         ConnectivityKafkaConsumer.EmergencyEventsConsumer emergencyConsumer =
                 new ConnectivityKafkaConsumer.EmergencyEventsConsumer(adaptiveRateService);
         MessageHeaders headers = new MessageHeaders(Map.of());
@@ -223,14 +229,23 @@ class AdaptiveRateServiceImplTest {
 
         MavlinkProperties props = new MavlinkProperties();
         props.setTelemetryMinIntervalMs(2_000L);
+        ConnectivityFlightProjectionHandler projectionHandler = mock(ConnectivityFlightProjectionHandler.class);
+        TelemetryForwardingCoordinator coordinator = new TelemetryForwardingCoordinator(
+                deviceRegistrationRepository,
+                mock(TelemetryClientService.class),
+                projectionHandler,
+                new MessageNormalizerService(new TelemetryProtocolNormalizer()),
+                props,
+                new AdaptiveRatePolicy(),
+                null,
+                null);
         ProtocolGatewayService gateway = new ProtocolGatewayService(
                 List.of(),
                 deviceRegistrationRepository,
-                mock(TelemetryClientService.class),
-                mock(ConnectivityFlightProjectionHandler.class),
-                new MessageNormalizerService(),
+                projectionHandler,
                 props,
-                Mockito.mock(ObjectProvider.class));
+                Mockito.mock(ObjectProvider.class),
+                coordinator);
         try {
             assertThat(AdaptiveRateServiceImpl.configFor(TelemetryMode.NORMAL).intervalMs()).isEqualTo(1_000);
             assertThat(gateway.getTelemetryCountForProtocol("mavlink")).isZero();

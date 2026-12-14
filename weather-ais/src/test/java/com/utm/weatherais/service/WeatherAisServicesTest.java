@@ -2,15 +2,28 @@ package com.utm.weatherais.service;
 
 import com.utm.commonlibrary.exception.NotFoundException;
 import com.utm.commonlibrary.viewmodel.common.LocalizedMessageVm;
-import com.utm.weatherais.service.client.HubClientService;
-import com.utm.weatherais.viewmodel.adsb.AdsbFeedVm;
-import com.utm.weatherais.viewmodel.client.HubBriefVm;
-import com.utm.weatherais.viewmodel.dagr.DagrConfigVm.DagrCheckPointsResponseVm;
-import com.utm.weatherais.viewmodel.dagr.DagrConfigVm.DagrPointVm;
-import com.utm.weatherais.viewmodel.notam.NotamFeedVm;
-import com.utm.weatherais.viewmodel.openaip.OpenaipFeedVm;
-import com.utm.weatherais.viewmodel.weather.WeatherAlertVm;
-import com.utm.weatherais.viewmodel.weather.WeatherGoNoGoVm;
+import com.utm.weatherais.api.viewmodel.adsb.AdsbFeedVm;
+import com.utm.weatherais.api.viewmodel.client.HubBriefVm;
+import com.utm.weatherais.api.viewmodel.dagr.DagrConfigVm.DagrCheckPointsResponseVm;
+import com.utm.weatherais.api.viewmodel.dagr.DagrConfigVm.DagrPointVm;
+import com.utm.weatherais.api.viewmodel.notam.NotamFeedVm;
+import com.utm.weatherais.api.viewmodel.openaip.OpenaipFeedVm;
+import com.utm.weatherais.api.viewmodel.weather.WeatherAlertVm;
+import com.utm.weatherais.api.viewmodel.weather.WeatherGoNoGoVm;
+import com.utm.weatherais.application.AdsbServiceImpl;
+import com.utm.weatherais.application.DagrServiceImpl;
+import com.utm.weatherais.application.NotamServiceImpl;
+import com.utm.weatherais.application.OpenaipServiceImpl;
+import com.utm.weatherais.application.WeatherAssessmentUseCase;
+import com.utm.weatherais.application.WeatherServiceImpl;
+import com.utm.weatherais.domain.policy.AeronauticalGeoPolicy;
+import com.utm.weatherais.domain.policy.GoNoGoAssessmentPolicy;
+import com.utm.weatherais.domain.policy.MetarTafParser;
+import com.utm.weatherais.domain.policy.NotamClassificationPolicy;
+import com.utm.weatherais.infrastructure.client.AwcClient;
+import com.utm.weatherais.infrastructure.client.HubClientService;
+import com.utm.weatherais.infrastructure.client.OpenMeteoClient;
+import com.utm.weatherais.infrastructure.client.UpstreamHttpExecutor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -53,22 +66,32 @@ class WeatherAisServicesTest {
 
     @BeforeEach
     void setUp() {
-        weatherService = new WeatherServiceImpl(
-                hubClientService,
-                httpExecutor,
-                "VVTS,VVNB,VVDN",
-                "VVHM,VVGL",
-                "https://aviationweather.gov",
-                "https://api.open-meteo.com");
+        MetarTafParser parser = new MetarTafParser();
+        GoNoGoAssessmentPolicy goNoGoPolicy = new GoNoGoAssessmentPolicy(parser);
+        NotamClassificationPolicy notamPolicy = new NotamClassificationPolicy();
+        AeronauticalGeoPolicy geoPolicy = new AeronauticalGeoPolicy();
+
+        AwcClient awcClient = new AwcClient(
+                httpExecutor, parser, null,
+                "VVTS,VVNB,VVDN", "VVHM,VVGL", "https://aviationweather.gov");
+        OpenMeteoClient openMeteoClient = new OpenMeteoClient(
+                httpExecutor, parser, null, "https://api.open-meteo.com");
+        WeatherAssessmentUseCase assessmentUseCase = new WeatherAssessmentUseCase(
+                hubClientService, awcClient, openMeteoClient, goNoGoPolicy);
+        weatherService = new WeatherServiceImpl(assessmentUseCase);
 
         adsbService = new AdsbServiceImpl(
                 httpExecutor,
+                geoPolicy,
+                null,
                 "https://api.adsb.lol",
                 "10.8188,106.6519,250",
                 3000L);
 
         notamService = new NotamServiceImpl(
                 httpExecutor,
+                notamPolicy,
+                null,
                 "https://api.autorouter.aero",
                 "client-123",
                 "secret-456",
@@ -76,6 +99,8 @@ class WeatherAisServicesTest {
 
         openaipService = new OpenaipServiceImpl(
                 httpExecutor,
+                geoPolicy,
+                null,
                 "https://api.core.openaip.net",
                 "https://api.tiles.openaip.net",
                 "openaip-key-123",
@@ -83,6 +108,7 @@ class WeatherAisServicesTest {
 
         dagrService = new DagrServiceImpl(
                 httpExecutor,
+                geoPolicy,
                 "https://wms.caav.example/ows",
                 "utm:drone_zones");
 
@@ -341,7 +367,7 @@ class WeatherAisServicesTest {
         @DisplayName("Should return disabled empty NOTAM response when credentials are omitted")
         void getNotams_missingCredentials_returnsDisabledFeed() {
             NotamServiceImpl unconfigured = new NotamServiceImpl(
-                    httpExecutor, "https://api.autorouter.aero", "", "", "VVHM");
+                    httpExecutor, new NotamClassificationPolicy(), null, "https://api.autorouter.aero", "", "", "VVHM");
 
             NotamFeedVm feed = unconfigured.getNotams(null);
 

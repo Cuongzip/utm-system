@@ -1,10 +1,11 @@
 package com.utm.connectivity.service;
 
-import com.utm.connectivity.model.DeviceRegistration;
-import com.utm.connectivity.model.enumeration.DeviceConnectionStatus;
-import com.utm.connectivity.model.enumeration.DeviceRegistrationStatus;
-import com.utm.connectivity.repository.DeviceRegistrationRepository;
-import com.utm.connectivity.viewmodel.device.DeviceHeartbeatPostVm;
+import com.utm.connectivity.api.viewmodel.device.DeviceHeartbeatPostVm;
+import com.utm.connectivity.application.DeviceRegistrationServiceImpl;
+import com.utm.connectivity.domain.model.DeviceConnectionStatus;
+import com.utm.connectivity.domain.model.DeviceRegistrationStatus;
+import com.utm.connectivity.infrastructure.persistence.entity.DeviceRegistration;
+import com.utm.connectivity.infrastructure.persistence.repository.DeviceRegistrationRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -34,7 +35,7 @@ class DeviceConnectivitySweeperTest {
 
     @BeforeEach
     void setUp() {
-        service = new DeviceRegistrationServiceImpl(repository, null, null);
+        service = new DeviceRegistrationServiceImpl(repository, null, null, null, null, null, null, null);
     }
 
     @Test
