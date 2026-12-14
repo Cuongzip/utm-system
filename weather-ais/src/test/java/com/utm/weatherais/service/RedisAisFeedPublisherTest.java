@@ -8,11 +8,15 @@ import com.utm.contracts.ais.AisRedisKeys;
 import com.utm.contracts.ais.AisSnapshotEnvelope;
 import com.utm.contracts.ais.OpenaipZonesSnapshot;
 import com.utm.contracts.ais.WeatherGoNoGoSnapshot;
-import com.utm.weatherais.service.client.HubClientService;
-import com.utm.weatherais.viewmodel.adsb.AdsbFeedVm;
-import com.utm.weatherais.viewmodel.client.HubBriefVm;
-import com.utm.weatherais.viewmodel.openaip.OpenaipFeedVm;
-import com.utm.weatherais.viewmodel.weather.WeatherGoNoGoVm;
+import com.utm.weatherais.api.viewmodel.adsb.AdsbFeedVm;
+import com.utm.weatherais.api.viewmodel.client.HubBriefVm;
+import com.utm.weatherais.api.viewmodel.openaip.OpenaipFeedVm;
+import com.utm.weatherais.api.viewmodel.weather.WeatherGoNoGoVm;
+import com.utm.weatherais.application.AdsbService;
+import com.utm.weatherais.application.OpenaipService;
+import com.utm.weatherais.application.WeatherService;
+import com.utm.weatherais.infrastructure.client.HubClientService;
+import com.utm.weatherais.infrastructure.redis.RedisAisFeedPublisher;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -56,6 +60,9 @@ class RedisAisFeedPublisherTest {
     private ObjectProvider<StringRedisTemplate> redisProvider;
 
     @Mock
+    private ObjectProvider<ObjectMapper> objectMapperProvider;
+
+    @Mock
     private StringRedisTemplate redisTemplate;
 
     @Mock
@@ -88,9 +95,10 @@ class RedisAisFeedPublisherTest {
                         "888123", "HVN214", "VN-A1", "A321", 10.77, 106.70, 300.0, 91.4,
                         120.0, 61.7, 0.0, 0.0, 90.0, "2000", false, 1.0))));
 
+        when(objectMapperProvider.getIfAvailable()).thenReturn(objectMapper);
         RedisAisFeedPublisher publisher = new RedisAisFeedPublisher(
                 openaipService, weatherService, adsbService, hubClientService,
-                redisProvider, objectMapper, fixedClock);
+                redisProvider, objectMapperProvider, fixedClock);
 
         publisher.publishOpenaipZones();
         publisher.publishAllHubWeather();
@@ -127,7 +135,7 @@ class RedisAisFeedPublisherTest {
         when(redisProvider.getIfAvailable()).thenReturn(null);
         RedisAisFeedPublisher publisher = new RedisAisFeedPublisher(
                 openaipService, weatherService, adsbService, hubClientService,
-                redisProvider, objectMapper, Clock.systemUTC());
+                redisProvider, objectMapperProvider, Clock.systemUTC());
 
         publisher.publishOpenaipZones();
         publisher.publishAllHubWeather();

@@ -2,8 +2,9 @@ package com.utm.connectivity.kafka;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.utm.commonlibrary.config.CommonJacksonConfig;
-import com.utm.connectivity.model.ConnectivityActiveFlightProjection;
-import com.utm.connectivity.repository.ConnectivityActiveFlightProjectionRepository;
+import com.utm.connectivity.infrastructure.kafka.ConnectivityFlightProjectionHandler;
+import com.utm.connectivity.infrastructure.persistence.entity.ConnectivityActiveFlightProjection;
+import com.utm.connectivity.infrastructure.persistence.repository.ConnectivityActiveFlightProjectionRepository;
 import com.utm.contracts.event.FlightLifecycleContractEvent;
 import com.utm.contracts.event.FlightLifecycleContractEvent.WaypointSummary;
 import org.junit.jupiter.api.DisplayName;
@@ -53,7 +54,7 @@ class ConnectivityFlightProjectionHandlerTest {
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
 
         ConnectivityFlightProjectionHandler handler = new ConnectivityFlightProjectionHandler(
-                projectionRepository, redisProvider, objectMapper);
+                projectionRepository, redisProvider, null);
 
         FlightLifecycleContractEvent event = new FlightLifecycleContractEvent(
                 FlightLifecycleContractEvent.FLIGHT_STARTED,
@@ -89,7 +90,7 @@ class ConnectivityFlightProjectionHandlerTest {
         when(redisProvider.getIfAvailable()).thenReturn(redisTemplate);
 
         ConnectivityFlightProjectionHandler handler = new ConnectivityFlightProjectionHandler(
-                projectionRepository, redisProvider, objectMapper);
+                projectionRepository, redisProvider, null);
 
         FlightLifecycleContractEvent completed = new FlightLifecycleContractEvent(
                 FlightLifecycleContractEvent.FLIGHT_COMPLETED,

@@ -1,15 +1,19 @@
 package com.utm.connectivity.protocol.mavlink;
 
-import com.utm.connectivity.kafka.ConnectivityDeviceEventPublisher;
-import com.utm.connectivity.model.DeviceRegistration;
-import com.utm.connectivity.model.enumeration.DeviceConnectionStatus;
-import com.utm.connectivity.model.enumeration.DeviceRegistrationStatus;
-import com.utm.connectivity.model.enumeration.DeviceType;
-import com.utm.connectivity.protocol.MessageNormalizerService;
-import com.utm.connectivity.protocol.model.NormalizedCommandAck;
-import com.utm.connectivity.protocol.model.NormalizedTelemetryMessage;
-import com.utm.connectivity.protocol.model.OutboundDroneCommand;
-import com.utm.connectivity.repository.DeviceRegistrationRepository;
+import com.utm.connectivity.application.MessageNormalizerService;
+import com.utm.connectivity.domain.model.DeviceConnectionStatus;
+import com.utm.connectivity.domain.model.DeviceRegistrationStatus;
+import com.utm.connectivity.domain.model.DeviceType;
+import com.utm.connectivity.domain.model.NormalizedCommandAck;
+import com.utm.connectivity.domain.model.NormalizedTelemetryMessage;
+import com.utm.connectivity.domain.model.OutboundDroneCommand;
+import com.utm.connectivity.domain.policy.MavlinkMissionGeometryPolicy;
+import com.utm.connectivity.domain.policy.TelemetryProtocolNormalizer;
+import com.utm.connectivity.infrastructure.kafka.ConnectivityDeviceEventPublisher;
+import com.utm.connectivity.infrastructure.mavlink.MavlinkProperties;
+import com.utm.connectivity.infrastructure.mavlink.MavlinkProtocolAdapter;
+import com.utm.connectivity.infrastructure.persistence.entity.DeviceRegistration;
+import com.utm.connectivity.infrastructure.persistence.repository.DeviceRegistrationRepository;
 import io.dronefleet.mavlink.MavlinkConnection;
 import io.dronefleet.mavlink.MavlinkMessage;
 import io.dronefleet.mavlink.common.Attitude;
@@ -119,7 +123,10 @@ class MavlinkProtocolAdapterTest {
         lenient().when(deviceRegistrationRepository.save(any(DeviceRegistration.class)))
                 .thenAnswer(inv -> inv.getArgument(0));
 
-        adapter = new MavlinkProtocolAdapter(properties, deviceRegistrationRepository, new MessageNormalizerService());
+        adapter = new MavlinkProtocolAdapter(
+                properties, deviceRegistrationRepository,
+                new MessageNormalizerService(new TelemetryProtocolNormalizer()),
+                new MavlinkMissionGeometryPolicy(), null, null, Clock.systemUTC());
         adapter.setTelemetryHandler(receivedTelemetry::add);
         adapter.setAckHandler(receivedAcks::add);
         adapter.startOnPort(0);
@@ -876,7 +883,9 @@ class MavlinkProtocolAdapterTest {
         props.setPeerTimeoutSeconds(15);
 
         MavlinkProtocolAdapter publisherAdapter = new MavlinkProtocolAdapter(
-                props, deviceRegistrationRepository, new MessageNormalizerService(), eventPublisher, null);
+                props, deviceRegistrationRepository,
+                new MessageNormalizerService(new TelemetryProtocolNormalizer()),
+                new MavlinkMissionGeometryPolicy(), eventPublisher, null, Clock.systemUTC());
         AtomicReference<Instant> nowRef = new AtomicReference<>(Instant.parse("2026-12-13T10:00:00Z"));
         publisherAdapter.setClock(new Clock() {
             @Override

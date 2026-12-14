@@ -2,15 +2,20 @@ package com.utm.connectivity.service;
 
 import com.utm.commonlibrary.kafka.event.DroneCommandAckEvent;
 import com.utm.commonlibrary.kafka.event.DroneCommandEvent;
-import com.utm.connectivity.model.DeviceRegistration;
-import com.utm.connectivity.model.enumeration.DeviceConnectionStatus;
-import com.utm.connectivity.model.enumeration.DeviceRegistrationStatus;
-import com.utm.connectivity.model.enumeration.DeviceType;
-import com.utm.connectivity.protocol.ProtocolGatewayService;
-import com.utm.connectivity.protocol.model.NormalizedCommandAck;
-import com.utm.connectivity.protocol.model.OutboundDroneCommand;
-import com.utm.connectivity.repository.DeviceRegistrationRepository;
-import com.utm.connectivity.viewmodel.stats.CommandStatsVm;
+import com.utm.connectivity.api.viewmodel.stats.CommandStatsVm;
+import com.utm.connectivity.application.AdaptiveRateService;
+import com.utm.connectivity.application.CommandRouterServiceImpl;
+import com.utm.connectivity.application.ConnectivityStatsQueryService;
+import com.utm.connectivity.application.ProtocolGatewayService;
+import com.utm.connectivity.domain.model.DeviceConnectionStatus;
+import com.utm.connectivity.domain.model.DeviceRegistrationStatus;
+import com.utm.connectivity.domain.model.DeviceType;
+import com.utm.connectivity.domain.model.NormalizedCommandAck;
+import com.utm.connectivity.domain.model.OutboundDroneCommand;
+import com.utm.connectivity.domain.policy.CommandPriorityPolicy;
+import com.utm.connectivity.infrastructure.kafka.CommandAckPublisher;
+import com.utm.connectivity.infrastructure.persistence.entity.DeviceRegistration;
+import com.utm.connectivity.infrastructure.persistence.repository.DeviceRegistrationRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -54,12 +59,15 @@ class CommandRouterRetryAndAckTest {
 
     @BeforeEach
     void setUp() {
+        ConnectivityStatsQueryService statsQueryService = new ConnectivityStatsQueryService(
+                deviceRegistrationRepository, adaptiveRateService, protocolGatewayService);
+        CommandAckPublisher ackPublisher = new CommandAckPublisher(kafkaTemplate, "utm.drone.command.acks");
         router = new CommandRouterServiceImpl(
                 deviceRegistrationRepository,
-                adaptiveRateService,
-                kafkaTemplate,
-                protocolGatewayService,
-                "utm.drone.command.acks");
+                statsQueryService,
+                new CommandPriorityPolicy(),
+                ackPublisher,
+                protocolGatewayService);
         router.setRetryTimeoutOverrideMs(250L);
 
         device = DeviceRegistration.builder()
