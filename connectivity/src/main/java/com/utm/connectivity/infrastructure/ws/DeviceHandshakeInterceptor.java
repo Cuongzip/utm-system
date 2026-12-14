@@ -33,6 +33,7 @@ public class DeviceHandshakeInterceptor implements HandshakeInterceptor {
     public static final String HEADER_API_KEY = "X-API-Key";
     public static final String JAKARTA_X509_ATTR = "jakarta.servlet.request.X509Certificate";
     public static final String JAVAX_X509_ATTR = "javax.servlet.request.X509Certificate";
+    public static final String REQUIRED_API_KEY_SCOPE = "telemetry:write";
     public static final String ATTR_AUTH_METHOD = "wsAuthMethod";
     public static final String ATTR_API_KEY_ID = "wsApiKeyId";
     public static final String ATTR_MANUFACTURER = "wsManufacturer";
@@ -67,8 +68,15 @@ public class DeviceHandshakeInterceptor implements HandshakeInterceptor {
         if (authenticateMtlsClientCertificate(request, attributes, now)) {
             return true;
         }
-        if (authenticateApiKey(request, attributes, now)) {
+        ApiKeyAuthResult apiKeyResult = authenticateApiKey(request, attributes, now);
+        if (apiKeyResult == ApiKeyAuthResult.AUTHENTICATED) {
             return true;
+        }
+        if (apiKeyResult == ApiKeyAuthResult.FORBIDDEN) {
+            log.warn("Rejected /ws/devices WebSocket upgrade from {}: API key missing {} scope",
+                    request.getRemoteAddress(), REQUIRED_API_KEY_SCOPE);
+            response.setStatusCode(HttpStatus.FORBIDDEN);
+            return false;
         }
 
         log.warn("Rejected unauthenticated /ws/devices WebSocket upgrade from {}", request.getRemoteAddress());
@@ -125,23 +133,26 @@ public class DeviceHandshakeInterceptor implements HandshakeInterceptor {
         }
     }
 
-    private boolean authenticateApiKey(
+    private ApiKeyAuthResult authenticateApiKey(
             ServerHttpRequest request,
             Map<String, Object> attributes,
             ZonedDateTime now) {
         String rawApiKey = request.getHeaders().getFirst(HEADER_API_KEY);
         if (rawApiKey == null || rawApiKey.isBlank()) {
-            return false;
+            return ApiKeyAuthResult.UNAUTHENTICATED;
         }
         String keyHash = CryptoDigestPolicy.sha256Hex(rawApiKey.trim());
         Optional<ManufacturerApiKey> keyOpt = apiKeyRepository.findByKeyHash(keyHash);
         if (keyOpt.isEmpty()) {
-            return false;
+            return ApiKeyAuthResult.UNAUTHENTICATED;
         }
         ManufacturerApiKey key = keyOpt.get();
         if (!key.isActive() || key.getRevokedAt() != null
                 || (key.getExpiresAt() != null && now.isAfter(key.getExpiresAt()))) {
-            return false;
+            return ApiKeyAuthResult.UNAUTHENTICATED;
+        }
+        if (key.getScopes() == null || !key.getScopes().contains(REQUIRED_API_KEY_SCOPE)) {
+            return ApiKeyAuthResult.FORBIDDEN;
         }
         attributes.put(ATTR_AUTH_METHOD, "api_key");
         if (key.getId() != null) {
@@ -150,7 +161,13 @@ public class DeviceHandshakeInterceptor implements HandshakeInterceptor {
         if (key.getManufacturerName() != null) {
             attributes.put(ATTR_MANUFACTURER, key.getManufacturerName());
         }
-        return true;
+        return ApiKeyAuthResult.AUTHENTICATED;
+    }
+
+    private enum ApiKeyAuthResult {
+        AUTHENTICATED,
+        FORBIDDEN,
+        UNAUTHENTICATED
     }
 
     private static X509Certificate extractClientCertificate(ServerHttpRequest request) {

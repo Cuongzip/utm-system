@@ -43,6 +43,9 @@ import java.util.Map;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -296,6 +299,96 @@ class DeviceHandshakeInterceptorTest {
                 wsHandler,
                 new HashMap<>())).isFalse();
         assertThat(revokedDevResp.getStatus()).isEqualTo(HttpStatus.UNAUTHORIZED.value());
+    }
+
+    @Test
+    @DisplayName("Should reject /ws/devices upgrade with 403 when X-API-Key only has status:read scope")
+    void beforeHandshake_apiKeyMissingTelemetryWriteScope_rejectsWithForbiddenWithoutMutatingState() {
+        String rawKey = "utm_live_status_read_only_key_001";
+        String keyHash = CryptoDigestPolicy.sha256Hex(rawKey);
+        ManufacturerApiKey readOnlyKey = ManufacturerApiKey.builder()
+                .id("key-read-only")
+                .name("Read Only Bridge")
+                .manufacturerName("DJI")
+                .keyPrefix(rawKey.substring(0, 14))
+                .keyHash(keyHash)
+                .scopes(List.of("status:read"))
+                .isActive(true)
+                .expiresAt(ZonedDateTime.ofInstant(FIXED_NOW, ZoneOffset.UTC).plusDays(30))
+                .build();
+        when(apiKeyRepository.findByKeyHash(keyHash)).thenReturn(Optional.of(readOnlyKey));
+
+        MockHttpServletRequest servletReq = new MockHttpServletRequest("GET", "/ws/devices");
+        servletReq.addHeader(DeviceHandshakeInterceptor.HEADER_API_KEY, rawKey);
+        MockHttpServletResponse servletResp = new MockHttpServletResponse();
+        Map<String, Object> attrs = new HashMap<>();
+
+        boolean allowed = interceptor.beforeHandshake(
+                new ServletServerHttpRequest(servletReq),
+                new ServletServerHttpResponse(servletResp),
+                wsHandler,
+                attrs);
+
+        assertThat(allowed).isFalse();
+        assertThat(servletResp.getStatus()).isEqualTo(HttpStatus.FORBIDDEN.value());
+        assertThat(attrs).isEmpty();
+        assertThat(readOnlyKey.getLastUsedAt()).isNull();
+        verify(apiKeyRepository, never()).save(any(ManufacturerApiKey.class));
+        verify(apiKeyRepository, never()).touchLastUsedAt(any(), any());
+    }
+
+    @Test
+    @DisplayName("Should reject /ws/devices upgrade with 403 when X-API-Key has null or empty scopes")
+    void beforeHandshake_apiKeyWithNullOrEmptyScopes_rejectsWithForbidden() {
+        String nullScopesRaw = "utm_live_null_scopes_key_001";
+        ManufacturerApiKey nullScopesKey = ManufacturerApiKey.builder()
+                .id("key-null-scopes")
+                .keyHash(CryptoDigestPolicy.sha256Hex(nullScopesRaw))
+                .scopes(null)
+                .isActive(true)
+                .expiresAt(ZonedDateTime.ofInstant(FIXED_NOW, ZoneOffset.UTC).plusDays(30))
+                .build();
+        when(apiKeyRepository.findByKeyHash(nullScopesKey.getKeyHash())).thenReturn(Optional.of(nullScopesKey));
+
+        MockHttpServletRequest nullScopesReq = new MockHttpServletRequest("GET", "/ws/devices");
+        nullScopesReq.addHeader(DeviceHandshakeInterceptor.HEADER_API_KEY, nullScopesRaw);
+        MockHttpServletResponse nullScopesResp = new MockHttpServletResponse();
+        Map<String, Object> nullScopesAttrs = new HashMap<>();
+
+        assertThat(interceptor.beforeHandshake(
+                new ServletServerHttpRequest(nullScopesReq),
+                new ServletServerHttpResponse(nullScopesResp),
+                wsHandler,
+                nullScopesAttrs)).isFalse();
+        assertThat(nullScopesResp.getStatus()).isEqualTo(HttpStatus.FORBIDDEN.value());
+        assertThat(nullScopesAttrs).isEmpty();
+        assertThat(nullScopesKey.getLastUsedAt()).isNull();
+
+        String emptyScopesRaw = "utm_live_empty_scopes_key_002";
+        ManufacturerApiKey emptyScopesKey = ManufacturerApiKey.builder()
+                .id("key-empty-scopes")
+                .keyHash(CryptoDigestPolicy.sha256Hex(emptyScopesRaw))
+                .scopes(List.of())
+                .isActive(true)
+                .expiresAt(ZonedDateTime.ofInstant(FIXED_NOW, ZoneOffset.UTC).plusDays(30))
+                .build();
+        when(apiKeyRepository.findByKeyHash(emptyScopesKey.getKeyHash())).thenReturn(Optional.of(emptyScopesKey));
+
+        MockHttpServletRequest emptyScopesReq = new MockHttpServletRequest("GET", "/ws/devices");
+        emptyScopesReq.addHeader(DeviceHandshakeInterceptor.HEADER_API_KEY, emptyScopesRaw);
+        MockHttpServletResponse emptyScopesResp = new MockHttpServletResponse();
+        Map<String, Object> emptyScopesAttrs = new HashMap<>();
+
+        assertThat(interceptor.beforeHandshake(
+                new ServletServerHttpRequest(emptyScopesReq),
+                new ServletServerHttpResponse(emptyScopesResp),
+                wsHandler,
+                emptyScopesAttrs)).isFalse();
+        assertThat(emptyScopesResp.getStatus()).isEqualTo(HttpStatus.FORBIDDEN.value());
+        assertThat(emptyScopesAttrs).isEmpty();
+        assertThat(emptyScopesKey.getLastUsedAt()).isNull();
+        verify(apiKeyRepository, never()).save(any(ManufacturerApiKey.class));
+        verify(apiKeyRepository, never()).touchLastUsedAt(any(), any());
     }
 
     private static X509Certificate buildSelfSignedCert(
