@@ -3,7 +3,7 @@ package com.utm.airspace;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
-import com.utm.airspace.config.ServiceUrlConfig;
+import com.utm.airspace.infrastructure.config.ServiceUrlConfig;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 

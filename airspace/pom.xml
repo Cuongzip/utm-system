@@ -44,6 +44,10 @@
             <artifactId>spring-boot-starter-data-redis</artifactId>
         </dependency>
         <dependency>
+            <groupId>com.github.ben-manes.caffeine</groupId>
+            <artifactId>caffeine</artifactId>
+        </dependency>
+        <dependency>
             <groupId>com.utm</groupId>
             <artifactId>common-library</artifactId>
             <version>1.0-SNAPSHOT</version>
