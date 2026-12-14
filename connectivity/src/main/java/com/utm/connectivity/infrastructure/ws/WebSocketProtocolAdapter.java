@@ -179,33 +179,33 @@ public class WebSocketProtocolAdapter extends TextWebSocketHandler implements Pr
         String certFingerprint = textOrNull(data, "certificateFingerprint");
         String deviceIdentifier = textOrNull(data, "deviceIdentifier");
 
+        Map<String, Object> attrs = session.getAttributes();
         Optional<DeviceRegistration> regOpt;
-        if ("certificate".equalsIgnoreCase(authMethod) && certFingerprint != null && !certFingerprint.isBlank()) {
+        if (attrs != null && "mtls".equals(attrs.get(DeviceHandshakeInterceptor.ATTR_AUTH_METHOD))) {
+            regOpt = resolveMtlsRegistration(session, attrs, certFingerprint, deviceIdentifier);
+            if (regOpt.isEmpty()) {
+                return;
+            }
+        } else if ("certificate".equalsIgnoreCase(authMethod) && certFingerprint != null && !certFingerprint.isBlank()) {
             regOpt = sessionManager.authenticateByCertificate(certFingerprint.trim());
+            if (regOpt.isEmpty()) {
+                sendDeviceConnectError(session, "Device not registered or certificate invalid");
+                return;
+            }
         } else if (deviceIdentifier != null && !deviceIdentifier.isBlank()) {
             regOpt = sessionManager.authenticateByIdentifier(deviceIdentifier.trim());
+            if (regOpt.isEmpty()) {
+                sendDeviceConnectError(session, "Device not registered or certificate invalid");
+                return;
+            }
         } else {
-            sessionManager.sendDirectJson(session, Map.of(
-                    "type", "device_connected",
-                    "success", false,
-                    "error", "Provide certificateFingerprint or deviceIdentifier"));
-            return;
-        }
-
-        if (regOpt.isEmpty()) {
-            sessionManager.sendDirectJson(session, Map.of(
-                    "type", "device_connected",
-                    "success", false,
-                    "error", "Device not registered or certificate invalid"));
+            sendDeviceConnectError(session, "Provide certificateFingerprint or deviceIdentifier");
             return;
         }
 
         DeviceRegistration reg = regOpt.get();
         if (reg.getRegistrationStatus() != DeviceRegistrationStatus.ACTIVE) {
-            sessionManager.sendDirectJson(session, Map.of(
-                    "type", "device_connected",
-                    "success", false,
-                    "error", "Device registration is not active"));
+            sendDeviceConnectError(session, "Device registration is not active");
             return;
         }
 
@@ -218,6 +218,54 @@ public class WebSocketProtocolAdapter extends TextWebSocketHandler implements Pr
         response.put("droneId", reg.getDroneId());
         sessionManager.sendJson(wsSession, response);
         log.info("WebSocket device authenticated: {} (session={})", reg.getDeviceIdentifier(), session.getId());
+    }
+
+    private Optional<DeviceRegistration> resolveMtlsRegistration(
+            WebSocketSession session, Map<String, Object> attrs, String certFingerprint, String deviceIdentifier) {
+        Object rawDeviceId = attrs.get(DeviceHandshakeInterceptor.ATTR_DEVICE_ID);
+        String authenticatedDeviceId = rawDeviceId instanceof String s && !s.isBlank() ? s.trim() : null;
+        if (authenticatedDeviceId == null) {
+            sendDeviceConnectError(session, "Authenticated mTLS device identity is missing");
+            return Optional.empty();
+        }
+        boolean hasCert = certFingerprint != null && !certFingerprint.isBlank();
+        boolean hasIdentifier = deviceIdentifier != null && !deviceIdentifier.isBlank();
+        if (!hasCert && !hasIdentifier) {
+            return verifyMtlsCandidate(session, authenticatedDeviceId, sessionManager.findById(authenticatedDeviceId));
+        }
+        Optional<DeviceRegistration> matched = Optional.empty();
+        if (hasCert) {
+            matched = verifyMtlsCandidate(session, authenticatedDeviceId,
+                    sessionManager.authenticateByCertificate(certFingerprint.trim()));
+            if (matched.isEmpty()) {
+                return Optional.empty();
+            }
+        }
+        if (hasIdentifier) {
+            matched = verifyMtlsCandidate(session, authenticatedDeviceId,
+                    sessionManager.authenticateByIdentifier(deviceIdentifier.trim()));
+        }
+        return matched;
+    }
+
+    private Optional<DeviceRegistration> verifyMtlsCandidate(
+            WebSocketSession session, String authenticatedDeviceId, Optional<DeviceRegistration> candidate) {
+        if (candidate.isEmpty()) {
+            sendDeviceConnectError(session, "Device not registered or certificate invalid");
+            return Optional.empty();
+        }
+        if (!authenticatedDeviceId.equals(candidate.get().getId())) {
+            sendDeviceConnectError(session, "Device identity does not match mTLS client certificate");
+            return Optional.empty();
+        }
+        return candidate;
+    }
+
+    private void sendDeviceConnectError(WebSocketSession session, String error) {
+        sessionManager.sendDirectJson(session, Map.of(
+                "type", "device_connected",
+                "success", false,
+                "error", error));
     }
 
     private void handleDeviceTelemetry(WebSocketSession session, JsonNode payload) {

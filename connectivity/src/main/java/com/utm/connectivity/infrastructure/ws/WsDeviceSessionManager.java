@@ -120,6 +120,10 @@ final class WsDeviceSessionManager {
         return Optional.empty();
     }
 
+    Optional<DeviceRegistration> findById(String deviceId) {
+        return deviceRegistrationRepository.findById(deviceId);
+    }
+
     Optional<DeviceRegistration> authenticateByIdentifier(String deviceIdentifier) {
         return deviceRegistrationRepository.findByDeviceIdentifierIgnoreCaseAndRegistrationStatusNot(
                 deviceIdentifier, DeviceRegistrationStatus.REVOKED);
