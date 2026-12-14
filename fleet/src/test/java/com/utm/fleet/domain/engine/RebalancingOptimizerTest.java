@@ -67,4 +67,30 @@ class RebalancingOptimizerTest {
         assertThat(optimizer.isWithinQuietHours(2, 5, 3)).isTrue();
         assertThat(optimizer.isWithinQuietHours(2, 5, 6)).isFalse();
     }
+
+    @Test
+    @DisplayName("solveOptimalTransfers handles null battery map and null drone id without throwing")
+    void solveOptimalTransfers_nullBatteryMapOrNullDroneId_usesFallbackBatteryWithoutNpe() {
+        HubProfile donor = new HubProfile("d-1", "Donor Hub", "ACTIVE", 10.77, 106.70, 10);
+        HubProfile needy = new HubProfile("n-1", "Needy Hub", "ACTIVE", 10.77, 106.71, 10);
+        DroneCandidateProfile droneWithNullId = new DroneCandidateProfile(
+                null, "VN-NULL", "available", "d-1", "d-1", 5.0, 30000.0, 95.0, 10.0, List.of(), null);
+
+        List<DonorHubSupply> donors = List.of(new DonorHubSupply(donor, 3, List.of(droneWithNullId), 1));
+        List<NeedyHubDemand> needyList = List.of(new NeedyHubDemand(needy, 0, 0, 1));
+        double[][] distMatrix = optimizer.buildDistanceMatrix(donors, needyList);
+        List<CandidateDonorDrone> cands = List.of(
+                new CandidateDonorDrone(0, droneWithNullId, optimizer.computeUsableRangeMeters(droneWithNullId)));
+
+        List<PlannedRebalanceTransfer> nullMapResult = optimizer.solveOptimalTransfers(
+                donors, needyList, cands, distMatrix, null, 40.0, 1);
+        List<PlannedRebalanceTransfer> nullIdResult = optimizer.solveOptimalTransfers(
+                donors, needyList, cands, distMatrix, Map.of("other-drone", 95.0), 40.0, 1);
+        List<PlannedRebalanceTransfer> belowThresholdResult = optimizer.solveOptimalTransfers(
+                donors, needyList, cands, distMatrix, null, 70.0, 1);
+
+        assertThat(nullMapResult).hasSize(1);
+        assertThat(nullIdResult).hasSize(1);
+        assertThat(belowThresholdResult).isEmpty();
+    }
 }

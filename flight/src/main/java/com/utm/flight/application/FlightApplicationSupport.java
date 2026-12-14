@@ -21,7 +21,10 @@ import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -169,5 +172,24 @@ final class FlightApplicationSupport {
             }
             throw ex;
         }
+    }
+
+    static Instant resolveContingencyTransitionGraceUntil(long graceSeconds) {
+        return graceSeconds > 0L ? Instant.now().plusSeconds(graceSeconds) : null;
+    }
+
+    static List<List<Double>> sanitizeCorridorCoordinates(List<List<Double>> corridorCoordinates) {
+        if (corridorCoordinates == null || corridorCoordinates.size() < 2) {
+            return List.of();
+        }
+        List<List<Double>> sanitized = new ArrayList<>(corridorCoordinates.size());
+        for (List<Double> pt : corridorCoordinates) {
+            if (pt != null && pt.size() >= 2 && pt.get(0) != null && pt.get(1) != null) {
+                sanitized.add(pt.size() >= 3 && pt.get(2) != null
+                        ? List.of(pt.get(0), pt.get(1), pt.get(2))
+                        : List.of(pt.get(0), pt.get(1)));
+            }
+        }
+        return sanitized.size() >= 2 ? List.copyOf(sanitized) : List.of();
     }
 }

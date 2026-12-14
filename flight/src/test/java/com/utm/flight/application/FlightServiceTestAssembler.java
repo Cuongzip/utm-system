@@ -99,6 +99,7 @@ final class FlightServiceTestAssembler {
         private ConformanceStateStore conformanceStateStore;
         private EnergyModelService energyModelService;
         private double departureGpsMaxDistanceM = 150.0;
+        private long contingencyTransitionGraceSec = 15L;
 
         private FlightBuilder(
                 FlightRepository flightRepository,
@@ -122,6 +123,7 @@ final class FlightServiceTestAssembler {
         FlightBuilder conformanceStateStore(ConformanceStateStore v) { this.conformanceStateStore = v; return this; }
         FlightBuilder energyModelService(EnergyModelService v) { this.energyModelService = v; return this; }
         FlightBuilder departureGpsMaxDistanceM(double v) { this.departureGpsMaxDistanceM = v; return this; }
+        FlightBuilder contingencyTransitionGraceSec(long v) { this.contingencyTransitionGraceSec = v; return this; }
 
         FlightServiceImpl build() {
             FlightStateMachine stateMachine = new FlightStateMachine();
@@ -167,7 +169,8 @@ final class FlightServiceTestAssembler {
                     OptionalBeanProvider.of(energyModelService),
                     OptionalBeanProvider.of(eventPublisher),
                     OptionalBeanProvider.of(conformanceStateStore),
-                    OptionalBeanProvider.empty());
+                    OptionalBeanProvider.empty(),
+                    contingencyTransitionGraceSec);
             FlightContingencyUseCase contingencyUseCase = new FlightContingencyUseCase(
                     flightRepository, flightMapper, stateMachine, contingencyCalculator, contingencySupport);
             FlightTacticalControlUseCase tacticalUseCase = new FlightTacticalControlUseCase(
@@ -175,7 +178,8 @@ final class FlightServiceTestAssembler {
                     OptionalBeanProvider.of(telemetryClient),
                     OptionalBeanProvider.of(eventPublisher),
                     OptionalBeanProvider.of(conformanceStateStore),
-                    OptionalBeanProvider.empty());
+                    OptionalBeanProvider.empty(),
+                    contingencyTransitionGraceSec);
 
             return new FlightServiceImpl(
                     queryUseCase, crudUseCase, authUseCase, executionUseCase,

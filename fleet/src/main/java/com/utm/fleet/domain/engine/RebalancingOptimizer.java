@@ -90,8 +90,9 @@ public final class RebalancingOptimizer {
         for (int dIdx = 0; dIdx < numCandidates; dIdx++) {
             CandidateDonorDrone cand = candidateDrones.get(dIdx);
             DroneCandidateProfile drone = cand.drone();
-            double effectiveBattery = effectiveBatteries.getOrDefault(
-                    drone.id(), UnifiedDroneScoringEngine.UNKNOWN_LIVE_SOC_PCT);
+            double effectiveBattery = (drone.id() != null && effectiveBatteries != null)
+                    ? effectiveBatteries.getOrDefault(drone.id(), UnifiedDroneScoringEngine.UNKNOWN_LIVE_SOC_PCT)
+                    : UnifiedDroneScoringEngine.UNKNOWN_LIVE_SOC_PCT;
             long wearCost = Math.max(0L, Math.round(
                     (drone.totalFlightHours() != null ? drone.totalFlightHours() : 0.0) * 10.0));
             boolean hasFeasibleEdge = false;

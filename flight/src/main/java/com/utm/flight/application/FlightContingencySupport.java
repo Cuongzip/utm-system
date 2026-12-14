@@ -28,10 +28,10 @@ import com.utm.flight.infrastructure.redis.WeatherFeedReader;
 import com.utm.starter.math.GeoMath;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import java.time.Instant;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -41,8 +41,6 @@ import java.util.Optional;
 @Component
 @Slf4j
 public class FlightContingencySupport {
-
-    private static final long DEFAULT_TRANSITION_GRACE_SEC = 15L;
 
     private final FlightRepository flightRepository;
     private final DroneClientService droneClientService;
@@ -57,6 +55,7 @@ public class FlightContingencySupport {
     private final ObjectProvider<FlightEventPublisher> eventPublisherProvider;
     private final ObjectProvider<ConformanceStateStore> conformanceStateStoreProvider;
     private final ObjectProvider<TransactionTemplate> transactionTemplateProvider;
+    private final long contingencyTransitionGraceSec;
 
     public FlightContingencySupport(
             FlightRepository flightRepository,
@@ -71,7 +70,8 @@ public class FlightContingencySupport {
             ObjectProvider<EnergyModelService> energyModelServiceProvider,
             ObjectProvider<FlightEventPublisher> eventPublisherProvider,
             ObjectProvider<ConformanceStateStore> conformanceStateStoreProvider,
-            ObjectProvider<TransactionTemplate> transactionTemplateProvider) {
+            ObjectProvider<TransactionTemplate> transactionTemplateProvider,
+            @Value("${utm.conformance.contingency-transition-grace-sec:15}") long contingencyTransitionGraceSec) {
         this.flightRepository = flightRepository;
         this.droneClientService = droneClientService;
         this.hubClientService = hubClientService;
@@ -85,6 +85,7 @@ public class FlightContingencySupport {
         this.eventPublisherProvider = eventPublisherProvider;
         this.conformanceStateStoreProvider = conformanceStateStoreProvider;
         this.transactionTemplateProvider = transactionTemplateProvider;
+        this.contingencyTransitionGraceSec = contingencyTransitionGraceSec;
     }
 
     record AirspaceEval(boolean clear, boolean verified, String blockingZones) {
@@ -262,8 +263,10 @@ public class FlightContingencySupport {
         ConformanceStateStore store = resolve(conformanceStateStoreProvider);
         if (store != null) {
             store.clearCommandedAltitudeOverride(id);
-            if (corridor != null && corridor.size() >= 2) {
-                store.recordContingencyCorridor(id, corridor, Instant.now().plusSeconds(DEFAULT_TRANSITION_GRACE_SEC));
+            List<List<Double>> sanitized = FlightApplicationSupport.sanitizeCorridorCoordinates(corridor);
+            if (sanitized.size() >= 2) {
+                store.recordContingencyCorridor(id, sanitized,
+                        FlightApplicationSupport.resolveContingencyTransitionGraceUntil(contingencyTransitionGraceSec));
             }
         }
         return savedFlight;
