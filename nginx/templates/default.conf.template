@@ -3,310 +3,35 @@ map $http_upgrade $connection_upgrade {
   '' close;
 }
 
-upstream registry-upstream          { server registry-service:8083;          keepalive 32; }
-upstream flight-ops-upstream        { server flight-ops-service:8086;        keepalive 32; }
-upstream telemetry-gateway-upstream { server telemetry-gateway-service:8089; keepalive 32; }
-upstream safety-upstream            { server safety-service:8092;            keepalive 32; }
-upstream external-ais-ai-upstream   { server external-ais-ai-service:8097;   keepalive 16; }
-upstream backoffice-bff-upstream { server backoffice-bff:8082; keepalive 32; }
-upstream backoffice-upstream     { server backoffice:3000;     keepalive 32; }
-
-server {
-  server_name api.utm.local localhost;
-
-  # Docker DNS (re-resolved dynamically for optional profiles such as simulation-service & swagger-ui)
-  resolver 127.0.0.11 valid=10s ipv6=off;
-
-  proxy_http_version 1.1;
-  proxy_set_header Connection "";
-  proxy_set_header Host $http_host;
-  proxy_set_header X-Real-IP $remote_addr;
-  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-  proxy_set_header X-Forwarded-Proto $scheme;
-  proxy_set_header X-Forwarded-Host $http_host;
-  proxy_set_header X-Forwarded-Port $server_port;
-
-  location = / {
-    return 302 /swagger-ui/;
-  }
-
-  location /registry/ {
-    proxy_pass http://registry-upstream/;
-  }
-
-  location /organization/ {
-    proxy_pass http://registry-upstream/;
-  }
-
-  location /api/v1/organizations {
-    proxy_pass http://registry-upstream/api/v1/organizations;
-  }
-
-  location /drone/ {
-    proxy_pass http://registry-upstream/;
-  }
-
-  location /api/v1/drones {
-    proxy_pass http://registry-upstream/api/v1/drones;
-  }
-
-  location /api/v1/commands {
-    proxy_pass http://registry-upstream/api/v1/commands;
-  }
-
-  location /hub/ {
-    proxy_pass http://registry-upstream/;
-  }
-
-  location /api/v1/hubs {
-    proxy_pass http://registry-upstream/api/v1/hubs;
-  }
-
-  location /flight-ops/ {
-    proxy_pass http://flight-ops-upstream/;
-  }
-
-  location /flight/ {
-    proxy_pass http://flight-ops-upstream/;
-  }
-
-  location /api/v1/flights {
-    proxy_pass http://flight-ops-upstream/api/v1/flights;
-  }
-
-  location /api/v1/feasibility {
-    proxy_pass http://flight-ops-upstream/api/v1/feasibility;
-  }
-
-  location /airspace/ {
-    proxy_pass http://registry-upstream/;
-  }
-
-  location /api/v1/airspace {
-    proxy_pass http://registry-upstream/api/v1/airspace;
-  }
-
-  location /telemetry-gateway/ {
-    proxy_pass http://telemetry-gateway-upstream/;
-  }
-
-  location /telemetry/ {
-    proxy_pass http://telemetry-gateway-upstream/;
-    proxy_http_version 1.1;
-    proxy_set_header Host $http_host;
-    proxy_set_header X-Real-IP $remote_addr;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $scheme;
-    proxy_set_header X-Forwarded-Host $http_host;
-    proxy_set_header X-Forwarded-Port $server_port;
-    proxy_set_header Upgrade $http_upgrade;
-    proxy_set_header Connection $connection_upgrade;
-    proxy_read_timeout 3600s;
-    proxy_send_timeout 3600s;
-  }
-
-  location /api/v1/telemetry {
-    proxy_pass http://telemetry-gateway-upstream/api/v1/telemetry;
-  }
-
-  location /simulation/ {
-    set $simulation_upstream http://simulation-service:8090;
-    rewrite ^/simulation/(.*)$ /$1 break;
-    proxy_pass $simulation_upstream;
-  }
-
-  location /api/v1/simulation {
-    set $simulation_upstream http://simulation-service:8090;
-    proxy_pass $simulation_upstream;
-  }
-
-  location /safety/ {
-    proxy_pass http://safety-upstream/;
-  }
-
-  location /conflict/ {
-    proxy_pass http://safety-upstream/;
-  }
-
-  location /api/v1/conflicts {
-    proxy_pass http://safety-upstream/api/v1/conflicts;
-  }
-
-  location /alert/ {
-    proxy_pass http://safety-upstream/;
-    proxy_http_version 1.1;
-    proxy_set_header Host $http_host;
-    proxy_set_header X-Real-IP $remote_addr;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $scheme;
-    proxy_set_header X-Forwarded-Host $http_host;
-    proxy_set_header X-Forwarded-Port $server_port;
-    proxy_set_header Upgrade $http_upgrade;
-    proxy_set_header Connection $connection_upgrade;
-    proxy_read_timeout 3600s;
-    proxy_send_timeout 3600s;
-  }
-
-  location /api/v1/alerts {
-    proxy_pass http://safety-upstream/api/v1/alerts;
-  }
-
-  location /connectivity/ {
-    proxy_pass http://telemetry-gateway-upstream/;
-    proxy_http_version 1.1;
-    proxy_set_header Host $http_host;
-    proxy_set_header X-Real-IP $remote_addr;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $scheme;
-    proxy_set_header X-Forwarded-Host $http_host;
-    proxy_set_header X-Forwarded-Port $server_port;
-    proxy_set_header Upgrade $http_upgrade;
-    proxy_set_header Connection $connection_upgrade;
-    proxy_read_timeout 3600s;
-    proxy_send_timeout 3600s;
-  }
-
-  location /ws/devices {
-    proxy_pass http://telemetry-gateway-upstream/ws/devices;
-    proxy_http_version 1.1;
-    proxy_set_header Host $http_host;
-    proxy_set_header X-Real-IP $remote_addr;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $scheme;
-    proxy_set_header X-Forwarded-Host $http_host;
-    proxy_set_header X-Forwarded-Port $server_port;
-    proxy_set_header Upgrade $http_upgrade;
-    proxy_set_header Connection $connection_upgrade;
-    proxy_read_timeout 3600s;
-    proxy_send_timeout 3600s;
-  }
-
-  location /api/v1/connectivity {
-    proxy_pass http://telemetry-gateway-upstream/api/v1/connectivity;
-  }
-
-  location /api/v1/integration {
-    proxy_pass http://telemetry-gateway-upstream/api/v1/integration;
-  }
-
-  location /mission/ {
-    proxy_pass http://flight-ops-upstream/;
-  }
-
-  location /api/v1/missions {
-    proxy_pass http://flight-ops-upstream/api/v1/missions;
-  }
-
-  location /api/v1/executions {
-    proxy_pass http://flight-ops-upstream/api/v1/executions;
-  }
-
-  location /api/v1/templates {
-    proxy_pass http://flight-ops-upstream/api/v1/templates;
-  }
-
-  location /emergency/ {
-    proxy_pass http://safety-upstream/;
-    proxy_http_version 1.1;
-    proxy_set_header Host $http_host;
-    proxy_set_header X-Real-IP $remote_addr;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $scheme;
-    proxy_set_header X-Forwarded-Host $http_host;
-    proxy_set_header X-Forwarded-Port $server_port;
-    proxy_set_header Upgrade $http_upgrade;
-    proxy_set_header Connection $connection_upgrade;
-    proxy_read_timeout 3600s;
-    proxy_send_timeout 3600s;
-  }
-
-  location /ws/safety {
-    proxy_pass http://safety-upstream/ws;
-    proxy_http_version 1.1;
-    proxy_set_header Host $http_host;
-    proxy_set_header X-Real-IP $remote_addr;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $scheme;
-    proxy_set_header X-Forwarded-Host $http_host;
-    proxy_set_header X-Forwarded-Port $server_port;
-    proxy_set_header Upgrade $http_upgrade;
-    proxy_set_header Connection $connection_upgrade;
-    proxy_read_timeout 3600s;
-    proxy_send_timeout 3600s;
-  }
-
-  location /api/v1/emergency {
-    proxy_pass http://safety-upstream/api/v1/emergency;
-  }
-
-  location /external-ais-ai/ {
-    proxy_pass http://external-ais-ai-upstream/;
-  }
-
-  location /weather-ais/ {
-    proxy_pass http://external-ais-ai-upstream/;
-  }
-
-  location /api/v1/weather {
-    proxy_pass http://external-ais-ai-upstream/api/v1/weather;
-  }
-
-  location /api/v1/adsb {
-    proxy_pass http://external-ais-ai-upstream/api/v1/adsb;
-  }
-
-  location /api/v1/notam {
-    proxy_pass http://external-ais-ai-upstream/api/v1/notam;
-  }
-
-  location /api/v1/openaip {
-    proxy_pass http://external-ais-ai-upstream/api/v1/openaip;
-  }
-
-  location /api/v1/dagr {
-    proxy_pass http://external-ais-ai-upstream/api/v1/dagr;
-  }
-
-  location /fleet/ {
-    proxy_pass http://flight-ops-upstream/;
-  }
-
-  location /api/v1/fleet {
-    proxy_pass http://flight-ops-upstream/api/v1/fleet;
-  }
-
-  location /intelligence/ {
-    proxy_pass http://external-ais-ai-upstream/;
-  }
-
-  location /api/v1/briefing {
-    proxy_pass http://external-ais-ai-upstream/api/v1/briefing;
-  }
-
-  location /api/v1/foresight/demo {
-    set $simulation_upstream http://simulation-service:8090;
-    proxy_pass $simulation_upstream;
-  }
-
-  location /api/v1/foresight {
-    proxy_pass http://safety-upstream/api/v1/foresight;
-  }
-
-  location /api/v1/copilot {
-    proxy_pass http://external-ais-ai-upstream/api/v1/copilot;
-  }
-
-  location /swagger-ui/ {
-    set $swagger_upstream http://swagger-ui:8080;
-    proxy_pass $swagger_upstream;
-  }
+map $uri $docs_target_service {
+  default                            "";
+  ~^/registry/v3/api-docs$           registry-service:8083;
+  ~^/telemetry-gateway/v3/api-docs$  telemetry-gateway-service:8089;
+  ~^/flight-ops/v3/api-docs$         flight-ops-service:8086;
+  ~^/safety/v3/api-docs$             safety-service:8092;
+  ~^/simulation/v3/api-docs$         simulation-service:8090;
+  ~^/external-ais-ai/v3/api-docs$    external-ais-ai-service:8097;
 }
 
-server {
-  server_name backoffice.utm.local backoffice;
+map $uri $api_target_service {
+  default                                                                   "";
+  ~^/api/v1/foresight/demo(?:/|$)                                           simulation-service:8090;
+  ~^/api/v1/(organizations|hubs|drones|commands|airspace)(?:/|$)            registry-service:8083;
+  ~^/api/v1/(telemetry|connectivity|integration)(?:/|$)                     telemetry-gateway-service:8089;
+  ~^/api/v1/(flights|feasibility|missions|executions|templates|fleet)(?:/|$) flight-ops-service:8086;
+  ~^/api/v1/(conflicts|alerts|emergency|foresight)(?:/|$)                   safety-service:8092;
+  ~^/api/v1/simulation(?:/|$)                                               simulation-service:8090;
+  ~^/api/v1/(weather|adsb|notam|openaip|dagr|briefing|copilot)(?:/|$)       external-ais-ai-service:8097;
+}
 
-  # Docker DNS
-  resolver 127.0.0.11 valid=30s;
+upstream backoffice-bff-upstream    { server backoffice-bff:8082;            keepalive 32; }
+upstream backoffice-upstream        { server backoffice:3000;                keepalive 32; }
+upstream telemetry-gateway-upstream { server telemetry-gateway-service:8089; keepalive 32; }
+
+server {
+  server_name backoffice.utm.local backoffice localhost;
+
+  resolver 127.0.0.11 valid=10s ipv6=off;
 
   proxy_http_version 1.1;
   proxy_set_header Connection "";
@@ -325,83 +50,8 @@ server {
     proxy_pass http://backoffice-upstream;
   }
 
-  location /telemetry/ {
-    proxy_pass http://telemetry-gateway-upstream/;
-    proxy_http_version 1.1;
-    proxy_set_header Host $http_host;
-    proxy_set_header X-Real-IP $remote_addr;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $scheme;
-    proxy_set_header X-Forwarded-Host $http_host;
-    proxy_set_header X-Forwarded-Port $server_port;
-    proxy_set_header Upgrade $http_upgrade;
-    proxy_set_header Connection $connection_upgrade;
-    proxy_read_timeout 3600s;
-    proxy_send_timeout 3600s;
-  }
-
-  location /alert/ {
-    proxy_pass http://safety-upstream/;
-    proxy_http_version 1.1;
-    proxy_set_header Host $http_host;
-    proxy_set_header X-Real-IP $remote_addr;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $scheme;
-    proxy_set_header X-Forwarded-Host $http_host;
-    proxy_set_header X-Forwarded-Port $server_port;
-    proxy_set_header Upgrade $http_upgrade;
-    proxy_set_header Connection $connection_upgrade;
-    proxy_read_timeout 3600s;
-    proxy_send_timeout 3600s;
-  }
-
-  location /emergency/ {
-    proxy_pass http://safety-upstream/;
-    proxy_http_version 1.1;
-    proxy_set_header Host $http_host;
-    proxy_set_header X-Real-IP $remote_addr;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $scheme;
-    proxy_set_header X-Forwarded-Host $http_host;
-    proxy_set_header X-Forwarded-Port $server_port;
-    proxy_set_header Upgrade $http_upgrade;
-    proxy_set_header Connection $connection_upgrade;
-    proxy_read_timeout 3600s;
-    proxy_send_timeout 3600s;
-  }
-
-  location /ws/safety {
-    proxy_pass http://safety-upstream/ws;
-    proxy_http_version 1.1;
-    proxy_set_header Host $http_host;
-    proxy_set_header X-Real-IP $remote_addr;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $scheme;
-    proxy_set_header X-Forwarded-Host $http_host;
-    proxy_set_header X-Forwarded-Port $server_port;
-    proxy_set_header Upgrade $http_upgrade;
-    proxy_set_header Connection $connection_upgrade;
-    proxy_read_timeout 3600s;
-    proxy_send_timeout 3600s;
-  }
-
-  location /connectivity/ {
-    proxy_pass http://telemetry-gateway-upstream/;
-    proxy_http_version 1.1;
-    proxy_set_header Host $http_host;
-    proxy_set_header X-Real-IP $remote_addr;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $scheme;
-    proxy_set_header X-Forwarded-Host $http_host;
-    proxy_set_header X-Forwarded-Port $server_port;
-    proxy_set_header Upgrade $http_upgrade;
-    proxy_set_header Connection $connection_upgrade;
-    proxy_read_timeout 3600s;
-    proxy_send_timeout 3600s;
-  }
-
-  location /ws/devices {
-    proxy_pass http://telemetry-gateway-upstream/ws/devices;
+  location /ws/ {
+    proxy_pass http://backoffice-bff-upstream;
     proxy_http_version 1.1;
     proxy_set_header Host $http_host;
     proxy_set_header X-Real-IP $remote_addr;
@@ -421,8 +71,62 @@ server {
 }
 
 server {
+  server_name api.utm.local;
+
+  resolver 127.0.0.11 valid=10s ipv6=off;
+
+  proxy_http_version 1.1;
+  proxy_set_header Connection "";
+  proxy_set_header Host $http_host;
+  proxy_set_header X-Real-IP $remote_addr;
+  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  proxy_set_header X-Forwarded-Proto $scheme;
+  proxy_set_header X-Forwarded-Host $http_host;
+  proxy_set_header X-Forwarded-Port $server_port;
+
+  location = / {
+    return 302 /swagger-ui/;
+  }
+
+  location /swagger-ui/ {
+    set $swagger_upstream http://swagger-ui:8080;
+    proxy_pass $swagger_upstream;
+  }
+
+  location /ws/devices {
+    proxy_pass http://telemetry-gateway-upstream;
+    proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-Host $http_host;
+    proxy_set_header X-Forwarded-Port $server_port;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $connection_upgrade;
+    proxy_read_timeout 3600s;
+    proxy_send_timeout 3600s;
+  }
+
+  location ~ ^/(registry|telemetry-gateway|flight-ops|safety|simulation|external-ais-ai)/v3/api-docs$ {
+    if ($docs_target_service = "") {
+      return 404;
+    }
+    proxy_pass http://$docs_target_service/v3/api-docs$is_args$args;
+  }
+
+  location ~ ^/api/v1/ {
+    if ($api_target_service = "") {
+      return 404;
+    }
+    proxy_pass http://$api_target_service;
+  }
+}
+
+server {
   server_name identity.utm.local identity;
   large_client_header_buffers 8 32k;
+
   location / {
     proxy_pass http://identity:80;
     proxy_http_version 1.1;
@@ -440,7 +144,8 @@ server {
 
 server {
   server_name pgadmin.utm.local;
-  resolver 127.0.0.11 valid=30s;
+  resolver 127.0.0.11 valid=10s ipv6=off;
+
   location / {
     set $pgadmin_upstream http://pgadmin:80;
     proxy_pass $pgadmin_upstream;

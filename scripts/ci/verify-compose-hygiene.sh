@@ -55,6 +55,13 @@ if [[ "$LINE_COUNT" -gt "$MAX_COMPOSE_LINES" ]]; then
 fi
 echo "[PASS] Line count: $LINE_COUNT / $MAX_COMPOSE_LINES"
 
+# 1b. Hard-fail on WS_REQUIRE_AUTH=false or BFF->Nginx double-hop
+if grep -nE 'WS_REQUIRE_AUTH[[:space:]]*[:=][[:space:]]*["'\'']?(\$\{WS_REQUIRE_AUTH:-)?false' "$COMPOSE_FILE"; then
+  echo "[FAIL] $COMPOSE_FILE must enforce WS_REQUIRE_AUTH=true (WS_REQUIRE_AUTH=false is forbidden)." >&2
+  exit 1
+fi
+echo "[PASS] Static WS_REQUIRE_AUTH=true check"
+
 # 2. Static schema, profile counts, 16/16 healthchecks & DB connection pool budget
 if command -v docker >/dev/null 2>&1; then
   if ! docker compose -f "$COMPOSE_FILE" --profile sim --profile tools config -q; then
@@ -131,6 +138,23 @@ if (hikariSum > maxHikari || kcPool === 0 || kcPool > maxKc || totalBudget > max
   process.exit(1);
 }
 console.log(`[PASS] DB pool budget: Hikari=${hikariSum} + Keycloak=${kcPool} + admin=${adminHeadroom} = ${totalBudget}/${maxConnections}`);
+
+for (const wsSvc of ["telemetry-gateway-service", "safety-service"]) {
+  const wsEnv = services[wsSvc]?.environment || {};
+  const wsAuth = wsEnv.WS_REQUIRE_AUTH;
+  if (String(wsAuth).toLowerCase() !== "true") {
+    console.error(`[FAIL] Service '${wsSvc}' must enforce WS_REQUIRE_AUTH=true (got: ${wsAuth})`);
+    process.exit(1);
+  }
+}
+console.log("[PASS] WebSocket auth enforced: WS_REQUIRE_AUTH=true on telemetry-gateway-service & safety-service");
+
+const bffEnv = services["backoffice-bff"]?.environment || {};
+if (bffEnv.API_GATEWAY_URL && String(bffEnv.API_GATEWAY_URL).includes("nginx")) {
+  console.error(`[FAIL] backoffice-bff must route directly to the 6 backend services without API_GATEWAY_URL=${bffEnv.API_GATEWAY_URL}`);
+  process.exit(1);
+}
+console.log("[PASS] Zero BFF->Nginx double-hop verified");
 EOF
   elif command -v python3 >/dev/null 2>&1; then
     COMPOSE_JSON_FILE="$COMPOSE_JSON_FILE" \
@@ -164,6 +188,19 @@ if hikari_sum > int(os.environ["MAX_HIKARI_POOL_SUM"]) or kc_pool == 0 or kc_poo
     print(f"[FAIL] DB connection budget exceeded: Hikari={hikari_sum}, KC={kc_pool}, total={total_budget}/{max_conn}", file=sys.stderr)
     sys.exit(1)
 print(f"[PASS] DB pool budget: Hikari={hikari_sum} + Keycloak={kc_pool} + admin={admin_headroom} = {total_budget}/{max_conn}")
+
+for ws_svc in ("telemetry-gateway-service", "safety-service"):
+    ws_auth = ((services.get(ws_svc) or {}).get("environment") or {}).get("WS_REQUIRE_AUTH")
+    if str(ws_auth).lower() != "true":
+        print(f"[FAIL] Service '{ws_svc}' must enforce WS_REQUIRE_AUTH=true (got: {ws_auth})", file=sys.stderr)
+        sys.exit(1)
+print("[PASS] WebSocket auth enforced: WS_REQUIRE_AUTH=true on telemetry-gateway-service & safety-service")
+
+bff_env = (services.get("backoffice-bff") or {}).get("environment") or {}
+if "nginx" in str(bff_env.get("API_GATEWAY_URL", "")):
+    print(f"[FAIL] backoffice-bff must route directly to the 6 backend services without API_GATEWAY_URL={bff_env.get('API_GATEWAY_URL')}", file=sys.stderr)
+    sys.exit(1)
+print("[PASS] Zero BFF->Nginx double-hop verified")
 EOF
   fi
 else

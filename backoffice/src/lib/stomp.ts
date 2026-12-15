@@ -1,6 +1,7 @@
 import { Client, type IMessage, type StompSubscription } from "@stomp/stompjs";
 
-export type StompServiceName = "telemetry" | "alert" | "emergency";
+export type StompServiceName = "telemetry" | "safety" | "alert" | "emergency";
+export type CanonicalStompChannel = "telemetry" | "safety";
 
 type StompMessageListener = (data: unknown, message: IMessage) => void;
 
@@ -10,84 +11,88 @@ interface SharedStompSubscription {
     connectionListener: (connected: boolean) => void;
 }
 
-const serviceClients = new Map<StompServiceName, Client>();
-const serviceConnectionListeners = new Map<StompServiceName, Set<(connected: boolean) => void>>();
-const serviceSubscriptions = new Map<StompServiceName, Map<string, SharedStompSubscription>>();
+const serviceClients = new Map<CanonicalStompChannel, Client>();
+const serviceConnectionListeners = new Map<
+    CanonicalStompChannel,
+    Set<(connected: boolean) => void>
+>();
+const serviceSubscriptions = new Map<CanonicalStompChannel, Map<string, SharedStompSubscription>>();
 
-function getServiceBrokerUrl(service: StompServiceName): string {
-    if (process.env.NEXT_PUBLIC_WS_URL) {
-        if (service === "telemetry") {
-            return process.env.NEXT_PUBLIC_WS_URL;
-        }
+export function resolveStompChannel(service: StompServiceName): CanonicalStompChannel {
+    return service === "telemetry" ? "telemetry" : "safety";
+}
+
+export function resolveStompBrokerUrl(service: StompServiceName): string {
+    const channel = resolveStompChannel(service);
+    const configuredUrl = process.env.NEXT_PUBLIC_WS_URL?.trim();
+    if (configuredUrl) {
         try {
-            const parsed = new URL(process.env.NEXT_PUBLIC_WS_URL);
-            const newPathname = parsed.pathname.replace(/\/telemetry\/ws$/, `/${service}/ws`);
-            return `${parsed.protocol}//${parsed.host}${newPathname}`;
+            const parsed = new URL(configuredUrl);
+            return `${parsed.protocol}//${parsed.host}/ws/${channel}`;
         } catch {
-            return process.env.NEXT_PUBLIC_WS_URL.replace(/telemetry\/ws$/, `${service}/ws`);
+            return configuredUrl.replace(
+                /\/(?:ws\/)?(?:telemetry|safety|alert|emergency)(?:\/ws)?\/?$/,
+                `/ws/${channel}`
+            );
         }
     }
     if (typeof window !== "undefined") {
         const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-        const host = window.location.hostname;
-        return `${protocol}//${host}:8081/${service}/ws`;
+        return `${protocol}//${window.location.host}/ws/${channel}`;
     }
-    return `ws://localhost:8081/${service}/ws`;
+    return `ws://localhost:8081/ws/${channel}`;
 }
 
-function getServiceListeners(service: StompServiceName): Set<(connected: boolean) => void> {
-    let listeners = serviceConnectionListeners.get(service);
+function getServiceListeners(channel: CanonicalStompChannel): Set<(connected: boolean) => void> {
+    let listeners = serviceConnectionListeners.get(channel);
     if (!listeners) {
         listeners = new Set();
-        serviceConnectionListeners.set(service, listeners);
+        serviceConnectionListeners.set(channel, listeners);
     }
     return listeners;
 }
 
 export function getServiceClient(service: StompServiceName): Client {
-    let client = serviceClients.get(service);
+    const channel = resolveStompChannel(service);
+    let client = serviceClients.get(channel);
     if (!client) {
         client = new Client({
-            brokerURL: getServiceBrokerUrl(service),
+            brokerURL: resolveStompBrokerUrl(channel),
             reconnectDelay: 5000,
             heartbeatIncoming: 4000,
             heartbeatOutgoing: 4000,
             onConnect: () => {
-                getServiceListeners(service).forEach((listener) => listener(true));
+                getServiceListeners(channel).forEach((listener) => listener(true));
             },
             onDisconnect: () => {
-                getServiceListeners(service).forEach((listener) => listener(false));
+                getServiceListeners(channel).forEach((listener) => listener(false));
             },
             onStompError: (frame) => {
-                console.error(`STOMP error [${service}]:`, frame.headers["message"], frame.body);
+                console.error(`STOMP error [${channel}]:`, frame.headers["message"], frame.body);
             },
             onWebSocketClose: () => {
-                getServiceListeners(service).forEach((listener) => listener(false));
+                getServiceListeners(channel).forEach((listener) => listener(false));
             },
         });
-        serviceClients.set(service, client);
+        serviceClients.set(channel, client);
     }
     return client;
 }
 
-export function connectServiceStomp(service: StompServiceName, token?: string): void {
+export function connectServiceStomp(service: StompServiceName): void {
     const client = getServiceClient(service);
-    if (token) {
-        client.connectHeaders = {
-            Authorization: `Bearer ${token}`,
-            token,
-        };
-    }
     if (!client.active) {
         client.activate();
     }
 }
 
-function getServiceDestinationMap(service: StompServiceName): Map<string, SharedStompSubscription> {
-    let destMap = serviceSubscriptions.get(service);
+function getServiceDestinationMap(
+    channel: CanonicalStompChannel
+): Map<string, SharedStompSubscription> {
+    let destMap = serviceSubscriptions.get(channel);
     if (!destMap) {
         destMap = new Map();
-        serviceSubscriptions.set(service, destMap);
+        serviceSubscriptions.set(channel, destMap);
     }
     return destMap;
 }
@@ -97,9 +102,10 @@ export function subscribeServiceStomp<T = unknown>(
     destination: string,
     callback: (data: T, message: IMessage) => void
 ): () => void {
-    const client = getServiceClient(service);
-    const connectionListeners = getServiceListeners(service);
-    const destMap = getServiceDestinationMap(service);
+    const channel = resolveStompChannel(service);
+    const client = getServiceClient(channel);
+    const connectionListeners = getServiceListeners(channel);
+    const destMap = getServiceDestinationMap(channel);
     const typedListener = callback as StompMessageListener;
 
     let entry = destMap.get(destination);
@@ -156,9 +162,10 @@ export function onServiceStompConnectionChange(
     service: StompServiceName,
     callback: (connected: boolean) => void
 ): () => void {
-    const listeners = getServiceListeners(service);
+    const channel = resolveStompChannel(service);
+    const listeners = getServiceListeners(channel);
     listeners.add(callback);
-    const client = serviceClients.get(service);
+    const client = serviceClients.get(channel);
     if (client) {
         callback(client.connected);
     } else {

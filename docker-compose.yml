@@ -63,7 +63,14 @@ services:
       KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET}
       REDIS_HOST: redis
       REDIS_PORT: "6379"
-      API_GATEWAY_URL: http://nginx
+      REGISTRY_SERVICE_URL: http://registry-service:8083
+      TELEMETRY_GATEWAY_SERVICE_URL: http://telemetry-gateway-service:8089
+      TELEMETRY_GATEWAY_WS_URL: ws://telemetry-gateway-service:8089
+      FLIGHT_OPS_SERVICE_URL: http://flight-ops-service:8086
+      SAFETY_SERVICE_URL: http://safety-service:8092
+      SAFETY_WS_URL: ws://safety-service:8092
+      SIMULATION_SERVICE_URL: http://simulation-service:8090
+      EXTERNAL_AIS_AI_SERVICE_URL: http://external-ais-ai-service:8097
       BACKOFFICE_UI_URL: http://backoffice:3000
     depends_on: { identity: { condition: service_started }, redis: { condition: service_healthy } }
 
@@ -108,7 +115,7 @@ services:
       POSTGRES_DB: utm_telemetry
       DRONE_SERVICE_URL: http://registry-service:8083
       HUB_SERVICE_URL: http://registry-service:8083
-      WS_REQUIRE_AUTH: ${WS_REQUIRE_AUTH:-false}
+      WS_REQUIRE_AUTH: "true"
       MAVLINK_ENABLED: ${MAVLINK_ENABLED:-true}
       MAVLINK_UDP_PORT: ${MAVLINK_UDP_PORT:-14540}
       MAVLINK_AUTO_UPLOAD_MISSION: ${MAVLINK_AUTO_UPLOAD_MISSION:-true}
@@ -146,7 +153,7 @@ services:
       DB_URL: jdbc:postgresql://postgres:5432/utm_safety
       POSTGRES_DB: utm_safety
       FLIGHT_SERVICE_URL: http://flight-ops-service:8086
-      WS_REQUIRE_AUTH: ${WS_REQUIRE_AUTH:-false}
+      WS_REQUIRE_AUTH: "true"
       UTM_AI_API_KEY: ${UTM_AI_API_KEY:-}
     depends_on: { <<: *core-deps, registry-service: { condition: service_started }, telemetry-gateway-service: { condition: service_started }, flight-ops-service: { condition: service_started } }
 

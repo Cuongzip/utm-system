@@ -8,10 +8,13 @@ import org.springframework.messaging.simp.stomp.StompCommand;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
 import org.springframework.messaging.support.ChannelInterceptor;
 import org.springframework.messaging.support.MessageHeaderAccessor;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 
+import java.security.Principal;
 import java.util.List;
 
 @Slf4j
@@ -33,7 +36,12 @@ public class UtmWebSocketAuthInterceptor implements ChannelInterceptor {
     @Override
     public Message<?> preSend(Message<?> message, MessageChannel channel) {
         StompHeaderAccessor accessor = MessageHeaderAccessor.getAccessor(message, StompHeaderAccessor.class);
-        if (accessor != null && StompCommand.CONNECT.equals(accessor.getCommand())) {
+        if (accessor == null) {
+            return message;
+        }
+
+        StompCommand command = accessor.getCommand();
+        if (StompCommand.CONNECT.equals(command)) {
             String token = extractToken(accessor);
             if (token != null && !token.isBlank()) {
                 try {
@@ -44,12 +52,23 @@ public class UtmWebSocketAuthInterceptor implements ChannelInterceptor {
                     log.warn("Invalid JWT token during WebSocket STOMP CONNECT: {}", ex.getMessage());
                     throw new MessageDeliveryException(message, "Unauthorized WebSocket STOMP CONNECT: invalid JWT token", ex);
                 }
-            } else if (requireAuth) {
-                log.warn("Rejected unauthenticated WebSocket STOMP CONNECT: missing bearer token");
-                throw new MessageDeliveryException(message, "Unauthorized WebSocket STOMP CONNECT: missing JWT token");
+            } else if (!isAuthenticatedPrincipal(accessor.getUser()) && requireAuth) {
+                log.warn("Rejected unauthenticated WebSocket STOMP CONNECT: missing bearer token and HTTP upgrade principal");
+                throw new MessageDeliveryException(message, "Unauthorized WebSocket STOMP CONNECT: authentication required");
+            }
+        } else if (StompCommand.SUBSCRIBE.equals(command)) {
+            if (requireAuth && !isAuthenticatedPrincipal(accessor.getUser())) {
+                log.warn("Rejected unauthenticated WebSocket STOMP SUBSCRIBE to {}", accessor.getDestination());
+                throw new MessageDeliveryException(message, "Unauthorized WebSocket STOMP SUBSCRIBE: authentication required");
             }
         }
         return message;
+    }
+
+    private boolean isAuthenticatedPrincipal(Principal user) {
+        return user instanceof Authentication authentication
+                && authentication.isAuthenticated()
+                && !(authentication instanceof AnonymousAuthenticationToken);
     }
 
     private String extractToken(StompHeaderAccessor accessor) {
