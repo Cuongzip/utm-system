@@ -18,6 +18,8 @@ import com.utm.starter.outbox.OutboxPublisher;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -30,6 +32,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.stream.Stream;
 
 @Component
@@ -156,11 +161,29 @@ public class FlightEventPublisher {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
                 public void afterCommit() {
-                    notifyListeners(lifecycleEvent);
+                    dispatchOnCleanVirtualThread(lifecycleEvent);
                 }
             });
         } else {
             notifyListeners(lifecycleEvent);
+        }
+    }
+
+    private void dispatchOnCleanVirtualThread(FlightLifecycleEvent lifecycleEvent) {
+        SecurityContext callerContext = SecurityContextHolder.getContext();
+        try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            CompletableFuture.runAsync(() -> {
+                try {
+                    if (callerContext != null) {
+                        SecurityContextHolder.setContext(callerContext);
+                    } else {
+                        SecurityContextHolder.clearContext();
+                    }
+                    notifyListeners(lifecycleEvent);
+                } finally {
+                    SecurityContextHolder.clearContext();
+                }
+            }, executor).join();
         }
     }
 
