@@ -7,6 +7,7 @@ import com.utm.intelligence.foresight.domain.model.ForesightDomainModels.ActiveM
 import com.utm.intelligence.shared.application.AsyncContextSupport;
 import com.utm.intelligence.shared.port.IntelligenceInteropClientService;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
@@ -36,16 +37,8 @@ public class ForesightResumeTimerCoordinator {
             IntelligenceInteropClientService interopClient,
             ForesightStateStore stateStore,
             ForesightAltitudeTimerSupport timerSupport,
-            Clock clock) {
-        this(interopClient, stateStore, timerSupport, clock, true);
-    }
-
-    private ForesightResumeTimerCoordinator(
-            IntelligenceInteropClientService interopClient,
-            ForesightStateStore stateStore,
-            ForesightAltitudeTimerSupport timerSupport,
             Clock clock,
-            boolean scheduleWallClockResumeTimers) {
+            @Value("${utm.foresight.schedule-wall-clock-resume-timers:true}") boolean scheduleWallClockResumeTimers) {
         this.interopClient = interopClient;
         this.stateStore = stateStore;
         this.timerSupport = timerSupport;
