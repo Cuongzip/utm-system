@@ -22,16 +22,31 @@ public class EmergencyUpstreamDegradationTracker {
         this.registrySupplier = meterRegistryProvider != null ? meterRegistryProvider::getIfAvailable : () -> null;
     }
 
-    private EmergencyUpstreamDegradationTracker(Supplier<MeterRegistry> registrySupplier) {
-        this.registrySupplier = registrySupplier;
-    }
-
     public static EmergencyUpstreamDegradationTracker forRegistry(MeterRegistry registry) {
-        return new EmergencyUpstreamDegradationTracker(() -> registry);
+        return new EmergencyUpstreamDegradationTracker(fixedProvider(registry));
     }
 
     public static EmergencyUpstreamDegradationTracker noop() {
-        return new EmergencyUpstreamDegradationTracker(() -> null);
+        return new EmergencyUpstreamDegradationTracker(null);
+    }
+
+    private static ObjectProvider<MeterRegistry> fixedProvider(MeterRegistry registry) {
+        return new ObjectProvider<>() {
+            @Override
+            public MeterRegistry getObject() {
+                return registry;
+            }
+
+            @Override
+            public MeterRegistry getIfAvailable() {
+                return registry;
+            }
+
+            @Override
+            public MeterRegistry getIfUnique() {
+                return registry;
+            }
+        };
     }
 
     public static boolean isNotFound(Throwable ex) {

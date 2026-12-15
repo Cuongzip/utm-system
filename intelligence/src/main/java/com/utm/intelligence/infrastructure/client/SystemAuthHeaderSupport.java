@@ -19,12 +19,23 @@ public class SystemAuthHeaderSupport {
                 : () -> null;
     }
 
-    private SystemAuthHeaderSupport(Supplier<SystemTokenService> tokenServiceSupplier) {
-        this.tokenServiceSupplier = tokenServiceSupplier;
-    }
-
     public static SystemAuthHeaderSupport of(SystemTokenService tokenService) {
-        return new SystemAuthHeaderSupport(() -> tokenService);
+        return new SystemAuthHeaderSupport(new ObjectProvider<>() {
+            @Override
+            public SystemTokenService getObject() {
+                return tokenService;
+            }
+
+            @Override
+            public SystemTokenService getIfAvailable() {
+                return tokenService;
+            }
+
+            @Override
+            public SystemTokenService getIfUnique() {
+                return tokenService;
+            }
+        });
     }
 
     public Consumer<HttpHeaders> systemAuthHeaders() {
