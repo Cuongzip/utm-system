@@ -23,6 +23,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -41,6 +42,7 @@ public class FleetRebalancingUseCase {
     private final FleetConfigUseCase configUseCase;
     private final FleetMapper fleetMapper;
     private final TransactionTemplate transactionTemplate;
+    private final TransactionTemplate requiresNewTransactionTemplate;
 
     public FleetRebalancingUseCase(
             RebalancingTaskRepository rebalancingRepository,
@@ -55,6 +57,7 @@ public class FleetRebalancingUseCase {
         this.transactionTemplate = transactionTemplateProvider != null
                 ? transactionTemplateProvider.getIfAvailable()
                 : null;
+        this.requiresNewTransactionTemplate = toRequiresNewTemplate(this.transactionTemplate);
     }
 
     @Transactional(readOnly = true)
@@ -201,42 +204,36 @@ public class FleetRebalancingUseCase {
     }
 
     public RebalancingTaskVm completeRebalancingTask(String id) {
-        RebalancingTask saved = executeInTransaction(() -> {
-            RebalancingTask task = rebalancingRepository.findById(id)
-                    .orElseThrow(() -> new NotFoundException(MessageCode.REBALANCING_TASK_NOT_FOUND, "id", id));
-            if (task.getStatus() == RebalancingStatus.CANCELLED || task.getStatus() == RebalancingStatus.FAILED
-                    || task.getStatus() == RebalancingStatus.COMPLETED || task.getStatus() == RebalancingStatus.PENDING) {
-                throw new BadRequestException(MessageCode.REBALANCING_INVALID_STATE,
-                        "Cannot complete rebalancing task in " + task.getStatus() + " status");
-            }
-            task.setStatus(RebalancingStatus.COMPLETED);
-            task.setCompletedAt(ZonedDateTime.now());
-            return rebalancingRepository.save(task);
-        });
-        interopClient.updateDroneHub(saved.getDroneId(), saved.getTargetHubId());
-        interopClient.updateDroneStatus(saved.getDroneId(), "available");
+        RebalancingTask saved = executeInTransaction(() -> markRebalancingTaskCompleted(id));
+        notifyDroneRebalancingCompleted(saved);
         return fleetMapper.toRebalancingVm(saved);
     }
 
     public void handleFlightLifecycleEvent(FlightLifecycleEvent event) {
         if (event == null || event.eventType() == null) return;
         if (FlightLifecycleEvent.FLIGHT_COMPLETED.equals(event.eventType())) {
-            Optional<RebalancingTask> matching = event.flightId() != null
-                    ? rebalancingRepository.findFirstByRepositioningFlightIdAndStatus(event.flightId(), RebalancingStatus.IN_PROGRESS)
-                    : Optional.empty();
-            if (matching.isEmpty() && event.droneId() != null) {
-                matching = rebalancingRepository.findFirstByDroneIdAndStatusOrderByCreatedOnDesc(event.droneId(), RebalancingStatus.IN_PROGRESS)
-                        .filter(t -> t.getRepositioningFlightId() == null || t.getRepositioningFlightId().isBlank()
-                                || Objects.equals(t.getRepositioningFlightId(), event.flightId()));
-            }
-            matching.ifPresent(task -> {
-                log.info("Auto-completing rebalancing task {} upon flight {} completion", task.getId(), event.flightId());
-                completeRebalancingTask(task.getId());
+            Optional<RebalancingTask> completed = executeInNewTransaction(() -> {
+                Optional<RebalancingTask> matching = event.flightId() != null
+                        ? rebalancingRepository.findFirstByRepositioningFlightIdAndStatus(
+                                event.flightId(), RebalancingStatus.IN_PROGRESS)
+                        : Optional.empty();
+                if (matching.isEmpty() && event.droneId() != null) {
+                    matching = rebalancingRepository.findFirstByDroneIdAndStatusOrderByCreatedOnDesc(
+                                    event.droneId(), RebalancingStatus.IN_PROGRESS)
+                            .filter(t -> t.getRepositioningFlightId() == null || t.getRepositioningFlightId().isBlank()
+                                    || Objects.equals(t.getRepositioningFlightId(), event.flightId()));
+                }
+                return matching.map(task -> {
+                    log.info("Auto-completing rebalancing task {} upon flight {} completion",
+                            task.getId(), event.flightId());
+                    return markRebalancingTaskCompleted(task.getId());
+                });
             });
+            completed.ifPresent(this::notifyDroneRebalancingCompleted);
         } else if ((FlightLifecycleEvent.FLIGHT_CANCELLED.equals(event.eventType())
                 || FlightLifecycleEvent.FLIGHT_EMERGENCY_LANDING.equals(event.eventType()))
                 && event.flightId() != null) {
-            Optional<RebalancingTask> failed = executeInTransaction(() -> {
+            Optional<RebalancingTask> failed = executeInNewTransaction(() -> {
                 Optional<RebalancingTask> opt = rebalancingRepository.findFirstByRepositioningFlightIdAndStatus(
                         event.flightId(), RebalancingStatus.IN_PROGRESS);
                 opt.ifPresent(task -> {
@@ -250,8 +247,40 @@ public class FleetRebalancingUseCase {
         }
     }
 
+    private RebalancingTask markRebalancingTaskCompleted(String id) {
+        RebalancingTask task = rebalancingRepository.findById(id)
+                .orElseThrow(() -> new NotFoundException(MessageCode.REBALANCING_TASK_NOT_FOUND, "id", id));
+        if (task.getStatus() == RebalancingStatus.CANCELLED || task.getStatus() == RebalancingStatus.FAILED
+                || task.getStatus() == RebalancingStatus.COMPLETED || task.getStatus() == RebalancingStatus.PENDING) {
+            throw new BadRequestException(MessageCode.REBALANCING_INVALID_STATE,
+                    "Cannot complete rebalancing task in " + task.getStatus() + " status");
+        }
+        task.setStatus(RebalancingStatus.COMPLETED);
+        task.setCompletedAt(ZonedDateTime.now());
+        return rebalancingRepository.save(task);
+    }
+
+    private void notifyDroneRebalancingCompleted(RebalancingTask saved) {
+        interopClient.updateDroneHub(saved.getDroneId(), saved.getTargetHubId());
+        interopClient.updateDroneStatus(saved.getDroneId(), "available");
+    }
+
     private <T> T executeInTransaction(Supplier<T> work) {
         return transactionTemplate != null ? transactionTemplate.execute(s -> work.get()) : work.get();
+    }
+
+    private <T> T executeInNewTransaction(Supplier<T> work) {
+        return requiresNewTransactionTemplate != null
+                ? requiresNewTransactionTemplate.execute(s -> work.get()) : work.get();
+    }
+
+    private static TransactionTemplate toRequiresNewTemplate(TransactionTemplate base) {
+        if (base == null || base.getTransactionManager() == null) {
+            return base;
+        }
+        TransactionTemplate requiresNew = new TransactionTemplate(base.getTransactionManager());
+        requiresNew.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        return requiresNew;
     }
 
     private String resolveActorId(String fallback) {

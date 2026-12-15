@@ -16,6 +16,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.scheduling.support.CronExpression;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.ZonedDateTime;
@@ -43,9 +44,10 @@ public class MissionFlightLifecycleUseCase {
             ObjectProvider<TransactionTemplate> transactionTemplateProvider) {
         this.missionRepository = missionRepository;
         this.missionExecutionRepository = missionExecutionRepository;
-        this.missionExecutionLegRepository = legRepositoryProvider.getIfAvailable();
+        this.missionExecutionLegRepository = legRepositoryProvider != null ? legRepositoryProvider.getIfAvailable() : null;
         this.flightCommandPort = flightCommandPort;
-        this.transactionTemplate = transactionTemplateProvider.getIfAvailable();
+        this.transactionTemplate = toRequiresNewTemplate(
+                transactionTemplateProvider != null ? transactionTemplateProvider.getIfAvailable() : null);
     }
 
     public void handleFlightLifecycleEvent(FlightLifecycleEvent event) {
@@ -265,5 +267,14 @@ public class MissionFlightLifecycleUseCase {
             log.warn("Invalid recurring cron pattern '{}': {}", cronPattern, ex.getMessage());
             return Optional.empty();
         }
+    }
+
+    private static TransactionTemplate toRequiresNewTemplate(TransactionTemplate base) {
+        if (base == null || base.getTransactionManager() == null) {
+            return base;
+        }
+        TransactionTemplate requiresNew = new TransactionTemplate(base.getTransactionManager());
+        requiresNew.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        return requiresNew;
     }
 }
