@@ -8,16 +8,10 @@ import com.utm.intelligence.ai.application.CopilotService;
 import com.utm.intelligence.ai.application.CopilotSummaryFormatter;
 import com.utm.intelligence.ai.application.CopilotToolRegistry;
 import com.utm.intelligence.ai.domain.BriefingRiskEvaluator;
+import com.utm.intelligence.demo.application.ForesightDemoLauncherUseCase;
 import com.utm.intelligence.demo.infrastructure.client.DemoFlightLauncherHttpClient;
 import com.utm.intelligence.demo.infrastructure.client.DemoScenarioCleanupHttpClient;
-import com.utm.intelligence.foresight.application.ForesightBenchmarkService;
-import com.utm.intelligence.foresight.application.ForesightBenchmarkUseCase;
-import com.utm.intelligence.foresight.application.ForesightService;
-import com.utm.intelligence.foresight.domain.DynamicUncertaintyModel;
-import com.utm.intelligence.foresight.domain.LocalAStarPathfinder;
-import com.utm.intelligence.foresight.domain.MultiObjectiveCostEvaluator;
-import com.utm.intelligence.foresight.infrastructure.benchmark.BenchmarkScenarioExecutor;
-import com.utm.intelligence.foresight.infrastructure.redis.RedisForesightStateStore;
+import com.utm.intelligence.demo.infrastructure.redis.RedisDemoStateStore;
 import com.utm.intelligence.infrastructure.client.AirspaceWeatherHttpClient;
 import com.utm.intelligence.infrastructure.client.FlightOperationsHttpClient;
 import com.utm.intelligence.infrastructure.client.IntelligenceInteropClientServiceImpl;
@@ -54,30 +48,9 @@ public final class IntelligenceTestAssembler {
         return new CopilotService(chatUseCase, registry);
     }
 
-    public static ForesightService foresightService(
-            IntelligenceInteropClientService interopClient,
-            LlmReasoningClient llmClient) {
-        return ForesightService.createStandalone(
-                interopClient, llmClient, RedisForesightStateStore.inMemory(),
-                DynamicUncertaintyModel.defaultModel(), new MultiObjectiveCostEvaluator(),
-                new LocalAStarPathfinder(), Clock.systemUTC(), true);
-    }
-
-    public static ForesightService foresightService(
-            IntelligenceInteropClientService interopClient,
-            LlmReasoningClient llmClient,
-            DynamicUncertaintyModel uncertaintyModel,
-            MultiObjectiveCostEvaluator costEvaluator,
-            LocalAStarPathfinder pathfinder,
-            Clock clock,
-            boolean scheduleWallClockResumeTimers) {
-        return ForesightService.createStandalone(
-                interopClient, llmClient, RedisForesightStateStore.inMemory(),
-                uncertaintyModel, costEvaluator, pathfinder, clock, scheduleWallClockResumeTimers);
-    }
-
-    public static ForesightBenchmarkService benchmarkService() {
-        return new ForesightBenchmarkService(new ForesightBenchmarkUseCase(new BenchmarkScenarioExecutor()));
+    public static ForesightDemoLauncherUseCase demoLauncherUseCase(
+            IntelligenceInteropClientService interopClient) {
+        return new ForesightDemoLauncherUseCase(interopClient, RedisDemoStateStore.inMemory(), Clock.systemUTC());
     }
 
     public static IntelligenceInteropClientServiceImpl interopClient(

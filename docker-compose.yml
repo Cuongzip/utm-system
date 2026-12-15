@@ -13,9 +13,7 @@ services:
       - flight-ops-service
       - telemetry-gateway-service
       - simulation
-      - conflict
-      - alert
-      - emergency
+      - safety-service
       - weather-ais
       - intelligence
       - backoffice-bff
@@ -259,132 +257,59 @@ services:
     networks:
       - utm-network
 
-  conflict:
+  safety-service:
     build:
       context: .
       dockerfile: docker/java-service.Dockerfile
       args:
-        SERVICE_MODULE: conflict
+        SERVICE_MODULE: safety-service
         SERVICE_PORT: 8092
-    image: conflict:latest
+    image: safety-service:latest
     ports:
       - "8092:8092"
-    mem_limit: 512m
+    mem_limit: 768m
     environment:
       - SERVER_PORT=8092
-      - JAVA_TOOL_OPTIONS=-XX:+UseG1GC -XX:MaxGCPauseMillis=50 -Xms64m -Xmx256m -XX:MaxMetaspaceSize=160m -Xss512k -XX:ReservedCodeCacheSize=64m
-      - SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE=8
+      - JAVA_TOOL_OPTIONS=-XX:+UseG1GC -XX:MaxGCPauseMillis=50 -Xms64m -Xmx320m -XX:MaxMetaspaceSize=256m -Xss512k -XX:ReservedCodeCacheSize=64m
+      - SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE=12
       - SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE=2
+      - DB_URL=jdbc:postgresql://postgres:5432/utm_safety
       - POSTGRES_HOST=postgres
       - POSTGRES_PORT=5432
-      - POSTGRES_DB=utm_conflict
+      - POSTGRES_DB=utm_safety
       - POSTGRES_USER=${POSTGRES_USER:-admin}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-admin}
       - KEYCLOAK_URL=http://identity
       - FLIGHT_SERVICE_URL=http://flight-ops-service:8086
       - TELEMETRY_SERVICE_URL=http://telemetry-gateway-service:8089
       - DRONE_SERVICE_URL=http://registry-service:8083
+      - HUB_SERVICE_URL=http://registry-service:8083
       - AIRSPACE_SERVICE_URL=http://registry-service:8083
-      - ALERT_SERVICE_URL=http://alert:8093
-      - EMERGENCY_SERVICE_URL=http://emergency:8096
       - REDIS_HOST=redis
       - REDIS_PORT=6379
+      - WS_REQUIRE_AUTH=${WS_REQUIRE_AUTH:-false}
       - UTM_SYSTEM_AUTH_CLIENT_ID=${UTM_SYSTEM_AUTH_CLIENT_ID:-utm-internal-m2m}
       - UTM_SYSTEM_AUTH_CLIENT_SECRET=${UTM_SYSTEM_AUTH_CLIENT_SECRET:-}
       - UTM_AI_API_KEY=${UTM_AI_API_KEY:-}
       - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8092/actuator/health/readiness >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      start_period: 60s
+      retries: 5
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
-      flight-ops-service:
+      kafka:
+        condition: service_healthy
+      registry-service:
         condition: service_started
       telemetry-gateway-service:
         condition: service_started
-      kafka:
-        condition: service_healthy
-    networks:
-      - utm-network
-
-  alert:
-    build:
-      context: .
-      dockerfile: docker/java-service.Dockerfile
-      args:
-        SERVICE_MODULE: alert
-        SERVICE_PORT: 8093
-    image: alert:latest
-    ports:
-      - "8093:8093"
-    mem_limit: 320m
-    environment:
-      - SERVER_PORT=8093
-      - JAVA_TOOL_OPTIONS=-XX:+UseSerialGC -Xms32m -Xmx128m -XX:MaxMetaspaceSize=128m -Xss512k -XX:ReservedCodeCacheSize=48m
-      - SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE=6
-      - SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE=1
-      - POSTGRES_HOST=postgres
-      - POSTGRES_PORT=5432
-      - POSTGRES_DB=utm_alert
-      - POSTGRES_USER=${POSTGRES_USER:-admin}
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-admin}
-      - KEYCLOAK_URL=http://identity
-      - WS_REQUIRE_AUTH=${WS_REQUIRE_AUTH:-false}
-      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
-    depends_on:
-      postgres:
-        condition: service_healthy
-      kafka:
-        condition: service_healthy
-    networks:
-      - utm-network
-
-  emergency:
-    build:
-      context: .
-      dockerfile: docker/java-service.Dockerfile
-      args:
-        SERVICE_MODULE: emergency
-        SERVICE_PORT: 8096
-    image: emergency:latest
-    ports:
-      - "8096:8096"
-    mem_limit: 512m
-    environment:
-      - SERVER_PORT=8096
-      - JAVA_TOOL_OPTIONS=-XX:+UseG1GC -XX:MaxGCPauseMillis=50 -Xms48m -Xmx192m -XX:MaxMetaspaceSize=160m -Xss512k -XX:ReservedCodeCacheSize=64m
-      - SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE=8
-      - SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE=2
-      - POSTGRES_HOST=postgres
-      - POSTGRES_PORT=5432
-      - POSTGRES_DB=utm_emergency
-      - POSTGRES_USER=${POSTGRES_USER:-admin}
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-admin}
-      - KEYCLOAK_URL=http://identity
-      - FLIGHT_SERVICE_URL=http://flight-ops-service:8086
-      - DRONE_SERVICE_URL=http://registry-service:8083
-      - HUB_SERVICE_URL=http://registry-service:8083
-      - ALERT_SERVICE_URL=http://alert:8093
-      - TELEMETRY_SERVICE_URL=http://telemetry-gateway-service:8089
-      - AIRSPACE_SERVICE_URL=http://registry-service:8083
-      - REDIS_HOST=redis
-      - REDIS_PORT=6379
-      - UTM_SYSTEM_AUTH_CLIENT_ID=${UTM_SYSTEM_AUTH_CLIENT_ID:-utm-internal-m2m}
-      - UTM_SYSTEM_AUTH_CLIENT_SECRET=${UTM_SYSTEM_AUTH_CLIENT_SECRET:-}
-      - WS_REQUIRE_AUTH=${WS_REQUIRE_AUTH:-false}
-      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
-    depends_on:
-      postgres:
-        condition: service_healthy
-      kafka:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
       flight-ops-service:
-        condition: service_started
-      registry-service:
-        condition: service_started
-      alert:
         condition: service_started
     networks:
       - utm-network
@@ -442,9 +367,10 @@ services:
       - AIRSPACE_SERVICE_URL=http://registry-service:8083
       - TELEMETRY_SERVICE_URL=http://telemetry-gateway-service:8089
       - SIMULATION_SERVICE_URL=http://simulation:8090
-      - CONFLICT_SERVICE_URL=http://conflict:8092
-      - ALERT_SERVICE_URL=http://alert:8093
-      - EMERGENCY_SERVICE_URL=http://emergency:8096
+      - SAFETY_SERVICE_URL=http://safety-service:8092
+      - CONFLICT_SERVICE_URL=http://safety-service:8092
+      - ALERT_SERVICE_URL=http://safety-service:8092
+      - EMERGENCY_SERVICE_URL=http://safety-service:8092
       - WEATHER_AIS_SERVICE_URL=http://weather-ais:8097
       - FLEET_SERVICE_URL=http://flight-ops-service:8086
       - ORGANIZATION_SERVICE_URL=http://registry-service:8083
@@ -460,6 +386,8 @@ services:
         condition: service_started
       flight-ops-service:
         condition: service_started
+      safety-service:
+        condition: service_started
       weather-ais:
         condition: service_started
     networks:
@@ -473,7 +401,7 @@ services:
       - "8088:8080"
     environment:
       - BASE_URL=/swagger-ui
-      - "URLS=[{ url: '/registry/v3/api-docs', name: 'Registry Service (Org / Hub / Drone / Airspace)' }, { url: '/flight-ops/v3/api-docs', name: 'Flight Ops Service (Flight / Mission / Fleet)' }, { url: '/telemetry-gateway/v3/api-docs', name: 'Telemetry Gateway Service (Telemetry / Connectivity / MAVLink)' }, { url: '/simulation/v3/api-docs', name: 'Simulation Service' }, { url: '/conflict/v3/api-docs', name: 'Conflict Detection Service' }, { url: '/alert/v3/api-docs', name: 'Alert Service' }, { url: '/emergency/v3/api-docs', name: 'Emergency Service' }, { url: '/weather-ais/v3/api-docs', name: 'Weather & AIS Service' }, { url: '/intelligence/v3/api-docs', name: 'Intelligence & AI Copilot Service' }]"
+      - "URLS=[{ url: '/registry/v3/api-docs', name: 'Registry Service (Org / Hub / Drone / Airspace)' }, { url: '/flight-ops/v3/api-docs', name: 'Flight Ops Service (Flight / Mission / Fleet)' }, { url: '/telemetry-gateway/v3/api-docs', name: 'Telemetry Gateway Service (Telemetry / Connectivity / MAVLink)' }, { url: '/simulation/v3/api-docs', name: 'Simulation Service' }, { url: '/safety/v3/api-docs', name: 'Safety Service (Conflict / Emergency / Alert / Foresight)' }, { url: '/weather-ais/v3/api-docs', name: 'Weather & AIS Service' }, { url: '/intelligence/v3/api-docs', name: 'Intelligence & AI Copilot Service' }]"
       - OAUTH_CLIENT_ID=swagger-ui
       - OAUTH_USE_PKCE=true
     networks:

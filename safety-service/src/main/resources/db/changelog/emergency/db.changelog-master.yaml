@@ -1,0 +1,23 @@
+databaseChangeLog:
+  - include:
+      file: db/changelog/emergency/changes/01-create-emergency-protocol-table.yaml
+  - include:
+      file: db/changelog/emergency/changes/02-create-emergency-incident-table.yaml
+  - include:
+      file: db/changelog/emergency/changes/03-create-blackbox-table.yaml
+  - include:
+      file: db/changelog/emergency/changes/04-create-emergency-config-table.yaml
+  - include:
+      file: db/changelog/emergency/changes/06-add-incident-number-to-emergency-incident.yaml
+  - include:
+      file: db/changelog/emergency/changes/05-seed-default-emergency-protocols.yaml
+  - include:
+      file: db/changelog/emergency/changes/07-standardize-emergency-schema.yaml
+  - include:
+      file: db/changelog/emergency/changes/08-align-collision-aircraft-protocol.yaml
+  - include:
+      file: db/changelog/emergency/changes/09-add-contingency-erp-and-vn-authority-fields.yaml
+  - include:
+      file: db/changelog/emergency/changes/10-add-rid-emergency-and-conformance-timeout-protocols.yaml
+  - include:
+      file: db/changelog/emergency/changes/11-create-emergency-pending-action-table.yaml

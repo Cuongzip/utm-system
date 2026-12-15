@@ -46,9 +46,7 @@ class IntelligenceArchitectureTest {
 
     private static final int DEFAULT_MAX_LOC = 400;
     private static final int APPLICATION_MAX_LOC = 300;
-    private static final Map<String, Integer> ALLOWLISTED_LOC_FLOORS = Map.of(
-            "TacticalDeconflictionSolver.java", 520,
-            "AStarSearchKernel.java", 480);
+    private static final Map<String, Integer> ALLOWLISTED_LOC_FLOORS = Map.of();
 
     private static final List<Class<? extends Annotation>> MAPPING_ANNOTATIONS = List.of(
             RequestMapping.class,
@@ -65,6 +63,14 @@ class IntelligenceArchitectureTest {
         importedClasses = new ClassFileImporter()
                 .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
                 .importPackages("com.utm.intelligence");
+    }
+
+    @Test
+    @DisplayName("Tactical foresight must not reside in intelligence after safety-service consolidation")
+    void intelligence_mustNotContainTacticalForesightPackage() {
+        noClasses()
+                .should().resideInAPackage("com.utm.intelligence.foresight..")
+                .check(importedClasses);
     }
 
     @Test

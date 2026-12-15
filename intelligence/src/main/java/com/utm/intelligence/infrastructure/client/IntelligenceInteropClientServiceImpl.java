@@ -197,4 +197,9 @@ public class IntelligenceInteropClientServiceImpl implements IntelligenceInterop
             Map<String, String> trackedDroneHubs) {
         demoCleanupClient.cleanupDemoScenario(trackedFlightIds, trackedDroneHubs);
     }
+
+    @Override
+    public void resetForesightTacticalState() {
+        safetyClient.resetForesightTacticalState();
+    }
 }
