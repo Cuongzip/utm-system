@@ -18,11 +18,8 @@
         <module>common-library</module>
         <module>utm-contracts</module>
         <module>utm-common-starter</module>
-        <module>organization</module>
-        <module>drone</module>
-        <module>hub</module>
+        <module>registry-service</module>
         <module>flight</module>
-        <module>airspace</module>
         <module>telemetry</module>
         <module>simulation</module>
         <module>conflict</module>
