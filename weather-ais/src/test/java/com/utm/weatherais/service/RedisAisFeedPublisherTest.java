@@ -6,11 +6,13 @@ import com.utm.commonlibrary.config.CommonJacksonConfig;
 import com.utm.contracts.ais.AdsbLiveSnapshot;
 import com.utm.contracts.ais.AisRedisKeys;
 import com.utm.contracts.ais.AisSnapshotEnvelope;
+import com.utm.contracts.ais.MetarFeedSnapshot;
 import com.utm.contracts.ais.OpenaipZonesSnapshot;
 import com.utm.contracts.ais.WeatherGoNoGoSnapshot;
 import com.utm.weatherais.api.viewmodel.adsb.AdsbFeedVm;
 import com.utm.weatherais.api.viewmodel.client.HubBriefVm;
 import com.utm.weatherais.api.viewmodel.openaip.OpenaipFeedVm;
+import com.utm.weatherais.api.viewmodel.weather.MetarReportVm;
 import com.utm.weatherais.api.viewmodel.weather.WeatherGoNoGoVm;
 import com.utm.weatherais.application.AdsbService;
 import com.utm.weatherais.application.OpenaipService;
@@ -94,6 +96,9 @@ class RedisAisFeedPublisherTest {
                 List.of(new AdsbFeedVm.AdsbAircraftVm(
                         "888123", "HVN214", "VN-A1", "A321", 10.77, 106.70, 300.0, 91.4,
                         120.0, 61.7, 0.0, 0.0, 90.0, "2000", false, 1.0))));
+        when(weatherService.getMetar(null)).thenReturn(List.of(new MetarReportVm(
+                "VVTS", "Tan Son Nhat", 10.8188, 106.6520, "VVTS 131200Z 18009KT 9999 FEW020",
+                "VFR", 31.0, 24.0, 180, 9.0, 4.6, 12.0, 6.2, 10000.0, 1011.0, List.of(), ZonedDateTime.ofInstant(now, ZoneOffset.UTC))));
 
         when(objectMapperProvider.getIfAvailable()).thenReturn(objectMapper);
         RedisAisFeedPublisher publisher = new RedisAisFeedPublisher(
@@ -102,6 +107,7 @@ class RedisAisFeedPublisherTest {
 
         publisher.publishOpenaipZones();
         publisher.publishAllHubWeather();
+        publisher.publishMetarFeed();
         publisher.publishAdsbLive();
 
         ArgumentCaptor<String> openaipCaptor = ArgumentCaptor.forClass(String.class);
@@ -127,6 +133,17 @@ class RedisAisFeedPublisherTest {
                 });
         assertThat(decodedAdsb.data().aircraft()).hasSize(1);
         assertThat(decodedAdsb.data().aircraft().getFirst().callsign()).isEqualTo("HVN214");
+        assertThat(decodedAdsb.data().aircraft().getFirst().trackDeg()).isEqualTo(90.0);
+        assertThat(decodedAdsb.data().aircraft().getFirst().groundSpeedKt()).isEqualTo(120.0);
+
+        ArgumentCaptor<String> metarCaptor = ArgumentCaptor.forClass(String.class);
+        verify(valueOperations).set(eq(AisRedisKeys.WEATHER_METAR), metarCaptor.capture(), eq(AisRedisKeys.WEATHER_METAR_TTL));
+        AisSnapshotEnvelope<MetarFeedSnapshot> decodedMetar = objectMapper.readValue(
+                metarCaptor.getValue(), new TypeReference<>() {
+                });
+        assertThat(decodedMetar.data().reports()).hasSize(1);
+        assertThat(decodedMetar.data().reports().getFirst().icaoId()).isEqualTo("VVTS");
+        assertThat(decodedMetar.data().reports().getFirst().windSpeedMs()).isEqualTo(4.6);
     }
 
     @Test

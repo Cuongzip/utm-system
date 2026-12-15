@@ -1894,7 +1894,8 @@ SET operational_status = CASE
 -- ------------------------------------------------------------------------------
 -- 9. utm_conflict (5 conflicts across 5 types & 4 statuses + 9 conflict_snapshots)
 -- ------------------------------------------------------------------------------
-\c utm_conflict;
+\c utm_safety;
+SET search_path TO conflict;
 
 TRUNCATE TABLE conflict_snapshot, conflict CASCADE;
 
@@ -2005,7 +2006,8 @@ VALUES
 -- 10. utm_alert (7 alerts across all 4 severities & all 4 statuses;
 --                2 open alerts so TopAlertBanner displays a clean 1/2 pager)
 -- ------------------------------------------------------------------------------
-\c utm_alert;
+\c utm_safety;
+SET search_path TO alert;
 
 TRUNCATE TABLE alert CASCADE;
 
@@ -2186,7 +2188,8 @@ VALUES
 --     NOTE: PENDING_CONFIRMATION uses NOW() + 24 hours so restart won't prematurely
 --     auto-execute it before the tester clicks Confirm / Reject in the UI.
 -- ------------------------------------------------------------------------------
-\c utm_emergency;
+\c utm_safety;
+SET search_path TO emergency;
 
 TRUNCATE TABLE blackbox_entries, emergency_incidents, emergency_protocols, emergency_config CASCADE;
 

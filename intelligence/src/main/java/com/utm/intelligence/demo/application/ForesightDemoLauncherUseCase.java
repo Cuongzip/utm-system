@@ -1,12 +1,9 @@
 package com.utm.intelligence.demo.application;
 
 import com.utm.intelligence.demo.api.viewmodel.DemoStateVm;
-import com.utm.intelligence.foresight.application.ForesightAutoResolveUseCase;
-import com.utm.intelligence.foresight.application.ForesightResumeTimerCoordinator;
-import com.utm.intelligence.foresight.application.port.ForesightStateStore;
-import com.utm.intelligence.foresight.domain.model.ForesightConstants;
-import com.utm.intelligence.foresight.domain.model.ForesightDomainModels.GeoPoint;
-import com.utm.intelligence.foresight.domain.model.ForesightGeoMath;
+import com.utm.intelligence.demo.application.port.DemoStateStore;
+import com.utm.intelligence.demo.domain.DemoRouteGeometry;
+import com.utm.intelligence.demo.domain.DemoRouteGeometry.GeoPoint;
 import com.utm.intelligence.shared.model.DemoFlightLaunchSpec;
 import com.utm.intelligence.shared.model.HubClientVm;
 import com.utm.intelligence.shared.model.LaunchedDemoFlightVm;
@@ -26,22 +23,16 @@ import java.util.concurrent.locks.ReentrantLock;
 public class ForesightDemoLauncherUseCase {
 
     private final IntelligenceInteropClientService interopClient;
-    private final ForesightStateStore stateStore;
-    private final ForesightResumeTimerCoordinator timerCoordinator;
-    private final ForesightAutoResolveUseCase autoResolveUseCase;
+    private final DemoStateStore stateStore;
     private final Clock clock;
     private final ReentrantLock demoLock = new ReentrantLock();
 
     public ForesightDemoLauncherUseCase(
             IntelligenceInteropClientService interopClient,
-            ForesightStateStore stateStore,
-            ForesightResumeTimerCoordinator timerCoordinator,
-            ForesightAutoResolveUseCase autoResolveUseCase,
+            DemoStateStore stateStore,
             Clock clock) {
         this.interopClient = interopClient;
         this.stateStore = stateStore;
-        this.timerCoordinator = timerCoordinator;
-        this.autoResolveUseCase = autoResolveUseCase;
         this.clock = clock != null ? clock : Clock.systemUTC();
     }
 
@@ -80,7 +71,7 @@ public class ForesightDemoLauncherUseCase {
                                 .findFirst()
                                 .orElse(dep2));
 
-                GeoPoint crossingPoint = ForesightGeoMath.computeEquidistantCrossingPoint(
+                GeoPoint crossingPoint = DemoRouteGeometry.computeEquidistantCrossingPoint(
                         dep1.latitude(), dep1.longitude(),
                         dep2.latitude(), dep2.longitude(),
                         1200.0);
@@ -91,10 +82,10 @@ public class ForesightDemoLauncherUseCase {
                                 "VN-DEMO-FS1",
                                 dep1.id(),
                                 arr1.id(),
-                                ForesightConstants.DEMO_CRUISE_ALT_M,
-                                ForesightConstants.DEMO_CRUISE_SPEED_MPS,
+                                DemoRouteGeometry.DEMO_CRUISE_ALT_M,
+                                DemoRouteGeometry.DEMO_CRUISE_SPEED_MPS,
                                 List.of(new RoutePointVm(
-                                        crossingPoint.lat(), crossingPoint.lon(), ForesightConstants.DEMO_CRUISE_ALT_M)),
+                                        crossingPoint.lat(), crossingPoint.lon(), DemoRouteGeometry.DEMO_CRUISE_ALT_M)),
                                 85));
 
                 Optional<LaunchedDemoFlightVm> f2 = f1.isPresent()
@@ -104,10 +95,10 @@ public class ForesightDemoLauncherUseCase {
                                         "VN-DEMO-FS2",
                                         dep2.id(),
                                         arr2.id(),
-                                        ForesightConstants.DEMO_CRUISE_ALT_M,
-                                        ForesightConstants.DEMO_CRUISE_SPEED_MPS,
+                                        DemoRouteGeometry.DEMO_CRUISE_ALT_M,
+                                        DemoRouteGeometry.DEMO_CRUISE_SPEED_MPS,
                                         List.of(new RoutePointVm(
-                                                crossingPoint.lat(), crossingPoint.lon(), ForesightConstants.DEMO_CRUISE_ALT_M)),
+                                                crossingPoint.lat(), crossingPoint.lon(), DemoRouteGeometry.DEMO_CRUISE_ALT_M)),
                                         95))
                         : Optional.empty();
 
@@ -149,18 +140,12 @@ public class ForesightDemoLauncherUseCase {
     }
 
     private void resetInternalStateAndCleanup() {
-        autoResolveUseCase.incrementPolicyEpoch();
-        timerCoordinator.cancelAllScheduledManeuvers();
-        stateStore.clearManeuverOverrides();
-        stateStore.clearArmedClearPollCounts();
-        stateStore.clearCooldowns();
-        stateStore.clearCachedAiIntents();
-        stateStore.setLastAutoResolution(null);
         stateStore.setDemoStartedAtMs(null);
         List<String> flightsSnapshot = new ArrayList<>(stateStore.getActiveDemoFlightIds());
         Map<String, String> dronesSnapshot = new LinkedHashMap<>(stateStore.getActiveDemoDroneHubs());
         stateStore.clearActiveDemoFlightIds();
         stateStore.clearActiveDemoDroneHubs();
+        interopClient.resetForesightTacticalState();
         interopClient.cleanupDemoScenario(flightsSnapshot, dronesSnapshot);
     }
 

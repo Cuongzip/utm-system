@@ -22,10 +22,8 @@
         <module>telemetry-gateway-service</module>
         <module>flight-ops-service</module>
         <module>simulation</module>
-        <module>conflict</module>
-        <module>alert</module>
+        <module>safety-service</module>
         <module>backoffice-bff</module>
-        <module>emergency</module>
         <module>weather-ais</module>
         <module>intelligence</module>
     </modules>

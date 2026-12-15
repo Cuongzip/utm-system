@@ -24,8 +24,23 @@ public record AdsbLiveSnapshot(
             @JsonAlias("lon") Double longitude,
             Double altitudeM,
             Double altitudeFt,
-            Boolean onGround
+            Boolean onGround,
+            Double trackDeg,
+            Double groundSpeedKt,
+            Double verticalRateFpm
     ) {
+        public AdsbAircraftSnapshot(
+                String hex,
+                String callsign,
+                Double latitude,
+                Double longitude,
+                Double altitudeM,
+                Double altitudeFt,
+                Boolean onGround
+        ) {
+            this(hex, callsign, latitude, longitude, altitudeM, altitudeFt, onGround, null, null, null);
+        }
+
         public Double effectiveAltitudeM() {
             if (altitudeM != null) {
                 return altitudeM;

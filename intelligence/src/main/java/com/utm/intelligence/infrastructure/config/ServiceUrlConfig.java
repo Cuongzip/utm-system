@@ -18,9 +18,10 @@ public class ServiceUrlConfig {
     private String airspace = "http://registry-service:8083";
     private String telemetry = "http://telemetry-gateway-service:8089";
     private String simulation = "http://simulation:8090";
-    private String conflict = "http://conflict:8092";
-    private String alert = "http://alert:8093";
-    private String emergency = "http://emergency:8096";
+    private String safety = "http://safety-service:8092";
+    private String conflict = "http://safety-service:8092";
+    private String alert = "http://safety-service:8092";
+    private String emergency = "http://safety-service:8092";
     private String weatherAis = "http://weather-ais:8097";
     private String fleet = "http://flight-ops-service:8086";
     private String organization = "http://registry-service:8083";
@@ -49,16 +50,20 @@ public class ServiceUrlConfig {
         return ClientUrlUtils.normalizeBaseUrl(simulation, "http://simulation:8090", "/simulation");
     }
 
+    public String getSafetyUrl() {
+        return ClientUrlUtils.normalizeBaseUrl(safety, "http://safety-service:8092", "");
+    }
+
     public String getConflictUrl() {
-        return ClientUrlUtils.normalizeBaseUrl(conflict, "http://conflict:8092", "/conflict");
+        return ClientUrlUtils.normalizeBaseUrl(conflict, "http://safety-service:8092", "");
     }
 
     public String getAlertUrl() {
-        return ClientUrlUtils.normalizeBaseUrl(alert, "http://alert:8093", "/alert");
+        return ClientUrlUtils.normalizeBaseUrl(alert, "http://safety-service:8092", "");
     }
 
     public String getEmergencyUrl() {
-        return ClientUrlUtils.normalizeBaseUrl(emergency, "http://emergency:8096", "/emergency");
+        return ClientUrlUtils.normalizeBaseUrl(emergency, "http://safety-service:8092", "");
     }
 
     public String getWeatherAisUrl() {

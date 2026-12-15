@@ -18,11 +18,11 @@ public class UtmServiceUrlsProperties {
     private String flight = "http://flight-ops-service:8086";
     private String airspace = "http://registry-service:8083";
     private String telemetry = "http://telemetry-gateway-service:8089";
-    private String conflict = "http://conflict:8092";
-    private String alert = "http://alert:8093";
+    private String conflict = "http://safety-service:8092";
+    private String alert = "http://safety-service:8092";
     private String connectivity = "http://telemetry-gateway-service:8089";
     private String mission = "http://flight-ops-service:8086";
-    private String emergency = "http://emergency:8096";
+    private String emergency = "http://safety-service:8092";
     private String weatherAis = "http://weather-ais:8097";
     private String fleet = "http://flight-ops-service:8086";
     private String intelligence = "http://intelligence:8100";

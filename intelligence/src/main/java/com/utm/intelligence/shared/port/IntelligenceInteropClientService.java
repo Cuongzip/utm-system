@@ -92,6 +92,9 @@ public interface IntelligenceInteropClientService {
             Map<String, String> trackedDroneHubs) {
     }
 
+    default void resetForesightTacticalState() {
+    }
+
     default DegradedData<List<AirspaceZoneClientVm>> fetchActiveAirspaceZones() {
         return DegradedData.live(getActiveAirspaceZones());
     }

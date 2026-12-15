@@ -6,12 +6,15 @@ import com.utm.contracts.ais.AdsbLiveSnapshot;
 import com.utm.contracts.ais.AdsbLiveSnapshot.AdsbAircraftSnapshot;
 import com.utm.contracts.ais.AisRedisKeys;
 import com.utm.contracts.ais.AisSnapshotEnvelope;
+import com.utm.contracts.ais.MetarFeedSnapshot;
+import com.utm.contracts.ais.MetarFeedSnapshot.MetarStationSnapshot;
 import com.utm.contracts.ais.OpenaipZonesSnapshot;
 import com.utm.contracts.ais.OpenaipZonesSnapshot.OpenaipZoneSnapshot;
 import com.utm.contracts.ais.WeatherGoNoGoSnapshot;
 import com.utm.weatherais.api.viewmodel.adsb.AdsbFeedVm;
 import com.utm.weatherais.api.viewmodel.client.HubBriefVm;
 import com.utm.weatherais.api.viewmodel.openaip.OpenaipFeedVm;
+import com.utm.weatherais.api.viewmodel.weather.MetarReportVm;
 import com.utm.weatherais.api.viewmodel.weather.WeatherGoNoGoVm;
 import com.utm.weatherais.application.AdsbService;
 import com.utm.weatherais.application.OpenaipService;
@@ -163,6 +166,41 @@ public class RedisAisFeedPublisher {
     }
 
     @Scheduled(
+            fixedDelayString = "${utm.ais.redis.metar-refresh-ms:120000}",
+            initialDelayString = "${utm.ais.redis.initial-delay-ms:10000}"
+    )
+    public void publishMetarFeed() {
+        StringRedisTemplate redisTemplate = resolveRedisTemplate();
+        if (redisTemplate == null || weatherService == null) {
+            return;
+        }
+        try {
+            List<MetarReportVm> reports = weatherService.getMetar(null);
+            if (reports == null) {
+                return;
+            }
+            Instant now = clock.instant();
+            List<MetarStationSnapshot> stations = reports.stream()
+                    .filter(Objects::nonNull)
+                    .map(m -> new MetarStationSnapshot(
+                            m.icaoId(),
+                            m.stationName(),
+                            m.latitude(),
+                            m.longitude(),
+                            m.windSpeedMs(),
+                            m.windGustMs(),
+                            m.windDirectionDeg(),
+                            m.flightCategory()))
+                    .toList();
+            MetarFeedSnapshot snapshot = new MetarFeedSnapshot(stations.size(), now, stations);
+            writeEnvelope(redisTemplate, AisRedisKeys.WEATHER_METAR, snapshot,
+                    now, AisRedisKeys.WEATHER_METAR_FRESHNESS, AisRedisKeys.WEATHER_METAR_TTL, WEATHER_SOURCE);
+        } catch (Exception ex) {
+            log.warn("Failed to publish METAR wind snapshot to Redis: {}", ex.getMessage());
+        }
+    }
+
+    @Scheduled(
             fixedDelayString = "${utm.ais.redis.adsb-refresh-ms:15000}",
             initialDelayString = "${utm.ais.redis.initial-delay-ms:10000}"
     )
@@ -187,7 +225,10 @@ public class RedisAisFeedPublisher {
                                     ac.longitude(),
                                     ac.altitudeM(),
                                     ac.altitudeFt(),
-                                    ac.onGround()))
+                                    ac.onGround(),
+                                    ac.headingDeg(),
+                                    ac.groundSpeedKt(),
+                                    ac.verticalRateFpm()))
                             .toList()
                     : List.of();
             Instant updatedAt = feed.updatedAt() != null ? feed.updatedAt().toInstant() : now;

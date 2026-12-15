@@ -193,4 +193,16 @@ public class SafetyCoordinationHttpClient {
             }
         }
     }
+
+    public void resetForesightTacticalState() {
+        try {
+            restClient.post()
+                    .uri(serviceUrlConfig.getSafetyUrl() + "/api/v1/foresight/reset-state")
+                    .headers(authHeaderSupport.systemAuthHeaders())
+                    .retrieve()
+                    .toBodilessEntity();
+        } catch (Exception ex) {
+            degradationTracker.recordFailure("safety-service", "resetForesightTacticalState", ex);
+        }
+    }
 }

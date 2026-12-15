@@ -14,10 +14,8 @@ COPY registry-service/pom.xml ./registry-service/
 COPY telemetry-gateway-service/pom.xml ./telemetry-gateway-service/
 COPY flight-ops-service/pom.xml ./flight-ops-service/
 COPY simulation/pom.xml ./simulation/
-COPY conflict/pom.xml ./conflict/
-COPY alert/pom.xml ./alert/
+COPY safety-service/pom.xml ./safety-service/
 COPY backoffice-bff/pom.xml ./backoffice-bff/
-COPY emergency/pom.xml ./emergency/
 COPY weather-ais/pom.xml ./weather-ais/
 COPY intelligence/pom.xml ./intelligence/
 

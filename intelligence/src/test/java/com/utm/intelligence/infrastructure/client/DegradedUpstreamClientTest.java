@@ -4,7 +4,6 @@ import com.utm.contracts.common.DegradedData;
 import com.utm.intelligence.ai.application.BriefingService;
 import com.utm.intelligence.ai.application.CopilotSummaryFormatter;
 import com.utm.intelligence.ai.application.CopilotToolRegistry;
-import com.utm.intelligence.foresight.infrastructure.benchmark.MutableSimClock;
 import com.utm.intelligence.infrastructure.config.ServiceUrlConfig;
 import com.utm.intelligence.shared.model.AirspaceZoneClientVm;
 import com.utm.intelligence.shared.model.AirspaceZoneListClientVm;
@@ -27,7 +26,10 @@ import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.RestClient;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -93,7 +95,7 @@ class DegradedUpstreamClientTest {
                 .thenReturn(new AirspaceZoneListClientVm(List.of(zone), 1L))
                 .thenThrow(new IllegalStateException("airspace upstream unreachable"));
 
-        MutableSimClock clock = new MutableSimClock(Instant.parse("2026-12-04T02:00:00Z"));
+        TestMutableClock clock = new TestMutableClock(Instant.parse("2026-12-04T02:00:00Z"));
         SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
         AirspaceWeatherHttpClient client = new AirspaceWeatherHttpClient(
                 restClient, new ServiceUrlConfig(), UpstreamDegradationTracker.forRegistry(meterRegistry), clock);
@@ -133,7 +135,7 @@ class DegradedUpstreamClientTest {
         SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
         AirspaceWeatherHttpClient client = new AirspaceWeatherHttpClient(
                 restClient, new ServiceUrlConfig(), UpstreamDegradationTracker.forRegistry(meterRegistry),
-                new MutableSimClock(Instant.parse("2026-12-04T02:00:00Z")));
+                new TestMutableClock(Instant.parse("2026-12-04T02:00:00Z")));
 
         DegradedData<List<MetarReportClientVm>> res = client.fetchMetarReports();
 
@@ -170,7 +172,7 @@ class DegradedUpstreamClientTest {
         UpstreamDegradationTracker tracker = UpstreamDegradationTracker.forRegistry(meterRegistry);
         FlightOperationsHttpClient flightOps = new FlightOperationsHttpClient(restClient, new ServiceUrlConfig(), tracker);
         AirspaceWeatherHttpClient weatherClient = new AirspaceWeatherHttpClient(
-                restClient, new ServiceUrlConfig(), tracker, new MutableSimClock(Instant.parse("2026-12-04T02:00:00Z")));
+                restClient, new ServiceUrlConfig(), tracker, new TestMutableClock(Instant.parse("2026-12-04T02:00:00Z")));
 
         DegradedData<Optional<FlightClientVm>> flightRes = flightOps.fetchFlightById("11111111-1111-4111-8111-111111111111");
         DegradedData<Optional<HubClientVm>> hubRes = flightOps.fetchHubById("22222222-2222-4222-8222-222222222222");
@@ -210,7 +212,7 @@ class DegradedUpstreamClientTest {
         UpstreamDegradationTracker tracker = UpstreamDegradationTracker.forRegistry(meterRegistry);
         FlightOperationsHttpClient flightOps = new FlightOperationsHttpClient(restClient, new ServiceUrlConfig(), tracker);
         AirspaceWeatherHttpClient weatherClient = new AirspaceWeatherHttpClient(
-                restClient, new ServiceUrlConfig(), tracker, new MutableSimClock(Instant.parse("2026-12-04T02:00:00Z")));
+                restClient, new ServiceUrlConfig(), tracker, new TestMutableClock(Instant.parse("2026-12-04T02:00:00Z")));
 
         assertThat(flightOps.fetchFlightById("11111111-1111-4111-8111-111111111111").status())
                 .isEqualTo(DegradedData.Status.UNAVAILABLE);
@@ -243,5 +245,32 @@ class DegradedUpstreamClientTest {
         var byUuid = registry.dispatchTool("get_flight", Map.of("flightId", uuid));
         assertThat((Map<String, Object>) byUuid.result()).containsEntry("id", uuid);
         verify(interop).getFlightById(uuid);
+    }
+
+    private static final class TestMutableClock extends Clock {
+        private Instant current;
+
+        TestMutableClock(Instant initial) {
+            this.current = initial;
+        }
+
+        void advanceSeconds(long seconds) {
+            this.current = this.current.plusSeconds(seconds);
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return current;
+        }
     }
 }
