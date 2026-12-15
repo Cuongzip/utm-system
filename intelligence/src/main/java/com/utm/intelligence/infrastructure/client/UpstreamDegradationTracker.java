@@ -5,6 +5,8 @@ import io.micrometer.core.instrument.MeterRegistry;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.HttpStatusCodeException;
 
 import java.util.function.Supplier;
 
@@ -26,6 +28,11 @@ public class UpstreamDegradationTracker {
 
     public static UpstreamDegradationTracker forRegistry(MeterRegistry registry) {
         return new UpstreamDegradationTracker(() -> registry);
+    }
+
+    public static boolean isNotFound(Throwable ex) {
+        return ex instanceof HttpClientErrorException.NotFound
+                || (ex instanceof HttpStatusCodeException statusEx && statusEx.getStatusCode().value() == 404);
     }
 
     public void recordFailure(String upstream, String operation, Throwable ex) {

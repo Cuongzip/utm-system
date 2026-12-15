@@ -11,6 +11,7 @@ import com.utm.intelligence.shared.model.HubListClientVm;
 import com.utm.intelligence.shared.model.TelemetryClientVm;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 
 import java.util.Collections;
@@ -44,7 +45,12 @@ public class FlightOperationsHttpClient {
                     .retrieve()
                     .body(FlightClientVm.class);
             return DegradedData.live(Optional.ofNullable(body));
+        } catch (HttpClientErrorException.NotFound ex) {
+            return DegradedData.live(Optional.empty());
         } catch (Exception ex) {
+            if (UpstreamDegradationTracker.isNotFound(ex)) {
+                return DegradedData.live(Optional.empty());
+            }
             degradationTracker.recordFailure("flight", "getFlightById", ex);
             return DegradedData.unavailable("flight");
         }
@@ -78,7 +84,12 @@ public class FlightOperationsHttpClient {
                     .retrieve()
                     .body(HubClientVm.class);
             return DegradedData.live(Optional.ofNullable(body));
+        } catch (HttpClientErrorException.NotFound ex) {
+            return DegradedData.live(Optional.empty());
         } catch (Exception ex) {
+            if (UpstreamDegradationTracker.isNotFound(ex)) {
+                return DegradedData.live(Optional.empty());
+            }
             degradationTracker.recordFailure("hub", "getHubById", ex);
             return DegradedData.unavailable("hub");
         }
@@ -122,7 +133,12 @@ public class FlightOperationsHttpClient {
                     .retrieve()
                     .body(TelemetryClientVm.class);
             return DegradedData.live(Optional.ofNullable(body));
+        } catch (HttpClientErrorException.NotFound ex) {
+            return DegradedData.live(Optional.empty());
         } catch (Exception ex) {
+            if (UpstreamDegradationTracker.isNotFound(ex)) {
+                return DegradedData.live(Optional.empty());
+            }
             degradationTracker.recordFailure("telemetry", "getLatestTelemetryByFlight", ex);
             return DegradedData.unavailable("telemetry");
         }

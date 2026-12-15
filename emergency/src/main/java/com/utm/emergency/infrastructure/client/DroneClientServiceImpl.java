@@ -1,12 +1,14 @@
 package com.utm.emergency.infrastructure.client;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.utm.contracts.common.DegradedData;
 import com.utm.emergency.infrastructure.config.ServiceUrlConfig;
 import com.utm.emergency.api.viewmodel.client.DroneBriefVm;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 
 import java.util.LinkedHashMap;
@@ -22,6 +24,7 @@ public class DroneClientServiceImpl implements DroneClientService {
     private final RestClient restClient;
     private final ServiceUrlConfig serviceUrlConfig;
     private final ObjectMapper objectMapper;
+    private final EmergencyUpstreamDegradationTracker degradationTracker;
 
     @Override
     public boolean sendEmergencyCommand(String droneId, String command, String flightId, String incidentId) {
@@ -60,15 +63,19 @@ public class DroneClientServiceImpl implements DroneClientService {
                     .toBodilessEntity();
             return true;
         } catch (Exception e) {
-            log.error("Failed to dispatch emergency command to drone {}: {}", droneId, e.getMessage());
+            if (degradationTracker != null) {
+                degradationTracker.recordFailure("drone", "sendEmergencyCommand", e);
+            } else {
+                log.error("Failed to dispatch emergency command to drone {}: {}", droneId, e.getMessage());
+            }
             return false;
         }
     }
 
     @Override
-    public Optional<DroneBriefVm> getDroneById(String droneId) {
+    public DegradedData<Optional<DroneBriefVm>> fetchDroneById(String droneId) {
         if (droneId == null || droneId.isBlank()) {
-            return Optional.empty();
+            return DegradedData.live(Optional.empty());
         }
         try {
             var url = serviceUrlConfig.getDroneUrl() + "/api/v1/drones/" + droneId + "?enrich=false";
@@ -76,11 +83,24 @@ public class DroneClientServiceImpl implements DroneClientService {
                     .uri(url)
                     .retrieve()
                     .body(DroneBriefVm.class);
-            return Optional.ofNullable(vm);
+            return DegradedData.live(Optional.ofNullable(vm));
+        } catch (HttpClientErrorException.NotFound ex) {
+            return DegradedData.live(Optional.empty());
         } catch (Exception ex) {
-            log.warn("Failed to fetch drone details from Drone Service for id {}: {}", droneId, ex.getMessage());
-            return Optional.empty();
+            if (EmergencyUpstreamDegradationTracker.isNotFound(ex)) {
+                return DegradedData.live(Optional.empty());
+            }
+            if (degradationTracker != null) {
+                degradationTracker.recordFailure("drone", "getDroneById", ex);
+            }
+            return DegradedData.unavailable("drone");
         }
+    }
+
+    @Override
+    public Optional<DroneBriefVm> getDroneById(String droneId) {
+        DegradedData<Optional<DroneBriefVm>> res = fetchDroneById(droneId);
+        return res.isAvailable() ? res.data() : Optional.empty();
     }
 
     public static String mapToDroneCommandType(String command) {

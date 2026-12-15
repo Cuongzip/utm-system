@@ -1,11 +1,12 @@
 package com.utm.emergency.infrastructure.client;
 
+import com.utm.contracts.common.DegradedData;
 import com.utm.emergency.infrastructure.config.ServiceUrlConfig;
 import com.utm.emergency.api.viewmodel.client.HubListClientVm;
 import com.utm.emergency.api.viewmodel.client.HubLocationVm;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 
 import java.util.Collections;
@@ -14,16 +15,16 @@ import java.util.Optional;
 
 @Service
 @RequiredArgsConstructor
-@Slf4j
 public class HubClientServiceImpl implements HubClientService {
 
     private final RestClient restClient;
     private final ServiceUrlConfig serviceUrlConfig;
+    private final EmergencyUpstreamDegradationTracker degradationTracker;
 
     @Override
-    public Optional<HubLocationVm> getHubById(String hubId) {
+    public DegradedData<Optional<HubLocationVm>> fetchHubById(String hubId) {
         if (hubId == null || hubId.isBlank()) {
-            return Optional.empty();
+            return DegradedData.live(Optional.empty());
         }
         try {
             var url = serviceUrlConfig.getHubUrl() + "/api/v1/hubs/" + hubId.trim();
@@ -31,25 +32,49 @@ public class HubClientServiceImpl implements HubClientService {
                     .uri(url)
                     .retrieve()
                     .body(HubLocationVm.class);
-            return Optional.ofNullable(vm);
+            return DegradedData.live(Optional.ofNullable(vm));
+        } catch (HttpClientErrorException.NotFound ex) {
+            return DegradedData.live(Optional.empty());
         } catch (Exception e) {
-            log.warn("Failed to fetch hub details from Hub Service for id {}: {}", hubId, e.getMessage());
-            return Optional.empty();
+            if (EmergencyUpstreamDegradationTracker.isNotFound(e)) {
+                return DegradedData.live(Optional.empty());
+            }
+            if (degradationTracker != null) {
+                degradationTracker.recordFailure("hub", "getHubById", e);
+            }
+            return DegradedData.unavailable("hub");
         }
     }
 
     @Override
-    public List<HubLocationVm> getActiveHubs() {
+    public Optional<HubLocationVm> getHubById(String hubId) {
+        DegradedData<Optional<HubLocationVm>> res = fetchHubById(hubId);
+        return res.isAvailable() ? res.data() : Optional.empty();
+    }
+
+    @Override
+    public DegradedData<List<HubLocationVm>> fetchActiveHubs() {
         try {
             var url = serviceUrlConfig.getHubUrl() + "/api/v1/hubs?status=ACTIVE&limit=0";
             HubListClientVm response = restClient.get()
                     .uri(url)
                     .retrieve()
                     .body(HubListClientVm.class);
-            return response != null && response.items() != null ? response.items() : Collections.emptyList();
+            List<HubLocationVm> items = response != null && response.items() != null
+                    ? response.items()
+                    : Collections.emptyList();
+            return DegradedData.live(items);
         } catch (Exception e) {
-            log.warn("Failed to fetch active hubs from Hub Service: {}", e.getMessage());
-            return Collections.emptyList();
+            if (degradationTracker != null) {
+                degradationTracker.recordFailure("hub", "getActiveHubs", e);
+            }
+            return DegradedData.unavailable("hub");
         }
+    }
+
+    @Override
+    public List<HubLocationVm> getActiveHubs() {
+        DegradedData<List<HubLocationVm>> res = fetchActiveHubs();
+        return res.isAvailable() ? res.data() : Collections.emptyList();
     }
 }

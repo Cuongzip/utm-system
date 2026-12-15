@@ -681,7 +681,7 @@ class IntelligenceServicesTest {
                                 "flt-auth-1", "FLT-VN-888", "drn-1", "hub-sgn", "hub-tdc",
                                 "scheduled", 60.0, 90.0, null);
                 when(interopClient.getFlights("scheduled", null)).thenReturn(List.of(scheduledFlight));
-                when(interopClient.getFlightById("flt-auth-1")).thenReturn(Optional.of(scheduledFlight));
+                when(interopClient.getFlights(null, null)).thenReturn(List.of(scheduledFlight));
                 when(interopClient.getFleetOverview()).thenReturn(Map.of("totalDrones", 6, "availableDrones", 4));
 
                 CopilotChatPostVm req = new CopilotChatPostVm(List.of(

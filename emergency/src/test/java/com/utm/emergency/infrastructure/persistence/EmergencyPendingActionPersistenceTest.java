@@ -5,6 +5,7 @@ import com.utm.emergency.domain.model.ResponseAction;
 import com.utm.emergency.infrastructure.persistence.entity.EmergencyPendingAction;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.yaml.snakeyaml.Yaml;
@@ -23,7 +24,7 @@ class EmergencyPendingActionPersistenceTest {
 
     @Test
     @DisplayName("EmergencyPendingAction maps cleanly to emergency_pending_action JPA table")
-    void entityMapping_hasExpectedTableAndDefaults() {
+    void entityMapping_hasExpectedTableAndDefaults() throws NoSuchFieldException {
         assertThat(EmergencyPendingAction.class.getAnnotation(Entity.class)).isNotNull();
         Table table = EmergencyPendingAction.class.getAnnotation(Table.class);
         assertThat(table).isNotNull();
@@ -42,6 +43,7 @@ class EmergencyPendingActionPersistenceTest {
         assertThat(entity.getStatus()).isEqualTo(PendingActionStatus.PENDING);
         assertThat(entity.isAutoExecuteOnTimeout()).isTrue();
         assertThat(entity.getTimeoutAt()).isEqualTo(timeoutAt);
+        assertThat(EmergencyPendingAction.class.getDeclaredField("version").getAnnotation(Version.class)).isNotNull();
     }
 
     @Test
@@ -70,5 +72,19 @@ class EmergencyPendingActionPersistenceTest {
         List<Map<String, Object>> changes = (List<Map<String, Object>>) changeSet.get("changes");
         Map<String, Object> createTable = (Map<String, Object>) changes.getFirst().get("createTable");
         assertThat(createTable.get("tableName")).isEqualTo("emergency_pending_action");
+        List<Map<String, Object>> columns = (List<Map<String, Object>>) createTable.get("columns");
+        Map<String, Map<String, Object>> byName = new java.util.LinkedHashMap<>();
+        for (Map<String, Object> entry : columns) {
+            Map<String, Object> col = (Map<String, Object>) entry.get("column");
+            byName.put((String) col.get("name"), col);
+        }
+        assertThat(byName).containsKeys("version", "created_on");
+        assertThat(byName.get("version").get("defaultValueNumeric")).isEqualTo(0);
+        assertThat(((Map<String, Object>) byName.get("version").get("constraints")).get("nullable")).isEqualTo(false);
+        assertThat(((Map<String, Object>) byName.get("created_on").get("constraints")).get("nullable")).isEqualTo(false);
+        List<Map<String, Object>> rollback = (List<Map<String, Object>>) changeSet.get("rollback");
+        assertThat(rollback).hasSize(1);
+        Map<String, Object> dropTable = (Map<String, Object>) rollback.getFirst().get("dropTable");
+        assertThat(dropTable.get("tableName")).isEqualTo("emergency_pending_action");
     }
 }

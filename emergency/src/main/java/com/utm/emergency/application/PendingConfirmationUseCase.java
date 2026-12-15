@@ -19,7 +19,7 @@ import com.utm.emergency.infrastructure.persistence.entity.EmergencyPendingActio
 import com.utm.emergency.infrastructure.persistence.entity.EmergencyProtocol;
 import com.utm.emergency.infrastructure.persistence.repository.EmergencyIncidentRepository;
 import com.utm.emergency.infrastructure.persistence.repository.EmergencyPendingActionRepository;
-import lombok.extern.slf4j.Slf4j;
+import lombok.RequiredArgsConstructor;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Component;
 
@@ -32,12 +32,12 @@ import java.util.function.BiFunction;
 import java.util.function.Predicate;
 
 @Component
-@Slf4j
+@RequiredArgsConstructor
 public class PendingConfirmationUseCase {
 
     private record TimeoutDecision(
-            EmergencyIncident incident, ResponseAction action, ResponseAction fallback, boolean autoExecute) {
-    }
+            EmergencyIncident incident, ResponseAction action, ResponseAction fallback, boolean autoExecute) {}
+    private record ConfirmDecision(EmergencyIncident incident, ResponseAction action, ResponseAction fallback) {}
 
     private final EmergencyPendingActionRepository pendingActionRepo;
     private final EmergencyIncidentRepository incidentRepo;
@@ -51,33 +51,6 @@ public class PendingConfirmationUseCase {
     private final EmergencyNotificationBroadcaster broadcaster;
     private final EmergencyTransactionSupport txSupport;
     private final PendingActionTimerRegistry timerRegistry;
-
-    public PendingConfirmationUseCase(
-            EmergencyPendingActionRepository pendingActionRepo,
-            EmergencyIncidentRepository incidentRepo,
-            EmergencyIncidentMapper incidentMapper,
-            EmergencyProtocolMapper protocolMapper,
-            AlertClientService alertClient,
-            SimpMessagingTemplate messagingTemplate,
-            ResponseExecutorService responseExecutorService,
-            EmergencyProtocolMatcher protocolMatcher,
-            EmergencyAlertPayloadBuilder alertPayloadBuilder,
-            EmergencyNotificationBroadcaster broadcaster,
-            EmergencyTransactionSupport txSupport,
-            PendingActionTimerRegistry timerRegistry) {
-        this.pendingActionRepo = pendingActionRepo;
-        this.incidentRepo = incidentRepo;
-        this.incidentMapper = incidentMapper;
-        this.protocolMapper = protocolMapper;
-        this.alertClient = alertClient;
-        this.messagingTemplate = messagingTemplate;
-        this.responseExecutorService = responseExecutorService;
-        this.protocolMatcher = protocolMatcher;
-        this.alertPayloadBuilder = alertPayloadBuilder;
-        this.broadcaster = broadcaster;
-        this.txSupport = txSupport;
-        this.timerRegistry = timerRegistry;
-    }
 
     public void recoverPendingConfirmations(BiFunction<EmergencyType, EmergencySeverity, EmergencyProtocol> protocolLookup) {
         timerRegistry.recoverPendingConfirmations(protocolLookup, this::handleTimeout);
@@ -135,47 +108,49 @@ public class PendingConfirmationUseCase {
             String incidentId, boolean approved, String userId,
             BiFunction<EmergencyType, EmergencySeverity, EmergencyProtocol> protocolLookup,
             Predicate<EmergencyIncident> suppressedCheck) {
-        TimerHandle handle = timerRegistry.removeAndCancel(incidentId, true);
-        Optional<EmergencyPendingAction> pendingOpt = pendingActionRepo.findByIncidentId(incidentId)
-                .filter(p -> p.getStatus() == PendingActionStatus.PENDING);
-
-        EmergencyIncident incident;
-        EmergencyProtocol protocol;
-        if (pendingOpt.isPresent()) {
-            incident = incidentRepo.findById(incidentId).orElse(handle != null ? handle.snapshot() : null);
-            protocol = handle != null && handle.protocol() != null
-                    ? handle.protocol()
-                    : (incident != null ? protocolLookup.apply(incident.getEmergencyType(), incident.getSeverity()) : null);
-            EmergencyPendingAction pending = pendingOpt.get();
-            pending.setStatus(approved ? PendingActionStatus.CONFIRMED : PendingActionStatus.REJECTED);
-            txSupport.runInTransaction(() -> pendingActionRepo.save(pending));
-        } else {
-            incident = incidentRepo.findById(incidentId)
-                    .filter(existing -> existing.getStatus() == IncidentStatus.PENDING_CONFIRMATION)
-                    .orElseThrow(() -> new NotFoundException(MessageCode.PENDING_CONFIRMATION_NOT_FOUND, "id", incidentId));
-            protocol = protocolLookup.apply(incident.getEmergencyType(), incident.getSeverity());
-        }
-
+        TimerHandle handle = timerRegistry.getHandle(incidentId);
         String actor = userId != null && !userId.isBlank() ? userId : "operator";
-        incident.setConfirmedBy(actor);
-        incident.setConfirmedAt(ZonedDateTime.now());
-        if (approved) {
-            ResponseAction action = (incident.getLostC2ProcedureApplied() != null && incident.getResponseAction() != null)
-                    ? incident.getResponseAction()
-                    : (protocol != null ? protocol.getResponseAction()
-                            : (incident.getResponseAction() != null ? incident.getResponseAction() : ResponseAction.LAND));
-            ResponseAction fallback = pendingOpt.map(EmergencyPendingAction::getFallbackAction)
-                    .orElse(protocol != null ? protocol.getFallbackAction() : null);
-            incident.setResponseAction(action);
-            if (suppressedCheck.test(incident)) return incidentMapper.toVm(incident);
-            responseExecutorService.executeResponse(incident, action, fallback);
-        } else {
+        ConfirmDecision decision = txSupport.runInTransaction(() -> {
+            EmergencyIncident incident = lockIncident(incidentId, handle);
+            if (incident == null || incident.getStatus() != IncidentStatus.PENDING_CONFIRMATION) {
+                throw new NotFoundException(MessageCode.PENDING_CONFIRMATION_NOT_FOUND, "id", incidentId);
+            }
+            Optional<EmergencyPendingAction> pendingOpt = pendingActionRepo.findByIncidentId(incidentId);
+            if (pendingOpt.isPresent() && pendingOpt.get().getStatus() != PendingActionStatus.PENDING) {
+                throw new NotFoundException(MessageCode.PENDING_CONFIRMATION_NOT_FOUND, "id", incidentId);
+            }
+            EmergencyProtocol protocol = handle != null && handle.protocol() != null
+                    ? handle.protocol()
+                    : protocolLookup.apply(incident.getEmergencyType(), incident.getSeverity());
+            EmergencyPendingAction pending = pendingOpt.orElse(null);
+            ZonedDateTime now = ZonedDateTime.now();
+            incident.setConfirmedBy(actor);
+            incident.setConfirmedAt(now);
+            if (approved) {
+                ResponseAction action = resolveConfirmAction(incident, pending, protocol);
+                ResponseAction fallback = pendingOpt.map(EmergencyPendingAction::getFallbackAction)
+                        .orElse(protocol != null ? protocol.getFallbackAction() : null);
+                incident.setResponseAction(action);
+                incident.setStatus(IncidentStatus.EXECUTING);
+                saveIncidentAndSyncVersion(incident);
+                if (pending != null) { pending.setStatus(PendingActionStatus.CONFIRMED); pendingActionRepo.save(pending); }
+                return new ConfirmDecision(incident, action, fallback);
+            }
             incident.setStatus(IncidentStatus.REJECTED);
-            incident.setResolvedAt(ZonedDateTime.now());
+            incident.setResolvedAt(now);
             incident.setResolvedBy(actor);
             incident.setResolutionNotes("Action rejected by operator");
             txSupport.appendTimeline(incident, "action_rejected", Map.of("operator", actor));
-            txSupport.runInTransaction(() -> incidentRepo.save(incident));
+            saveIncidentAndSyncVersion(incident);
+            if (pending != null) { pending.setStatus(PendingActionStatus.REJECTED); pendingActionRepo.save(pending); }
+            return new ConfirmDecision(incident, null, null);
+        });
+        timerRegistry.removeAndCancel(incidentId, true);
+        EmergencyIncident incident = decision.incident();
+        if (approved) {
+            if (suppressedCheck.test(incident)) return incidentMapper.toVm(incident);
+            responseExecutorService.executeResponse(incident, decision.action(), decision.fallback());
+        } else {
             txSupport.runAfterCommit(() -> {
                 broadcaster.publishResolvedEvent(incident);
                 alertClient.resolveAlertsByIncident(incidentId, "Emergency action rejected by operator " + actor);
@@ -192,18 +167,18 @@ public class PendingConfirmationUseCase {
     public void cancelPendingConfirmation(String incidentId) {
         if (incidentId == null || incidentId.isBlank()) return;
         TimerHandle handle = timerRegistry.removeAndCancel(incidentId, false);
-        Optional<EmergencyPendingAction> pendingOpt = pendingActionRepo.findByIncidentId(incidentId)
-                .filter(p -> p.getStatus() == PendingActionStatus.PENDING);
-        if (pendingOpt.isEmpty() && handle == null) return;
         txSupport.runInTransaction(() -> {
+            EmergencyIncident persisted = lockIncident(incidentId, handle);
+            Optional<EmergencyPendingAction> pendingOpt = pendingActionRepo.findByIncidentId(incidentId)
+                    .filter(p -> p.getStatus() == PendingActionStatus.PENDING);
+            if (pendingOpt.isEmpty() && handle == null) return null;
             pendingOpt.ifPresent(p -> { p.setStatus(PendingActionStatus.CANCELLED); pendingActionRepo.save(p); });
-            EmergencyIncident persisted = incidentRepo.findById(incidentId).orElse(handle != null ? handle.snapshot() : null);
             if (persisted != null && persisted.getStatus() == IncidentStatus.PENDING_CONFIRMATION) {
                 persisted.setStatus(IncidentStatus.ACTIVE);
                 persisted.setConfirmationRequired(false);
                 persisted.setConfirmationTimeoutAt(null);
                 txSupport.appendTimeline(persisted, "pending_confirmation_cancelled", Map.of());
-                incidentRepo.save(persisted);
+                saveIncidentAndSyncVersion(persisted);
             }
             return null;
         });
@@ -220,10 +195,11 @@ public class PendingConfirmationUseCase {
             if (protocolMatcher.actionSafetyRank(pending.getResponseAction()) < incomingRank) {
                 TimerHandle handle = timerRegistry.removeAndCancel(pending.getIncidentId(), false);
                 EmergencyIncident superseded = txSupport.runInTransaction(() -> {
-                    pending.setStatus(PendingActionStatus.SUPERSEDED);
-                    pendingActionRepo.save(pending);
-                    EmergencyIncident target = incidentRepo.findById(pending.getIncidentId())
-                            .orElse(handle != null ? handle.snapshot() : null);
+                    EmergencyIncident target = lockIncident(pending.getIncidentId(), handle);
+                    EmergencyPendingAction current = pendingActionRepo.findByIncidentId(pending.getIncidentId()).orElse(pending);
+                    if (current.getStatus() != PendingActionStatus.PENDING) return null;
+                    current.setStatus(PendingActionStatus.SUPERSEDED);
+                    pendingActionRepo.save(current);
                     if (target != null && target.getStatus() == IncidentStatus.PENDING_CONFIRMATION) {
                         target.setStatus(IncidentStatus.RESOLVED);
                         target.setConfirmationRequired(false);
@@ -235,7 +211,7 @@ public class PendingConfirmationUseCase {
                         txSupport.appendTimeline(target, "pending_confirmation_superseded", Map.of(
                                 "supersedingIncidentId", incoming.getId() != null ? incoming.getId() : "",
                                 "supersedingAction", primaryAction != null ? primaryAction.name() : ""));
-                        incidentRepo.save(target);
+                        saveIncidentAndSyncVersion(target);
                         return target;
                     }
                     return null;
@@ -247,22 +223,23 @@ public class PendingConfirmationUseCase {
 
     public void handleTimeout(String incidentId) {
         TimerHandle handle = timerRegistry.removeHandle(incidentId);
-        Optional<EmergencyPendingAction> pendingOpt = pendingActionRepo.findByIncidentId(incidentId)
-                .filter(p -> p.getStatus() == PendingActionStatus.PENDING);
-        if (pendingOpt.isEmpty() && handle == null) return;
         TimeoutDecision decision = txSupport.runInTransaction(() -> {
-            EmergencyPendingAction pending = pendingOpt.orElse(null);
-            if (pending != null) { pending.setStatus(PendingActionStatus.TIMED_OUT); pendingActionRepo.save(pending); }
-            EmergencyIncident incident = incidentRepo.findByIdForUpdate(incidentId)
-                    .or(() -> incidentRepo.findById(incidentId))
-                    .orElse(handle != null ? handle.snapshot() : null);
+            EmergencyIncident incident = lockIncident(incidentId, handle);
+            Optional<EmergencyPendingAction> pendingOpt = pendingActionRepo.findByIncidentId(incidentId);
+            if (pendingOpt.isEmpty() && handle == null) return null;
+            if (pendingOpt.isPresent() && pendingOpt.get().getStatus() != PendingActionStatus.PENDING) return null;
             if (incident == null || incident.getStatus() != IncidentStatus.PENDING_CONFIRMATION) return null;
+            EmergencyPendingAction pending = pendingOpt.orElse(null);
+            EmergencyProtocol protocol = handle != null ? handle.protocol() : null;
             ResponseAction action = incident.getResponseAction() != null ? incident.getResponseAction()
-                    : (pending != null ? pending.getResponseAction() : handle.protocol().getResponseAction());
+                    : (pending != null && pending.getResponseAction() != null ? pending.getResponseAction()
+                            : (protocol != null && protocol.getResponseAction() != null
+                                    ? protocol.getResponseAction() : ResponseAction.LAND));
             ResponseAction fallback = pending != null ? pending.getFallbackAction()
-                    : (handle != null && handle.protocol() != null ? handle.protocol().getFallbackAction() : null);
+                    : (protocol != null ? protocol.getFallbackAction() : null);
             boolean autoExec = pending != null ? pending.isAutoExecuteOnTimeout()
-                    : (handle != null && handle.protocol() != null && handle.protocol().isAutoExecuteOnTimeout());
+                    : (protocol != null && protocol.isAutoExecuteOnTimeout());
+            if (pending != null) { pending.setStatus(PendingActionStatus.TIMED_OUT); pendingActionRepo.save(pending); }
             if (autoExec) {
                 if (Boolean.TRUE.equals(incident.getEstopSafetyGateTriggered()) && action == ResponseAction.ESTOP) {
                     action = ResponseAction.LAND;
@@ -271,13 +248,16 @@ public class PendingConfirmationUseCase {
                             Map.of("originalAction", ResponseAction.ESTOP.name()));
                 }
                 incident.setWasAutoExecuted(true);
+                incident.setStatus(IncidentStatus.EXECUTING);
+                incident.setResponseAction(action);
                 txSupport.appendTimeline(incident, "confirmation_timeout_auto_executed",
                         Map.of("action", action != null ? action.name() : ResponseAction.LAND.name()));
+                saveIncidentAndSyncVersion(incident);
                 return new TimeoutDecision(incident, action, fallback, true);
             }
             incident.setStatus(IncidentStatus.ESCALATED);
             txSupport.appendTimeline(incident, "confirmation_timeout_escalated", Map.of());
-            incidentRepo.save(incident);
+            saveIncidentAndSyncVersion(incident);
             return new TimeoutDecision(incident, null, null, false);
         });
         if (decision == null) return;
@@ -286,6 +266,29 @@ public class PendingConfirmationUseCase {
         } else {
             broadcaster.broadcastDecisionIncident(decision.incident());
         }
+    }
+
+    private EmergencyIncident lockIncident(String incidentId, TimerHandle handle) {
+        return incidentRepo.findByIdForUpdate(incidentId)
+                .or(() -> incidentRepo.findById(incidentId))
+                .orElse(handle != null ? handle.snapshot() : null);
+    }
+
+    private void saveIncidentAndSyncVersion(EmergencyIncident incident) {
+        EmergencyIncident saved = incidentRepo.save(incident);
+        if (saved != null && saved != incident && saved.getVersion() != null) {
+            incident.setVersion(saved.getVersion());
+        }
+    }
+
+    private static ResponseAction resolveConfirmAction(
+            EmergencyIncident incident, EmergencyPendingAction pending, EmergencyProtocol protocol) {
+        if (incident.getLostC2ProcedureApplied() != null && incident.getResponseAction() != null) {
+            return incident.getResponseAction();
+        }
+        if (protocol != null && protocol.getResponseAction() != null) return protocol.getResponseAction();
+        if (pending != null && pending.getResponseAction() != null) return pending.getResponseAction();
+        return incident.getResponseAction() != null ? incident.getResponseAction() : ResponseAction.LAND;
     }
 
     public void destroy() {

@@ -24,6 +24,8 @@ import com.utm.conflict.infrastructure.config.ConflictThresholdsProperties;
 import com.utm.conflict.infrastructure.mapper.ConflictDetectionMapper;
 import com.utm.conflict.infrastructure.persistence.entity.Conflict;
 import com.utm.conflict.infrastructure.persistence.repository.ConflictRepository;
+import com.utm.contracts.common.DegradedData;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
@@ -40,6 +42,7 @@ import java.util.Set;
 
 @Service
 @Slf4j
+@RequiredArgsConstructor
 public class ConflictScanUseCase {
 
     private static final List<ConflictStatus> ACTIVE_STATUSES = List.of(
@@ -62,43 +65,14 @@ public class ConflictScanUseCase {
     private final ConflictThresholdsProperties thresholdsProperties;
     private final Clock clock;
 
-    public ConflictScanUseCase(
-            ConflictRepository conflictRepository,
-            ConflictDetectionMapper conflictDetectionMapper,
-            ConflictTelemetryClient telemetryClient,
-            ConflictAlertClient alertClient,
-            ActiveFlightSnapshotProvider activeFlightSnapshotProvider,
-            AirspaceBreachUseCase airspaceBreachUseCase,
-            PairConflictPersistenceHandler pairPersistenceHandler,
-            PairConflictResolutionHandler pairResolutionHandler,
-            PairConflictSideEffectDispatcher sideEffectDispatcher,
-            ConflictStateStore stateStore,
-            ConflictDomainAdapter domainAdapter,
-            LiveSeparationEvaluator separationEvaluator,
-            SeraPriorityPolicy seraPriorityPolicy,
-            PairPersistencePolicy persistencePolicy,
-            ConflictThresholdsProperties thresholdsProperties,
-            Clock clock) {
-        this.conflictRepository = conflictRepository;
-        this.conflictDetectionMapper = conflictDetectionMapper;
-        this.telemetryClient = telemetryClient;
-        this.alertClient = alertClient;
-        this.activeFlightSnapshotProvider = activeFlightSnapshotProvider;
-        this.airspaceBreachUseCase = airspaceBreachUseCase;
-        this.pairPersistenceHandler = pairPersistenceHandler;
-        this.pairResolutionHandler = pairResolutionHandler;
-        this.sideEffectDispatcher = sideEffectDispatcher;
-        this.stateStore = stateStore;
-        this.domainAdapter = domainAdapter;
-        this.separationEvaluator = separationEvaluator;
-        this.seraPriorityPolicy = seraPriorityPolicy;
-        this.persistencePolicy = persistencePolicy;
-        this.thresholdsProperties = thresholdsProperties;
-        this.clock = clock != null ? clock : Clock.systemUTC();
-    }
-
     public ConflictScanResultVm runConflictScan() {
-        List<FlightBriefVm> activeFlights = activeFlightSnapshotProvider.fetchFreshFlights();
+        DegradedData<List<FlightBriefVm>> activeFlightsData = activeFlightSnapshotProvider.fetchFreshFlightsDegraded();
+        if (activeFlightsData.isDegraded()) {
+            log.warn("Skipping conflict scan state cleanup because active flight fetch is degraded: {}",
+                    activeFlightsData.degradedSources());
+            return conflictDetectionMapper.toScanResultVm(0, 0, 0, 0, 0, ZonedDateTime.now(clock));
+        }
+        List<FlightBriefVm> activeFlights = activeFlightsData.data() != null ? activeFlightsData.data() : List.of();
         if (activeFlights.isEmpty()) {
             stateStore.clearTelemetryAndSpatialState();
             return conflictDetectionMapper.toScanResultVm(0, 0, 0, 0, 0, ZonedDateTime.now(clock));
@@ -281,10 +255,14 @@ public class ConflictScanUseCase {
         if (out.shouldTriggerEmergency()) {
             sideEffectDispatcher.triggerPairNmacAudit(f1.flight().droneId(), f1.flight().id(), l1,
                     f2.flight().droneId(), f2.flight().id(), l2, out.conflictId(), acas,
-                    f1.telemetry().latitude(), f1.telemetry().longitude(), f1.telemetry().altitude(),
-                    f2.telemetry().latitude(), f2.telemetry().longitude(), f2.telemetry().altitude(),
+                    f1.telemetry().latitude(), f1.telemetry().longitude(), safeAltitude(f1.telemetry()),
+                    f2.telemetry().latitude(), f2.telemetry().longitude(), safeAltitude(f2.telemetry()),
                     a.distHorizM(), a.distVertM());
         }
+    }
+
+    private static double safeAltitude(TelemetryBriefVm tel) {
+        return tel != null && tel.effectiveAltitudeM() != null ? tel.effectiveAltitudeM() : 0.0;
     }
 
     private static String labelOf(FlightBriefVm f) {

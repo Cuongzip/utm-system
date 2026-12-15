@@ -1,30 +1,47 @@
 package com.utm.intelligence.infrastructure.client;
 
 import com.utm.contracts.common.DegradedData;
+import com.utm.intelligence.ai.application.BriefingService;
+import com.utm.intelligence.ai.application.CopilotSummaryFormatter;
+import com.utm.intelligence.ai.application.CopilotToolRegistry;
 import com.utm.intelligence.foresight.infrastructure.benchmark.MutableSimClock;
 import com.utm.intelligence.infrastructure.config.ServiceUrlConfig;
 import com.utm.intelligence.shared.model.AirspaceZoneClientVm;
 import com.utm.intelligence.shared.model.AirspaceZoneListClientVm;
 import com.utm.intelligence.shared.model.FlightClientVm;
 import com.utm.intelligence.shared.model.FlightListClientVm;
+import com.utm.intelligence.shared.model.HubClientVm;
 import com.utm.intelligence.shared.model.MetarReportClientVm;
+import com.utm.intelligence.shared.model.TelemetryClientVm;
+import com.utm.intelligence.shared.model.WeatherGoNoGoClientVm;
+import com.utm.intelligence.shared.port.IntelligenceInteropClientService;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.RestClient;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+@SuppressWarnings("unchecked")
 @DisplayName("Unit Tests: Degraded Upstream Clients & Micrometer Counter Reporting")
 class DegradedUpstreamClientTest {
 
@@ -129,5 +146,102 @@ class DegradedUpstreamClientTest {
                 .counter();
         assertThat(counter).isNotNull();
         assertThat(counter.count()).isEqualTo(1.0);
+    }
+
+    @Test
+    @DisplayName("404 Not Found returns live empty Optional without incrementing utm_upstream_degraded_total")
+    void httpClients_whenNotFound_returnsLiveEmptyWithoutDegradedCounter() {
+        RestClient restClient = mock(RestClient.class);
+        RestClient.RequestHeadersUriSpec<?> getUriSpec = mock(RestClient.RequestHeadersUriSpec.class);
+        RestClient.RequestHeadersSpec<?> getHdrSpec = mock(RestClient.RequestHeadersSpec.class);
+        RestClient.ResponseSpec getResp = mock(RestClient.ResponseSpec.class);
+        HttpClientErrorException notFound = HttpClientErrorException.create(
+                HttpStatus.NOT_FOUND, "Not Found", HttpHeaders.EMPTY, new byte[0], StandardCharsets.UTF_8);
+
+        doReturn(getUriSpec).when(restClient).get();
+        doReturn(getHdrSpec).when(getUriSpec).uri(anyString(), any(Object[].class));
+        doReturn(getResp).when(getHdrSpec).retrieve();
+        when(getResp.body(FlightClientVm.class)).thenThrow(notFound);
+        when(getResp.body(HubClientVm.class)).thenThrow(notFound);
+        when(getResp.body(TelemetryClientVm.class)).thenThrow(notFound);
+        when(getResp.body(WeatherGoNoGoClientVm.class)).thenThrow(notFound);
+
+        SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
+        UpstreamDegradationTracker tracker = UpstreamDegradationTracker.forRegistry(meterRegistry);
+        FlightOperationsHttpClient flightOps = new FlightOperationsHttpClient(restClient, new ServiceUrlConfig(), tracker);
+        AirspaceWeatherHttpClient weatherClient = new AirspaceWeatherHttpClient(
+                restClient, new ServiceUrlConfig(), tracker, new MutableSimClock(Instant.parse("2026-12-04T02:00:00Z")));
+
+        DegradedData<Optional<FlightClientVm>> flightRes = flightOps.fetchFlightById("11111111-1111-4111-8111-111111111111");
+        DegradedData<Optional<HubClientVm>> hubRes = flightOps.fetchHubById("22222222-2222-4222-8222-222222222222");
+        DegradedData<Optional<TelemetryClientVm>> telRes = flightOps.fetchLatestTelemetryByFlight("11111111-1111-4111-8111-111111111111");
+        DegradedData<Optional<WeatherGoNoGoClientVm>> wxRes = weatherClient.fetchWeatherGoNoGo("22222222-2222-4222-8222-222222222222");
+
+        assertThat(flightRes.isLive()).isTrue();
+        assertThat(flightRes.data()).isEmpty();
+        assertThat(hubRes.isLive()).isTrue();
+        assertThat(hubRes.data()).isEmpty();
+        assertThat(telRes.isLive()).isTrue();
+        assertThat(telRes.data()).isEmpty();
+        assertThat(wxRes.isLive()).isTrue();
+        assertThat(wxRes.data()).isEmpty();
+        assertThat(meterRegistry.find(UpstreamDegradationTracker.METRIC_NAME).counters()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("5xx and 401 errors increment utm_upstream_degraded_total and return UNAVAILABLE")
+    void httpClients_whenServerErrorOrUnauthorized_incrementsDegradedCounter() {
+        RestClient restClient = mock(RestClient.class);
+        RestClient.RequestHeadersUriSpec<?> getUriSpec = mock(RestClient.RequestHeadersUriSpec.class);
+        RestClient.RequestHeadersSpec<?> getHdrSpec = mock(RestClient.RequestHeadersSpec.class);
+        RestClient.ResponseSpec getResp = mock(RestClient.ResponseSpec.class);
+        HttpServerErrorException serverError = HttpServerErrorException.create(
+                HttpStatus.SERVICE_UNAVAILABLE, "Unavailable", HttpHeaders.EMPTY, new byte[0], StandardCharsets.UTF_8);
+        HttpClientErrorException unauthorized = HttpClientErrorException.create(
+                HttpStatus.UNAUTHORIZED, "Unauthorized", HttpHeaders.EMPTY, new byte[0], StandardCharsets.UTF_8);
+
+        doReturn(getUriSpec).when(restClient).get();
+        doReturn(getHdrSpec).when(getUriSpec).uri(anyString(), any(Object[].class));
+        doReturn(getResp).when(getHdrSpec).retrieve();
+        when(getResp.body(FlightClientVm.class)).thenThrow(serverError);
+        when(getResp.body(WeatherGoNoGoClientVm.class)).thenThrow(unauthorized);
+
+        SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
+        UpstreamDegradationTracker tracker = UpstreamDegradationTracker.forRegistry(meterRegistry);
+        FlightOperationsHttpClient flightOps = new FlightOperationsHttpClient(restClient, new ServiceUrlConfig(), tracker);
+        AirspaceWeatherHttpClient weatherClient = new AirspaceWeatherHttpClient(
+                restClient, new ServiceUrlConfig(), tracker, new MutableSimClock(Instant.parse("2026-12-04T02:00:00Z")));
+
+        assertThat(flightOps.fetchFlightById("11111111-1111-4111-8111-111111111111").status())
+                .isEqualTo(DegradedData.Status.UNAVAILABLE);
+        assertThat(weatherClient.fetchWeatherGoNoGo("22222222-2222-4222-8222-222222222222").status())
+                .isEqualTo(DegradedData.Status.UNAVAILABLE);
+        assertThat(meterRegistry.find(UpstreamDegradationTracker.METRIC_NAME)
+                .tag("upstream", "flight").tag("operation", "getFlightById").counter().count()).isEqualTo(1.0);
+        assertThat(meterRegistry.find(UpstreamDegradationTracker.METRIC_NAME)
+                .tag("upstream", "weather-ais").tag("operation", "getWeatherGoNoGo").counter().count()).isEqualTo(1.0);
+    }
+
+    @Test
+    @DisplayName("CopilotToolRegistry skips getFlightById for non-UUID flight number and calls it for valid UUID")
+    void copilotToolRegistry_resolveFlight_guardsGetFlightByIdWithUuidPattern() {
+        IntelligenceInteropClientService interop = mock(IntelligenceInteropClientService.class);
+        BriefingService briefing = mock(BriefingService.class);
+        CopilotToolRegistry registry = new CopilotToolRegistry(interop, briefing, new CopilotSummaryFormatter());
+
+        String uuid = "11111111-1111-4111-8111-111111111111";
+        FlightClientVm flight = new FlightClientVm(
+                uuid, "FL-DEMO-01", "dr-1", "hub-1", "hub-2", "active", 80.0, 100.0, null);
+        when(interop.getFlights(null, null)).thenReturn(List.of(flight));
+        when(interop.getFlightById(uuid)).thenReturn(Optional.of(flight));
+
+        var byNumber = registry.dispatchTool("get_flight", Map.of("flightId", "FL-DEMO-01"));
+        assertThat(byNumber.result()).isInstanceOf(Map.class);
+        assertThat((Map<String, Object>) byNumber.result()).containsEntry("flightNumber", "FL-DEMO-01");
+        verify(interop, never()).getFlightById("FL-DEMO-01");
+
+        var byUuid = registry.dispatchTool("get_flight", Map.of("flightId", uuid));
+        assertThat((Map<String, Object>) byUuid.result()).containsEntry("id", uuid);
+        verify(interop).getFlightById(uuid);
     }
 }

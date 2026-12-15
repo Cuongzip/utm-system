@@ -15,13 +15,26 @@ public record StrategicTrajectoryCheckResultVm(
         @Schema(description = "Strategic deconfliction recommendation")
         String recommendation,
         @Schema(description = "Flight IDs preempted by higher priority or special operation status")
-        List<String> preemptedFlightIds
+        List<String> preemptedFlightIds,
+        @Schema(description = "True when upstream verification sources were degraded and clearance could not be confirmed")
+        boolean degraded,
+        @Schema(description = "Upstream sources that failed during strategic trajectory verification")
+        List<String> degradedSources
 ) {
     public StrategicTrajectoryCheckResultVm(
             boolean clear,
             int evaluatedFlightsCount,
             List<TrajectoryConflictDetailVm> conflicts,
             String recommendation) {
-        this(clear, evaluatedFlightsCount, conflicts, recommendation, List.of());
+        this(clear, evaluatedFlightsCount, conflicts, recommendation, List.of(), false, List.of());
+    }
+
+    public StrategicTrajectoryCheckResultVm(
+            boolean clear,
+            int evaluatedFlightsCount,
+            List<TrajectoryConflictDetailVm> conflicts,
+            String recommendation,
+            List<String> preemptedFlightIds) {
+        this(clear, evaluatedFlightsCount, conflicts, recommendation, preemptedFlightIds, false, List.of());
     }
 }

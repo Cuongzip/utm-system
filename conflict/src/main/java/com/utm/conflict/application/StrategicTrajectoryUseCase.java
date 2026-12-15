@@ -10,6 +10,7 @@ import com.utm.conflict.domain.model.StrategicConflictMatch;
 import com.utm.conflict.domain.policy.LiveSeparationEvaluator;
 import com.utm.conflict.infrastructure.client.ConflictFlightClient;
 import com.utm.conflict.infrastructure.config.ConflictThresholdsProperties;
+import com.utm.contracts.common.DegradedData;
 import com.utm.contracts.trajectory.Trajectory4DEngine;
 import org.springframework.stereotype.Service;
 
@@ -44,7 +45,21 @@ public class StrategicTrajectoryUseCase {
         List<Trajectory4DEngine.Waypoint3D> waypoints = request.waypoints().stream()
                 .map(p -> new Trajectory4DEngine.Waypoint3D(p.lat(), p.lon(), p.alt()))
                 .toList();
-        List<FlightBriefVm> nonTerminal = flightClient.getNonTerminalFlights();
+        DegradedData<List<FlightBriefVm>> nonTerminalData = flightClient.fetchNonTerminalFlights();
+        if (nonTerminalData == null || nonTerminalData.isDegraded()) {
+            List<String> sources = nonTerminalData != null && !nonTerminalData.degradedSources().isEmpty()
+                    ? nonTerminalData.degradedSources()
+                    : List.of("flight");
+            return new StrategicTrajectoryCheckResultVm(
+                    false,
+                    0,
+                    List.of(),
+                    "DEGRADED: Strategic 4D trajectory check unavailable because upstream flight service is degraded",
+                    List.of(),
+                    true,
+                    sources);
+        }
+        List<FlightBriefVm> nonTerminal = nonTerminalData.data() != null ? nonTerminalData.data() : List.of();
         List<FlightCandidate> candidates = nonTerminal.stream()
                 .map(domainAdapter::toFlightCandidate)
                 .toList();

@@ -235,8 +235,8 @@ public class PairConflictPersistenceHandler {
                 && conflict.getPrimaryFlightId().equals(flightBId) && !conflict.getPrimaryFlightId().equals(flightAId);
         TelemetryBriefVm pTel = reversed ? telB : telA;
         TelemetryBriefVm sTel = reversed ? telA : telB;
-        conflictSnapshotService.recordSnapshot(conflict, pTel.latitude(), pTel.longitude(), pTel.altitude(),
-                sTel.latitude(), sTel.longitude(), sTel.altitude(), a.distHorizM(), a.distVertM(),
+        conflictSnapshotService.recordSnapshot(conflict, pTel.latitude(), pTel.longitude(), pTel.effectiveAltitudeM(),
+                sTel.latitude(), sTel.longitude(), sTel.effectiveAltitudeM(), a.distHorizM(), a.distVertM(),
                 a.timeToConflictSec(), a.severity());
     }
 

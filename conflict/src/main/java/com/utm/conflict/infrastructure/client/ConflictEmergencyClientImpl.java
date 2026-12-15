@@ -5,6 +5,7 @@ import com.utm.conflict.infrastructure.config.ServiceUrlConfig;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 
 import java.util.Map;
@@ -15,10 +16,15 @@ public class ConflictEmergencyClientImpl implements ConflictEmergencyClient {
 
     private final RestClient restClient;
     private final ServiceUrlConfig serviceUrlConfig;
+    private final ConflictUpstreamDegradationTracker degradationTracker;
 
-    public ConflictEmergencyClientImpl(RestClient restClient, ServiceUrlConfig serviceUrlConfig) {
+    public ConflictEmergencyClientImpl(
+            RestClient restClient,
+            ServiceUrlConfig serviceUrlConfig,
+            ConflictUpstreamDegradationTracker degradationTracker) {
         this.restClient = restClient;
         this.serviceUrlConfig = serviceUrlConfig;
+        this.degradationTracker = degradationTracker != null ? degradationTracker : ConflictUpstreamDegradationTracker.noop();
     }
 
     @Override
@@ -39,7 +45,7 @@ public class ConflictEmergencyClientImpl implements ConflictEmergencyClient {
             log.warn("Recorded NMAC blackbox incident for conflict '{}' (flight '{}', drone '{}', action={})",
                     conflictId, payload.flightId(), payload.droneId(), executedAction);
         } catch (Exception ex) {
-            log.warn("Failed to escalate collision emergency for flight '{}': {}", payload.flightId(), ex.getMessage());
+            degradationTracker.recordFailure("emergency", "reportCollisionIncident", ex);
         }
     }
 
@@ -60,9 +66,12 @@ public class ConflictEmergencyClientImpl implements ConflictEmergencyClient {
                     .body(Map.of("resolutionNotes", resolutionNotes))
                     .retrieve()
                     .toBodilessEntity();
+        } catch (HttpClientErrorException.NotFound ignored) {
+            // No linked emergency incident exists for this conflict.
         } catch (Exception ex) {
-            log.debug("Could not auto-resolve linked emergency incidents for conflict '{}': {}",
-                    conflictId, ex.getMessage());
+            if (!ConflictUpstreamDegradationTracker.isNotFound(ex)) {
+                degradationTracker.recordFailure("emergency", "autoResolveByConflict", ex);
+            }
         }
     }
 }

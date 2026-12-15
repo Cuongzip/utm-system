@@ -1,9 +1,9 @@
 package com.utm.emergency.application;
 
+import com.utm.contracts.common.DegradedData;
 import com.utm.emergency.api.viewmodel.client.AirspaceCheckPathRequestVm;
 import com.utm.emergency.api.viewmodel.client.AirspaceCheckPathResponseVm;
 import com.utm.emergency.api.viewmodel.client.AirspaceCheckPointClientVm;
-import com.utm.emergency.api.viewmodel.client.DroneBriefVm;
 import com.utm.emergency.api.viewmodel.client.FlightSummaryVm;
 import com.utm.emergency.api.viewmodel.client.HubLocationVm;
 import com.utm.emergency.api.viewmodel.client.TelemetryStreamVm;
@@ -27,7 +27,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -36,6 +35,8 @@ import java.util.Optional;
 @Component
 @Slf4j
 public class EmergencyDiversionPlanner {
+
+    private enum PathAirspaceStatus { CLEAR, BLOCKED, DEGRADED, NOT_CONFIGURED }
 
     private final HubClientService hubClient;
     private final TelemetryClientService telemetryClient;
@@ -66,7 +67,7 @@ public class EmergencyDiversionPlanner {
         if (hubOpt.isEmpty() || hubOpt.get().latitude() == null || hubOpt.get().longitude() == null) {
             return new ValidationResult(false, "Hub location coordinates unavailable", ResponseAction.LAND);
         }
-        hydrateCoordinatesIfMissing(incident, cache);
+        cache.hydrateCoordinatesIfMissing(incident);
         if (incident.getLatitude() == null || incident.getLongitude() == null) {
             return new ValidationResult(false, "Current drone position unknown", ResponseAction.LAND);
         }
@@ -77,7 +78,7 @@ public class EmergencyDiversionPlanner {
         }
         double altM = incident.getAltitude() != null && incident.getAltitude() > 0.0 ? Math.max(40.0, incident.getAltitude()) : 50.0;
         double currentAltM = incident.getAltitude() != null && incident.getAltitude() > 0.0 ? incident.getAltitude() : altM;
-        DroneEnergyProfile profile = toProfile(cache.getDrone(incident.getDroneId()).orElse(null));
+        DroneEnergyProfile profile = EmergencyExecutionCache.toEnergyProfile(cache.getDrone(incident.getDroneId()).orElse(null));
         WindVector wind = actionValidator.extractWindVector(incident.getDetectionData());
 
         double distM = GeoMath.haversineMeters(incident.getLatitude(), incident.getLongitude(), hub.latitude(), hub.longitude());
@@ -94,36 +95,44 @@ public class EmergencyDiversionPlanner {
         List<Waypoint3D> backtrackPts = actionValidator.buildBacktrackPoints(
                 plannedCoords, incident.getLatitude(), incident.getLongitude(), altM, hub.latitude(), hub.longitude());
         if (backtrackPts.size() >= 2) {
-            Boolean btSafe = checkPathSafe(backtrackPts);
-            if (!Boolean.FALSE.equals(btSafe)) {
+            PathAirspaceStatus btStatus = checkPathStatus(backtrackPts);
+            if (btStatus == PathAirspaceStatus.DEGRADED) {
+                incident.setDiversionAirspaceVerified(false);
+                return new ValidationResult(false, "Airspace service degraded; cannot verify safe RTH corridor", ResponseAction.LAND);
+            }
+            if (btStatus != PathAirspaceStatus.BLOCKED) {
                 PhysicsEnergyResult btEnergy = actionValidator.evaluatePathPhysicsEnergy(backtrackPts, currentAltM, battery, profile, wind);
-                if (Boolean.TRUE.equals(btSafe)) incident.setDiversionAirspaceVerified(true);
+                if (btStatus == PathAirspaceStatus.CLEAR) incident.setDiversionAirspaceVerified(true);
                 incident.setDiversionEnergyMarginPct(btEnergy.marginPct());
                 if (!btEnergy.feasible()) {
                     return new ValidationResult(false,
                             "Insufficient battery for backtrack RTH (needed " + Math.round(btEnergy.requiredPct()) + "%, have " + Math.round(battery) + "%)",
                             ResponseAction.LAND);
                 }
-                attachRthRouteData(incident, "BACKTRACK", backtrackPts);
+                EmergencyExecutionCache.attachRthRouteData(incident, "BACKTRACK", backtrackPts);
                 return new ValidationResult(true, "RTH feasible via backtrack corridor", ResponseAction.RTH);
             }
         }
         List<Waypoint3D> directPts = actionValidator.buildTwoPhaseDirectPoints(
                 incident.getLatitude(), incident.getLongitude(), altM, hub.latitude(), hub.longitude());
-        Boolean directSafe = checkPathSafe(directPts);
-        if (Boolean.FALSE.equals(directSafe)) {
+        PathAirspaceStatus directStatus = checkPathStatus(directPts);
+        if (directStatus == PathAirspaceStatus.BLOCKED) {
             incident.setDiversionAirspaceVerified(false);
             return new ValidationResult(false, "RTH path intersects restricted airspace", ResponseAction.DIVERT);
         }
-        if (Boolean.TRUE.equals(directSafe)) incident.setDiversionAirspaceVerified(true);
+        if (directStatus == PathAirspaceStatus.DEGRADED) {
+            incident.setDiversionAirspaceVerified(false);
+            return new ValidationResult(false, "Airspace service degraded; cannot verify safe RTH corridor", ResponseAction.LAND);
+        }
+        if (directStatus == PathAirspaceStatus.CLEAR) incident.setDiversionAirspaceVerified(true);
         incident.setDiversionEnergyMarginPct(directEnergy.marginPct());
-        attachRthRouteData(incident, "DIRECT", directPts);
+        EmergencyExecutionCache.attachRthRouteData(incident, "DIRECT", directPts);
         return new ValidationResult(true, "RTH feasible", ResponseAction.RTH);
     }
 
     public ValidationResult validateDivert(EmergencyIncident incident, EmergencyExecutionCache cache) {
         double battery = extractBatteryLevel(incident, cache);
-        hydrateCoordinatesIfMissing(incident, cache);
+        cache.hydrateCoordinatesIfMissing(incident);
         if (incident.getLatitude() == null || incident.getLongitude() == null) {
             return new ValidationResult(false, "Position unknown for divert", ResponseAction.LAND);
         }
@@ -131,9 +140,13 @@ public class EmergencyDiversionPlanner {
         if (rawHubs == null || rawHubs.isEmpty()) {
             return new ValidationResult(false, "No active safe zones available", ResponseAction.LAND);
         }
-        DiversionSelection selected = selectBestDiversion(incident, rawHubs, battery, cache);
+        boolean[] airspaceDegraded = {false};
+        DiversionSelection selected = selectBestDiversion(incident, rawHubs, battery, cache, airspaceDegraded);
         if (selected == null) {
-            return new ValidationResult(false, determineDiversionFailureReason(incident, rawHubs, battery, cache), ResponseAction.LAND);
+            String reason = airspaceDegraded[0]
+                    ? "Airspace service degraded; cannot verify safe diversion corridor"
+                    : determineDiversionFailureReason(incident, rawHubs, battery, cache);
+            return new ValidationResult(false, reason, ResponseAction.LAND);
         }
         cache.setSelectedDiversion(selected);
         incident.setDiversionHubId(selected.hub().id());
@@ -147,10 +160,10 @@ public class EmergencyDiversionPlanner {
         if (action == ResponseAction.DIVERT && incident.getLatitude() != null && incident.getLongitude() != null) {
             DiversionSelection sel = cache.getSelectedDiversion();
             HubLocationVm targetHub = sel != null && (incident.getDiversionHubId() == null || incident.getDiversionHubId().equals(sel.hub().id()))
-                    ? sel.hub() : findActiveHubById(incident.getDiversionHubId(), cache);
+                    ? sel.hub() : cache.findActiveHubById(incident.getDiversionHubId());
             List<Waypoint3D> waypoints = (sel != null && targetHub != null && targetHub.id().equals(sel.hub().id())) ? sel.verifiedWaypoints() : null;
             if (targetHub == null && hubClient != null) {
-                sel = selectBestDiversion(incident, cache.getActiveHubs(), extractBatteryLevel(incident, cache), cache);
+                sel = selectBestDiversion(incident, cache.getActiveHubs(), extractBatteryLevel(incident, cache), cache, new boolean[1]);
                 if (sel != null) {
                     targetHub = sel.hub();
                     waypoints = sel.verifiedWaypoints();
@@ -169,7 +182,7 @@ public class EmergencyDiversionPlanner {
                 List<Waypoint3D> effectivePts = (waypoints != null && waypoints.size() >= 2) ? waypoints
                         : actionValidator.buildTwoPhaseDirectPoints(incident.getLatitude(), incident.getLongitude(), Math.max(alt, 40.0),
                                 targetHub.latitude(), targetHub.longitude());
-                params.put("waypoints", serializeWaypoints(effectivePts));
+                params.put("waypoints", EmergencyExecutionCache.serializeWaypoints(effectivePts));
             }
         } else if (action == ResponseAction.RTH && incident.getFlightId() != null && !incident.getFlightId().isBlank()) {
             cache.getFlight(incident.getFlightId()).filter(f -> f.departureHubId() != null)
@@ -191,7 +204,8 @@ public class EmergencyDiversionPlanner {
     }
 
     private DiversionSelection selectBestDiversion(
-            EmergencyIncident incident, List<HubLocationVm> rawHubs, double batteryPct, EmergencyExecutionCache cache) {
+            EmergencyIncident incident, List<HubLocationVm> rawHubs, double batteryPct,
+            EmergencyExecutionCache cache, boolean[] airspaceDegraded) {
         double altM = incident.getAltitude() != null ? Math.max(30.0, incident.getAltitude()) : 50.0;
         double safeTransitAltM = Math.max(altM, 40.0);
         double currentAltM = incident.getAltitude() != null && incident.getAltitude() > 0.0 ? incident.getAltitude() : altM;
@@ -201,10 +215,15 @@ public class EmergencyDiversionPlanner {
         for (RankedDiversionCandidate c : ranking.candidates()) {
             List<Waypoint3D> path = actionValidator.buildTwoPhaseDirectPoints(
                     incident.getLatitude(), incident.getLongitude(), safeTransitAltM, c.hub().latitude(), c.hub().longitude());
-            Boolean safe = checkPathSafe(path);
-            if (Boolean.FALSE.equals(safe)) continue;
+            PathAirspaceStatus status = checkPathStatus(path);
+            if (status == PathAirspaceStatus.BLOCKED) continue;
+            if (status == PathAirspaceStatus.DEGRADED) {
+                incident.setDiversionAirspaceVerified(false);
+                if (airspaceDegraded != null && airspaceDegraded.length > 0) airspaceDegraded[0] = true;
+                return null;
+            }
             HubLocationVm vm = byId.get(c.hub().id());
-            if (vm != null) return new DiversionSelection(vm, c.energy(), Boolean.TRUE.equals(safe), path);
+            if (vm != null) return new DiversionSelection(vm, c.energy(), status == PathAirspaceStatus.CLEAR, path);
         }
         return null;
     }
@@ -229,33 +248,23 @@ public class EmergencyDiversionPlanner {
                         h.maxSimultaneousDrones(), h.occupiedDrones(), h.emiHazardPresent(), h.geometryCompliant()))
                 .toList();
         return actionValidator.rankFeasibleDiversionHubs(incident.getLatitude(), incident.getLongitude(), climbDeltaM,
-                batteryPct, toProfile(cache.getDrone(incident.getDroneId()).orElse(null)),
+                batteryPct, EmergencyExecutionCache.toEnergyProfile(cache.getDrone(incident.getDroneId()).orElse(null)),
                 actionValidator.extractWindVector(incident.getDetectionData()), candidates);
     }
 
-    private Boolean checkPathSafe(List<Waypoint3D> pts) {
-        if (airspaceClient == null) return null;
+    private PathAirspaceStatus checkPathStatus(List<Waypoint3D> pts) {
+        if (airspaceClient == null) return PathAirspaceStatus.NOT_CONFIGURED;
         List<AirspaceCheckPointClientVm> vmPts = pts.stream().map(p -> new AirspaceCheckPointClientVm(p.lat(), p.lon(), p.alt())).toList();
-        Optional<AirspaceCheckPathResponseVm> res = airspaceClient.checkPath(new AirspaceCheckPathRequestVm(vmPts, 200.0));
-        return res != null && res.isPresent() ? res.get().safe() : null;
-    }
-
-    private void hydrateCoordinatesIfMissing(EmergencyIncident incident, EmergencyExecutionCache cache) {
-        if (incident == null || (incident.getLatitude() != null && incident.getLongitude() != null)
-                || telemetryClient == null || incident.getDroneId() == null || incident.getDroneId().isBlank()) return;
-        try {
-            cache.getLatestTelemetry(incident.getDroneId()).ifPresent(latest -> {
-                if (latest.latitude() != null && latest.longitude() != null) {
-                    incident.setLatitude(latest.latitude());
-                    incident.setLongitude(latest.longitude());
-                    if (incident.getAltitude() == null && latest.getEffectiveAltitudeAgl() != null) {
-                        incident.setAltitude(latest.getEffectiveAltitudeAgl());
-                    }
-                }
-            });
-        } catch (Exception ex) {
-            log.debug("Could not hydrate missing incident coordinates for drone {}: {}", incident.getDroneId(), ex.getMessage());
+        AirspaceCheckPathRequestVm req = new AirspaceCheckPathRequestVm(vmPts, 200.0);
+        DegradedData<Optional<AirspaceCheckPathResponseVm>> res = airspaceClient.checkPathWithStatus(req);
+        if (res == null) {
+            Optional<AirspaceCheckPathResponseVm> legacy = airspaceClient.checkPath(req);
+            return (legacy != null && legacy.isPresent())
+                    ? (legacy.get().safe() ? PathAirspaceStatus.CLEAR : PathAirspaceStatus.BLOCKED)
+                    : PathAirspaceStatus.DEGRADED;
         }
+        if (res.isDegraded() || res.data() == null || res.data().isEmpty()) return PathAirspaceStatus.DEGRADED;
+        return res.data().get().safe() ? PathAirspaceStatus.CLEAR : PathAirspaceStatus.BLOCKED;
     }
 
     private double extractBatteryLevel(EmergencyIncident incident, EmergencyExecutionCache cache) {
@@ -265,36 +274,8 @@ public class EmergencyDiversionPlanner {
             try {
                 Optional<TelemetryStreamVm> latest = cache.getLatestTelemetry(incident.getDroneId());
                 if (latest.isPresent() && latest.get().batteryPercentage() != null) return latest.get().batteryPercentage();
-            } catch (Exception ex) {
-                log.debug("Could not fetch telemetry battery for drone {}: {}", incident.getDroneId(), ex.getMessage());
-            }
+            } catch (Exception ex) { log.debug("Could not fetch telemetry battery for drone {}: {}", incident.getDroneId(), ex.getMessage()); }
         }
         return 50.0;
-    }
-
-    private HubLocationVm findActiveHubById(String hubId, EmergencyExecutionCache cache) {
-        if (hubClient == null || hubId == null || hubId.isBlank()) return null;
-        return cache.getActiveHubs().stream()
-                .filter(h -> h != null && hubId.equals(h.id()) && h.latitude() != null && h.longitude() != null)
-                .findFirst().orElse(null);
-    }
-
-    private static DroneEnergyProfile toProfile(DroneBriefVm d) {
-        return d == null ? DroneEnergyProfile.defaults()
-                : new DroneEnergyProfile(d.batteryCapacityWh(), d.batteryHealthPct(), d.hoverPowerW(),
-                        d.cruisePowerW(), d.cruiseSpeedMs(), d.windToleranceMs());
-    }
-
-    private static List<Map<String, Object>> serializeWaypoints(List<Waypoint3D> pts) {
-        List<Map<String, Object>> list = new ArrayList<>(pts.size());
-        for (Waypoint3D pt : pts) list.add(Map.of("lat", pt.lat(), "lon", pt.lon(), "alt", pt.alt()));
-        return list;
-    }
-
-    private static void attachRthRouteData(EmergencyIncident incident, String mode, List<Waypoint3D> pts) {
-        Map<String, Object> data = incident.getDetectionData() != null ? new LinkedHashMap<>(incident.getDetectionData()) : new LinkedHashMap<>();
-        data.put("rthMode", mode);
-        data.put("backtrackWaypoints", serializeWaypoints(pts));
-        incident.setDetectionData(data);
     }
 }

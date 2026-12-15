@@ -7,6 +7,10 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.redis.core.StringRedisTemplate;
 
 import java.time.Duration;
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
+import java.util.List;
+import java.util.Set;
 
 @Slf4j
 final class RedisKeyValueCodec {
@@ -74,11 +78,26 @@ final class RedisKeyValueCodec {
         }
     }
 
-    void addSetMember(String key, String member) {
+    Instant readInstant(String key) {
+        String raw = readValue(key);
+        if (raw == null || raw.isBlank()) return null;
+        try {
+            return Instant.parse(raw.trim());
+        } catch (DateTimeParseException ex) {
+            log.warn("Redis conflict state malformed instant for key {}, evicting: {}", key, ex.getMessage());
+            deleteKey(key);
+            return null;
+        }
+    }
+
+    void addSetMember(String key, String member, Duration ttl) {
         StringRedisTemplate rt = redis();
         if (rt == null) return;
         try {
             rt.opsForSet().add(key, member);
+            if (ttl != null) {
+                rt.expire(key, ttl);
+            }
         } catch (Exception ex) {
             log.warn("Redis conflict set add failed for key {}: {}", key, ex.getMessage());
         }
@@ -91,6 +110,30 @@ final class RedisKeyValueCodec {
             rt.opsForSet().remove(key, member);
         } catch (Exception ex) {
             log.warn("Redis conflict set remove failed for key {}: {}", key, ex.getMessage());
+        }
+    }
+
+    void retainSetMembers(String key, Set<String> activeMembers, Duration ttl) {
+        StringRedisTemplate rt = redis();
+        if (rt == null) return;
+        try {
+            if (activeMembers == null || activeMembers.isEmpty()) {
+                rt.delete(key);
+                return;
+            }
+            Set<String> members = rt.opsForSet().members(key);
+            if (members == null || members.isEmpty()) return;
+            List<String> stale = members.stream().filter(m -> !activeMembers.contains(m)).toList();
+            if (!stale.isEmpty()) {
+                rt.opsForSet().remove(key, stale.toArray(new Object[0]));
+            }
+            if (stale.size() >= members.size()) {
+                rt.delete(key);
+            } else if (ttl != null) {
+                rt.expire(key, ttl);
+            }
+        } catch (Exception ex) {
+            log.warn("Redis conflict set retain failed for key {}: {}", key, ex.getMessage());
         }
     }
 

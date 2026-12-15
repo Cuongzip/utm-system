@@ -237,9 +237,11 @@ public class CopilotToolRegistry {
             return Optional.empty();
         }
         String trimmed = token.trim();
-        Optional<FlightClientVm> direct = interopClient.getFlightById(trimmed);
-        if (direct.isPresent()) {
-            return direct;
+        if (UUID_PATTERN.matcher(trimmed).matches()) {
+            Optional<FlightClientVm> direct = interopClient.getFlightById(trimmed);
+            if (direct.isPresent()) {
+                return direct;
+            }
         }
         return interopClient.getFlights(null, null).stream()
                 .filter(f -> trimmed.equalsIgnoreCase(f.id()) || trimmed.equalsIgnoreCase(f.flightNumber()))

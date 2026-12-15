@@ -5,6 +5,7 @@ import com.utm.conflict.infrastructure.config.ServiceUrlConfig;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 
 import java.util.Map;
@@ -15,10 +16,15 @@ public class ConflictAlertClientImpl implements ConflictAlertClient {
 
     private final RestClient restClient;
     private final ServiceUrlConfig serviceUrlConfig;
+    private final ConflictUpstreamDegradationTracker degradationTracker;
 
-    public ConflictAlertClientImpl(RestClient restClient, ServiceUrlConfig serviceUrlConfig) {
+    public ConflictAlertClientImpl(
+            RestClient restClient,
+            ServiceUrlConfig serviceUrlConfig,
+            ConflictUpstreamDegradationTracker degradationTracker) {
         this.restClient = restClient;
         this.serviceUrlConfig = serviceUrlConfig;
+        this.degradationTracker = degradationTracker != null ? degradationTracker : ConflictUpstreamDegradationTracker.noop();
     }
 
     @Override
@@ -37,8 +43,7 @@ public class ConflictAlertClientImpl implements ConflictAlertClient {
             log.info("Triggered operational alert [{}] for flight '{}' in alert service",
                     payload.alertType(), payload.flightId());
         } catch (Exception ex) {
-            log.warn("Failed to trigger operational alert in alert service for flight '{}': {}",
-                    payload.flightId(), ex.getMessage());
+            degradationTracker.recordFailure("alert", "triggerAlert", ex);
         }
     }
 
@@ -55,8 +60,12 @@ public class ConflictAlertClientImpl implements ConflictAlertClient {
                     .body(Map.of("resolutionNotes", resolutionNotes))
                     .retrieve()
                     .toBodilessEntity();
+        } catch (HttpClientErrorException.NotFound ignored) {
+            // No linked alert exists for this conflict.
         } catch (Exception ex) {
-            log.debug("Could not auto-resolve alerts for conflict '{}': {}", conflictId, ex.getMessage());
+            if (!ConflictUpstreamDegradationTracker.isNotFound(ex)) {
+                degradationTracker.recordFailure("alert", "autoResolveByConflict", ex);
+            }
         }
     }
 }
