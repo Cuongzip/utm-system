@@ -1,14 +1,15 @@
 package com.utm.conflict.service;
 
 import com.utm.commonlibrary.exception.NotFoundException;
-import com.utm.conflict.mapper.ConflictSnapshotMapper;
-import com.utm.conflict.model.Conflict;
-import com.utm.conflict.model.ConflictSnapshot;
-import com.utm.conflict.model.enumeration.ConflictSeverity;
-import com.utm.conflict.repository.ConflictRepository;
-import com.utm.conflict.repository.ConflictSnapshotRepository;
-import com.utm.conflict.viewmodel.client.LocationVm;
-import com.utm.conflict.viewmodel.conflict.ConflictSnapshotVm;
+import com.utm.conflict.api.viewmodel.client.LocationVm;
+import com.utm.conflict.api.viewmodel.conflict.ConflictSnapshotVm;
+import com.utm.conflict.application.ConflictSnapshotServiceImpl;
+import com.utm.conflict.domain.model.ConflictSeverity;
+import com.utm.conflict.infrastructure.mapper.ConflictSnapshotMapper;
+import com.utm.conflict.infrastructure.persistence.entity.Conflict;
+import com.utm.conflict.infrastructure.persistence.entity.ConflictSnapshot;
+import com.utm.conflict.infrastructure.persistence.repository.ConflictRepository;
+import com.utm.conflict.infrastructure.persistence.repository.ConflictSnapshotRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;

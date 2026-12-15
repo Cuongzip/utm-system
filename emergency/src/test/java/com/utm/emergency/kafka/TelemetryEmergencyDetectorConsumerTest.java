@@ -1,18 +1,20 @@
 package com.utm.emergency.kafka;
 
 import com.utm.contracts.common.DegradedData;
-import com.utm.emergency.model.enumeration.EmergencySeverity;
-import com.utm.emergency.model.enumeration.EmergencyType;
-import com.utm.emergency.service.AdsbFeedReader;
-import com.utm.emergency.service.EmergencyIncidentService;
-import com.utm.emergency.viewmodel.client.AdsbAircraftBriefVm;
-import com.utm.emergency.viewmodel.client.TelemetryStreamVm;
-import com.utm.emergency.viewmodel.incident.EmergencyIncidentPostVm;
+import com.utm.emergency.EmergencyTestAssembler;
+import com.utm.emergency.infrastructure.kafka.TelemetryEmergencyDetectorConsumer;
+import com.utm.emergency.domain.model.EmergencySeverity;
+import com.utm.emergency.domain.model.EmergencyType;
+import com.utm.emergency.application.port.AdsbFeedReader;
+import com.utm.emergency.application.EmergencyIncidentService;
+import com.utm.emergency.api.viewmodel.client.AdsbAircraftBriefVm;
+import com.utm.emergency.api.viewmodel.client.TelemetryStreamVm;
+import com.utm.emergency.api.viewmodel.incident.EmergencyIncidentPostVm;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -34,8 +36,12 @@ class TelemetryEmergencyDetectorConsumerTest {
     @Mock
     private EmergencyIncidentService emergencyIncidentService;
 
-    @InjectMocks
     private TelemetryEmergencyDetectorConsumer consumer;
+
+    @BeforeEach
+    void setUp() {
+        consumer = EmergencyTestAssembler.assembleTelemetryDetector(emergencyIncidentService, null);
+    }
 
     @Test
     @DisplayName("triggers BATTERY_RAPID_DISCHARGE incident once when discharge exceeds 5%/min and applies cooldown")
@@ -90,7 +96,7 @@ class TelemetryEmergencyDetectorConsumerTest {
     @DisplayName("triggers EMERGENCY COLLISION_AIRCRAFT when low-altitude ADS-B aircraft is within 500m")
     void onTelemetryReceived_nearbyAdsbAircraft_triggersCollisionEmergency() {
         AdsbFeedReader adsbFeedReader = org.mockito.Mockito.mock(AdsbFeedReader.class);
-        TelemetryEmergencyDetectorConsumer adsbConsumer = new TelemetryEmergencyDetectorConsumer(
+        TelemetryEmergencyDetectorConsumer adsbConsumer = EmergencyTestAssembler.assembleTelemetryDetector(
                 emergencyIncidentService, adsbFeedReader);
 
         when(adsbFeedReader.getLiveAircraft()).thenReturn(DegradedData.live(List.of(
@@ -267,7 +273,7 @@ class TelemetryEmergencyDetectorConsumerTest {
     @DisplayName("ADS-B spatial grid evaluates all nearby aircraft so a cooled-down warning aircraft never masks a closer imminent threat")
     void onTelemetryReceived_farCooledDownAircraftDoesNotMaskCloserImminentThreat() {
         AdsbFeedReader adsbFeedReader = org.mockito.Mockito.mock(AdsbFeedReader.class);
-        TelemetryEmergencyDetectorConsumer adsbConsumer = new TelemetryEmergencyDetectorConsumer(
+        TelemetryEmergencyDetectorConsumer adsbConsumer = EmergencyTestAssembler.assembleTelemetryDetector(
                 emergencyIncidentService, adsbFeedReader);
 
         AdsbAircraftBriefVm farWarn = new AdsbAircraftBriefVm("AAA111", "VNA750", 10.7768, 106.7000, 90.0, null, false);
@@ -278,7 +284,7 @@ class TelemetryEmergencyDetectorConsumerTest {
         adsbConsumer.onTelemetryReceived("drone-adsb-mask", new TelemetryStreamVm(
                 "drone-adsb-mask", "flight-adsb-mask", 10.7700, 106.7000, 80.0, 12.0, 0.0, 85.0, t0));
 
-        TelemetryEmergencyDetectorConsumer multiConsumer = new TelemetryEmergencyDetectorConsumer(
+        TelemetryEmergencyDetectorConsumer multiConsumer = EmergencyTestAssembler.assembleTelemetryDetector(
                 emergencyIncidentService, adsbFeedReader);
         when(adsbFeedReader.getLiveAircraft()).thenReturn(DegradedData.live(List.of(farWarn, closeImminent)));
         org.mockito.Mockito.clearInvocations(emergencyIncidentService);

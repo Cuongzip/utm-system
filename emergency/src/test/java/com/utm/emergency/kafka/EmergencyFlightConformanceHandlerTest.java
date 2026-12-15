@@ -2,17 +2,19 @@ package com.utm.emergency.kafka;
 
 import com.utm.commonlibrary.exception.DuplicatedException;
 import com.utm.contracts.event.FlightConformanceBreachedEvent;
-import com.utm.emergency.mapper.EmergencyIncidentMapper;
-import com.utm.emergency.model.EmergencyIncident;
-import com.utm.emergency.model.enumeration.EmergencySeverity;
-import com.utm.emergency.model.enumeration.EmergencyType;
-import com.utm.emergency.model.enumeration.IncidentStatus;
-import com.utm.emergency.repository.EmergencyIncidentRepository;
-import com.utm.emergency.service.DecisionEngineService;
-import com.utm.emergency.service.EmergencyIncidentService;
-import com.utm.emergency.service.EmergencyIncidentServiceImpl;
-import com.utm.emergency.service.client.AlertClientService;
-import com.utm.emergency.viewmodel.incident.EmergencyIncidentPostVm;
+import com.utm.emergency.infrastructure.mapper.EmergencyIncidentMapper;
+import com.utm.emergency.infrastructure.persistence.entity.EmergencyIncident;
+import com.utm.emergency.domain.model.EmergencySeverity;
+import com.utm.emergency.domain.model.EmergencyType;
+import com.utm.emergency.domain.model.IncidentStatus;
+import com.utm.emergency.infrastructure.persistence.repository.EmergencyIncidentRepository;
+import com.utm.emergency.application.DecisionEngineService;
+import com.utm.emergency.EmergencyTestAssembler;
+import com.utm.emergency.infrastructure.kafka.EmergencyFlightConformanceHandler;
+import com.utm.emergency.application.EmergencyIncidentService;
+import com.utm.emergency.application.EmergencyIncidentServiceImpl;
+import com.utm.emergency.infrastructure.client.AlertClientService;
+import com.utm.emergency.api.viewmodel.incident.EmergencyIncidentPostVm;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -146,7 +148,7 @@ class EmergencyFlightConformanceHandlerTest {
                 eq("drone-2"), eq(EmergencyType.SIGNAL_LOST), any()))
                 .thenReturn(Optional.of(existing));
 
-        EmergencyIncidentServiceImpl realService = new EmergencyIncidentServiceImpl(
+        EmergencyIncidentServiceImpl realService = EmergencyTestAssembler.assembleIncidentService(
                 incidentRepo, incidentMapper, messagingTemplate, decisionEngine, alertClient,
                 null, new TransactionTemplate(txManager));
         EmergencyFlightConformanceHandler realHandler = new EmergencyFlightConformanceHandler(realService);

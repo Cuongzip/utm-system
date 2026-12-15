@@ -1,15 +1,16 @@
 package com.utm.emergency.controller;
 
-import com.utm.emergency.model.enumeration.EmergencySeverity;
-import com.utm.emergency.model.enumeration.EmergencyType;
-import com.utm.emergency.model.enumeration.IncidentStatus;
-import com.utm.emergency.model.enumeration.ResponseAction;
-import com.utm.emergency.service.DecisionEngineService;
-import com.utm.emergency.service.EmergencyIncidentService;
-import com.utm.emergency.viewmodel.incident.ConfirmIncidentVm;
-import com.utm.emergency.viewmodel.incident.EmergencyIncidentVm;
-import com.utm.emergency.viewmodel.incident.IncidentPageVm;
-import com.utm.emergency.viewmodel.incident.ResolveIncidentVm;
+import com.utm.emergency.api.controller.EmergencyIncidentController;
+import com.utm.emergency.domain.model.EmergencySeverity;
+import com.utm.emergency.domain.model.EmergencyType;
+import com.utm.emergency.domain.model.IncidentStatus;
+import com.utm.emergency.domain.model.ResponseAction;
+import com.utm.emergency.application.DecisionEngineService;
+import com.utm.emergency.application.EmergencyIncidentService;
+import com.utm.emergency.api.viewmodel.incident.ConfirmIncidentVm;
+import com.utm.emergency.api.viewmodel.incident.EmergencyIncidentVm;
+import com.utm.emergency.api.viewmodel.incident.IncidentPageVm;
+import com.utm.emergency.api.viewmodel.incident.ResolveIncidentVm;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;

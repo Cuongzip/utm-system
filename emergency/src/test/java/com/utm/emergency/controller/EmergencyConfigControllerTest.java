@@ -1,8 +1,9 @@
 package com.utm.emergency.controller;
 
-import com.utm.emergency.model.enumeration.OperationMode;
-import com.utm.emergency.service.EmergencyConfigService;
-import com.utm.emergency.viewmodel.config.EmergencySystemConfigVm;
+import com.utm.emergency.api.controller.EmergencyConfigController;
+import com.utm.emergency.domain.model.OperationMode;
+import com.utm.emergency.application.EmergencyConfigService;
+import com.utm.emergency.api.viewmodel.config.EmergencySystemConfigVm;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;

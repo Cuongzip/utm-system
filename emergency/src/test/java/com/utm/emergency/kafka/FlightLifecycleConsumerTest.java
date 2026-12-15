@@ -2,20 +2,22 @@ package com.utm.emergency.kafka;
 
 import com.utm.commonlibrary.kafka.event.EmergencyStateEvent;
 import com.utm.commonlibrary.kafka.event.FlightLifecycleEvent;
-import com.utm.emergency.mapper.EmergencyIncidentMapper;
-import com.utm.emergency.model.EmergencyIncident;
-import com.utm.emergency.model.enumeration.EmergencySeverity;
-import com.utm.emergency.model.enumeration.EmergencyType;
-import com.utm.emergency.model.enumeration.IncidentStatus;
-import com.utm.emergency.repository.EmergencyIncidentRepository;
-import com.utm.emergency.service.DecisionEngineService;
-import com.utm.emergency.service.EmergencyIncidentServiceImpl;
-import com.utm.emergency.service.client.AlertClientService;
-import com.utm.emergency.viewmodel.incident.EmergencyIncidentVm;
+import com.utm.emergency.EmergencyTestAssembler;
+import com.utm.emergency.infrastructure.kafka.FlightLifecycleConsumer;
+import com.utm.emergency.infrastructure.mapper.EmergencyIncidentMapper;
+import com.utm.emergency.infrastructure.persistence.entity.EmergencyIncident;
+import com.utm.emergency.domain.model.EmergencySeverity;
+import com.utm.emergency.domain.model.EmergencyType;
+import com.utm.emergency.domain.model.IncidentStatus;
+import com.utm.emergency.infrastructure.persistence.repository.EmergencyIncidentRepository;
+import com.utm.emergency.application.DecisionEngineService;
+import com.utm.emergency.application.EmergencyIncidentServiceImpl;
+import com.utm.emergency.infrastructure.client.AlertClientService;
+import com.utm.emergency.api.viewmodel.incident.EmergencyIncidentVm;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
@@ -50,8 +52,13 @@ class FlightLifecycleConsumerTest {
     @Mock
     private AlertClientService alertClient;
 
-    @InjectMocks
     private FlightLifecycleConsumer consumer;
+
+    @BeforeEach
+    void setUp() {
+        consumer = EmergencyTestAssembler.assembleFlightLifecycleConsumer(
+                incidentRepository, incidentMapper, messagingTemplate, decisionEngine, alertClient, null, null);
+    }
 
     @Test
     @DisplayName("onFlightEventReceived cancels pending confirmation timer, resolves open incident, and clears linked alerts")
@@ -115,9 +122,9 @@ class FlightLifecycleConsumerTest {
     @Test
     @DisplayName("onFlightEventReceived publishes INCIDENT_RESOLVED state event when optional publisher is present")
     void onFlightEventReceived_whenFlightCompletedWithPublisher_publishesIncidentResolvedEvent() {
-        com.utm.emergency.kafka.EmergencyEventPublisher publisher = mock(com.utm.emergency.kafka.EmergencyEventPublisher.class);
-        FlightLifecycleConsumer publishingConsumer = new FlightLifecycleConsumer(
-                incidentRepository, incidentMapper, messagingTemplate, decisionEngine, alertClient, publisher);
+        com.utm.emergency.infrastructure.kafka.EmergencyEventPublisher publisher = mock(com.utm.emergency.infrastructure.kafka.EmergencyEventPublisher.class);
+        FlightLifecycleConsumer publishingConsumer = EmergencyTestAssembler.assembleFlightLifecycleConsumer(
+                incidentRepository, incidentMapper, messagingTemplate, decisionEngine, alertClient, publisher, null);
 
         EmergencyIncident incident = EmergencyIncident.builder()
                 .id("inc-pub-1")

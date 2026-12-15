@@ -1,0 +1,138 @@
+package com.utm.emergency.application;
+
+import com.utm.emergency.domain.model.EmergencySeverity;
+import com.utm.emergency.domain.model.EmergencyType;
+import com.utm.emergency.domain.model.IncidentStatus;
+import com.utm.emergency.domain.model.PendingActionStatus;
+import com.utm.emergency.domain.model.ResponseAction;
+import com.utm.emergency.infrastructure.persistence.entity.EmergencyIncident;
+import com.utm.emergency.infrastructure.persistence.entity.EmergencyPendingAction;
+import com.utm.emergency.infrastructure.persistence.entity.EmergencyProtocol;
+import com.utm.emergency.infrastructure.persistence.repository.EmergencyIncidentRepository;
+import com.utm.emergency.infrastructure.persistence.repository.EmergencyPendingActionRepository;
+import jakarta.annotation.PreDestroy;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.stereotype.Component;
+
+import java.time.Duration;
+import java.time.ZonedDateTime;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BiFunction;
+import java.util.function.Consumer;
+
+@Component
+@Slf4j
+public class PendingActionTimerRegistry {
+
+    public record TimerHandle(ScheduledFuture<?> future, EmergencyIncident snapshot, EmergencyProtocol protocol) {
+    }
+
+    private final EmergencyPendingActionRepository pendingActionRepo;
+    private final EmergencyIncidentRepository incidentRepo;
+    private final Map<String, TimerHandle> activeTimers = new ConcurrentHashMap<>();
+    private final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(4, Thread.ofVirtual().factory());
+
+    public PendingActionTimerRegistry(
+            EmergencyPendingActionRepository pendingActionRepo,
+            EmergencyIncidentRepository incidentRepo) {
+        this.pendingActionRepo = pendingActionRepo;
+        this.incidentRepo = incidentRepo;
+    }
+
+    public void recoverPendingConfirmations(
+            BiFunction<EmergencyType, EmergencySeverity, EmergencyProtocol> protocolLookup,
+            Consumer<String> onTimeout) {
+        try {
+            List<EmergencyPendingAction> persisted = pendingActionRepo.findByStatusOrderByTimeoutAtAsc(PendingActionStatus.PENDING);
+            ZonedDateTime now = ZonedDateTime.now();
+            if (persisted != null && !persisted.isEmpty()) {
+                for (EmergencyPendingAction pa : persisted) {
+                    EmergencyIncident incident = incidentRepo.findById(pa.getIncidentId()).orElse(null);
+                    if (incident == null || incident.getStatus() != IncidentStatus.PENDING_CONFIRMATION) continue;
+                    EmergencyProtocol protocol = protocolLookup.apply(incident.getEmergencyType(), incident.getSeverity());
+                    schedule(pa.getIncidentId(), incident, protocol,
+                            Math.max(0L, Duration.between(now, pa.getTimeoutAt()).getSeconds()), onTimeout);
+                }
+                return;
+            }
+            List<EmergencyIncident> pending = incidentRepo.findByStatusInOrderByDetectedAtDesc(List.of(IncidentStatus.PENDING_CONFIRMATION));
+            if (pending == null || pending.isEmpty()) return;
+            for (EmergencyIncident incident : pending) {
+                EmergencyProtocol protocol = protocolLookup.apply(incident.getEmergencyType(), incident.getSeverity());
+                if (protocol == null) continue;
+                ZonedDateTime timeoutAt = incident.getConfirmationTimeoutAt() != null
+                        ? incident.getConfirmationTimeoutAt()
+                        : now.plusSeconds(Math.max(1, protocol.getConfirmationTimeoutSeconds()));
+                ResponseAction action = incident.getResponseAction() != null ? incident.getResponseAction() : protocol.getResponseAction();
+                upsertPendingRecord(incident, protocol, action, timeoutAt);
+                schedule(incident.getId(), incident, protocol,
+                        Math.max(0L, Duration.between(now, timeoutAt).getSeconds()), onTimeout);
+            }
+            log.info("Recovered {} pending emergency confirmation(s) on startup", pending.size());
+        } catch (Exception ex) {
+            log.warn("Failed to recover pending emergency confirmations on startup: {}", ex.getMessage());
+        }
+    }
+
+    public TimerHandle getHandle(String incidentId) {
+        return activeTimers.get(incidentId);
+    }
+
+    public TimerHandle removeAndCancel(String incidentId, boolean mayInterruptIfRunning) {
+        TimerHandle handle = activeTimers.remove(incidentId);
+        if (handle != null && handle.future() != null) {
+            handle.future().cancel(mayInterruptIfRunning);
+        }
+        return handle;
+    }
+
+    public TimerHandle removeHandle(String incidentId) {
+        return activeTimers.remove(incidentId);
+    }
+
+    public void schedule(
+            String incidentId,
+            EmergencyIncident incident,
+            EmergencyProtocol protocol,
+            long delaySec,
+            Consumer<String> onTimeout) {
+        ScheduledFuture<?> future = scheduler.schedule(() -> {
+            try {
+                onTimeout.accept(incidentId);
+            } catch (ObjectOptimisticLockingFailureException ex) {
+                log.warn("Confirmation timeout skipped for incident {} due to concurrent update: {}",
+                        incidentId, ex.getMessage());
+            } catch (Exception ex) {
+                log.error("Error executing confirmation timeout for incident {}: {}", incidentId, ex.getMessage());
+            }
+        }, delaySec, TimeUnit.SECONDS);
+        activeTimers.put(incidentId, new TimerHandle(future, incident, protocol));
+    }
+
+    public void upsertPendingRecord(
+            EmergencyIncident incident, EmergencyProtocol protocol, ResponseAction action, ZonedDateTime timeoutAt) {
+        EmergencyPendingAction entity = pendingActionRepo.findByIncidentId(incident.getId())
+                .orElseGet(EmergencyPendingAction::new);
+        entity.setIncidentId(incident.getId());
+        entity.setDroneId(incident.getDroneId());
+        entity.setProtocolId(protocol != null ? protocol.getId() : incident.getProtocolId());
+        entity.setResponseAction(action);
+        entity.setFallbackAction(protocol != null ? protocol.getFallbackAction() : null);
+        entity.setAutoExecuteOnTimeout(protocol == null || protocol.isAutoExecuteOnTimeout());
+        entity.setTimeoutAt(timeoutAt);
+        entity.setStatus(PendingActionStatus.PENDING);
+        pendingActionRepo.save(entity);
+    }
+
+    @PreDestroy
+    public void destroy() {
+        scheduler.shutdownNow();
+    }
+}

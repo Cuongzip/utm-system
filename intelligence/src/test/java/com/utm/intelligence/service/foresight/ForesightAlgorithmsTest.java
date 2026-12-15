@@ -1,12 +1,15 @@
 package com.utm.intelligence.service.foresight;
 
-import com.utm.intelligence.service.foresight.MultiObjectiveCostEvaluator.CostBreakdown;
-import com.utm.intelligence.service.foresight.MultiObjectiveCostEvaluator.EvaluationInput;
-import com.utm.intelligence.service.foresight.MultiObjectiveCostEvaluator.WeightProfile;
-import com.utm.intelligence.viewmodel.client.AirspaceZoneClientVm;
-import com.utm.intelligence.viewmodel.client.GeoJsonPolygonClientVm;
-import com.utm.intelligence.viewmodel.foresight.LatLonVm;
-import com.utm.intelligence.viewmodel.client.MetarReportClientVm;
+import com.utm.intelligence.foresight.domain.AStarGridBuilder.SearchWorkspace;
+import com.utm.intelligence.foresight.domain.DynamicUncertaintyModel;
+import com.utm.intelligence.foresight.domain.LocalAStarPathfinder;
+import com.utm.intelligence.foresight.domain.MultiObjectiveCostEvaluator;
+import com.utm.intelligence.foresight.domain.MultiObjectiveCostEvaluator.CostBreakdown;
+import com.utm.intelligence.foresight.domain.MultiObjectiveCostEvaluator.EvaluationInput;
+import com.utm.intelligence.foresight.domain.MultiObjectiveCostEvaluator.WeightProfile;
+import com.utm.intelligence.foresight.domain.model.ForesightDomainModels.GeoPoint;
+import com.utm.intelligence.foresight.domain.model.ForesightDomainModels.RestrictedZone;
+import com.utm.intelligence.foresight.domain.model.ForesightDomainModels.WindObservation;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -46,8 +49,8 @@ class ForesightAlgorithmsTest {
     @DisplayName("DynamicUncertaintyModel - selects nearest METAR station and applies gust factor")
     void dynamicUncertaintyModel_multipleMetarStations_picksNearestStation() {
         DynamicUncertaintyModel model = DynamicUncertaintyModel.defaultModel();
-        MetarReportClientVm farNorth = new MetarReportClientVm("VVNB", 21.221, 105.807, 2.0, 3.0);
-        MetarReportClientVm nearHcmc = new MetarReportClientVm("VVTS", 10.818, 106.652, 8.0, 20.0);
+        WindObservation farNorth = new WindObservation("VVNB", 21.221, 105.807, 2.0, 3.0);
+        WindObservation nearHcmc = new WindObservation("VVTS", 10.818, 106.652, 8.0, 20.0);
 
         double effWind = model.effectiveWindSpeedMs(10.7769, 106.7009, List.of(farNorth, nearHcmc));
         assertThat(effWind).isEqualTo(14.0);
@@ -126,27 +129,25 @@ class ForesightAlgorithmsTest {
     void localAStarPathfinder_blockingNfz_returnsSafeDetourWaypoints() {
         LocalAStarPathfinder pathfinder = new LocalAStarPathfinder(true, 75.0, 60.0);
 
-        AirspaceZoneClientVm blockingNfz = new AirspaceZoneClientVm(
+        RestrictedZone blockingNfz = new RestrictedZone(
                 "zone-nfz-1",
-                "NFZ-TEST-01",
-                "Downtown Restricted Box",
                 "no_fly_zone",
                 0.0,
                 150.0,
                 "active",
-                new GeoJsonPolygonClientVm("Polygon", List.of(List.of(
+                List.of(List.of(
                         List.of(106.7080, 10.7685),
                         List.of(106.7120, 10.7685),
                         List.of(106.7120, 10.7715),
                         List.of(106.7080, 10.7715),
-                        List.of(106.7080, 10.7685)))));
+                        List.of(106.7080, 10.7685))));
 
         long startNs = System.nanoTime();
         LocalAStarPathfinder.PathResult result = pathfinder.findBypassPath(
                 10.7700, 106.7000,
                 10.7700, 106.7200,
                 80.0,
-                new LatLonVm(10.7700, 106.7060),
+                new GeoPoint(10.7700, 106.7060),
                 250.0,
                 List.of(blockingNfz));
         long elapsedMs = (System.nanoTime() - startNs) / 1_000_000L;
@@ -157,14 +158,14 @@ class ForesightAlgorithmsTest {
         assertThat(result.waypoints()).hasSizeBetween(1, 3);
         assertThat(result.addedPathKm()).isGreaterThan(0.0);
 
-        List<LatLonVm> polyline = new java.util.ArrayList<>();
-        polyline.add(new LatLonVm(10.7700, 106.7000));
+        List<GeoPoint> polyline = new java.util.ArrayList<>();
+        polyline.add(new GeoPoint(10.7700, 106.7000));
         polyline.addAll(result.waypoints());
-        polyline.add(new LatLonVm(10.7700, 106.7200));
+        polyline.add(new GeoPoint(10.7700, 106.7200));
 
         for (int i = 0; i < polyline.size() - 1; i++) {
-            LatLonVm a = polyline.get(i);
-            LatLonVm b = polyline.get(i + 1);
+            GeoPoint a = polyline.get(i);
+            GeoPoint b = polyline.get(i + 1);
             for (int step = 0; step <= 20; step++) {
                 double t = step / 20.0;
                 double lat = a.lat() + t * (b.lat() - a.lat());
@@ -181,19 +182,17 @@ class ForesightAlgorithmsTest {
     @DisplayName("LocalAStarPathfinder - ignores inactive or lower-altitude zones cleanly")
     void localAStarPathfinder_inactiveOrOutOfBandZones_skipsDetour() {
         LocalAStarPathfinder pathfinder = new LocalAStarPathfinder(true, 75.0, 60.0);
-        GeoJsonPolygonClientVm polygon = new GeoJsonPolygonClientVm("Polygon", List.of(List.of(
+        List<List<List<Double>>> polygon = List.of(List.of(
                 List.of(106.7080, 10.7685),
                 List.of(106.7120, 10.7685),
                 List.of(106.7120, 10.7715),
                 List.of(106.7080, 10.7715),
-                List.of(106.7080, 10.7685))));
+                List.of(106.7080, 10.7685)));
 
-        AirspaceZoneClientVm lowCeilingZone = new AirspaceZoneClientVm(
-                "zone-low", "NFZ-LOW", "Low Ceiling Zone", "no_fly_zone",
-                0.0, 40.0, "active", polygon);
-        AirspaceZoneClientVm inactiveZone = new AirspaceZoneClientVm(
-                "zone-inactive", "NFZ-OFF", "Inactive Zone", "no_fly_zone",
-                0.0, 200.0, "inactive", polygon);
+        RestrictedZone lowCeilingZone = new RestrictedZone(
+                "zone-low", "no_fly_zone", 0.0, 40.0, "active", polygon);
+        RestrictedZone inactiveZone = new RestrictedZone(
+                "zone-inactive", "no_fly_zone", 0.0, 200.0, "inactive", polygon);
 
         LocalAStarPathfinder.PathResult res = pathfinder.findBypassPath(
                 10.7700, 106.7000,
@@ -213,24 +212,22 @@ class ForesightAlgorithmsTest {
     void localAStarPathfinder_staggeredMultiNfz_neverClipsNfzWhenCappingWaypoints() {
         LocalAStarPathfinder pathfinder = new LocalAStarPathfinder(true, 60.0, 40.0);
 
-        AirspaceZoneClientVm nfzSouthWall = new AirspaceZoneClientVm(
-                "zone-wall-1", "NFZ-W1", "South Chicane Wall", "no_fly_zone",
-                0.0, 150.0, "active",
-                new GeoJsonPolygonClientVm("Polygon", List.of(List.of(
+        RestrictedZone nfzSouthWall = new RestrictedZone(
+                "zone-wall-1", "no_fly_zone", 0.0, 150.0, "active",
+                List.of(List.of(
                         List.of(106.7055, 10.7640),
                         List.of(106.7080, 10.7640),
                         List.of(106.7080, 10.7720),
                         List.of(106.7055, 10.7720),
-                        List.of(106.7055, 10.7640)))));
-        AirspaceZoneClientVm nfzNorthWall = new AirspaceZoneClientVm(
-                "zone-wall-2", "NFZ-W2", "North Chicane Wall", "no_fly_zone",
-                0.0, 150.0, "active",
-                new GeoJsonPolygonClientVm("Polygon", List.of(List.of(
+                        List.of(106.7055, 10.7640))));
+        RestrictedZone nfzNorthWall = new RestrictedZone(
+                "zone-wall-2", "no_fly_zone", 0.0, 150.0, "active",
+                List.of(List.of(
                         List.of(106.7120, 10.7680),
                         List.of(106.7145, 10.7680),
                         List.of(106.7145, 10.7760),
                         List.of(106.7120, 10.7760),
-                        List.of(106.7120, 10.7680)))));
+                        List.of(106.7120, 10.7680))));
 
         LocalAStarPathfinder.PathResult result = pathfinder.findBypassPath(
                 10.7700, 106.7000,
@@ -244,14 +241,14 @@ class ForesightAlgorithmsTest {
         assertThat(result.usedAStar()).isTrue();
         assertThat(result.waypoints()).isNotEmpty();
 
-        List<LatLonVm> polyline = new java.util.ArrayList<>();
-        polyline.add(new LatLonVm(10.7700, 106.7000));
+        List<GeoPoint> polyline = new java.util.ArrayList<>();
+        polyline.add(new GeoPoint(10.7700, 106.7000));
         polyline.addAll(result.waypoints());
-        polyline.add(new LatLonVm(10.7700, 106.7200));
+        polyline.add(new GeoPoint(10.7700, 106.7200));
 
         for (int i = 0; i < polyline.size() - 1; i++) {
-            LatLonVm a = polyline.get(i);
-            LatLonVm b = polyline.get(i + 1);
+            GeoPoint a = polyline.get(i);
+            GeoPoint b = polyline.get(i + 1);
             for (int step = 0; step <= 40; step++) {
                 double t = step / 40.0;
                 double lat = a.lat() + t * (b.lat() - a.lat());
@@ -270,10 +267,9 @@ class ForesightAlgorithmsTest {
     void localAStarPathfinder_interiorHoleAndWorkspaceReuse_appliesRightTurnBias() {
         LocalAStarPathfinder pathfinder = new LocalAStarPathfinder(true, 75.0, 50.0);
 
-        AirspaceZoneClientVm hollowRingZone = new AirspaceZoneClientVm(
-                "zone-ring-hole", "NFZ-RING", "Outer Perimeter Ring With Navigable Hole", "no_fly_zone",
-                0.0, 150.0, "active",
-                new GeoJsonPolygonClientVm("Polygon", List.of(
+        RestrictedZone hollowRingZone = new RestrictedZone(
+                "zone-ring-hole", "no_fly_zone", 0.0, 150.0, "active",
+                List.of(
                         List.of(
                                 List.of(106.6900, 10.7600),
                                 List.of(106.7300, 10.7600),
@@ -285,13 +281,13 @@ class ForesightAlgorithmsTest {
                                 List.of(106.7220, 10.7650),
                                 List.of(106.7220, 10.7750),
                                 List.of(106.6980, 10.7750),
-                                List.of(106.6980, 10.7650)))));
+                                List.of(106.6980, 10.7650))));
 
-        LocalAStarPathfinder.SearchWorkspace workspace = pathfinder.prepareWorkspace(
+        SearchWorkspace workspace = pathfinder.prepareWorkspace(
                 10.7700, 106.7020,
                 10.7700, 106.7180,
                 80.0,
-                new LatLonVm(10.7700, 106.7100),
+                new GeoPoint(10.7700, 106.7100),
                 List.of(hollowRingZone));
         assertThat(workspace).isNotNull();
 
@@ -310,18 +306,17 @@ class ForesightAlgorithmsTest {
     void localAStarPathfinder_harshWindLargeRepulsionRadius_preservesWideSmoothClearance() {
         LocalAStarPathfinder pathfinder = new LocalAStarPathfinder(true, 75.0, 60.0);
 
-        AirspaceZoneClientVm nearbyNfz = new AirspaceZoneClientVm(
-                "zone-side-1", "NFZ-SIDE-1", "North Corridor Boundary", "no_fly_zone",
-                0.0, 150.0, "active",
-                new GeoJsonPolygonClientVm("Polygon", List.of(List.of(
+        RestrictedZone nearbyNfz = new RestrictedZone(
+                "zone-side-1", "no_fly_zone", 0.0, 150.0, "active",
+                List.of(List.of(
                         List.of(106.7060, 10.7745),
                         List.of(106.7140, 10.7745),
                         List.of(106.7140, 10.7780),
                         List.of(106.7060, 10.7780),
-                        List.of(106.7060, 10.7745)))));
+                        List.of(106.7060, 10.7745))));
 
-        LatLonVm cpa = new LatLonVm(10.7700, 106.7100);
-        LocalAStarPathfinder.SearchWorkspace ws = pathfinder.prepareWorkspace(
+        GeoPoint cpa = new GeoPoint(10.7700, 106.7100);
+        SearchWorkspace ws = pathfinder.prepareWorkspace(
                 10.7700, 106.7000,
                 10.7700, 106.7200,
                 80.0,

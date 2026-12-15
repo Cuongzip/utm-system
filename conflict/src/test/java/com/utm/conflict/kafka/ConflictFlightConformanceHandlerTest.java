@@ -1,7 +1,8 @@
 package com.utm.conflict.kafka;
 
-import com.utm.conflict.service.ConflictService;
-import com.utm.conflict.viewmodel.conflict.ConflictPostVm;
+import com.utm.conflict.api.viewmodel.conflict.ConflictPostVm;
+import com.utm.conflict.application.ConflictService;
+import com.utm.conflict.infrastructure.kafka.ConflictFlightConformanceHandler;
 import com.utm.contracts.event.FlightConformanceBreachedEvent;
 import com.utm.contracts.event.FlightLifecycleContractEvent;
 import org.junit.jupiter.api.DisplayName;

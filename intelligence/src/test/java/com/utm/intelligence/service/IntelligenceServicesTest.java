@@ -3,32 +3,36 @@ package com.utm.intelligence.service;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.utm.commonlibrary.ai.LlmReasoningClient;
 import com.utm.commonlibrary.config.CommonJacksonConfig;
-import com.utm.intelligence.service.client.IntelligenceInteropClientService;
-import com.utm.intelligence.viewmodel.briefing.AiAssessmentDecisionVm;
-import com.utm.intelligence.viewmodel.client.AirspaceCheckPathClientVm;
-import com.utm.intelligence.viewmodel.copilot.ChatMessageVm;
-import com.utm.intelligence.viewmodel.copilot.CopilotChatPostVm;
-import com.utm.intelligence.viewmodel.copilot.CopilotChatResponseVm;
-import com.utm.intelligence.viewmodel.foresight.AutoResolutionEventVm;
-import com.utm.intelligence.viewmodel.foresight.DirectorAdviceVm;
-import com.utm.intelligence.viewmodel.client.DemoFlightLaunchSpec;
-import com.utm.intelligence.viewmodel.foresight.DemoStateVm;
-import com.utm.intelligence.viewmodel.briefing.FlightAssessmentVm;
-import com.utm.intelligence.viewmodel.briefing.FlightBriefingVm;
-import com.utm.intelligence.viewmodel.client.FlightClientVm;
-import com.utm.intelligence.viewmodel.foresight.ForesightApplyPostVm;
-import com.utm.intelligence.viewmodel.foresight.ForesightTimelineVm;
-import com.utm.intelligence.viewmodel.client.GeoJsonRouteVm;
-import com.utm.intelligence.viewmodel.client.HubClientVm;
-import com.utm.intelligence.viewmodel.client.LaunchedDemoFlightVm;
-import com.utm.intelligence.viewmodel.foresight.PredictedConflictVm;
-import com.utm.intelligence.viewmodel.foresight.ResolutionManeuverVm;
-import com.utm.intelligence.viewmodel.client.TelemetryClientVm;
-import com.utm.intelligence.viewmodel.client.WeatherGoNoGoClientVm;
-import com.utm.intelligence.viewmodel.client.AdsbResponseClientVm;
-import com.utm.intelligence.viewmodel.client.EmergencyPageClientVm;
-import com.utm.intelligence.viewmodel.client.MetarReportClientVm;
-import com.utm.intelligence.viewmodel.client.NotamResponseClientVm;
+import com.utm.intelligence.IntelligenceTestAssembler;
+import com.utm.intelligence.ai.api.viewmodel.briefing.AiAssessmentDecisionVm;
+import com.utm.intelligence.ai.api.viewmodel.briefing.FlightAssessmentVm;
+import com.utm.intelligence.ai.api.viewmodel.briefing.FlightBriefingVm;
+import com.utm.intelligence.ai.api.viewmodel.copilot.ChatMessageVm;
+import com.utm.intelligence.ai.api.viewmodel.copilot.CopilotChatPostVm;
+import com.utm.intelligence.ai.api.viewmodel.copilot.CopilotChatResponseVm;
+import com.utm.intelligence.ai.application.BriefingService;
+import com.utm.intelligence.ai.application.CopilotService;
+import com.utm.intelligence.demo.api.viewmodel.DemoStateVm;
+import com.utm.intelligence.foresight.api.viewmodel.AutoResolutionEventVm;
+import com.utm.intelligence.foresight.api.viewmodel.DirectorAdviceVm;
+import com.utm.intelligence.foresight.api.viewmodel.ForesightApplyPostVm;
+import com.utm.intelligence.foresight.api.viewmodel.ForesightTimelineVm;
+import com.utm.intelligence.foresight.api.viewmodel.PredictedConflictVm;
+import com.utm.intelligence.foresight.api.viewmodel.ResolutionManeuverVm;
+import com.utm.intelligence.foresight.application.ForesightService;
+import com.utm.intelligence.shared.model.AdsbResponseClientVm;
+import com.utm.intelligence.shared.model.AirspaceCheckPathClientVm;
+import com.utm.intelligence.shared.model.DemoFlightLaunchSpec;
+import com.utm.intelligence.shared.model.EmergencyPageClientVm;
+import com.utm.intelligence.shared.model.FlightClientVm;
+import com.utm.intelligence.shared.model.GeoJsonRouteVm;
+import com.utm.intelligence.shared.model.HubClientVm;
+import com.utm.intelligence.shared.model.LaunchedDemoFlightVm;
+import com.utm.intelligence.shared.model.MetarReportClientVm;
+import com.utm.intelligence.shared.model.NotamResponseClientVm;
+import com.utm.intelligence.shared.model.TelemetryClientVm;
+import com.utm.intelligence.shared.model.WeatherGoNoGoClientVm;
+import com.utm.intelligence.shared.port.IntelligenceInteropClientService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -62,9 +66,9 @@ class IntelligenceServicesTest {
         void setUp() {
                 disabledLlmClient = new LlmReasoningClient("", "https://api.anthropic.com", "claude-haiku-4-5-20251001",
                                 5000);
-                briefingService = new BriefingService(interopClient, disabledLlmClient);
-                foresightService = new ForesightService(interopClient, disabledLlmClient);
-                copilotService = new CopilotService(interopClient, briefingService, disabledLlmClient);
+                briefingService = IntelligenceTestAssembler.briefingService(interopClient, disabledLlmClient);
+                foresightService = IntelligenceTestAssembler.foresightService(interopClient, disabledLlmClient);
+                copilotService = IntelligenceTestAssembler.copilotService(interopClient, briefingService, disabledLlmClient);
         }
 
         @Test
@@ -501,7 +505,7 @@ class IntelligenceServicesTest {
         void foresightService_adviseWithMockedLlm_preservesPhysicsVerifiedParameters() {
                 LlmReasoningClient mockLlm = org.mockito.Mockito.mock(LlmReasoningClient.class);
                 when(mockLlm.isEnabled()).thenReturn(true);
-                ForesightService aiForesight = new ForesightService(interopClient, mockLlm);
+                ForesightService aiForesight = IntelligenceTestAssembler.foresightService(interopClient, mockLlm);
 
                 when(interopClient.getFlights("active,diverted", null)).thenReturn(List.of());
                 when(interopClient.getAdsbAircraft()).thenReturn(List.of());
@@ -548,7 +552,7 @@ class IntelligenceServicesTest {
         void foresightService_autoResolveReusesCachedAiIntentWithFreshPhysicsWithoutSecondLlmCall() {
                 LlmReasoningClient mockLlm = org.mockito.Mockito.mock(LlmReasoningClient.class);
                 when(mockLlm.isEnabled()).thenReturn(true);
-                ForesightService aiForesight = new ForesightService(interopClient, mockLlm);
+                ForesightService aiForesight = IntelligenceTestAssembler.foresightService(interopClient, mockLlm);
 
                 FlightClientVm near1 = new FlightClientVm(
                                 "flt-ai-1", "FL-AI-1", "drn-ai-1", "hub-1", "hub-2",
@@ -626,7 +630,7 @@ class IntelligenceServicesTest {
         @DisplayName("ForesightService - Auto-ATC without prior AI advice skips LLM and uses deterministic physics")
         void foresightService_autoResolveWithoutPriorAiAdvice_skipsLlmAndUsesDeterministicPhysics() {
                 LlmReasoningClient mockLlm = org.mockito.Mockito.mock(LlmReasoningClient.class);
-                ForesightService aiForesight = new ForesightService(interopClient, mockLlm);
+                ForesightService aiForesight = IntelligenceTestAssembler.foresightService(interopClient, mockLlm);
 
                 FlightClientVm near1 = new FlightClientVm(
                                 "flt-noai-1", "FL-NOAI-1", "drn-noai-1", "hub-1", "hub-2",
@@ -1025,20 +1029,20 @@ class IntelligenceServicesTest {
                                 .mock(org.springframework.web.client.RestClient.RequestBodySpec.class);
                 var postResp = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.ResponseSpec.class);
 
-                var urlCfg = new com.utm.intelligence.config.ServiceUrlConfig();
+                var urlCfg = new com.utm.intelligence.infrastructure.config.ServiceUrlConfig();
 
-                var matchConflict = new com.utm.intelligence.viewmodel.client.ConflictClientVm(
+                var matchConflict = new com.utm.intelligence.shared.model.ConflictClientVm(
                                 "c-pair-target", "loss_of_separation", "critical", "DETECTED", "flt-1", "flt-2", null);
-                var otherPairConflict = new com.utm.intelligence.viewmodel.client.ConflictClientVm(
+                var otherPairConflict = new com.utm.intelligence.shared.model.ConflictClientVm(
                                 "c-pair-other", "loss_of_separation", "high", "DETECTED", "flt-1", "flt-3", null);
-                var singleFlightConflict = new com.utm.intelligence.viewmodel.client.ConflictClientVm(
+                var singleFlightConflict = new com.utm.intelligence.shared.model.ConflictClientVm(
                                 "c-airspace", "airspace_breach", "high", "DETECTED", "flt-1", null, null);
 
                 org.mockito.Mockito.doReturn(getUriSpec).when(restClient).get();
                 org.mockito.Mockito.doReturn(getHdrSpec).when(getUriSpec).uri(org.mockito.ArgumentMatchers.anyString());
                 org.mockito.Mockito.doReturn(getResp).when(getHdrSpec).retrieve();
                 when(getResp.body(
-                                org.mockito.ArgumentMatchers.<org.springframework.core.ParameterizedTypeReference<List<com.utm.intelligence.viewmodel.client.ConflictClientVm>>>any()))
+                                org.mockito.ArgumentMatchers.<org.springframework.core.ParameterizedTypeReference<List<com.utm.intelligence.shared.model.ConflictClientVm>>>any()))
                                 .thenReturn(List.of(matchConflict, otherPairConflict, singleFlightConflict));
 
                 org.mockito.Mockito.doReturn(postUriSpec).when(restClient).post();
@@ -1053,7 +1057,7 @@ class IntelligenceServicesTest {
                 org.mockito.Mockito.doReturn(org.springframework.http.ResponseEntity.ok().build()).when(postResp)
                                 .toBodilessEntity();
 
-                var impl = new com.utm.intelligence.service.client.IntelligenceInteropClientServiceImpl(restClient,
+                var impl = IntelligenceTestAssembler.interopClient(restClient,
                                 urlCfg);
                 impl.resolveConflictsForFlight("flt-1", "flt-2", "hold", Map.of("durationSeconds", 15));
 
@@ -1104,7 +1108,7 @@ class IntelligenceServicesTest {
                         }
                 };
 
-                ForesightService service = new ForesightService(interopClient, countingLlm);
+                ForesightService service = IntelligenceTestAssembler.foresightService(interopClient, countingLlm);
                 try {
                         FlightClientVm f1 = new FlightClientVm(
                                         "flt-cache-1", "FL-CACHE-1", "drn-cache-1", "hub-1", "hub-2",
@@ -1254,12 +1258,12 @@ class IntelligenceServicesTest {
                         }
                 };
 
-                ForesightService service = new ForesightService(
+                ForesightService service = IntelligenceTestAssembler.foresightService(
                                 interopClient,
                                 disabledLlmClient,
-                                com.utm.intelligence.service.foresight.DynamicUncertaintyModel.defaultModel(),
-                                new com.utm.intelligence.service.foresight.MultiObjectiveCostEvaluator(),
-                                new com.utm.intelligence.service.foresight.LocalAStarPathfinder(),
+                                com.utm.intelligence.foresight.domain.DynamicUncertaintyModel.defaultModel(),
+                                new com.utm.intelligence.foresight.domain.MultiObjectiveCostEvaluator(),
+                                new com.utm.intelligence.foresight.domain.LocalAStarPathfinder(),
                                 mutableClock,
                                 false);
 
@@ -1388,12 +1392,12 @@ class IntelligenceServicesTest {
                         }
                 };
 
-                ForesightService service = new ForesightService(
+                ForesightService service = IntelligenceTestAssembler.foresightService(
                                 interopClient,
                                 disabledLlmClient,
-                                com.utm.intelligence.service.foresight.DynamicUncertaintyModel.defaultModel(),
-                                new com.utm.intelligence.service.foresight.MultiObjectiveCostEvaluator(),
-                                new com.utm.intelligence.service.foresight.LocalAStarPathfinder(),
+                                com.utm.intelligence.foresight.domain.DynamicUncertaintyModel.defaultModel(),
+                                new com.utm.intelligence.foresight.domain.MultiObjectiveCostEvaluator(),
+                                new com.utm.intelligence.foresight.domain.LocalAStarPathfinder(),
                                 mutableClock,
                                 false);
 
@@ -1501,12 +1505,12 @@ class IntelligenceServicesTest {
                         }
                 };
 
-                ForesightService service = new ForesightService(
+                ForesightService service = IntelligenceTestAssembler.foresightService(
                                 interopClient,
                                 disabledLlmClient,
-                                com.utm.intelligence.service.foresight.DynamicUncertaintyModel.defaultModel(),
-                                new com.utm.intelligence.service.foresight.MultiObjectiveCostEvaluator(),
-                                new com.utm.intelligence.service.foresight.LocalAStarPathfinder(),
+                                com.utm.intelligence.foresight.domain.DynamicUncertaintyModel.defaultModel(),
+                                new com.utm.intelligence.foresight.domain.MultiObjectiveCostEvaluator(),
+                                new com.utm.intelligence.foresight.domain.LocalAStarPathfinder(),
                                 mutableClock,
                                 false);
 
@@ -1677,12 +1681,12 @@ class IntelligenceServicesTest {
                         }
                 };
 
-                ForesightService service = new ForesightService(
+                ForesightService service = IntelligenceTestAssembler.foresightService(
                                 interopClient,
                                 disabledLlmClient,
-                                com.utm.intelligence.service.foresight.DynamicUncertaintyModel.defaultModel(),
-                                new com.utm.intelligence.service.foresight.MultiObjectiveCostEvaluator(),
-                                new com.utm.intelligence.service.foresight.LocalAStarPathfinder(),
+                                com.utm.intelligence.foresight.domain.DynamicUncertaintyModel.defaultModel(),
+                                new com.utm.intelligence.foresight.domain.MultiObjectiveCostEvaluator(),
+                                new com.utm.intelligence.foresight.domain.LocalAStarPathfinder(),
                                 mutableClock,
                                 false);
 
@@ -1816,12 +1820,12 @@ class IntelligenceServicesTest {
                         }
                 };
 
-                ForesightService service = new ForesightService(
+                ForesightService service = IntelligenceTestAssembler.foresightService(
                                 interopClient,
                                 disabledLlmClient,
-                                com.utm.intelligence.service.foresight.DynamicUncertaintyModel.defaultModel(),
-                                new com.utm.intelligence.service.foresight.MultiObjectiveCostEvaluator(),
-                                new com.utm.intelligence.service.foresight.LocalAStarPathfinder(),
+                                com.utm.intelligence.foresight.domain.DynamicUncertaintyModel.defaultModel(),
+                                new com.utm.intelligence.foresight.domain.MultiObjectiveCostEvaluator(),
+                                new com.utm.intelligence.foresight.domain.LocalAStarPathfinder(),
                                 mutableClock,
                                 false);
 
@@ -1964,12 +1968,12 @@ class IntelligenceServicesTest {
                         }
                 };
 
-                ForesightService service = new ForesightService(
+                ForesightService service = IntelligenceTestAssembler.foresightService(
                                 interopClient,
                                 disabledLlmClient,
-                                com.utm.intelligence.service.foresight.DynamicUncertaintyModel.defaultModel(),
-                                new com.utm.intelligence.service.foresight.MultiObjectiveCostEvaluator(),
-                                new com.utm.intelligence.service.foresight.LocalAStarPathfinder(),
+                                com.utm.intelligence.foresight.domain.DynamicUncertaintyModel.defaultModel(),
+                                new com.utm.intelligence.foresight.domain.MultiObjectiveCostEvaluator(),
+                                new com.utm.intelligence.foresight.domain.LocalAStarPathfinder(),
                                 mutableClock,
                                 false);
 
@@ -2351,7 +2355,7 @@ class IntelligenceServicesTest {
                                                         """;
                                         return Optional.of(CommonJacksonConfig.SHARED_MAPPER.readValue(json, targetType));
                                 });
-                ForesightService aiService = new ForesightService(interopClient, mockLlm);
+                ForesightService aiService = IntelligenceTestAssembler.foresightService(interopClient, mockLlm);
 
                 FlightClientVm c1 = new FlightClientVm(
                                 "flt-cache-1", "FL-CA-1", "drn-ca-1", "hub-1", "hub-2",
@@ -2424,12 +2428,12 @@ class IntelligenceServicesTest {
                         }
                 };
 
-                ForesightService service = new ForesightService(
+                ForesightService service = IntelligenceTestAssembler.foresightService(
                                 interopClient,
                                 disabledLlmClient,
-                                com.utm.intelligence.service.foresight.DynamicUncertaintyModel.defaultModel(),
-                                new com.utm.intelligence.service.foresight.MultiObjectiveCostEvaluator(),
-                                new com.utm.intelligence.service.foresight.LocalAStarPathfinder(),
+                                com.utm.intelligence.foresight.domain.DynamicUncertaintyModel.defaultModel(),
+                                new com.utm.intelligence.foresight.domain.MultiObjectiveCostEvaluator(),
+                                new com.utm.intelligence.foresight.domain.LocalAStarPathfinder(),
                                 mutableClock,
                                 false);
                 try {
@@ -2482,7 +2486,7 @@ class IntelligenceServicesTest {
         @Test
         @DisplayName("ForesightService - verifies return leg airspace safety on single-waypoint lateral bypass")
         void foresightService_lateralBypass_checksReturnLegAirspaceSafetyOnSingleDestination() {
-                ForesightService service = new ForesightService(interopClient, disabledLlmClient);
+                ForesightService service = IntelligenceTestAssembler.foresightService(interopClient, disabledLlmClient);
                 try {
                         FlightClientVm f1 = new FlightClientVm(
                                         "flt-retleg-1", "FL-RET-1", "drn-ret-1", "hub-1", "hub-2",

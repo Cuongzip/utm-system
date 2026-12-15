@@ -1,29 +1,31 @@
 package com.utm.emergency.service;
 
-import com.utm.emergency.mapper.BlackboxEntryMapper;
-import com.utm.emergency.mapper.EmergencyIncidentMapper;
-import com.utm.emergency.model.BlackboxEntry;
-import com.utm.emergency.model.EmergencyIncident;
-import com.utm.emergency.model.enumeration.IncidentStatus;
-import com.utm.emergency.model.enumeration.ResponseAction;
-import com.utm.emergency.repository.BlackboxEntryRepository;
-import com.utm.emergency.repository.EmergencyIncidentRepository;
-import com.utm.emergency.service.client.AirspaceClientService;
-import com.utm.emergency.service.client.DroneClientService;
-import com.utm.emergency.service.client.FlightClientService;
-import com.utm.emergency.service.client.HubClientService;
-import com.utm.emergency.service.client.TelemetryClientService;
-import com.utm.emergency.viewmodel.client.AirspaceCheckPathResponseVm;
-import com.utm.emergency.viewmodel.client.DroneBriefVm;
-import com.utm.emergency.viewmodel.client.FlightSummaryVm;
-import com.utm.emergency.viewmodel.client.HubLocationVm;
-import com.utm.emergency.viewmodel.client.TelemetryStreamVm;
-import com.utm.emergency.viewmodel.incident.EmergencyIncidentVm;
+import com.utm.emergency.EmergencyTestAssembler;
+import com.utm.emergency.application.ResponseExecutorServiceImpl;
+import com.utm.emergency.infrastructure.mapper.BlackboxEntryMapper;
+import com.utm.emergency.infrastructure.mapper.EmergencyIncidentMapper;
+import com.utm.emergency.infrastructure.persistence.entity.BlackboxEntry;
+import com.utm.emergency.infrastructure.persistence.entity.EmergencyIncident;
+import com.utm.emergency.domain.model.IncidentStatus;
+import com.utm.emergency.domain.model.ResponseAction;
+import com.utm.emergency.infrastructure.persistence.repository.BlackboxEntryRepository;
+import com.utm.emergency.infrastructure.persistence.repository.EmergencyIncidentRepository;
+import com.utm.emergency.infrastructure.client.AirspaceClientService;
+import com.utm.emergency.infrastructure.client.DroneClientService;
+import com.utm.emergency.infrastructure.client.FlightClientService;
+import com.utm.emergency.infrastructure.client.HubClientService;
+import com.utm.emergency.infrastructure.client.TelemetryClientService;
+import com.utm.emergency.api.viewmodel.client.AirspaceCheckPathResponseVm;
+import com.utm.emergency.api.viewmodel.client.DroneBriefVm;
+import com.utm.emergency.api.viewmodel.client.FlightSummaryVm;
+import com.utm.emergency.api.viewmodel.client.HubLocationVm;
+import com.utm.emergency.api.viewmodel.client.TelemetryStreamVm;
+import com.utm.emergency.api.viewmodel.incident.EmergencyIncidentVm;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
@@ -74,8 +76,14 @@ class ResponseExecutorServiceTest {
     @Mock
     private SimpMessagingTemplate messagingTemplate;
 
-    @InjectMocks
     private ResponseExecutorServiceImpl responseExecutorService;
+
+    @BeforeEach
+    void setUp() {
+        responseExecutorService = EmergencyTestAssembler.assembleResponseExecutor(
+                incidentRepo, blackboxRepo, droneClient, flightClient, hubClient,
+                telemetryClient, incidentMapper, blackboxMapper, messagingTemplate, null, null, null);
+    }
 
     @Nested
     @DisplayName("validateAction Tests")
@@ -628,9 +636,9 @@ class ResponseExecutorServiceTest {
         @DisplayName("validateAction DIVERT skips full and airspace-blocked hubs and selects clear hub")
         void validateAction_divert_filtersCapacityAndAirspacePath() {
             AirspaceClientService airspaceClient = org.mockito.Mockito.mock(AirspaceClientService.class);
-            ResponseExecutorServiceImpl executorWithAirspace = new ResponseExecutorServiceImpl(
+            ResponseExecutorServiceImpl executorWithAirspace = EmergencyTestAssembler.assembleResponseExecutor(
                     incidentRepo, blackboxRepo, droneClient, flightClient, hubClient,
-                    telemetryClient, incidentMapper, blackboxMapper, messagingTemplate, null, airspaceClient);
+                    telemetryClient, incidentMapper, blackboxMapper, messagingTemplate, null, airspaceClient, null);
 
             EmergencyIncident incident = EmergencyIncident.builder()
                     .id("inc-divert-w5")
@@ -663,9 +671,9 @@ class ResponseExecutorServiceTest {
         @DisplayName("validateAction RTH flags airspace violation on return path and recommends DIVERT")
         void validateAction_rth_airspaceViolationRecommendsDivert() {
             AirspaceClientService airspaceClient = org.mockito.Mockito.mock(AirspaceClientService.class);
-            ResponseExecutorServiceImpl executorWithAirspace = new ResponseExecutorServiceImpl(
+            ResponseExecutorServiceImpl executorWithAirspace = EmergencyTestAssembler.assembleResponseExecutor(
                     incidentRepo, blackboxRepo, droneClient, flightClient, hubClient,
-                    telemetryClient, incidentMapper, blackboxMapper, messagingTemplate, null, airspaceClient);
+                    telemetryClient, incidentMapper, blackboxMapper, messagingTemplate, null, airspaceClient, null);
 
             EmergencyIncident incident = EmergencyIncident.builder()
                     .id("inc-rth-nfz")
@@ -695,9 +703,9 @@ class ResponseExecutorServiceTest {
         @DisplayName("executeResponse falls back from RTH to DIVERT when fallbackAction is DIVERT and battery insufficient for RTH")
         void executeResponse_rthInsufficientBattery_fallsBackToSafeDivert() {
             AirspaceClientService airspaceClient = org.mockito.Mockito.mock(AirspaceClientService.class);
-            ResponseExecutorServiceImpl executorWithAirspace = new ResponseExecutorServiceImpl(
+            ResponseExecutorServiceImpl executorWithAirspace = EmergencyTestAssembler.assembleResponseExecutor(
                     incidentRepo, blackboxRepo, droneClient, flightClient, hubClient,
-                    telemetryClient, incidentMapper, blackboxMapper, messagingTemplate, null, airspaceClient);
+                    telemetryClient, incidentMapper, blackboxMapper, messagingTemplate, null, airspaceClient, null);
 
             EmergencyIncident incident = EmergencyIncident.builder()
                     .id("inc-rth-divert")
@@ -733,9 +741,9 @@ class ResponseExecutorServiceTest {
         @DisplayName("validateAction DIVERT prefers EMI-free and geometry-compliant hub over closer hazard hub")
         void validateAction_divert_prefersEmiFreeGeometryCompliantHub() {
             AirspaceClientService airspaceClient = org.mockito.Mockito.mock(AirspaceClientService.class);
-            ResponseExecutorServiceImpl executorWithAirspace = new ResponseExecutorServiceImpl(
+            ResponseExecutorServiceImpl executorWithAirspace = EmergencyTestAssembler.assembleResponseExecutor(
                     incidentRepo, blackboxRepo, droneClient, flightClient, hubClient,
-                    telemetryClient, incidentMapper, blackboxMapper, messagingTemplate, null, airspaceClient);
+                    telemetryClient, incidentMapper, blackboxMapper, messagingTemplate, null, airspaceClient, null);
 
             EmergencyIncident incident = EmergencyIncident.builder()
                     .id("inc-div-emi")
@@ -764,9 +772,9 @@ class ResponseExecutorServiceTest {
         @DisplayName("validateAction RTH prioritizes SORA backtrack corridor along plannedRoute and attaches touchdown waypoints")
         void validateAction_rthWithPlannedRoute_prioritizesBacktrackCorridor() {
             AirspaceClientService airspaceClient = org.mockito.Mockito.mock(AirspaceClientService.class);
-            ResponseExecutorServiceImpl executorWithAirspace = new ResponseExecutorServiceImpl(
+            ResponseExecutorServiceImpl executorWithAirspace = EmergencyTestAssembler.assembleResponseExecutor(
                     incidentRepo, blackboxRepo, droneClient, flightClient, hubClient,
-                    telemetryClient, incidentMapper, blackboxMapper, messagingTemplate, null, airspaceClient);
+                    telemetryClient, incidentMapper, blackboxMapper, messagingTemplate, null, airspaceClient, null);
 
             EmergencyIncident incident = EmergencyIncident.builder()
                     .id("inc-rth-sora-bt")
@@ -778,7 +786,7 @@ class ResponseExecutorServiceTest {
                     .detectionData(Map.of("batteryPercentage", 85.0))
                     .build();
 
-            var plannedRoute = new com.utm.emergency.viewmodel.client.GeoJsonLineStringClientVm(
+            var plannedRoute = new com.utm.emergency.api.viewmodel.client.GeoJsonLineStringClientVm(
                     "LineString",
                     List.of(
                             List.of(106.7000, 10.7700, 0.0),
@@ -848,9 +856,9 @@ class ResponseExecutorServiceTest {
         @DisplayName("validateAction RTH wind-triangle distinguishes headwind vs tailwind and fails fast before airspace check")
         void validateAction_rthWindTriangle_headwindFailsFastWhileTailwindSucceeds() {
             AirspaceClientService airspaceClient = org.mockito.Mockito.mock(AirspaceClientService.class);
-            ResponseExecutorServiceImpl executorWithAirspace = new ResponseExecutorServiceImpl(
+            ResponseExecutorServiceImpl executorWithAirspace = EmergencyTestAssembler.assembleResponseExecutor(
                     incidentRepo, blackboxRepo, droneClient, flightClient, hubClient,
-                    telemetryClient, incidentMapper, blackboxMapper, messagingTemplate, null, airspaceClient);
+                    telemetryClient, incidentMapper, blackboxMapper, messagingTemplate, null, airspaceClient, null);
 
             // Origin hub is due North (bearing ~0 deg) ~5.5 km from drone.
             when(flightClient.getFlightById("fl-wind")).thenReturn(Optional.of(

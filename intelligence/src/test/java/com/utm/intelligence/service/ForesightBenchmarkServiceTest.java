@@ -3,11 +3,13 @@ package com.utm.intelligence.service;
 import com.utm.commonlibrary.constants.MessageCode;
 import com.utm.commonlibrary.exception.BadRequestException;
 import com.utm.commonlibrary.exception.NotFoundException;
-import com.utm.intelligence.benchmark.BenchmarkConfig.AblationMode;
-import com.utm.intelligence.viewmodel.benchmark.BenchmarkJobStatus;
-import com.utm.intelligence.viewmodel.benchmark.BenchmarkJobVm;
-import com.utm.intelligence.viewmodel.benchmark.BenchmarkModeSummaryVm;
-import com.utm.intelligence.viewmodel.benchmark.BenchmarkRunPostVm;
+import com.utm.intelligence.IntelligenceTestAssembler;
+import com.utm.intelligence.foresight.api.viewmodel.benchmark.BenchmarkJobStatus;
+import com.utm.intelligence.foresight.api.viewmodel.benchmark.BenchmarkJobVm;
+import com.utm.intelligence.foresight.api.viewmodel.benchmark.BenchmarkModeSummaryVm;
+import com.utm.intelligence.foresight.api.viewmodel.benchmark.BenchmarkRunPostVm;
+import com.utm.intelligence.foresight.application.ForesightBenchmarkService;
+import com.utm.intelligence.foresight.domain.benchmark.BenchmarkConfig.AblationMode;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -29,7 +31,7 @@ class ForesightBenchmarkServiceTest {
 
     @BeforeEach
     void setUp() {
-        benchmarkService = new ForesightBenchmarkService();
+        benchmarkService = IntelligenceTestAssembler.benchmarkService();
     }
 
     @AfterEach

@@ -1,0 +1,82 @@
+databaseChangeLog:
+  - changeSet:
+      id: 11-create-emergency-pending-action-table
+      author: utm-safety
+      changes:
+        - createTable:
+            tableName: emergency_pending_action
+            columns:
+              - column:
+                  name: id
+                  type: varchar(36)
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: incident_id
+                  type: varchar(36)
+                  constraints:
+                    nullable: false
+                    unique: true
+                    uniqueConstraintName: uq_emergency_pending_action_incident_id
+              - column:
+                  name: drone_id
+                  type: varchar(36)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: protocol_id
+                  type: varchar(36)
+              - column:
+                  name: response_action
+                  type: varchar(50)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: fallback_action
+                  type: varchar(50)
+              - column:
+                  name: auto_execute_on_timeout
+                  type: boolean
+                  defaultValueBoolean: true
+                  constraints:
+                    nullable: false
+              - column:
+                  name: timeout_at
+                  type: timestamp with time zone
+                  constraints:
+                    nullable: false
+              - column:
+                  name: status
+                  type: varchar(30)
+                  defaultValue: "PENDING"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_on
+                  type: timestamp with time zone
+              - column:
+                  name: created_by
+                  type: varchar(100)
+              - column:
+                  name: last_modified_on
+                  type: timestamp with time zone
+              - column:
+                  name: last_modified_by
+                  type: varchar(100)
+        - createIndex:
+            indexName: idx_emergency_pending_action_drone_status
+            tableName: emergency_pending_action
+            columns:
+              - column:
+                  name: drone_id
+              - column:
+                  name: status
+        - createIndex:
+            indexName: idx_emergency_pending_action_status_timeout
+            tableName: emergency_pending_action
+            columns:
+              - column:
+                  name: status
+              - column:
+                  name: timeout_at

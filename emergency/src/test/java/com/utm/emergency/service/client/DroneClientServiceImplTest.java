@@ -1,7 +1,8 @@
 package com.utm.emergency.service.client;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.utm.emergency.config.ServiceUrlConfig;
+import com.utm.emergency.infrastructure.client.DroneClientServiceImpl;
+import com.utm.emergency.infrastructure.config.ServiceUrlConfig;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;

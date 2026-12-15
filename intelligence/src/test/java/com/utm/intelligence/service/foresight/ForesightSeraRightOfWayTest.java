@@ -1,13 +1,16 @@
 package com.utm.intelligence.service.foresight;
 
 import com.utm.commonlibrary.ai.LlmReasoningClient;
-import com.utm.intelligence.service.ForesightService;
-import com.utm.intelligence.service.client.IntelligenceInteropClientService;
-import com.utm.intelligence.viewmodel.client.FlightClientVm;
-import com.utm.intelligence.viewmodel.client.GeoJsonRouteVm;
-import com.utm.intelligence.viewmodel.client.TelemetryClientVm;
-import com.utm.intelligence.viewmodel.foresight.DirectorAdviceVm;
-import com.utm.intelligence.viewmodel.foresight.ForesightTimelineVm;
+import com.utm.intelligence.IntelligenceTestAssembler;
+import com.utm.intelligence.foresight.api.viewmodel.DirectorAdviceVm;
+import com.utm.intelligence.foresight.api.viewmodel.ForesightTimelineVm;
+import com.utm.intelligence.foresight.application.ForesightService;
+import com.utm.intelligence.foresight.domain.SeraRightOfWayEvaluator;
+import com.utm.intelligence.shared.model.FlightClientVm;
+import com.utm.intelligence.shared.model.GeoJsonRouteVm;
+import com.utm.intelligence.shared.model.HubClientVm;
+import com.utm.intelligence.shared.model.TelemetryClientVm;
+import com.utm.intelligence.shared.port.IntelligenceInteropClientService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -84,7 +87,7 @@ class ForesightSeraRightOfWayTest {
     @DisplayName("ForesightService.advise targets crossing give-way UAV and emits SERA rule metadata")
     void foresightAdvise_whenConverging_assignsGiveWayToAircraftWithTrafficOnRight() {
         LlmReasoningClient disabledLlm = new LlmReasoningClient("", "https://api.anthropic.com", "claude-haiku-4-5-20251001", 5000);
-        ForesightService service = new ForesightService(interopClient, disabledLlm);
+        ForesightService service = IntelligenceTestAssembler.foresightService(interopClient, disabledLlm);
 
         FlightClientVm rightOfWayWest = new FlightClientVm(
                 "flt-right-way", "FL-ROW-1", "drn-1", "hub-1", "hub-2",
@@ -122,7 +125,7 @@ class ForesightSeraRightOfWayTest {
     @DisplayName("Diverted flight status receives SERA_3210_SPECIAL_OPS priority and speed-apply resolves with speed_adjustment")
     void foresightAdvise_divertedFlightGetsSpecialOpsPriority_andSpeedApplyUsesCanonicalStrategy() {
         LlmReasoningClient disabledLlm = new LlmReasoningClient("", "https://api.anthropic.com", "claude-haiku-4-5-20251001", 5000);
-        ForesightService service = new ForesightService(interopClient, disabledLlm);
+        ForesightService service = IntelligenceTestAssembler.foresightService(interopClient, disabledLlm);
 
         FlightClientVm divertedEmergency = new FlightClientVm(
                 "flt-diverted", "FL-DIV-1", "drn-1", "hub-1", "hub-2",
@@ -159,7 +162,7 @@ class ForesightSeraRightOfWayTest {
     @DisplayName("Diverted RTL flight follows contingencyRoute back home and produces no ghost conflict on abandoned plannedRoute")
     void foresightPredict_divertedRtlFollowsContingencyRoute_noGhostConflictOnPlannedRoute() {
         LlmReasoningClient disabledLlm = new LlmReasoningClient("", "https://api.anthropic.com", "claude-haiku-4-5-20251001", 5000);
-        ForesightService service = new ForesightService(interopClient, disabledLlm);
+        ForesightService service = IntelligenceTestAssembler.foresightService(interopClient, disabledLlm);
 
         GeoJsonRouteVm abandonedOutbound = new GeoJsonRouteVm("LineString", List.of(
                 List.of(106.7250, 10.7750, 100.0),
@@ -202,7 +205,7 @@ class ForesightSeraRightOfWayTest {
     @DisplayName("Diverted LANDING flight at low altitude near home pad is not resurrected as outbound takeoff")
     void foresightPredict_divertedLandingNearPad_notResurrectedOutbound() {
         LlmReasoningClient disabledLlm = new LlmReasoningClient("", "https://api.anthropic.com", "claude-haiku-4-5-20251001", 5000);
-        ForesightService service = new ForesightService(interopClient, disabledLlm);
+        ForesightService service = IntelligenceTestAssembler.foresightService(interopClient, disabledLlm);
 
         FlightClientVm landingHome = new FlightClientVm(
                 "flt-landing", "FL-LND-1", "drn-1", "hub-east", "hub-west",
@@ -241,7 +244,7 @@ class ForesightSeraRightOfWayTest {
     @DisplayName("Active flight flying opposite to plannedRoute dead-reckons along actual heading instead of U-turning")
     void foresightPredict_reversedHeadingAgainstPlannedRoute_doesNotSnapBackToPlannedRoute() {
         LlmReasoningClient disabledLlm = new LlmReasoningClient("", "https://api.anthropic.com", "claude-haiku-4-5-20251001", 5000);
-        ForesightService service = new ForesightService(interopClient, disabledLlm);
+        ForesightService service = IntelligenceTestAssembler.foresightService(interopClient, disabledLlm);
 
         FlightClientVm reversedFlight = new FlightClientVm(
                 "flt-rev", "FL-REV-1", "drn-1", "hub-east", "hub-west",
@@ -280,11 +283,11 @@ class ForesightSeraRightOfWayTest {
     @DisplayName("startDemo short-circuits and skips launching FL-DEMO-FS2 when FL-DEMO-FS1 fails")
     void startDemo_whenFirstFlightFails_doesNotLaunchSecondDemoFlight() {
         LlmReasoningClient disabledLlm = new LlmReasoningClient("", "https://api.anthropic.com", "claude-haiku-4-5-20251001", 5000);
-        ForesightService service = new ForesightService(interopClient, disabledLlm);
+        ForesightService service = IntelligenceTestAssembler.foresightService(interopClient, disabledLlm);
 
         when(interopClient.getAllHubs()).thenReturn(List.of(
-                new com.utm.intelligence.viewmodel.client.HubClientVm("hub-d1", "HUB-SGN-D1", "D1", "active", 10.7769, 106.7009),
-                new com.utm.intelligence.viewmodel.client.HubClientVm("hub-tt", "HUB-SGN-TT", "TT", "active", 10.7800, 106.7250)));
+                new HubClientVm("hub-d1", "HUB-SGN-D1", "D1", "active", 10.7769, 106.7009),
+                new HubClientVm("hub-tt", "HUB-SGN-TT", "TT", "active", 10.7800, 106.7250)));
         when(interopClient.createAndLaunchDemoFlight(org.mockito.ArgumentMatchers.any()))
                 .thenReturn(java.util.Optional.empty());
 

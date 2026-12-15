@@ -1,23 +1,25 @@
 package com.utm.emergency.service;
 
-import com.utm.emergency.mapper.BlackboxEntryMapper;
-import com.utm.emergency.model.BlackboxEntry;
-import com.utm.emergency.model.EmergencyIncident;
-import com.utm.emergency.model.enumeration.EmergencySeverity;
-import com.utm.emergency.model.enumeration.EmergencyType;
-import com.utm.emergency.repository.BlackboxEntryRepository;
-import com.utm.emergency.repository.EmergencyIncidentRepository;
-import com.utm.emergency.service.client.TelemetryClientService;
-import com.utm.emergency.viewmodel.blackbox.BlackboxEntryPostVm;
-import com.utm.emergency.viewmodel.blackbox.BlackboxEntryVm;
-import com.utm.emergency.viewmodel.client.TelemetryStreamVm;
+import com.utm.emergency.EmergencyTestAssembler;
+import com.utm.emergency.application.BlackboxServiceImpl;
+import com.utm.emergency.infrastructure.mapper.BlackboxEntryMapper;
+import com.utm.emergency.infrastructure.persistence.entity.BlackboxEntry;
+import com.utm.emergency.infrastructure.persistence.entity.EmergencyIncident;
+import com.utm.emergency.domain.model.EmergencySeverity;
+import com.utm.emergency.domain.model.EmergencyType;
+import com.utm.emergency.infrastructure.persistence.repository.BlackboxEntryRepository;
+import com.utm.emergency.infrastructure.persistence.repository.EmergencyIncidentRepository;
+import com.utm.emergency.infrastructure.client.TelemetryClientService;
+import com.utm.emergency.api.viewmodel.blackbox.BlackboxEntryPostVm;
+import com.utm.emergency.api.viewmodel.blackbox.BlackboxEntryVm;
+import com.utm.emergency.api.viewmodel.client.TelemetryStreamVm;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.PageRequest;
@@ -48,8 +50,13 @@ class BlackboxServiceImplTest {
     @Mock
     private SimpMessagingTemplate messagingTemplate;
 
-    @InjectMocks
     private BlackboxServiceImpl blackboxService;
+
+    @BeforeEach
+    void setUp() {
+        blackboxService = EmergencyTestAssembler.assembleBlackboxService(
+                blackboxRepo, blackboxMapper, messagingTemplate, null, null);
+    }
 
     @Captor
     private ArgumentCaptor<PageRequest> pageRequestCaptor;
@@ -216,7 +223,7 @@ class BlackboxServiceImplTest {
         void getIncidentBlackbox_backfillsTelemetryWindowSortedAndDeduped() {
             EmergencyIncidentRepository incidentRepo = org.mockito.Mockito.mock(EmergencyIncidentRepository.class);
             TelemetryClientService telemetryClient = org.mockito.Mockito.mock(TelemetryClientService.class);
-            BlackboxServiceImpl serviceWithBackfill = new BlackboxServiceImpl(
+            BlackboxServiceImpl serviceWithBackfill = EmergencyTestAssembler.assembleBlackboxService(
                     blackboxRepo, blackboxMapper, messagingTemplate, incidentRepo, telemetryClient);
 
             String incidentId = "inc-backfill-1";

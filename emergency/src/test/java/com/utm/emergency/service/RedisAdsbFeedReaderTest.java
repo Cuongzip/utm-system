@@ -6,7 +6,9 @@ import com.utm.contracts.ais.AdsbLiveSnapshot;
 import com.utm.contracts.ais.AisRedisKeys;
 import com.utm.contracts.ais.AisSnapshotEnvelope;
 import com.utm.contracts.common.DegradedData;
-import com.utm.emergency.viewmodel.client.AdsbAircraftBriefVm;
+import com.utm.emergency.EmergencyTestAssembler;
+import com.utm.emergency.api.viewmodel.client.AdsbAircraftBriefVm;
+import com.utm.emergency.infrastructure.redis.RedisAdsbFeedReader;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -56,7 +58,7 @@ class RedisAdsbFeedReaderTest {
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
         when(valueOperations.get(AisRedisKeys.ADSB_LIVE)).thenReturn(objectMapper.writeValueAsString(envelope));
 
-        RedisAdsbFeedReader reader = new RedisAdsbFeedReader(redisProvider, objectMapper, clock);
+        RedisAdsbFeedReader reader = new RedisAdsbFeedReader(redisProvider, EmergencyTestAssembler.providerOf(objectMapper), clock);
         DegradedData<List<AdsbAircraftBriefVm>> result = reader.getLiveAircraft();
 
         assertThat(result.isLive()).isTrue();
@@ -80,7 +82,7 @@ class RedisAdsbFeedReaderTest {
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
         when(valueOperations.get(AisRedisKeys.ADSB_LIVE)).thenReturn(objectMapper.writeValueAsString(envelope));
 
-        RedisAdsbFeedReader reader = new RedisAdsbFeedReader(redisProvider, objectMapper, clock);
+        RedisAdsbFeedReader reader = new RedisAdsbFeedReader(redisProvider, EmergencyTestAssembler.providerOf(objectMapper), clock);
         DegradedData<List<AdsbAircraftBriefVm>> result = reader.getLiveAircraft();
 
         assertThat(result.status()).isEqualTo(DegradedData.Status.STALE_CACHE);
@@ -91,7 +93,7 @@ class RedisAdsbFeedReaderTest {
     @Test
     @DisplayName("Should return UNAVAILABLE when Redis is cold, missing, or throws")
     void getLiveAircraft_unavailableRedis_returnsUnavailable() {
-        RedisAdsbFeedReader reader = new RedisAdsbFeedReader(redisProvider, objectMapper, Clock.systemUTC());
+        RedisAdsbFeedReader reader = new RedisAdsbFeedReader(redisProvider, EmergencyTestAssembler.providerOf(objectMapper), Clock.systemUTC());
 
         when(redisProvider.getIfAvailable()).thenReturn(null);
         assertThat(reader.getLiveAircraft().status()).isEqualTo(DegradedData.Status.UNAVAILABLE);
