@@ -20,7 +20,11 @@ public final class ClientUrlUtils {
             return "";
         }
         String cleanUrl = url.replaceAll("/+$", "");
-        String ctx = (contextPath != null && contextPath.startsWith("/")) ? contextPath : "/" + contextPath;
+        if (contextPath == null || contextPath.isBlank()) {
+            return cleanUrl;
+        }
+        String trimmedCtx = contextPath.trim();
+        String ctx = trimmedCtx.startsWith("/") ? trimmedCtx : "/" + trimmedCtx;
         return cleanUrl.endsWith(ctx) ? cleanUrl : cleanUrl + ctx;
     }
 }

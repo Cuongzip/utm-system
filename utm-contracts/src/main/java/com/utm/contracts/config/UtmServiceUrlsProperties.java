@@ -12,11 +12,11 @@ public class UtmServiceUrlsProperties {
     private String simulation = "http://simulation-service:8090";
     private String externalAisAi = "http://external-ais-ai-service:8097";
 
-    private String organization = "http://organization:8083";
-    private String hub = "http://hub:8084";
-    private String drone = "http://drone:8085";
+    private String organization = "http://registry-service:8083";
+    private String hub = "http://registry-service:8083";
+    private String drone = "http://registry-service:8083";
     private String flight = "http://flight:8086";
-    private String airspace = "http://airspace:8087";
+    private String airspace = "http://registry-service:8083";
     private String telemetry = "http://telemetry:8089";
     private String conflict = "http://conflict:8092";
     private String alert = "http://alert:8093";

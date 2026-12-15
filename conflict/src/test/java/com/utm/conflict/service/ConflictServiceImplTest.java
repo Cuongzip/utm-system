@@ -485,8 +485,8 @@ class ConflictServiceImplTest {
             var urlCfg = new ServiceUrlConfig(
                     "http://flight:8086",
                     "http://telemetry:8089",
-                    "http://drone:8085",
-                    "http://airspace:8087",
+                    "http://registry-service:8083",
+                    "http://registry-service:8083",
                     "http://alert:8093",
                     "http://emergency:8096");
 
@@ -537,8 +537,8 @@ class ConflictServiceImplTest {
             var urlCfg = new ServiceUrlConfig(
                     "http://flight:8086",
                     "http://telemetry:8089",
-                    "http://drone:8085",
-                    "http://airspace:8087",
+                    "http://registry-service:8083",
+                    "http://registry-service:8083",
                     "http://alert:8093",
                     "http://emergency:8096");
 
@@ -645,8 +645,8 @@ class ConflictServiceImplTest {
             var urlCfg = new ServiceUrlConfig(
                     "http://flight:8086",
                     "http://telemetry:8089",
-                    "http://drone:8085",
-                    "http://airspace:8087",
+                    "http://registry-service:8083",
+                    "http://registry-service:8083",
                     "http://alert:8093",
                     "http://emergency:8096");
 
@@ -771,8 +771,8 @@ class ConflictServiceImplTest {
             var urlCfg = new ServiceUrlConfig(
                     "http://flight:8086",
                     "http://telemetry:8089",
-                    "http://drone:8085",
-                    "http://airspace:8087",
+                    "http://registry-service:8083",
+                    "http://registry-service:8083",
                     "http://alert:8093",
                     "http://emergency:8096");
 
@@ -839,7 +839,7 @@ class ConflictServiceImplTest {
                     new ConflictResolvePostVm("altitude_change", advice.options().getFirst().recommendedActions()),
                     "atc_operator");
 
-            verify(postUriSpec).uri("http://drone:8085/drone/api/v1/drones/drn-2/commands");
+            verify(postUriSpec).uri("http://registry-service:8083/api/v1/drones/drn-2/commands");
         }
 
         @Test
@@ -856,8 +856,8 @@ class ConflictServiceImplTest {
             var urlCfg = new ServiceUrlConfig(
                     "http://flight:8086",
                     "http://telemetry:8089",
-                    "http://drone:8085",
-                    "http://airspace:8087",
+                    "http://registry-service:8083",
+                    "http://registry-service:8083",
                     "http://alert:8093",
                     "http://emergency:8096");
 
@@ -887,7 +887,7 @@ class ConflictServiceImplTest {
                     new ConflictResolvePostVm("altitude_change", Map.of("targetAltitude", 95.0)),
                     "atc_operator");
 
-            verify(postUriSpec).uri("http://drone:8085/drone/api/v1/drones/drn-2/commands");
+            verify(postUriSpec).uri("http://registry-service:8083/api/v1/drones/drn-2/commands");
         }
     }
 
@@ -913,8 +913,8 @@ class ConflictServiceImplTest {
             var urlCfg = new ServiceUrlConfig(
                     "http://flight:8086",
                     "http://telemetry:8089",
-                    "http://drone:8085",
-                    "http://airspace:8087",
+                    "http://registry-service:8083",
+                    "http://registry-service:8083",
                     "http://alert:8093",
                     "http://emergency:8096");
 
@@ -979,8 +979,8 @@ class ConflictServiceImplTest {
             var urlCfg = new ServiceUrlConfig(
                     "http://flight:8086",
                     "http://telemetry:8089",
-                    "http://drone:8085",
-                    "http://airspace:8087",
+                    "http://registry-service:8083",
+                    "http://registry-service:8083",
                     "http://alert:8093",
                     "http://emergency:8096");
 
@@ -1020,7 +1020,7 @@ class ConflictServiceImplTest {
                 }).when(spec).body(any(Object.class));
                 org.mockito.Mockito.doReturn(resp).when(spec).retrieve();
                 return spec;
-            }).when(postUriSpec).uri(eq("http://airspace:8087/airspace/api/v1/airspace/check-path"));
+            }).when(postUriSpec).uri(eq("http://registry-service:8083/api/v1/airspace/check-path"));
 
             ConflictServiceImpl service = ConflictTestAssembler.assembleConflictService(
                     conflictRepository, conflictMapper, new ObjectMapper(), mockRest, urlCfg, null, null);
@@ -1034,7 +1034,7 @@ class ConflictServiceImplTest {
                 double chosenLon = ((Number) rerouteOpt.recommendedActions().get("longitude")).doubleValue();
                 assertThat(chosenLon).isLessThan(106.7000);
                 verify(postUriSpec, org.mockito.Mockito.times(2))
-                        .uri("http://airspace:8087/airspace/api/v1/airspace/check-path");
+                        .uri("http://registry-service:8083/api/v1/airspace/check-path");
             } finally {
                 service.shutdownScheduler();
             }
@@ -1058,8 +1058,8 @@ class ConflictServiceImplTest {
             var urlCfg = new ServiceUrlConfig(
                     "http://flight:8086",
                     "http://telemetry:8089",
-                    "http://drone:8085",
-                    "http://airspace:8087",
+                    "http://registry-service:8083",
+                    "http://registry-service:8083",
                     "http://alert:8093",
                     "http://emergency:8096");
 
@@ -1101,13 +1101,13 @@ class ConflictServiceImplTest {
                         CONFLICT_ID, PRIMARY_FLIGHT_ID, SECONDARY_FLIGHT_ID,
                         "drn-1", ResolutionStrategy.ALTITUDE_CHANGE, "hub-arr", 35, 2);
 
-                verify(postUriSpec, never()).uri("http://drone:8085/drone/api/v1/drones/drn-1/commands");
+                verify(postUriSpec, never()).uri("http://registry-service:8083/api/v1/drones/drn-1/commands");
 
                 service.executeAutoResume(
                         CONFLICT_ID, PRIMARY_FLIGHT_ID, SECONDARY_FLIGHT_ID,
                         "drn-1", ResolutionStrategy.ALTITUDE_CHANGE, "hub-arr", 35, 2);
 
-                verify(postUriSpec).uri("http://drone:8085/drone/api/v1/drones/drn-1/commands");
+                verify(postUriSpec).uri("http://registry-service:8083/api/v1/drones/drn-1/commands");
             } finally {
                 service.shutdownScheduler();
             }

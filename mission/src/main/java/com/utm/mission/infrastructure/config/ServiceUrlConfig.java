@@ -12,15 +12,15 @@ public record ServiceUrlConfig(
 ) {
 
     public String getHubUrl() {
-        return ClientUrlUtils.normalizeBaseUrl(hub, "http://hub:8084", "hub");
+        return ClientUrlUtils.normalizeBaseUrl(hub, "http://registry-service:8083", "");
     }
 
     public String getAirspaceUrl() {
-        return ClientUrlUtils.normalizeBaseUrl(airspace, "http://airspace:8087", "airspace");
+        return ClientUrlUtils.normalizeBaseUrl(airspace, "http://registry-service:8083", "");
     }
 
     public String getDroneUrl() {
-        return ClientUrlUtils.normalizeBaseUrl(drone, "http://drone:8085", "drone");
+        return ClientUrlUtils.normalizeBaseUrl(drone, "http://registry-service:8083", "");
     }
 
     public String getFlightUrl() {

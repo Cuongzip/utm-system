@@ -9,11 +9,8 @@ services:
     ports:
       - "${NGINX_PORT:-8081}:80"
     depends_on:
-      - organization
-      - drone
-      - hub
+      - registry-service
       - flight
-      - airspace
       - telemetry
       - simulation
       - conflict
@@ -75,101 +72,43 @@ services:
     networks:
       - utm-network
 
-  organization:
+  registry-service:
     build:
       context: .
       dockerfile: docker/java-service.Dockerfile
       args:
-        SERVICE_MODULE: organization
+        SERVICE_MODULE: registry-service
         SERVICE_PORT: 8083
-    image: organization:latest
+    image: registry-service:latest
     ports:
       - "8083:8083"
-    mem_limit: 320m
+    mem_limit: 512m
     environment:
       - SERVER_PORT=8083
-      - JAVA_TOOL_OPTIONS=-XX:+UseSerialGC -Xms32m -Xmx128m -XX:MaxMetaspaceSize=128m -Xss512k -XX:ReservedCodeCacheSize=48m
-      - SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE=5
-      - SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE=1
+      - JAVA_TOOL_OPTIONS=-XX:+UseG1GC -XX:MaxGCPauseMillis=50 -Xms64m -Xmx224m -XX:MaxMetaspaceSize=192m -Xss512k -XX:ReservedCodeCacheSize=64m
+      - SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE=10
+      - SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE=2
       - POSTGRES_HOST=postgres
       - POSTGRES_PORT=5432
-      - POSTGRES_DB=utm_organization
+      - POSTGRES_DB=utm_registry
       - POSTGRES_USER=${POSTGRES_USER:-admin}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-admin}
       - KEYCLOAK_URL=http://identity
-      - DRONE_SERVICE_URL=http://drone:8085
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
       - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
-    depends_on:
-      postgres:
-        condition: service_healthy
-      kafka:
-        condition: service_healthy
-    networks:
-      - utm-network
-
-  drone:
-    build:
-      context: .
-      dockerfile: docker/java-service.Dockerfile
-      args:
-        SERVICE_MODULE: drone
-        SERVICE_PORT: 8085
-    image: drone:latest
-    ports:
-      - "8085:8085"
-    mem_limit: 384m
-    environment:
-      - SERVER_PORT=8085
-      - JAVA_TOOL_OPTIONS=-XX:+UseG1GC -XX:MaxGCPauseMillis=50 -Xms32m -Xmx160m -XX:MaxMetaspaceSize=160m -Xss512k -XX:ReservedCodeCacheSize=48m
-      - SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE=6
-      - SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE=1
-      - POSTGRES_HOST=postgres
-      - POSTGRES_PORT=5432
-      - POSTGRES_DB=utm_drone
-      - POSTGRES_USER=${POSTGRES_USER:-admin}
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-admin}
-      - KEYCLOAK_URL=http://identity
-      - HUB_SERVICE_URL=http://hub:8084
-      - ORGANIZATION_SERVICE_URL=http://organization:8083
       - UTM_SYSTEM_AUTH_CLIENT_ID=${UTM_SYSTEM_AUTH_CLIENT_ID:-utm-internal-m2m}
       - UTM_SYSTEM_AUTH_CLIENT_SECRET=${UTM_SYSTEM_AUTH_CLIENT_SECRET:-}
-      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8083/actuator/health/readiness >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      start_period: 45s
+      retries: 5
     depends_on:
       postgres:
         condition: service_healthy
-      kafka:
-        condition: service_healthy
-      hub:
-        condition: service_started
-    networks:
-      - utm-network
-
-  hub:
-    build:
-      context: .
-      dockerfile: docker/java-service.Dockerfile
-      args:
-        SERVICE_MODULE: hub
-        SERVICE_PORT: 8084
-    image: hub:latest
-    ports:
-      - "8084:8084"
-    mem_limit: 320m
-    environment:
-      - SERVER_PORT=8084
-      - JAVA_TOOL_OPTIONS=-XX:+UseSerialGC -Xms32m -Xmx128m -XX:MaxMetaspaceSize=128m -Xss512k -XX:ReservedCodeCacheSize=48m
-      - SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE=5
-      - SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE=1
-      - POSTGRES_HOST=postgres
-      - POSTGRES_PORT=5432
-      - POSTGRES_DB=utm_hub
-      - POSTGRES_USER=${POSTGRES_USER:-admin}
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-admin}
-      - KEYCLOAK_URL=http://identity
-      - DRONE_SERVICE_URL=http://drone:8085
-      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
-    depends_on:
-      postgres:
+      redis:
         condition: service_healthy
       kafka:
         condition: service_healthy
@@ -189,7 +128,7 @@ services:
     mem_limit: 448m
     environment:
       - SERVER_PORT=8086
-      - JAVA_TOOL_OPTIONS=-XX:+UseG1GC -XX:MaxGCPauseMillis=50 -Xms48m -Xmx224m -XX:MaxMetaspaceSize=144m -Xss512k -XX:ReservedCodeCacheSize=64m
+      - JAVA_TOOL_OPTIONS=-XX:+UseG1GC -XX:MaxGCPauseMillis=50 -Xms48m -Xmx192m -XX:MaxMetaspaceSize=192m -Xss512k -XX:ReservedCodeCacheSize=64m
       - SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE=8
       - SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE=2
       - POSTGRES_HOST=postgres
@@ -198,9 +137,9 @@ services:
       - POSTGRES_USER=${POSTGRES_USER:-admin}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-admin}
       - KEYCLOAK_URL=http://identity
-      - DRONE_SERVICE_URL=http://drone:8085
-      - HUB_SERVICE_URL=http://hub:8084
-      - AIRSPACE_SERVICE_URL=http://airspace:8087
+      - DRONE_SERVICE_URL=http://registry-service:8083
+      - HUB_SERVICE_URL=http://registry-service:8083
+      - AIRSPACE_SERVICE_URL=http://registry-service:8083
       - TELEMETRY_SERVICE_URL=http://telemetry:8089
       - MISSION_SERVICE_URL=http://mission:8095
       - REDIS_HOST=redis
@@ -216,48 +155,9 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-      drone:
-        condition: service_started
-      hub:
-        condition: service_started
-      airspace:
+      registry-service:
         condition: service_started
       telemetry:
-        condition: service_started
-    networks:
-      - utm-network
-
-  airspace:
-    build:
-      context: .
-      dockerfile: docker/java-service.Dockerfile
-      args:
-        SERVICE_MODULE: airspace
-        SERVICE_PORT: 8087
-    image: airspace:latest
-    ports:
-      - "8087:8087"
-    mem_limit: 384m
-    environment:
-      - SERVER_PORT=8087
-      - JAVA_TOOL_OPTIONS=-XX:+UseG1GC -XX:MaxGCPauseMillis=50 -Xms48m -Xmx192m -XX:MaxMetaspaceSize=128m -Xss512k -XX:ReservedCodeCacheSize=64m
-      - SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE=6
-      - SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE=2
-      - POSTGRES_HOST=postgres
-      - POSTGRES_PORT=5432
-      - POSTGRES_DB=utm_airspace
-      - POSTGRES_USER=${POSTGRES_USER:-admin}
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-admin}
-      - KEYCLOAK_URL=http://identity
-      - HUB_SERVICE_URL=http://hub:8084
-      - REDIS_HOST=redis
-      - REDIS_PORT=6379
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-      hub:
         condition: service_started
     networks:
       - utm-network
@@ -361,8 +261,8 @@ services:
       - KEYCLOAK_URL=http://identity
       - FLIGHT_SERVICE_URL=http://flight:8086
       - TELEMETRY_SERVICE_URL=http://telemetry:8089
-      - DRONE_SERVICE_URL=http://drone:8085
-      - AIRSPACE_SERVICE_URL=http://airspace:8087
+      - DRONE_SERVICE_URL=http://registry-service:8083
+      - AIRSPACE_SERVICE_URL=http://registry-service:8083
       - ALERT_SERVICE_URL=http://alert:8093
       - EMERGENCY_SERVICE_URL=http://emergency:8096
       - REDIS_HOST=redis
@@ -440,8 +340,8 @@ services:
       - POSTGRES_USER=${POSTGRES_USER:-admin}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-admin}
       - KEYCLOAK_URL=http://identity
-      - DRONE_SERVICE_URL=http://drone:8085
-      - HUB_SERVICE_URL=http://hub:8084
+      - DRONE_SERVICE_URL=http://registry-service:8083
+      - HUB_SERVICE_URL=http://registry-service:8083
       - TELEMETRY_SERVICE_URL=http://telemetry:8089
       - REDIS_HOST=redis
       - REDIS_PORT=6379
@@ -458,7 +358,7 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-      drone:
+      registry-service:
         condition: service_started
     networks:
       - utm-network
@@ -485,9 +385,9 @@ services:
       - POSTGRES_USER=${POSTGRES_USER:-admin}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-admin}
       - KEYCLOAK_URL=http://identity
-      - HUB_SERVICE_URL=http://hub:8084
-      - AIRSPACE_SERVICE_URL=http://airspace:8087
-      - DRONE_SERVICE_URL=http://drone:8085
+      - HUB_SERVICE_URL=http://registry-service:8083
+      - AIRSPACE_SERVICE_URL=http://registry-service:8083
+      - DRONE_SERVICE_URL=http://registry-service:8083
       - FLIGHT_SERVICE_URL=http://flight:8086
       - UTM_SYSTEM_AUTH_CLIENT_ID=${UTM_SYSTEM_AUTH_CLIENT_ID:-utm-internal-m2m}
       - UTM_SYSTEM_AUTH_CLIENT_SECRET=${UTM_SYSTEM_AUTH_CLIENT_SECRET:-}
@@ -497,9 +397,7 @@ services:
         condition: service_healthy
       kafka:
         condition: service_healthy
-      hub:
-        condition: service_started
-      drone:
+      registry-service:
         condition: service_started
       flight:
         condition: service_started
@@ -529,11 +427,11 @@ services:
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-admin}
       - KEYCLOAK_URL=http://identity
       - FLIGHT_SERVICE_URL=http://flight:8086
-      - DRONE_SERVICE_URL=http://drone:8085
-      - HUB_SERVICE_URL=http://hub:8084
+      - DRONE_SERVICE_URL=http://registry-service:8083
+      - HUB_SERVICE_URL=http://registry-service:8083
       - ALERT_SERVICE_URL=http://alert:8093
       - TELEMETRY_SERVICE_URL=http://telemetry:8089
-      - AIRSPACE_SERVICE_URL=http://airspace:8087
+      - AIRSPACE_SERVICE_URL=http://registry-service:8083
       - REDIS_HOST=redis
       - REDIS_PORT=6379
       - UTM_SYSTEM_AUTH_CLIENT_ID=${UTM_SYSTEM_AUTH_CLIENT_ID:-utm-internal-m2m}
@@ -549,9 +447,7 @@ services:
         condition: service_healthy
       flight:
         condition: service_started
-      drone:
-        condition: service_started
-      hub:
+      registry-service:
         condition: service_started
       alert:
         condition: service_started
@@ -573,7 +469,7 @@ services:
       - SERVER_PORT=8097
       - JAVA_TOOL_OPTIONS=-XX:+UseG1GC -XX:MaxGCPauseMillis=50 -Xms32m -Xmx160m -XX:MaxMetaspaceSize=128m -Xss512k -XX:ReservedCodeCacheSize=48m
       - KEYCLOAK_URL=http://identity
-      - HUB_SERVICE_URL=http://hub:8084
+      - HUB_SERVICE_URL=http://registry-service:8083
       - REDIS_HOST=redis
       - REDIS_PORT=6379
       - UTM_SYSTEM_AUTH_CLIENT_ID=${UTM_SYSTEM_AUTH_CLIENT_ID:-utm-internal-m2m}
@@ -585,7 +481,7 @@ services:
     depends_on:
       redis:
         condition: service_healthy
-      hub:
+      registry-service:
         condition: service_started
     networks:
       - utm-network
@@ -612,8 +508,8 @@ services:
       - POSTGRES_USER=${POSTGRES_USER:-admin}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-admin}
       - KEYCLOAK_URL=http://identity
-      - HUB_SERVICE_URL=http://hub:8084
-      - DRONE_SERVICE_URL=http://drone:8085
+      - HUB_SERVICE_URL=http://registry-service:8083
+      - DRONE_SERVICE_URL=http://registry-service:8083
       - MISSION_SERVICE_URL=http://mission:8095
       - FLIGHT_SERVICE_URL=http://flight:8086
       - TELEMETRY_SERVICE_URL=http://telemetry:8089
@@ -625,9 +521,7 @@ services:
         condition: service_healthy
       kafka:
         condition: service_healthy
-      hub:
-        condition: service_started
-      drone:
+      registry-service:
         condition: service_started
       mission:
         condition: service_started
@@ -651,10 +545,10 @@ services:
       - SERVER_PORT=8100
       - JAVA_TOOL_OPTIONS=-XX:+UseG1GC -XX:MaxGCPauseMillis=50 -Xms48m -Xmx192m -XX:MaxMetaspaceSize=128m -Xss512k -XX:ReservedCodeCacheSize=64m
       - KEYCLOAK_URL=http://identity
-      - HUB_SERVICE_URL=http://hub:8084
-      - DRONE_SERVICE_URL=http://drone:8085
+      - HUB_SERVICE_URL=http://registry-service:8083
+      - DRONE_SERVICE_URL=http://registry-service:8083
       - FLIGHT_SERVICE_URL=http://flight:8086
-      - AIRSPACE_SERVICE_URL=http://airspace:8087
+      - AIRSPACE_SERVICE_URL=http://registry-service:8083
       - TELEMETRY_SERVICE_URL=http://telemetry:8089
       - SIMULATION_SERVICE_URL=http://simulation:8090
       - CONFLICT_SERVICE_URL=http://conflict:8092
@@ -662,7 +556,7 @@ services:
       - EMERGENCY_SERVICE_URL=http://emergency:8096
       - WEATHER_AIS_SERVICE_URL=http://weather-ais:8097
       - FLEET_SERVICE_URL=http://fleet:8098
-      - ORGANIZATION_SERVICE_URL=http://organization:8083
+      - ORGANIZATION_SERVICE_URL=http://registry-service:8083
       - REDIS_HOST=redis
       - REDIS_PORT=6379
       - UTM_SYSTEM_AUTH_CLIENT_ID=${UTM_SYSTEM_AUTH_CLIENT_ID:-utm-internal-m2m}
@@ -671,9 +565,7 @@ services:
     depends_on:
       redis:
         condition: service_healthy
-      hub:
-        condition: service_started
-      drone:
+      registry-service:
         condition: service_started
       flight:
         condition: service_started
@@ -692,7 +584,7 @@ services:
       - "8088:8080"
     environment:
       - BASE_URL=/swagger-ui
-      - "URLS=[{ url: '/organization/v3/api-docs', name: 'Organization Service' }, { url: '/drone/v3/api-docs', name: 'Drone Service' }, { url: '/hub/v3/api-docs', name: 'Hub Service' }, { url: '/flight/v3/api-docs', name: 'Flight Service' }, { url: '/airspace/v3/api-docs', name: 'Airspace Service' }, { url: '/telemetry/v3/api-docs', name: 'Telemetry Service' }, { url: '/simulation/v3/api-docs', name: 'Simulation Service' }, { url: '/conflict/v3/api-docs', name: 'Conflict Detection Service' }, { url: '/alert/v3/api-docs', name: 'Alert Service' }, { url: '/connectivity/v3/api-docs', name: 'Connectivity Service' }, { url: '/mission/v3/api-docs', name: 'Mission Service' }, { url: '/emergency/v3/api-docs', name: 'Emergency Service' }, { url: '/weather-ais/v3/api-docs', name: 'Weather & AIS Service' }, { url: '/fleet/v3/api-docs', name: 'Fleet Orchestration Service' }, { url: '/intelligence/v3/api-docs', name: 'Intelligence & AI Copilot Service' }]"
+      - "URLS=[{ url: '/registry/v3/api-docs', name: 'Registry Service (Org / Hub / Drone / Airspace)' }, { url: '/flight/v3/api-docs', name: 'Flight Service' }, { url: '/telemetry/v3/api-docs', name: 'Telemetry Service' }, { url: '/simulation/v3/api-docs', name: 'Simulation Service' }, { url: '/conflict/v3/api-docs', name: 'Conflict Detection Service' }, { url: '/alert/v3/api-docs', name: 'Alert Service' }, { url: '/connectivity/v3/api-docs', name: 'Connectivity Service' }, { url: '/mission/v3/api-docs', name: 'Mission Service' }, { url: '/emergency/v3/api-docs', name: 'Emergency Service' }, { url: '/weather-ais/v3/api-docs', name: 'Weather & AIS Service' }, { url: '/fleet/v3/api-docs', name: 'Fleet Orchestration Service' }, { url: '/intelligence/v3/api-docs', name: 'Intelligence & AI Copilot Service' }]"
       - OAUTH_CLIENT_ID=swagger-ui
       - OAUTH_USE_PKCE=true
     networks:

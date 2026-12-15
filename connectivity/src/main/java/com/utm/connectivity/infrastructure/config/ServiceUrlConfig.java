@@ -15,15 +15,15 @@ public record ServiceUrlConfig(
     }
 
     public ServiceUrlConfig(String drone) {
-        this(drone, "http://hub:8084", "http://telemetry:8089");
+        this(drone, "http://registry-service:8083", "http://telemetry:8089");
     }
 
     public String getDroneUrl() {
-        return ClientUrlUtils.normalizeBaseUrl(drone, "http://drone:8085", "drone");
+        return ClientUrlUtils.normalizeBaseUrl(drone, "http://registry-service:8083", "");
     }
 
     public String getHubUrl() {
-        return ClientUrlUtils.normalizeBaseUrl(hub, "http://hub:8084", "hub");
+        return ClientUrlUtils.normalizeBaseUrl(hub, "http://registry-service:8083", "");
     }
 
     public String getTelemetryUrl() {

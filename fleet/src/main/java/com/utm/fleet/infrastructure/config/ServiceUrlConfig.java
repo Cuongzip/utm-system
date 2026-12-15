@@ -12,8 +12,8 @@ import org.springframework.context.annotation.Configuration;
 @Setter
 public class ServiceUrlConfig {
 
-    private static final String DEFAULT_HUB_URL = "http://hub:8084";
-    private static final String DEFAULT_DRONE_URL = "http://drone:8085";
+    private static final String DEFAULT_HUB_URL = "http://registry-service:8083";
+    private static final String DEFAULT_DRONE_URL = "http://registry-service:8083";
     private static final String DEFAULT_MISSION_URL = "http://mission:8095";
     private static final String DEFAULT_FLIGHT_URL = "http://flight:8086";
     private static final String DEFAULT_TELEMETRY_URL = "http://telemetry:8089";
@@ -25,11 +25,11 @@ public class ServiceUrlConfig {
     private String telemetry = DEFAULT_TELEMETRY_URL;
 
     public String getHubUrl() {
-        return ClientUrlUtils.normalizeBaseUrl(hub, DEFAULT_HUB_URL, "/hub");
+        return ClientUrlUtils.normalizeBaseUrl(hub, DEFAULT_HUB_URL, "");
     }
 
     public String getDroneUrl() {
-        return ClientUrlUtils.normalizeBaseUrl(drone, DEFAULT_DRONE_URL, "/drone");
+        return ClientUrlUtils.normalizeBaseUrl(drone, DEFAULT_DRONE_URL, "");
     }
 
     public String getMissionUrl() {
