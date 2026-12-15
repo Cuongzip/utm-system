@@ -81,10 +81,20 @@ public class SecurityConfig {
     }
 
     private ServerAuthenticationEntryPoint delegatingAuthenticationEntryPoint() {
-        DelegatingServerAuthenticationEntryPoint.DelegateEntry htmlEntry = new DelegatingServerAuthenticationEntryPoint.DelegateEntry(
-                new MediaTypeServerWebExchangeMatcher(MediaType.TEXT_HTML),
-                new RedirectServerAuthenticationEntryPoint("/oauth2/authorization/backoffice-bff"));
-        DelegatingServerAuthenticationEntryPoint entryPoint = new DelegatingServerAuthenticationEntryPoint(htmlEntry);
+        DelegatingServerAuthenticationEntryPoint.DelegateEntry apiAndWsEntry =
+                new DelegatingServerAuthenticationEntryPoint.DelegateEntry(
+                        ServerWebExchangeMatchers.pathMatchers("/api/**", "/ws", "/ws/**", "/authentication/**"),
+                        new HttpStatusServerEntryPoint(HttpStatus.UNAUTHORIZED));
+
+        MediaTypeServerWebExchangeMatcher htmlMatcher = new MediaTypeServerWebExchangeMatcher(MediaType.TEXT_HTML);
+        htmlMatcher.setIgnoredMediaTypes(Set.of(MediaType.ALL));
+        DelegatingServerAuthenticationEntryPoint.DelegateEntry htmlEntry =
+                new DelegatingServerAuthenticationEntryPoint.DelegateEntry(
+                        htmlMatcher,
+                        new RedirectServerAuthenticationEntryPoint("/oauth2/authorization/backoffice-bff"));
+
+        DelegatingServerAuthenticationEntryPoint entryPoint =
+                new DelegatingServerAuthenticationEntryPoint(apiAndWsEntry, htmlEntry);
         entryPoint.setDefaultEntryPoint(new HttpStatusServerEntryPoint(HttpStatus.UNAUTHORIZED));
         return entryPoint;
     }
@@ -112,7 +122,7 @@ public class SecurityConfig {
     public WebSessionIdResolver webSessionIdResolver() {
         CookieWebSessionIdResolver resolver = new CookieWebSessionIdResolver();
         resolver.setCookieName("SESSION");
-        resolver.addCookieInitializer(builder -> builder.sameSite("Lax").path("/"));
+        resolver.addCookieInitializer(builder -> builder.httpOnly(true).sameSite("Lax").path("/"));
         return resolver;
     }
 

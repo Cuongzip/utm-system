@@ -36,21 +36,103 @@ spring:
     gateway:
       server:
         webflux:
+          httpclient:
+            websocket:
+              max-frame-payload-length: 131072
           routes:
-            - id: api
-              uri: ${API_GATEWAY_URL:http://nginx}
+            - id: ws-telemetry
+              uri: ${TELEMETRY_GATEWAY_WS_URL:ws://telemetry-gateway-service:8089}
               predicates:
-                - Path=/api/**
+                - Path=/ws/telemetry, /ws/telemetry/**
+              filters:
+                - SaveSession
+                - TokenRelay=
+                - RemoveRequestHeader=Cookie
+                - RewritePath=^/ws/telemetry(?<rest>/.*)?$, /ws$\{rest}
+            - id: ws-safety
+              uri: ${SAFETY_WS_URL:ws://safety-service:8092}
+              predicates:
+                - Path=/ws/safety, /ws/safety/**, /ws/alert, /ws/alert/**, /ws/emergency, /ws/emergency/**
+              filters:
+                - SaveSession
+                - TokenRelay=
+                - RemoveRequestHeader=Cookie
+                - RewritePath=^/ws/(?:safety|alert|emergency)(?<rest>/.*)?$, /ws$\{rest}
+            - id: svc-simulation-demo
+              uri: ${SIMULATION_SERVICE_URL:http://simulation-service:8090}
+              predicates:
+                - Path=/api/v1/foresight/demo/**, /api/api/v1/foresight/demo/**
               filters:
                 - SaveSession
                 - DedupeResponseHeader=Origin Access-Control-Request-Method Access-Control-Request-Headers
                 - TokenRelay=
-                - StripPrefix=1
+                - RemoveRequestHeader=Cookie
+                - RewritePath=^/api/api/v1/(?<rest>.*), /api/v1/$\{rest}
+            - id: svc-registry
+              uri: ${REGISTRY_SERVICE_URL:http://registry-service:8083}
+              predicates:
+                - Path=/api/v1/organizations/**, /api/api/v1/organizations/**, /api/v1/hubs/**, /api/api/v1/hubs/**, /api/v1/drones/**, /api/api/v1/drones/**, /api/v1/commands/**, /api/api/v1/commands/**, /api/v1/airspace/**, /api/api/v1/airspace/**
+              filters:
+                - SaveSession
+                - DedupeResponseHeader=Origin Access-Control-Request-Method Access-Control-Request-Headers
+                - TokenRelay=
+                - RemoveRequestHeader=Cookie
+                - RewritePath=^/api/api/v1/(?<rest>.*), /api/v1/$\{rest}
+            - id: svc-telemetry-gateway
+              uri: ${TELEMETRY_GATEWAY_SERVICE_URL:http://telemetry-gateway-service:8089}
+              predicates:
+                - Path=/api/v1/telemetry/**, /api/api/v1/telemetry/**, /api/v1/connectivity/**, /api/api/v1/connectivity/**, /api/v1/integration/**, /api/api/v1/integration/**
+              filters:
+                - SaveSession
+                - DedupeResponseHeader=Origin Access-Control-Request-Method Access-Control-Request-Headers
+                - TokenRelay=
+                - RemoveRequestHeader=Cookie
+                - RewritePath=^/api/api/v1/(?<rest>.*), /api/v1/$\{rest}
+            - id: svc-flight-ops
+              uri: ${FLIGHT_OPS_SERVICE_URL:http://flight-ops-service:8086}
+              predicates:
+                - Path=/api/v1/flights/**, /api/api/v1/flights/**, /api/v1/feasibility/**, /api/api/v1/feasibility/**, /api/v1/missions/**, /api/api/v1/missions/**, /api/v1/executions/**, /api/api/v1/executions/**, /api/v1/templates/**, /api/api/v1/templates/**, /api/v1/fleet/**, /api/api/v1/fleet/**
+              filters:
+                - SaveSession
+                - DedupeResponseHeader=Origin Access-Control-Request-Method Access-Control-Request-Headers
+                - TokenRelay=
+                - RemoveRequestHeader=Cookie
+                - RewritePath=^/api/api/v1/(?<rest>.*), /api/v1/$\{rest}
+            - id: svc-safety
+              uri: ${SAFETY_SERVICE_URL:http://safety-service:8092}
+              predicates:
+                - Path=/api/v1/conflicts/**, /api/api/v1/conflicts/**, /api/v1/alerts/**, /api/api/v1/alerts/**, /api/v1/emergency/**, /api/api/v1/emergency/**, /api/v1/foresight/**, /api/api/v1/foresight/**
+              filters:
+                - SaveSession
+                - DedupeResponseHeader=Origin Access-Control-Request-Method Access-Control-Request-Headers
+                - TokenRelay=
+                - RemoveRequestHeader=Cookie
+                - RewritePath=^/api/api/v1/(?<rest>.*), /api/v1/$\{rest}
+            - id: svc-simulation
+              uri: ${SIMULATION_SERVICE_URL:http://simulation-service:8090}
+              predicates:
+                - Path=/api/v1/simulation/**, /api/api/v1/simulation/**
+              filters:
+                - SaveSession
+                - DedupeResponseHeader=Origin Access-Control-Request-Method Access-Control-Request-Headers
+                - TokenRelay=
+                - RemoveRequestHeader=Cookie
+                - RewritePath=^/api/api/v1/(?<rest>.*), /api/v1/$\{rest}
+            - id: svc-external-ais-ai
+              uri: ${EXTERNAL_AIS_AI_SERVICE_URL:http://external-ais-ai-service:8097}
+              predicates:
+                - Path=/api/v1/weather/**, /api/api/v1/weather/**, /api/v1/adsb/**, /api/api/v1/adsb/**, /api/v1/notam/**, /api/api/v1/notam/**, /api/v1/openaip/**, /api/api/v1/openaip/**, /api/v1/dagr/**, /api/api/v1/dagr/**, /api/v1/briefing/**, /api/api/v1/briefing/**, /api/v1/copilot/**, /api/api/v1/copilot/**
+              filters:
+                - SaveSession
+                - DedupeResponseHeader=Origin Access-Control-Request-Method Access-Control-Request-Headers
+                - TokenRelay=
+                - RemoveRequestHeader=Cookie
+                - RewritePath=^/api/api/v1/(?<rest>.*), /api/v1/$\{rest}
             - id: nextjs-static
               uri: ${BACKOFFICE_UI_URL:http://backoffice:3000}
               predicates:
                 - Path=/_next/static/**, /cesium/**, /favicon.ico, /icon.svg
-            - id: nextjs
+            - id: nextjs-ui
               uri: ${BACKOFFICE_UI_URL:http://backoffice:3000}
               predicates:
                 - Path=/**

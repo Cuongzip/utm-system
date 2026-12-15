@@ -33,7 +33,10 @@ public class AuthExceptionHandler implements WebExceptionHandler {
                     .flatMap(WebSession::invalidate)
                     .then(Mono.defer(() -> {
                         String path = exchange.getRequest().getPath().value();
-                        if (path.startsWith("/api/")) {
+                        if (path.startsWith("/api/")
+                                || path.startsWith("/ws/")
+                                || path.equals("/ws")
+                                || path.startsWith("/authentication/")) {
                             exchange.getResponse().setStatusCode(HttpStatus.UNAUTHORIZED);
                             exchange.getResponse().getHeaders().setContentType(MediaType.APPLICATION_JSON);
                             byte[] bytes = "{\"error\":\"unauthorized\",\"message\":\"Session or refresh token has expired\"}"

@@ -37,7 +37,6 @@ public class UtmSecurityAutoConfiguration {
             "/swagger-ui/**",
             "/swagger-ui.html",
             "/actuator/**",
-            "/ws/**",
             "/error"
     );
 
