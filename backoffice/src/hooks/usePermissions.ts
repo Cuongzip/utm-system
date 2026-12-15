@@ -1,60 +1,52 @@
 "use client";
 
 import { useMemo } from "react";
-import { useCurrentUser } from "./useQueries";
+import { useQueryClient } from "@tanstack/react-query";
+import type { AuthenticatedUser } from "@/types";
+import {
+    deriveCapabilitiesFromRoles,
+    extractCanonicalRoles,
+    type CapabilityMap,
+    type StandardRole,
+} from "@/utils/auth/rbac";
+import { QUERY_KEYS, useBffAuthCapabilities } from "./useQueries";
 
-export interface Permissions {
+export interface Permissions extends CapabilityMap {
     isLoading: boolean;
+    roles: readonly StandardRole[];
+    capabilities: CapabilityMap;
     isAdmin: boolean;
     isAtc: boolean;
     isHubOperator: boolean;
     isPilot: boolean;
-    canManageOrganizations: boolean;
-    canCreateHub: boolean;
-    canEditHub: boolean;
-    canDeleteHub: boolean;
-    canCreateDrone: boolean;
-    canEditDrone: boolean;
-    canDeleteDrone: boolean;
-    canCreateAirspaceZone: boolean;
-    canDeleteAirspaceZone: boolean;
-    canAuthorizeFlight: boolean;
-    canResolveConflict: boolean;
-    canManageEmergencyProtocols: boolean;
-    canManageFleet: boolean;
-    canManageApiKeys: boolean;
 }
 
 export function usePermissions(): Permissions {
-    const { data: user, isLoading } = useCurrentUser();
+    const queryClient = useQueryClient();
+    const { data: capabilitiesData, isLoading } = useBffAuthCapabilities();
 
     return useMemo(() => {
-        const normalizedRoles = new Set((user?.roles ?? []).map((r) => r.toLowerCase()));
-        const isAdmin = normalizedRoles.has("admin");
-        const isAtc = normalizedRoles.has("atc");
-        const isHubOperator = normalizedRoles.has("hub_operator");
-        const isPilot = normalizedRoles.has("pilot");
+        const cachedUser = capabilitiesData
+            ? undefined
+            : queryClient.getQueryData<AuthenticatedUser>(QUERY_KEYS.authUser);
+        const roles: StandardRole[] = capabilitiesData
+            ? extractCanonicalRoles(capabilitiesData.roles)
+            : extractCanonicalRoles(cachedUser?.roles);
+        const roleSet = new Set<StandardRole>(roles);
+        const fallbackCapabilities = deriveCapabilitiesFromRoles(roles);
+        const capabilities: CapabilityMap = capabilitiesData?.capabilities
+            ? { ...fallbackCapabilities, ...capabilitiesData.capabilities }
+            : fallbackCapabilities;
 
         return {
             isLoading,
-            isAdmin,
-            isAtc,
-            isHubOperator,
-            isPilot,
-            canManageOrganizations: isAdmin,
-            canCreateHub: isAdmin,
-            canEditHub: isAdmin || isHubOperator,
-            canDeleteHub: isAdmin,
-            canCreateDrone: isAdmin || isHubOperator,
-            canEditDrone: isAdmin || isHubOperator,
-            canDeleteDrone: isAdmin,
-            canCreateAirspaceZone: isAdmin || isAtc,
-            canDeleteAirspaceZone: isAdmin,
-            canAuthorizeFlight: isAdmin || isAtc,
-            canResolveConflict: isAdmin || isAtc,
-            canManageEmergencyProtocols: isAdmin || isAtc,
-            canManageFleet: isAdmin || isHubOperator,
-            canManageApiKeys: isAdmin,
+            roles,
+            capabilities,
+            isAdmin: roleSet.has("admin"),
+            isAtc: roleSet.has("atc"),
+            isHubOperator: roleSet.has("hub_operator"),
+            isPilot: roleSet.has("pilot"),
+            ...capabilities,
         };
-    }, [user, isLoading]);
+    }, [capabilitiesData, isLoading, queryClient]);
 }

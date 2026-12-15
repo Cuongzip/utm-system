@@ -51,8 +51,19 @@ function findInsertIndex(timestamps: number[], ts: number): number {
     return lo;
 }
 
-export function useFlightDeckTelemetry(flight: Flight | null, enabled = true) {
+export interface UseFlightDeckTelemetryOptions {
+    externalHistory?: TelemetryRecord[];
+    skipHistoryFetch?: boolean;
+}
+
+export function useFlightDeckTelemetry(
+    flight: Flight | null,
+    enabled = true,
+    options?: UseFlightDeckTelemetryOptions
+) {
     const flightId = flight?.id ?? "";
+    const skipHistoryFetch = options?.skipHistoryFetch ?? false;
+    const externalHistory = options?.externalHistory;
     const isAirborne = Boolean(flight?.status && ACTIVE_FLIGHT_STATUSES.includes(flight.status));
     const isTerminal = Boolean(
         flight?.status &&
@@ -100,13 +111,15 @@ export function useFlightDeckTelemetry(flight: Flight | null, enabled = true) {
     const historyQuery = useQuery({
         queryKey: QUERY_KEYS.flightTelemetryHistory(flightId),
         queryFn: () => telemetryService.getHistoryByFlightId(flightId),
-        enabled: Boolean(flightId) && enabled,
+        enabled: Boolean(flightId) && enabled && !skipHistoryFetch,
         staleTime: isAirborne ? 30_000 : 60_000,
         refetchOnWindowFocus: false,
     });
 
+    const resolvedHistory = skipHistoryFetch ? externalHistory : historyQuery.data;
+
     const historyBucket = useMemo<SortedTelemetryBucket>(() => {
-        const raw = historyQuery.data;
+        const raw = resolvedHistory;
         if (!raw || raw.length === 0) return EMPTY_BUCKET;
         const entries: Array<{ key: string; ts: number; record: TelemetryRecord }> = [];
         const seen = new Set<string>();
@@ -123,7 +136,7 @@ export function useFlightDeckTelemetry(flight: Flight | null, enabled = true) {
             timestamps: entries.map((e) => e.ts),
             keys: entries.map((e) => e.key),
         };
-    }, [historyQuery.data]);
+    }, [resolvedHistory]);
 
     // Incrementally insert live STOMP/poll samples in O(1) when chronological (99.9% of packets)
     // and O(log N) binary insert otherwise, avoiding per-packet Date.parse() sorting.

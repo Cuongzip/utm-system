@@ -144,20 +144,38 @@ final class BffTestSupport {
             InMemoryWebSessionStore sessionStore,
             ReactiveClientRegistrationRepository clientRegistrationRepository,
             ServerOAuth2AuthorizedClientRepository authorizedClientRepository) {
+        return createAuthenticatedSession(
+                sessionStore,
+                clientRegistrationRepository,
+                authorizedClientRepository,
+                "admin",
+                List.of("admin", "atc"));
+    }
+
+    static String createAuthenticatedSession(
+            InMemoryWebSessionStore sessionStore,
+            ReactiveClientRegistrationRepository clientRegistrationRepository,
+            ServerOAuth2AuthorizedClientRepository authorizedClientRepository,
+            String username,
+            List<String> roles) {
         WebSession session = sessionStore.createWebSession().block();
         if (session == null) {
             throw new IllegalStateException("Failed to create test WebSession");
         }
 
+        List<SimpleGrantedAuthority> authorities = roles.stream()
+                .map(role -> new SimpleGrantedAuthority("ROLE_" + role))
+                .toList();
+
         OAuth2User principal = new DefaultOAuth2User(
-                List.of(new SimpleGrantedAuthority("ROLE_admin"), new SimpleGrantedAuthority("ROLE_atc")),
+                authorities,
                 Map.of(
-                        "sub", "user-admin-1",
-                        "preferred_username", "admin",
-                        "email", "admin@utm.local",
-                        "name", "UTM Admin",
+                        "sub", "user-" + username,
+                        "preferred_username", username,
+                        "email", username + "@utm.local",
+                        "name", "UTM " + username.substring(0, 1).toUpperCase() + username.substring(1),
                         "orgId", "org-central-01",
-                        "realm_access", Map.of("roles", List.of("admin", "atc"))),
+                        "realm_access", Map.of("roles", roles)),
                 "preferred_username");
 
         OAuth2AuthenticationToken authToken = new OAuth2AuthenticationToken(

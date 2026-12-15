@@ -18,7 +18,7 @@ const INVALIDATE_DEBOUNCE_MS = 1_000;
 
 interface UseLiveAlertsRealtimeOptions {
     dismissedIdsRef: MutableRefObject<Set<string>>;
-    flightStatusMapRef: MutableRefObject<Map<string, FlightStatus | undefined>>;
+    flightStatusMapRef: MutableRefObject<ReadonlyMap<string, FlightStatus | undefined>>;
     onUpsertRealtime: (item: LiveAlertItem) => void;
     onMarkRemoved: (id: string) => void;
 }
@@ -60,6 +60,8 @@ export function useLiveAlertsRealtime({
     const handleAlertMessage = useCallback(
         (incoming: AlertVm) => {
             if (!incoming || !incoming.id) return;
+            scheduleInvalidate("bffAlertsLiveFeed", QUERY_KEYS.bffAlertsLiveFeed);
+            scheduleInvalidate("bffDashboardSnapshot", QUERY_KEYS.bffDashboardSnapshot);
             scheduleInvalidate("alertsActive", QUERY_KEYS.alertsActive);
 
             if (
@@ -80,6 +82,8 @@ export function useLiveAlertsRealtime({
     const handleEmergencyIncident = useCallback(
         (incoming: EmergencyIncidentVm) => {
             if (!incoming || !incoming.id) return;
+            scheduleInvalidate("bffAlertsLiveFeed", QUERY_KEYS.bffAlertsLiveFeed);
+            scheduleInvalidate("bffDashboardSnapshot", QUERY_KEYS.bffDashboardSnapshot);
             scheduleInvalidate("emergencyActive", QUERY_KEYS.emergencyActive);
             scheduleInvalidate("emergencyStats", QUERY_KEYS.emergencyStats);
             scheduleInvalidate("emergencyIncidents", QUERY_KEYS.emergencyIncidents());
@@ -98,6 +102,7 @@ export function useLiveAlertsRealtime({
     const handleEmergencyPending = useCallback(
         (incoming: PendingConfirmationVm) => {
             if (!incoming) return;
+            scheduleInvalidate("bffAlertsLiveFeed", QUERY_KEYS.bffAlertsLiveFeed);
             scheduleInvalidate("emergencyActive", QUERY_KEYS.emergencyActive);
             scheduleInvalidate("emergencyPending", QUERY_KEYS.emergencyPending);
 

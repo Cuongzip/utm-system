@@ -20,7 +20,7 @@ import {
     TACTICAL_3D_PITCH_DEG,
 } from "@/components/map";
 import { ForesightControls, AirTrafficDirectorPanel } from "@/components/foresight";
-import { useAdsbAircraft, useForesightPrediction } from "@/hooks";
+import { useAdsbAircraft, useBffDashboardSnapshot, useForesightPrediction } from "@/hooks";
 import { QUERY_KEYS } from "@/hooks/useQueryKeys";
 import { intelligenceService } from "@/services";
 import {
@@ -39,10 +39,10 @@ import { toast } from "sonner";
 import { isValidGeoPoint } from "@/utils";
 
 interface DashboardTacticalMapProps {
-    activeFlights: Flight[];
-    hubs: Hub[];
-    airspaceZones: AirspaceZone[];
-    telemetryMap: Record<string, TelemetryRecord>;
+    activeFlights?: Flight[];
+    hubs?: Hub[];
+    airspaceZones?: AirspaceZone[];
+    telemetryMap?: Record<string, TelemetryRecord>;
     trailHistoryMap?: Record<string, TelemetryRecord[]>;
 }
 
@@ -213,12 +213,20 @@ const EMPTY_TELEMETRY_MAP: Record<string, TelemetryRecord> = {};
 const EMPTY_TRAIL_HISTORY_MAP: Record<string, TelemetryRecord[]> = {};
 
 export const DashboardTacticalMap = memo(function DashboardTacticalMap({
-    activeFlights = EMPTY_FLIGHTS,
-    hubs = EMPTY_HUBS,
-    airspaceZones = EMPTY_ZONES,
+    activeFlights: activeFlightsProp,
+    hubs: hubsProp,
+    airspaceZones: airspaceZonesProp,
     telemetryMap = EMPTY_TELEMETRY_MAP,
     trailHistoryMap = EMPTY_TRAIL_HISTORY_MAP,
 }: DashboardTacticalMapProps) {
+    const needsSnapshot =
+        activeFlightsProp === undefined ||
+        hubsProp === undefined ||
+        airspaceZonesProp === undefined;
+    const { data: snapshot } = useBffDashboardSnapshot(needsSnapshot);
+    const activeFlights = activeFlightsProp ?? snapshot?.activeFlights ?? EMPTY_FLIGHTS;
+    const hubs = hubsProp ?? snapshot?.hubs ?? EMPTY_HUBS;
+    const airspaceZones = airspaceZonesProp ?? snapshot?.airspaceZones ?? EMPTY_ZONES;
     const t = useTranslations("dashboard");
     const tc = useTranslations("controlCenter");
     const tf = useTranslations("foresight");
@@ -394,6 +402,8 @@ export const DashboardTacticalMap = memo(function DashboardTacticalMap({
 
     const refreshLiveOperationalState = useCallback(async () => {
         await Promise.all([
+            queryClient.invalidateQueries({ queryKey: QUERY_KEYS.bffDashboardSnapshot }),
+            queryClient.invalidateQueries({ queryKey: QUERY_KEYS.bffAlertsLiveFeed }),
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.flights }),
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.drones }),
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.conflicts }),

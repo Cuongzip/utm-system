@@ -15,21 +15,17 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { useAppLocale } from "@/i18n";
-import { useEntityCodeMap } from "@/hooks/useEntityCodeMap";
-import {
-    QUERY_KEYS,
-    useActiveAlerts,
-    useEmergencyActiveIncidents,
-    useFlightsAll,
-} from "@/hooks/useQueries";
+import { QUERY_KEYS, useBffLiveAlertsFeed } from "@/hooks/useQueries";
 import { alertService } from "@/services";
 import {
     ALERT_STATUS,
     CLOSED_INCIDENT_STATUSES,
     INCIDENT_STATUS,
     type AlertVm,
+    type EmergencyIncidentVm,
     type FlightStatus,
     type LiveAlertItem,
+    type PendingConfirmationVm,
 } from "@/types";
 import {
     getAlertPriorityRank,
@@ -42,14 +38,18 @@ import {
     isFreshAlert,
     normalizeAlertItem,
     normalizeIncidentItem,
+    normalizePendingItem,
     relocalizeLiveItem,
     type AlertLocalizeContext,
 } from "./liveAlerts/normalizers";
+import { buildLiveFeedEntityMap, buildLiveFeedFlightStatusMap } from "./liveAlerts/liveFeedMappers";
 import { useDismissedAlerts } from "./liveAlerts/useDismissedAlerts";
 import { useLiveAlertsRealtime } from "./liveAlerts/useLiveAlertsRealtime";
 
 const TRANSIENT_OVERLAY_MS = 8000;
-const EMPTY_FLIGHT_STATUS_MAP = new Map<string, FlightStatus | undefined>();
+const EMPTY_ALERTS: AlertVm[] = [];
+const EMPTY_INCIDENTS: EmergencyIncidentVm[] = [];
+const EMPTY_PENDING: PendingConfirmationVm[] = [];
 
 interface LiveAlertsContextValue {
     alerts: LiveAlertItem[];
@@ -118,36 +118,15 @@ export function LiveAlertsProvider({ children }: { children: ReactNode }) {
         handleAllDismissCleanup
     );
 
-    const { data: initialAlerts = [] } = useActiveAlerts();
-    const { data: initialIncidents = [] } = useEmergencyActiveIncidents();
-    const hasAlertsOrIncidents =
-        initialAlerts.length > 0 || initialIncidents.length > 0 || realtimeMap.size > 0;
-    const entityMap = useEntityCodeMap(hasAlertsOrIncidents);
-    const { data: allFlights } = useFlightsAll(undefined, hasAlertsOrIncidents);
+    const { data: liveFeed } = useBffLiveAlertsFeed();
+    const initialAlerts = liveFeed?.alerts ?? EMPTY_ALERTS;
+    const initialIncidents = liveFeed?.activeIncidents ?? EMPTY_INCIDENTS;
+    const initialPending = liveFeed?.pendingIncidents ?? EMPTY_PENDING;
+    const entityMap = useMemo(() => buildLiveFeedEntityMap(liveFeed), [liveFeed]);
+    const flightStatusMap = useMemo(() => buildLiveFeedFlightStatusMap(liveFeed), [liveFeed]);
 
-    const flightStatusSignature = useMemo(() => {
-        if (!allFlights || allFlights.length === 0) return "";
-        const parts: string[] = [];
-        for (const f of allFlights) {
-            if (f.id) parts.push(`${f.id}\u001f${f.status ?? ""}`);
-        }
-        parts.sort();
-        return parts.join("\u001e");
-    }, [allFlights]);
-
-    const flightStatusMap = useMemo(() => {
-        if (!flightStatusSignature) return EMPTY_FLIGHT_STATUS_MAP;
-        const m = new Map<string, FlightStatus | undefined>();
-        for (const entry of flightStatusSignature.split("\u001e")) {
-            const sep = entry.indexOf("\u001f");
-            const id = entry.slice(0, sep);
-            const status = entry.slice(sep + 1);
-            m.set(id, (status || undefined) as FlightStatus | undefined);
-        }
-        return m;
-    }, [flightStatusSignature]);
-
-    const flightStatusMapRef = useRef(flightStatusMap);
+    const flightStatusMapRef =
+        useRef<ReadonlyMap<string, FlightStatus | undefined>>(flightStatusMap);
     useEffect(() => {
         flightStatusMapRef.current = flightStatusMap;
     }, [flightStatusMap]);
@@ -220,7 +199,9 @@ export function LiveAlertsProvider({ children }: { children: ReactNode }) {
         onSuccess: (_data, id) => {
             markRemoved(id);
             toast.success(t("alertAcknowledged"));
+            queryClient.invalidateQueries({ queryKey: QUERY_KEYS.bffAlertsLiveFeed });
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.alertsActive });
+            queryClient.invalidateQueries({ queryKey: QUERY_KEYS.bffDashboardSnapshot });
         },
         meta: { defaultErrorMessage: t("failedToAcknowledge") },
     });
@@ -235,6 +216,19 @@ export function LiveAlertsProvider({ children }: { children: ReactNode }) {
 
             activeIncidentIds.add(inc.id);
             merged.set(inc.id, normalizeIncidentItem(inc, localizeCtx));
+        }
+
+        for (const pending of initialPending) {
+            const pendingItem = normalizePendingItem(pending, localizeCtx);
+            if (
+                dismissedIds.has(pendingItem.id) ||
+                removedIds.has(pendingItem.id) ||
+                activeIncidentIds.has(pendingItem.id)
+            ) {
+                continue;
+            }
+            activeIncidentIds.add(pendingItem.id);
+            merged.set(pendingItem.id, pendingItem);
         }
 
         for (const [id, item] of realtimeMap.entries()) {
@@ -278,6 +272,7 @@ export function LiveAlertsProvider({ children }: { children: ReactNode }) {
     }, [
         initialAlerts,
         initialIncidents,
+        initialPending,
         realtimeMap,
         dismissedIds,
         removedIds,
