@@ -29,7 +29,7 @@ public record ServiceUrlConfig(
     }
 
     public String getTelemetryUrl() {
-        return ClientUrlUtils.normalizeBaseUrl(telemetry, "http://telemetry:8089", "telemetry");
+        return ClientUrlUtils.normalizeBaseUrl(telemetry, "http://telemetry-gateway-service:8089", "");
     }
 
     public String getMissionUrl() {

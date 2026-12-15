@@ -17,10 +17,10 @@ public class UtmServiceUrlsProperties {
     private String drone = "http://registry-service:8083";
     private String flight = "http://flight:8086";
     private String airspace = "http://registry-service:8083";
-    private String telemetry = "http://telemetry:8089";
+    private String telemetry = "http://telemetry-gateway-service:8089";
     private String conflict = "http://conflict:8092";
     private String alert = "http://alert:8093";
-    private String connectivity = "http://connectivity:8094";
+    private String connectivity = "http://telemetry-gateway-service:8089";
     private String mission = "http://mission:8095";
     private String emergency = "http://emergency:8096";
     private String weatherAis = "http://weather-ais:8097";

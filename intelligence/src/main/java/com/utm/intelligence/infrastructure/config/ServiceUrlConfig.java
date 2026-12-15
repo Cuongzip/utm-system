@@ -16,7 +16,7 @@ public class ServiceUrlConfig {
     private String drone = "http://registry-service:8083";
     private String flight = "http://flight:8086";
     private String airspace = "http://registry-service:8083";
-    private String telemetry = "http://telemetry:8089";
+    private String telemetry = "http://telemetry-gateway-service:8089";
     private String simulation = "http://simulation:8090";
     private String conflict = "http://conflict:8092";
     private String alert = "http://alert:8093";
@@ -42,7 +42,7 @@ public class ServiceUrlConfig {
     }
 
     public String getTelemetryUrl() {
-        return ClientUrlUtils.normalizeBaseUrl(telemetry, "http://telemetry:8089", "/telemetry");
+        return ClientUrlUtils.normalizeBaseUrl(telemetry, "http://telemetry-gateway-service:8089", "");
     }
 
     public String getSimulationUrl() {

@@ -29,9 +29,9 @@ import static org.mockito.Mockito.when;
 class ConnectivityClientServiceImplTest {
 
     private static final String DRONE_ID = "drone-hw-001";
-    private static final String CONNECTIVITY_URL = "http://connectivity:8094";
+    private static final String CONNECTIVITY_URL = "http://telemetry-gateway-service:8089";
     private static final String DEVICE_LOOKUP_URI =
-            CONNECTIVITY_URL + "/connectivity/api/v1/connectivity/devices/{id}?enrich=false";
+            CONNECTIVITY_URL + "/api/v1/connectivity/devices/{id}?enrich=false";
 
     @Mock
     private RestClient restClient;

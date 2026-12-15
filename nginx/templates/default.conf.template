@@ -3,14 +3,13 @@ map $http_upgrade $connection_upgrade {
   '' close;
 }
 
-upstream registry-upstream       { server registry-service:8083; keepalive 32; }
-upstream flight-upstream         { server flight:8086;           keepalive 32; }
-upstream telemetry-upstream      { server telemetry:8089;      keepalive 32; }
-upstream simulation-upstream     { server simulation:8090;     keepalive 16; }
-upstream conflict-upstream       { server conflict:8092;       keepalive 32; }
-upstream alert-upstream          { server alert:8093;          keepalive 16; }
-upstream connectivity-upstream   { server connectivity:8094;   keepalive 32; }
-upstream mission-upstream        { server mission:8095;        keepalive 16; }
+upstream registry-upstream          { server registry-service:8083;          keepalive 32; }
+upstream flight-upstream            { server flight:8086;                    keepalive 32; }
+upstream telemetry-gateway-upstream { server telemetry-gateway-service:8089; keepalive 32; }
+upstream simulation-upstream        { server simulation:8090;                keepalive 16; }
+upstream conflict-upstream          { server conflict:8092;                  keepalive 32; }
+upstream alert-upstream             { server alert:8093;                     keepalive 16; }
+upstream mission-upstream           { server mission:8095;                   keepalive 16; }
 upstream emergency-upstream      { server emergency:8096;      keepalive 16; }
 upstream weather-ais-upstream    { server weather-ais:8097;    keepalive 16; }
 upstream fleet-upstream          { server fleet:8098;          keepalive 16; }
@@ -89,8 +88,12 @@ server {
     proxy_pass http://registry-upstream/api/v1/airspace;
   }
 
+  location /telemetry-gateway/ {
+    proxy_pass http://telemetry-gateway-upstream/;
+  }
+
   location /telemetry/ {
-    proxy_pass http://telemetry-upstream/telemetry/;
+    proxy_pass http://telemetry-gateway-upstream/;
     proxy_http_version 1.1;
     proxy_set_header Host $http_host;
     proxy_set_header X-Real-IP $remote_addr;
@@ -105,7 +108,7 @@ server {
   }
 
   location /api/v1/telemetry {
-    proxy_pass http://telemetry-upstream/telemetry/api/v1/telemetry;
+    proxy_pass http://telemetry-gateway-upstream/api/v1/telemetry;
   }
 
   location /simulation/ {
@@ -144,7 +147,22 @@ server {
   }
 
   location /connectivity/ {
-    proxy_pass http://connectivity-upstream/connectivity/;
+    proxy_pass http://telemetry-gateway-upstream/;
+    proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-Host $http_host;
+    proxy_set_header X-Forwarded-Port $server_port;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $connection_upgrade;
+    proxy_read_timeout 3600s;
+    proxy_send_timeout 3600s;
+  }
+
+  location /ws/devices {
+    proxy_pass http://telemetry-gateway-upstream/ws/devices;
     proxy_http_version 1.1;
     proxy_set_header Host $http_host;
     proxy_set_header X-Real-IP $remote_addr;
@@ -159,11 +177,11 @@ server {
   }
 
   location /api/v1/connectivity {
-    proxy_pass http://connectivity-upstream/connectivity/api/v1/connectivity;
+    proxy_pass http://telemetry-gateway-upstream/api/v1/connectivity;
   }
 
   location /api/v1/integration {
-    proxy_pass http://connectivity-upstream/connectivity/api/v1/integration;
+    proxy_pass http://telemetry-gateway-upstream/api/v1/integration;
   }
 
   location /mission/ {
@@ -279,7 +297,7 @@ server {
   }
 
   location /telemetry/ {
-    proxy_pass http://telemetry-upstream/telemetry/;
+    proxy_pass http://telemetry-gateway-upstream/;
     proxy_http_version 1.1;
     proxy_set_header Host $http_host;
     proxy_set_header X-Real-IP $remote_addr;
@@ -324,7 +342,22 @@ server {
   }
 
   location /connectivity/ {
-    proxy_pass http://connectivity-upstream/connectivity/;
+    proxy_pass http://telemetry-gateway-upstream/;
+    proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-Host $http_host;
+    proxy_set_header X-Forwarded-Port $server_port;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $connection_upgrade;
+    proxy_read_timeout 3600s;
+    proxy_send_timeout 3600s;
+  }
+
+  location /ws/devices {
+    proxy_pass http://telemetry-gateway-upstream/ws/devices;
     proxy_http_version 1.1;
     proxy_set_header Host $http_host;
     proxy_set_header X-Real-IP $remote_addr;

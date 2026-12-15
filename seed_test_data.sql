@@ -733,7 +733,8 @@ VALUES
 --    Uses standard adapter protocol keys (dji_sdk, mavlink, websocket, rest_api,
 --    custom_api) and 64-char UPPERCASE hex SHA-256 fingerprints matching certs.
 -- ------------------------------------------------------------------------------
-\c utm_connectivity;
+\c utm_telemetry;
+SET search_path TO connectivity;
 
 TRUNCATE TABLE manufacturer_api_keys, device_certificates, device_registrations CASCADE;
 
@@ -1817,6 +1818,7 @@ VALUES
 --                   12 frames for emergency flight FL-2026-011)
 -- ------------------------------------------------------------------------------
 \c utm_telemetry;
+SET search_path TO telemetry;
 
 TRUNCATE TABLE telemetry_record CASCADE;
 

@@ -19,12 +19,11 @@
         <module>utm-contracts</module>
         <module>utm-common-starter</module>
         <module>registry-service</module>
+        <module>telemetry-gateway-service</module>
         <module>flight</module>
-        <module>telemetry</module>
         <module>simulation</module>
         <module>conflict</module>
         <module>alert</module>
-        <module>connectivity</module>
         <module>mission</module>
         <module>backoffice-bff</module>
         <module>emergency</module>
