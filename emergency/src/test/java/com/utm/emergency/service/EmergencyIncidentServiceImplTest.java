@@ -3,34 +3,37 @@ package com.utm.emergency.service;
 import com.utm.commonlibrary.exception.BadRequestException;
 import com.utm.commonlibrary.exception.DuplicatedException;
 import com.utm.commonlibrary.exception.NotFoundException;
-import com.utm.emergency.mapper.EmergencyIncidentMapper;
-import com.utm.emergency.model.EmergencyIncident;
-import com.utm.emergency.model.enumeration.EmergencySeverity;
-import com.utm.emergency.model.enumeration.EmergencyType;
-import com.utm.emergency.model.enumeration.IncidentStatus;
-import com.utm.emergency.model.enumeration.OperationMode;
-import com.utm.emergency.model.enumeration.ResponseAction;
-import com.utm.emergency.model.enumeration.RootCause;
-import com.utm.emergency.repository.EmergencyIncidentRepository;
-import com.utm.emergency.service.client.AlertClientService;
-import com.utm.emergency.viewmodel.incident.EmergencyIncidentPostVm;
-import com.utm.emergency.viewmodel.incident.EmergencyIncidentVm;
-import com.utm.emergency.viewmodel.incident.IncidentPageVm;
-import com.utm.emergency.viewmodel.incident.RootCauseVm;
-import com.utm.emergency.viewmodel.stats.EmergencyStatsVm;
-import com.utm.emergency.viewmodel.stats.EmergencyTrendVm;
+import com.utm.emergency.EmergencyTestAssembler;
+import com.utm.emergency.application.DecisionEngineService;
+import com.utm.emergency.application.EmergencyIncidentServiceImpl;
+import com.utm.emergency.infrastructure.mapper.EmergencyIncidentMapper;
+import com.utm.emergency.infrastructure.persistence.entity.EmergencyIncident;
+import com.utm.emergency.domain.model.EmergencySeverity;
+import com.utm.emergency.domain.model.EmergencyType;
+import com.utm.emergency.domain.model.IncidentStatus;
+import com.utm.emergency.domain.model.OperationMode;
+import com.utm.emergency.domain.model.ResponseAction;
+import com.utm.emergency.domain.model.RootCause;
+import com.utm.emergency.infrastructure.persistence.repository.EmergencyIncidentRepository;
+import com.utm.emergency.infrastructure.client.AlertClientService;
+import com.utm.emergency.api.viewmodel.incident.EmergencyIncidentPostVm;
+import com.utm.emergency.api.viewmodel.incident.EmergencyIncidentVm;
+import com.utm.emergency.api.viewmodel.incident.IncidentPageVm;
+import com.utm.emergency.api.viewmodel.incident.RootCauseVm;
+import com.utm.emergency.api.viewmodel.stats.EmergencyStatsVm;
+import com.utm.emergency.api.viewmodel.stats.EmergencyTrendVm;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Path;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Page;
@@ -75,8 +78,13 @@ class EmergencyIncidentServiceImplTest {
     @Mock
     private AlertClientService alertClient;
 
-    @InjectMocks
     private EmergencyIncidentServiceImpl incidentService;
+
+    @BeforeEach
+    void setUp() {
+        incidentService = EmergencyTestAssembler.assembleIncidentService(
+                incidentRepo, incidentMapper, messagingTemplate, decisionEngine, alertClient, null, null);
+    }
 
     @Captor
     private ArgumentCaptor<EmergencyIncident> incidentCaptor;

@@ -2,8 +2,9 @@ package com.utm.conflict.kafka;
 
 import static org.mockito.Mockito.verify;
 
-import com.utm.conflict.service.ConflictDetectionService;
-import com.utm.conflict.viewmodel.client.TelemetryBriefVm;
+import com.utm.conflict.api.viewmodel.client.TelemetryBriefVm;
+import com.utm.conflict.application.ConflictDetectionService;
+import com.utm.conflict.infrastructure.kafka.TelemetryStreamConsumer;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;

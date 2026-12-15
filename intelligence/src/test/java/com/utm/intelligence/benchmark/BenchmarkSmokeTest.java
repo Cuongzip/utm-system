@@ -1,8 +1,8 @@
 package com.utm.intelligence.benchmark;
 
-import com.utm.intelligence.benchmark.BenchmarkConfig.AblationMode;
-import com.utm.intelligence.benchmark.BenchmarkConfig.RunMetrics;
-import com.utm.intelligence.benchmark.BenchmarkConfig.ScenarioParams;
+import com.utm.intelligence.foresight.domain.benchmark.BenchmarkConfig.AblationMode;
+import com.utm.intelligence.foresight.domain.benchmark.BenchmarkConfig.RunMetrics;
+import com.utm.intelligence.foresight.domain.benchmark.BenchmarkConfig.ScenarioParams;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 

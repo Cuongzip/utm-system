@@ -1,36 +1,39 @@
 package com.utm.conflict.service;
 
-import com.utm.conflict.config.ServiceUrlConfig;
-import com.utm.conflict.mapper.ConflictDetectionMapper;
-import com.utm.conflict.model.Conflict;
-import com.utm.conflict.model.enumeration.ConflictSeverity;
-import com.utm.conflict.model.enumeration.ConflictStatus;
-import com.utm.conflict.model.enumeration.ConflictType;
-import com.utm.conflict.model.enumeration.EncounterGeometry;
-import com.utm.conflict.repository.ConflictRepository;
-import com.utm.conflict.viewmodel.client.AirspaceCheckResponseVm;
-import com.utm.conflict.viewmodel.client.FlightBriefVm;
-import com.utm.conflict.viewmodel.client.FlightListBriefVm;
-import com.utm.conflict.viewmodel.client.GeoJsonLineStringVm;
-import com.utm.conflict.viewmodel.client.TelemetryBriefVm;
+import com.utm.conflict.ConflictTestAssembler;
+import com.utm.conflict.api.viewmodel.client.AirspaceCheckResponseVm;
+import com.utm.conflict.api.viewmodel.client.FlightBriefVm;
+import com.utm.conflict.api.viewmodel.client.FlightListBriefVm;
+import com.utm.conflict.api.viewmodel.client.GeoJsonLineStringVm;
+import com.utm.conflict.api.viewmodel.client.TelemetryBriefVm;
+import com.utm.conflict.api.viewmodel.conflict.ConflictScanResultVm;
+import com.utm.conflict.api.viewmodel.conflict.StrategicTrajectoryCheckPostVm;
+import com.utm.conflict.api.viewmodel.conflict.StrategicTrajectoryCheckResultVm;
+import com.utm.conflict.api.viewmodel.conflict.StrategicTrajectoryPointVm;
+import com.utm.conflict.application.ConflictDetectionServiceImpl;
+import com.utm.conflict.application.ConflictSnapshotService;
+import com.utm.conflict.domain.model.ConflictSeverity;
+import com.utm.conflict.domain.model.ConflictStatus;
+import com.utm.conflict.domain.model.ConflictType;
+import com.utm.conflict.domain.model.EncounterGeometry;
+import com.utm.conflict.infrastructure.config.ConflictThresholdsProperties;
+import com.utm.conflict.infrastructure.config.ServiceUrlConfig;
+import com.utm.conflict.infrastructure.mapper.ConflictDetectionMapper;
+import com.utm.conflict.infrastructure.persistence.entity.Conflict;
+import com.utm.conflict.infrastructure.persistence.repository.ConflictRepository;
+import com.utm.conflict.infrastructure.redis.RedisConflictStateStore;
 import tools.jackson.databind.json.JsonMapper;
-import com.utm.conflict.viewmodel.conflict.ConflictScanResultVm;
-import com.utm.conflict.viewmodel.conflict.StrategicTrajectoryCheckPostVm;
-import com.utm.conflict.viewmodel.conflict.StrategicTrajectoryCheckResultVm;
-import com.utm.conflict.viewmodel.conflict.StrategicTrajectoryPointVm;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.ResponseEntity;
-import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.client.RestClient;
 
 import java.time.ZonedDateTime;
@@ -95,8 +98,9 @@ class ConflictDetectionServiceImplTest {
         @Mock
         private RestClient.ResponseSpec postResponseSpec;
 
-        @InjectMocks
         private ConflictDetectionServiceImpl conflictDetectionService;
+        private RedisConflictStateStore stateStore;
+        private ConflictThresholdsProperties thresholdsProperties;
 
         private FlightBriefVm flight1;
         private FlightBriefVm flight2;
@@ -106,10 +110,16 @@ class ConflictDetectionServiceImplTest {
 
         @BeforeEach
         void setUp() {
-                ReflectionTestUtils.setField(conflictDetectionService, "horizontalThresholdM", 150.0);
-                ReflectionTestUtils.setField(conflictDetectionService, "verticalThresholdM", 30.0);
-                ReflectionTestUtils.setField(conflictDetectionService, "criticalHorizontalM", 50.0);
-                ReflectionTestUtils.setField(conflictDetectionService, "criticalVerticalM", 15.0);
+                ConflictTestAssembler.DetectionAssembly assembly = ConflictTestAssembler.assembleDetection(
+                                conflictRepository, conflictSnapshotService, restClient, serviceUrlConfig,
+                                conflictDetectionMapper);
+                conflictDetectionService = assembly.service();
+                stateStore = assembly.stateStore();
+                thresholdsProperties = assembly.thresholdsProperties();
+                thresholdsProperties.getThreshold().setHorizontalM(150.0);
+                thresholdsProperties.getThreshold().setVerticalM(30.0);
+                thresholdsProperties.getThreshold().setCriticalHorizontalM(50.0);
+                thresholdsProperties.getThreshold().setCriticalVerticalM(15.0);
 
                 when(serviceUrlConfig.flight()).thenReturn("http://localhost:8081");
                 when(serviceUrlConfig.telemetry()).thenReturn("http://localhost:8088");
@@ -938,7 +948,7 @@ class ConflictDetectionServiceImplTest {
                 void checkTrajectory4D_expandedVolume4DBuffer_blocksOverlap() {
                         ZonedDateTime dep = ZonedDateTime.now().plusHours(1);
                         ZonedDateTime arr = dep.plusMinutes(20);
-                        com.utm.conflict.viewmodel.client.GeoJsonLineStringVm otherRoute = new com.utm.conflict.viewmodel.client.GeoJsonLineStringVm(
+                        com.utm.conflict.api.viewmodel.client.GeoJsonLineStringVm otherRoute = new com.utm.conflict.api.viewmodel.client.GeoJsonLineStringVm(
                                         "LineString",
                                         List.of(
                                                         List.of(106.7000, 10.7700, 80.0),
@@ -951,8 +961,8 @@ class ConflictDetectionServiceImplTest {
 
                         StrategicTrajectoryCheckPostVm req = new StrategicTrajectoryCheckPostVm(
                                         List.of(
-                                                        new com.utm.conflict.viewmodel.conflict.StrategicTrajectoryPointVm(10.7717, 106.7000, 80.0),
-                                                        new com.utm.conflict.viewmodel.conflict.StrategicTrajectoryPointVm(10.7717, 106.7200, 80.0)),
+                                                        new com.utm.conflict.api.viewmodel.conflict.StrategicTrajectoryPointVm(10.7717, 106.7000, 80.0),
+                                                        new com.utm.conflict.api.viewmodel.conflict.StrategicTrajectoryPointVm(10.7717, 106.7200, 80.0)),
                                         dep, arr, 15.0, null, 100.0, 15.0, 20, false, dep.minusMinutes(5));
 
                         StrategicTrajectoryCheckResultVm result = conflictDetectionService.checkTrajectory4D(req);
@@ -968,7 +978,7 @@ class ConflictDetectionServiceImplTest {
                 void checkTrajectory4D_specialOperation_preemptsLowerPriorityAndRemainsClear() {
                         ZonedDateTime dep = ZonedDateTime.now().plusHours(1);
                         ZonedDateTime arr = dep.plusMinutes(20);
-                        com.utm.conflict.viewmodel.client.GeoJsonLineStringVm otherRoute = new com.utm.conflict.viewmodel.client.GeoJsonLineStringVm(
+                        com.utm.conflict.api.viewmodel.client.GeoJsonLineStringVm otherRoute = new com.utm.conflict.api.viewmodel.client.GeoJsonLineStringVm(
                                         "LineString",
                                         List.of(
                                                         List.of(106.7000, 10.7700, 80.0),
@@ -981,8 +991,8 @@ class ConflictDetectionServiceImplTest {
 
                         StrategicTrajectoryCheckPostVm emergencyReq = new StrategicTrajectoryCheckPostVm(
                                         List.of(
-                                                        new com.utm.conflict.viewmodel.conflict.StrategicTrajectoryPointVm(10.7700, 106.7000, 80.0),
-                                                        new com.utm.conflict.viewmodel.conflict.StrategicTrajectoryPointVm(10.7700, 106.7200, 80.0)),
+                                                        new com.utm.conflict.api.viewmodel.conflict.StrategicTrajectoryPointVm(10.7700, 106.7000, 80.0),
+                                                        new com.utm.conflict.api.viewmodel.conflict.StrategicTrajectoryPointVm(10.7700, 106.7200, 80.0)),
                                         dep, arr, 15.0, null, 15.0, 10.0, 50, true, dep.minusMinutes(2));
 
                         StrategicTrajectoryCheckResultVm result = conflictDetectionService.checkTrajectory4D(emergencyReq);
@@ -1229,7 +1239,7 @@ class ConflictDetectionServiceImplTest {
                                         .thenReturn(List.of(active));
 
                         conflictDetectionService.evaluateLiveTelemetry(clearRoutineTel);
-                        ReflectionTestUtils.setField(conflictDetectionService, "daaHysteresisTimeSec", 0.0);
+                        thresholdsProperties.getDaa().setHysteresisTimeSec(0.0);
                         conflictDetectionService.evaluateLiveTelemetry(clearDivertTel);
 
                         verify(requestBodyUriSpec, never()).uri("http://localhost:8085/drone/api/v1/drones/" + DRONE_1_ID + "/commands");
@@ -1241,12 +1251,12 @@ class ConflictDetectionServiceImplTest {
                 void checkTrajectory4D_divertedFlight_usesContingencyRoute() {
                         ZonedDateTime dep = ZonedDateTime.now().plusMinutes(5);
                         ZonedDateTime arr = dep.plusMinutes(15);
-                        com.utm.conflict.viewmodel.client.GeoJsonLineStringVm abandonedRoute = new com.utm.conflict.viewmodel.client.GeoJsonLineStringVm(
+                        com.utm.conflict.api.viewmodel.client.GeoJsonLineStringVm abandonedRoute = new com.utm.conflict.api.viewmodel.client.GeoJsonLineStringVm(
                                         "LineString",
                                         List.of(
                                                         List.of(106.7000, 10.7700, 80.0),
                                                         List.of(106.7200, 10.7700, 80.0)));
-                        com.utm.conflict.viewmodel.client.GeoJsonLineStringVm rthCorridor = new com.utm.conflict.viewmodel.client.GeoJsonLineStringVm(
+                        com.utm.conflict.api.viewmodel.client.GeoJsonLineStringVm rthCorridor = new com.utm.conflict.api.viewmodel.client.GeoJsonLineStringVm(
                                         "LineString",
                                         List.of(
                                                         List.of(106.7000, 10.7900, 80.0),
@@ -1260,15 +1270,15 @@ class ConflictDetectionServiceImplTest {
 
                         StrategicTrajectoryCheckPostVm reqOnAbandonedRoute = new StrategicTrajectoryCheckPostVm(
                                         List.of(
-                                                        new com.utm.conflict.viewmodel.conflict.StrategicTrajectoryPointVm(10.7700, 106.7000, 80.0),
-                                                        new com.utm.conflict.viewmodel.conflict.StrategicTrajectoryPointVm(10.7700, 106.7200, 80.0)),
+                                                        new com.utm.conflict.api.viewmodel.conflict.StrategicTrajectoryPointVm(10.7700, 106.7000, 80.0),
+                                                        new com.utm.conflict.api.viewmodel.conflict.StrategicTrajectoryPointVm(10.7700, 106.7200, 80.0)),
                                         dep, arr, 15.0, null, 15.0, 10.0, 20, false, dep.minusMinutes(5));
                         assertThat(conflictDetectionService.checkTrajectory4D(reqOnAbandonedRoute).clear()).isTrue();
 
                         StrategicTrajectoryCheckPostVm reqOnContingencyRoute = new StrategicTrajectoryCheckPostVm(
                                         List.of(
-                                                        new com.utm.conflict.viewmodel.conflict.StrategicTrajectoryPointVm(10.7900, 106.7000, 80.0),
-                                                        new com.utm.conflict.viewmodel.conflict.StrategicTrajectoryPointVm(10.7900, 106.7200, 80.0)),
+                                                        new com.utm.conflict.api.viewmodel.conflict.StrategicTrajectoryPointVm(10.7900, 106.7000, 80.0),
+                                                        new com.utm.conflict.api.viewmodel.conflict.StrategicTrajectoryPointVm(10.7900, 106.7200, 80.0)),
                                         dep, arr, 15.0, null, 15.0, 10.0, 20, false, dep.minusMinutes(5));
                         assertThat(conflictDetectionService.checkTrajectory4D(reqOnContingencyRoute).clear()).isFalse();
                 }
@@ -1278,7 +1288,7 @@ class ConflictDetectionServiceImplTest {
                 void checkTrajectory4D_emergencyLandingFlight_isIgnoredAsTerminal() {
                         ZonedDateTime dep = ZonedDateTime.now().plusMinutes(2);
                         ZonedDateTime arr = dep.plusMinutes(25);
-                        com.utm.conflict.viewmodel.client.GeoJsonLineStringVm corridor = new com.utm.conflict.viewmodel.client.GeoJsonLineStringVm(
+                        com.utm.conflict.api.viewmodel.client.GeoJsonLineStringVm corridor = new com.utm.conflict.api.viewmodel.client.GeoJsonLineStringVm(
                                         "LineString",
                                         List.of(
                                                         List.of(106.7000, 10.7700, 100.0),
@@ -1292,8 +1302,8 @@ class ConflictDetectionServiceImplTest {
 
                         StrategicTrajectoryCheckPostVm newFlightReq = new StrategicTrajectoryCheckPostVm(
                                         List.of(
-                                                        new com.utm.conflict.viewmodel.conflict.StrategicTrajectoryPointVm(10.7700, 106.7000, 100.0),
-                                                        new com.utm.conflict.viewmodel.conflict.StrategicTrajectoryPointVm(10.7700, 106.7200, 100.0)),
+                                                        new com.utm.conflict.api.viewmodel.conflict.StrategicTrajectoryPointVm(10.7700, 106.7000, 100.0),
+                                                        new com.utm.conflict.api.viewmodel.conflict.StrategicTrajectoryPointVm(10.7700, 106.7200, 100.0)),
                                         dep, arr, 15.0, null, 15.0, 10.0, 85, false, dep);
 
                         StrategicTrajectoryCheckResultVm result = conflictDetectionService.checkTrajectory4D(newFlightReq);
@@ -1358,15 +1368,13 @@ class ConflictDetectionServiceImplTest {
                 @Test
                 @DisplayName("evicts oldest 20 percent of telemetry cache instead of clearing all entries at capacity")
                 void evaluateLiveTelemetry_telemetryCacheAtCapacity_evictsOnlyOldest20Percent() {
-                        @SuppressWarnings("unchecked")
-                        var cache = (java.util.Map<String, Object>) ReflectionTestUtils.getField(conflictDetectionService, "latestTelemetryCache");
                         when(postResponseSpec.body(AirspaceCheckResponseVm.class)).thenReturn(new AirspaceCheckResponseVm(true, Collections.emptyList()));
                         when(responseSpec.body(FlightListBriefVm.class)).thenReturn(new FlightListBriefVm(Collections.emptyList(), 0));
                         for (int i = 0; i < 501; i++) {
                                 conflictDetectionService.evaluateLiveTelemetry(new TelemetryBriefVm("fl-" + i, "dr-" + i, 10.77, 106.70, 100.0, 0.0, 0.0));
                         }
-                        assertThat(cache).hasSize(401);
-                        assertThat(cache).containsKey("fl-500");
+                        assertThat(stateStore.cachedTelemetrySize()).isEqualTo(401);
+                        assertThat(stateStore.hasCachedTelemetry("fl-500")).isTrue();
                 }
 
                 @Test
@@ -1661,9 +1669,8 @@ class ConflictDetectionServiceImplTest {
                         conflictDetectionService.evaluateLiveTelemetry(otherAt100m);
                         conflictDetectionService.evaluateLiveTelemetry(primaryClimbedTo145m);
 
-                        var activePairFlights = (java.util.Set<String>) ReflectionTestUtils.getField(
-                                        conflictDetectionService, "flightsWithActivePairConflicts");
-                        assertThat(activePairFlights).doesNotContain(FLIGHT_1_ID, FLIGHT_2_ID);
+                        assertThat(stateStore.hasActivePairFlight(FLIGHT_1_ID)).isFalse();
+                        assertThat(stateStore.hasActivePairFlight(FLIGHT_2_ID)).isFalse();
                 }
         }
 }

@@ -1,30 +1,33 @@
 package com.utm.emergency.service;
 
 import com.utm.commonlibrary.exception.NotFoundException;
-import com.utm.emergency.mapper.EmergencyConfigMapper;
-import com.utm.emergency.mapper.EmergencyIncidentMapper;
-import com.utm.emergency.mapper.EmergencyProtocolMapper;
-import com.utm.emergency.model.EmergencyConfig;
-import com.utm.emergency.model.EmergencyIncident;
-import com.utm.emergency.model.EmergencyProtocol;
-import com.utm.emergency.model.enumeration.EmergencySeverity;
-import com.utm.emergency.model.enumeration.EmergencyType;
-import com.utm.emergency.model.enumeration.IncidentStatus;
-import com.utm.emergency.model.enumeration.OperationMode;
-import com.utm.emergency.model.enumeration.OperationalIntentState;
-import com.utm.emergency.model.enumeration.ResponseAction;
-import com.utm.emergency.model.enumeration.VnAuthorityTier;
-import com.utm.emergency.repository.EmergencyConfigRepository;
-import com.utm.emergency.repository.EmergencyIncidentRepository;
-import com.utm.emergency.repository.EmergencyProtocolRepository;
-import com.utm.emergency.service.client.AlertClientService;
-import com.utm.emergency.service.client.FlightClientService;
-import com.utm.emergency.viewmodel.client.AlertPostVm;
-import com.utm.emergency.viewmodel.client.FlightSummaryVm;
-import com.utm.emergency.viewmodel.config.OperationModeVm;
-import com.utm.emergency.viewmodel.incident.EmergencyIncidentVm;
-import com.utm.emergency.viewmodel.incident.PendingConfirmationVm;
-import com.utm.emergency.viewmodel.protocol.EmergencyProtocolVm;
+import com.utm.emergency.EmergencyTestAssembler;
+import com.utm.emergency.application.DecisionEngineServiceImpl;
+import com.utm.emergency.application.ResponseExecutorService;
+import com.utm.emergency.infrastructure.mapper.EmergencyConfigMapper;
+import com.utm.emergency.infrastructure.mapper.EmergencyIncidentMapper;
+import com.utm.emergency.infrastructure.mapper.EmergencyProtocolMapper;
+import com.utm.emergency.infrastructure.persistence.entity.EmergencyConfig;
+import com.utm.emergency.infrastructure.persistence.entity.EmergencyIncident;
+import com.utm.emergency.infrastructure.persistence.entity.EmergencyProtocol;
+import com.utm.emergency.domain.model.EmergencySeverity;
+import com.utm.emergency.domain.model.EmergencyType;
+import com.utm.emergency.domain.model.IncidentStatus;
+import com.utm.emergency.domain.model.OperationMode;
+import com.utm.emergency.domain.model.OperationalIntentState;
+import com.utm.emergency.domain.model.ResponseAction;
+import com.utm.emergency.domain.model.VnAuthorityTier;
+import com.utm.emergency.infrastructure.persistence.repository.EmergencyConfigRepository;
+import com.utm.emergency.infrastructure.persistence.repository.EmergencyIncidentRepository;
+import com.utm.emergency.infrastructure.persistence.repository.EmergencyProtocolRepository;
+import com.utm.emergency.infrastructure.client.AlertClientService;
+import com.utm.emergency.infrastructure.client.FlightClientService;
+import com.utm.emergency.api.viewmodel.client.AlertPostVm;
+import com.utm.emergency.api.viewmodel.client.FlightSummaryVm;
+import com.utm.emergency.api.viewmodel.config.OperationModeVm;
+import com.utm.emergency.api.viewmodel.incident.EmergencyIncidentVm;
+import com.utm.emergency.api.viewmodel.incident.PendingConfirmationVm;
+import com.utm.emergency.api.viewmodel.protocol.EmergencyProtocolVm;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -33,7 +36,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
@@ -84,7 +86,6 @@ class DecisionEngineServiceTest {
     @Mock
     private ResponseExecutorService responseExecutorService;
 
-    @InjectMocks
     private DecisionEngineServiceImpl decisionEngineService;
 
     @Captor
@@ -152,6 +153,9 @@ class DecisionEngineServiceTest {
 
     @BeforeEach
     void setUp() {
+        decisionEngineService = EmergencyTestAssembler.assembleDecisionEngine(
+                incidentRepo, protocolRepo, configRepo, configMapper, incidentMapper, protocolMapper,
+                alertClient, messagingTemplate, responseExecutorService, null, null, null);
         aircraftCollisionProtocol = EmergencyProtocol.builder()
                 .id("10000000-0000-4000-8000-000000000001")
                 .name("Aircraft Proximity")
@@ -434,11 +438,11 @@ class DecisionEngineServiceTest {
         @Test
         @DisplayName("confirmAction when rejected does not emit INCIDENT_CREATED Kafka state event")
         void confirmAction_whenRejected_doesNotPublishIncidentCreatedStateEvent() {
-            com.utm.emergency.kafka.EmergencyEventPublisher publisher = org.mockito.Mockito.mock(
-                    com.utm.emergency.kafka.EmergencyEventPublisher.class);
-            DecisionEngineServiceImpl engineWithPublisher = new DecisionEngineServiceImpl(
+            com.utm.emergency.infrastructure.kafka.EmergencyEventPublisher publisher = org.mockito.Mockito.mock(
+                    com.utm.emergency.infrastructure.kafka.EmergencyEventPublisher.class);
+            DecisionEngineServiceImpl engineWithPublisher = EmergencyTestAssembler.assembleDecisionEngine(
                     incidentRepo, protocolRepo, configRepo, configMapper, incidentMapper, protocolMapper,
-                    alertClient, messagingTemplate, responseExecutorService, null, publisher);
+                    alertClient, messagingTemplate, responseExecutorService, null, publisher, null);
             try {
                 engineWithPublisher.reloadProtocols();
                 EmergencyIncident incident = EmergencyIncident.builder()
@@ -564,7 +568,7 @@ class DecisionEngineServiceTest {
         @DisplayName("SIGNAL_LOST honors flight pre-declared lostC2LinkProcedure and stamps CONTINGENT SLA & VN tiers")
         void processEmergency_signalLost_usesFlightLostC2AndStampsCompliantFields() {
             FlightClientService mockFlightClient = org.mockito.Mockito.mock(FlightClientService.class);
-            DecisionEngineServiceImpl engine = new DecisionEngineServiceImpl(
+            DecisionEngineServiceImpl engine = EmergencyTestAssembler.assembleDecisionEngine(
                     incidentRepo, protocolRepo, configRepo, configMapper, incidentMapper,
                     protocolMapper, alertClient, messagingTemplate, responseExecutorService,
                     null, null, mockFlightClient);
@@ -616,7 +620,7 @@ class DecisionEngineServiceTest {
         @DisplayName("SORA GRB ESTOP safety gate forces confirmation in AUTO mode and downgrades timeout to LAND")
         void processEmergency_estopPopulated_forcesConfirmationAndDowngradesTimeoutToLand() {
             FlightClientService mockFlightClient = org.mockito.Mockito.mock(FlightClientService.class);
-            DecisionEngineServiceImpl engine = new DecisionEngineServiceImpl(
+            DecisionEngineServiceImpl engine = EmergencyTestAssembler.assembleDecisionEngine(
                     incidentRepo, protocolRepo, configRepo, configMapper, incidentMapper,
                     protocolMapper, alertClient, messagingTemplate, responseExecutorService,
                     null, null, mockFlightClient);
@@ -742,7 +746,7 @@ class DecisionEngineServiceTest {
         @DisplayName("Maps all 5 Lost-C2 procedures and supports RID_EMERGENCY and CONFORMANCE_TIMEOUT types")
         void mapLostC2AndNewEmergencyTypes_behavePerSpec() {
             FlightClientService mockFlightClient = org.mockito.Mockito.mock(FlightClientService.class);
-            DecisionEngineServiceImpl engine = new DecisionEngineServiceImpl(
+            DecisionEngineServiceImpl engine = EmergencyTestAssembler.assembleDecisionEngine(
                     incidentRepo, protocolRepo, configRepo, configMapper, incidentMapper,
                     protocolMapper, alertClient, messagingTemplate, responseExecutorService,
                     null, null, mockFlightClient);
@@ -826,7 +830,7 @@ class DecisionEngineServiceTest {
         @DisplayName("LAND with ESTOP fallback does not trigger 30s SORA ESTOP gate and GEOFENCE_BREACH DIVERT supersedes active RTH")
         void estopGateRestrictionAndGeofenceDivertSupersession_behaveSafely() {
             FlightClientService mockFlightClient = org.mockito.Mockito.mock(FlightClientService.class);
-            DecisionEngineServiceImpl engine = new DecisionEngineServiceImpl(
+            DecisionEngineServiceImpl engine = EmergencyTestAssembler.assembleDecisionEngine(
                     incidentRepo, protocolRepo, configRepo, configMapper, incidentMapper,
                     protocolMapper, alertClient, messagingTemplate, responseExecutorService,
                     null, null, mockFlightClient);
@@ -910,7 +914,7 @@ class DecisionEngineServiceTest {
         @DisplayName("processEmergency suppresses duplicate RTH when flight is already DIVERTED while preserving collision overrides")
         void processEmergency_divertedFlightSuppressesDuplicateRthButAllowsCollisionOverride() {
             FlightClientService mockFlightClient = org.mockito.Mockito.mock(FlightClientService.class);
-            DecisionEngineServiceImpl engine = new DecisionEngineServiceImpl(
+            DecisionEngineServiceImpl engine = EmergencyTestAssembler.assembleDecisionEngine(
                     incidentRepo, protocolRepo, configRepo, configMapper, incidentMapper,
                     protocolMapper, alertClient, messagingTemplate, responseExecutorService,
                     null, null, mockFlightClient);

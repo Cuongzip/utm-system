@@ -2,10 +2,11 @@ package com.utm.intelligence.benchmark;
 
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
-import com.utm.intelligence.benchmark.BenchmarkConfig.AblationMode;
-import com.utm.intelligence.benchmark.BenchmarkConfig.RunMetrics;
-import com.utm.intelligence.benchmark.BenchmarkConfig.ScenarioParams;
-import com.utm.intelligence.service.ForesightService;
+import com.utm.intelligence.foresight.application.ForesightService;
+import com.utm.intelligence.foresight.domain.benchmark.BenchmarkConfig.AblationMode;
+import com.utm.intelligence.foresight.domain.benchmark.BenchmarkConfig.RunMetrics;
+import com.utm.intelligence.foresight.domain.benchmark.BenchmarkConfig.ScenarioParams;
+import com.utm.intelligence.foresight.infrastructure.benchmark.BenchmarkScenarioExecutor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;

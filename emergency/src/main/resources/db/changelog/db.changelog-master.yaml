@@ -19,3 +19,5 @@ databaseChangeLog:
       file: db/changelog/changes/09-add-contingency-erp-and-vn-authority-fields.yaml
   - include:
       file: db/changelog/changes/10-add-rid-emergency-and-conformance-timeout-protocols.yaml
+  - include:
+      file: db/changelog/changes/11-create-emergency-pending-action-table.yaml

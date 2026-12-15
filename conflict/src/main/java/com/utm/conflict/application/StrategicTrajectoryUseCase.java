@@ -1,0 +1,95 @@
+package com.utm.conflict.application;
+
+import com.utm.conflict.api.viewmodel.client.FlightBriefVm;
+import com.utm.conflict.api.viewmodel.conflict.StrategicTrajectoryCheckPostVm;
+import com.utm.conflict.api.viewmodel.conflict.StrategicTrajectoryCheckResultVm;
+import com.utm.conflict.api.viewmodel.conflict.StrategicTrajectoryPointVm;
+import com.utm.conflict.api.viewmodel.conflict.TrajectoryConflictDetailVm;
+import com.utm.conflict.domain.model.FlightCandidate;
+import com.utm.conflict.domain.model.StrategicConflictMatch;
+import com.utm.conflict.domain.policy.LiveSeparationEvaluator;
+import com.utm.conflict.infrastructure.client.ConflictFlightClient;
+import com.utm.conflict.infrastructure.config.ConflictThresholdsProperties;
+import com.utm.contracts.trajectory.Trajectory4DEngine;
+import org.springframework.stereotype.Service;
+
+import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
+import java.util.List;
+
+@Service
+public class StrategicTrajectoryUseCase {
+
+    private final ConflictFlightClient flightClient;
+    private final ConflictDomainAdapter domainAdapter;
+    private final LiveSeparationEvaluator separationEvaluator;
+    private final ConflictThresholdsProperties thresholdsProperties;
+
+    public StrategicTrajectoryUseCase(
+            ConflictFlightClient flightClient,
+            ConflictDomainAdapter domainAdapter,
+            LiveSeparationEvaluator separationEvaluator,
+            ConflictThresholdsProperties thresholdsProperties) {
+        this.flightClient = flightClient;
+        this.domainAdapter = domainAdapter;
+        this.separationEvaluator = separationEvaluator;
+        this.thresholdsProperties = thresholdsProperties;
+    }
+
+    public StrategicTrajectoryCheckResultVm checkTrajectory4D(StrategicTrajectoryCheckPostVm request) {
+        if (request == null || request.waypoints() == null || request.waypoints().size() < 2) {
+            return new StrategicTrajectoryCheckResultVm(true, 0, List.of(),
+                    "Trajectory clear (insufficient waypoints for 4D comparison)");
+        }
+        List<Trajectory4DEngine.Waypoint3D> waypoints = request.waypoints().stream()
+                .map(p -> new Trajectory4DEngine.Waypoint3D(p.lat(), p.lon(), p.alt()))
+                .toList();
+        List<FlightBriefVm> nonTerminal = flightClient.getNonTerminalFlights();
+        List<FlightCandidate> candidates = nonTerminal.stream()
+                .map(domainAdapter::toFlightCandidate)
+                .toList();
+
+        ZonedDateTime reqStart = request.scheduledDeparture() != null
+                ? request.scheduledDeparture()
+                : ZonedDateTime.now(ZoneOffset.UTC);
+
+        StrategicConflictMatch.StrategicEvaluation eval = separationEvaluator.evaluateStrategicTrajectories(
+                waypoints,
+                reqStart,
+                request.scheduledArrival(),
+                request.speedMps(),
+                request.excludeFlightId(),
+                request.corridorRadiusM(),
+                request.altitudeBufferM(),
+                request.priority(),
+                request.specialOperation(),
+                request.submittedAt() != null ? request.submittedAt().toInstant() : null,
+                candidates,
+                thresholdsProperties.toSeparationThresholds());
+
+        List<TrajectoryConflictDetailVm> detailVms = eval.conflicts().stream()
+                .map(m -> new TrajectoryConflictDetailVm(
+                        m.conflictingFlightId(),
+                        m.conflictingFlightNumber(),
+                        m.horizontalDistanceM(),
+                        m.verticalDistanceM(),
+                        m.conflictTime().atZone(reqStart.getZone()),
+                        m.midLat(),
+                        m.midLon(),
+                        m.midAltitudeM(),
+                        m.severity().getValue(),
+                        m.reason(),
+                        m.blocking(),
+                        m.arbitration(),
+                        m.candidatePriority(),
+                        m.existingPriority()))
+                .toList();
+
+        return new StrategicTrajectoryCheckResultVm(
+                eval.clear(),
+                eval.evaluatedFlightsCount(),
+                detailVms,
+                eval.recommendation(),
+                eval.preemptedFlightIds());
+    }
+}

@@ -1,9 +1,11 @@
 package com.utm.conflict.service;
 
-import com.utm.conflict.model.enumeration.EncounterGeometry;
-import com.utm.conflict.model.enumeration.TargetClass;
-import com.utm.conflict.viewmodel.client.FlightBriefVm;
-import com.utm.conflict.viewmodel.client.TelemetryBriefVm;
+import com.utm.conflict.api.viewmodel.client.FlightBriefVm;
+import com.utm.conflict.api.viewmodel.client.TelemetryBriefVm;
+import com.utm.conflict.application.ConflictDomainAdapter;
+import com.utm.conflict.domain.model.EncounterGeometry;
+import com.utm.conflict.domain.model.TargetClass;
+import com.utm.conflict.domain.policy.SeraPriorityPolicy;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -12,17 +14,20 @@ import static org.assertj.core.api.Assertions.assertThat;
 @DisplayName("Unit Tests: SERA.3210 Right-of-Way Evaluator")
 class SeraRightOfWayEvaluatorTest {
 
+    private final SeraPriorityPolicy policy = new SeraPriorityPolicy();
+    private final ConflictDomainAdapter adapter = new ConflictDomainAdapter();
+
     @Test
     @DisplayName("Manned aircraft always retains right of way over UAS")
     void evaluate_whenMannedMeetsUas_uasGivesWay() {
-        var uas = new SeraRightOfWayEvaluator.Participant(
+        var uas = new SeraPriorityPolicy.Participant(
                 "flt-uas", TargetClass.SPECIAL_OPERATION_UAS, false, true, 100,
                 10.7700, 106.7000, 90.0, 18.0);
-        var manned = new SeraRightOfWayEvaluator.Participant(
+        var manned = new SeraPriorityPolicy.Participant(
                 "adsb-vn123", TargetClass.MANNED_AIRCRAFT, true, false, 0,
                 10.7750, 106.7050, 180.0, 60.0);
 
-        var decision = SeraRightOfWayEvaluator.evaluate(uas, manned);
+        var decision = policy.evaluate(uas, manned);
 
         assertThat(decision.giveWayFlightId()).isEqualTo("flt-uas");
         assertThat(decision.rightOfWayFlightId()).isEqualTo("adsb-vn123");
@@ -41,9 +46,9 @@ class SeraRightOfWayEvaluatorTest {
         TelemetryBriefVm medTel = new TelemetryBriefVm("flt-med", "drn-1", 10.7700, 106.7000, 90.0, 15.0, 0.0);
         TelemetryBriefVm delTel = new TelemetryBriefVm("flt-del", "drn-2", 10.7720, 106.7020, 90.0, 15.0, 270.0);
 
-        var decision = SeraRightOfWayEvaluator.evaluate(
-                SeraRightOfWayEvaluator.participant(emergencyFlight, medTel, false),
-                SeraRightOfWayEvaluator.participant(deliveryFlight, delTel, false));
+        var decision = policy.evaluate(
+                policy.participant(adapter.toFlightCandidate(emergencyFlight), adapter.toTelemetrySample(medTel), false),
+                policy.participant(adapter.toFlightCandidate(deliveryFlight), adapter.toTelemetrySample(delTel), false));
 
         assertThat(decision.giveWayFlightId()).isEqualTo("flt-del");
         assertThat(decision.rightOfWayFlightId()).isEqualTo("flt-med");
@@ -53,15 +58,15 @@ class SeraRightOfWayEvaluatorTest {
     @Test
     @DisplayName("Converging aircraft that has the other on its right must give way (SERA.3210(c)(2))")
     void evaluate_whenConverging_aircraftWithTrafficOnRightGivesWay() {
-        var northBound = new SeraRightOfWayEvaluator.Participant(
+        var northBound = new SeraPriorityPolicy.Participant(
                 "flt-north", TargetClass.STANDARD_UAS, false, false, 0,
                 10.7700, 106.7000, 0.0, 15.0);
-        var westBoundFromEast = new SeraRightOfWayEvaluator.Participant(
+        var westBoundFromEast = new SeraPriorityPolicy.Participant(
                 "flt-west", TargetClass.STANDARD_UAS, false, false, 0,
                 10.7720, 106.7020, 270.0, 15.0);
 
-        var ab = SeraRightOfWayEvaluator.evaluate(northBound, westBoundFromEast);
-        var ba = SeraRightOfWayEvaluator.evaluate(westBoundFromEast, northBound);
+        var ab = policy.evaluate(northBound, westBoundFromEast);
+        var ba = policy.evaluate(westBoundFromEast, northBound);
 
         assertThat(ab.encounterGeometry()).isEqualTo(EncounterGeometry.CONVERGING);
         assertThat(ab.giveWayFlightId()).isEqualTo("flt-north");
@@ -72,14 +77,14 @@ class SeraRightOfWayEvaluatorTest {
     @Test
     @DisplayName("Overtaking aircraft approaching from abaft the beam gives way (SERA.3210(c)(3))")
     void evaluate_whenOvertakingFromAft_overtakerGivesWay() {
-        var leadSlow = new SeraRightOfWayEvaluator.Participant(
+        var leadSlow = new SeraPriorityPolicy.Participant(
                 "flt-lead", TargetClass.STANDARD_UAS, false, false, 0,
                 10.7700, 106.7050, 90.0, 10.0);
-        var trailingFast = new SeraRightOfWayEvaluator.Participant(
+        var trailingFast = new SeraPriorityPolicy.Participant(
                 "flt-fast", TargetClass.STANDARD_UAS, false, false, 0,
                 10.7700, 106.7020, 90.0, 20.0);
 
-        var decision = SeraRightOfWayEvaluator.evaluate(leadSlow, trailingFast);
+        var decision = policy.evaluate(leadSlow, trailingFast);
 
         assertThat(decision.encounterGeometry()).isEqualTo(EncounterGeometry.OVERTAKING);
         assertThat(decision.giveWayFlightId()).isEqualTo("flt-fast");
@@ -90,14 +95,14 @@ class SeraRightOfWayEvaluatorTest {
     @Test
     @DisplayName("Head-on encounter flags bilateral right-turn rule (SERA.3210(c)(1))")
     void evaluate_whenHeadOn_setsBothMustAlterRight() {
-        var eastBound = new SeraRightOfWayEvaluator.Participant(
+        var eastBound = new SeraPriorityPolicy.Participant(
                 "flt-a", TargetClass.STANDARD_UAS, false, false, 0,
                 10.7700, 106.7000, 90.0, 15.0);
-        var westBound = new SeraRightOfWayEvaluator.Participant(
+        var westBound = new SeraPriorityPolicy.Participant(
                 "flt-b", TargetClass.STANDARD_UAS, false, false, 0,
                 10.7700, 106.7060, 270.0, 15.0);
 
-        var decision = SeraRightOfWayEvaluator.evaluate(eastBound, westBound);
+        var decision = policy.evaluate(eastBound, westBound);
 
         assertThat(decision.encounterGeometry()).isEqualTo(EncounterGeometry.HEAD_ON);
         assertThat(decision.bothMustAlterRight()).isTrue();
@@ -107,15 +112,15 @@ class SeraRightOfWayEvaluatorTest {
     @Test
     @DisplayName("Converging forward-right traffic (30 deg) gives way over aft-right traffic (150 deg) regardless of ID order")
     void evaluate_whenForwardRightVsAftRight_aircraftWithForwardRightTrafficGivesWay() {
-        var forwardRightSeer = new SeraRightOfWayEvaluator.Participant(
+        var forwardRightSeer = new SeraPriorityPolicy.Participant(
                 "flt-a", TargetClass.STANDARD_UAS, false, false, 0,
                 10.7700, 106.7000, 0.0, 10.0);
-        var aftRightSeer = new SeraRightOfWayEvaluator.Participant(
+        var aftRightSeer = new SeraPriorityPolicy.Participant(
                 "flt-z", TargetClass.STANDARD_UAS, false, false, 0,
                 10.77156, 106.70091, 60.0, 15.0);
 
-        var ab = SeraRightOfWayEvaluator.evaluate(forwardRightSeer, aftRightSeer);
-        var ba = SeraRightOfWayEvaluator.evaluate(aftRightSeer, forwardRightSeer);
+        var ab = policy.evaluate(forwardRightSeer, aftRightSeer);
+        var ba = policy.evaluate(aftRightSeer, forwardRightSeer);
 
         assertThat(ab.encounterGeometry()).isEqualTo(EncounterGeometry.CONVERGING);
         assertThat(ab.giveWayFlightId()).isEqualTo("flt-a");
@@ -124,15 +129,15 @@ class SeraRightOfWayEvaluatorTest {
         assertThat(ba.giveWayFlightId()).isEqualTo("flt-a");
         assertThat(ba.rightOfWayFlightId()).isEqualTo("flt-z");
 
-        var equalSpeedForwardRight = new SeraRightOfWayEvaluator.Participant(
+        var equalSpeedForwardRight = new SeraPriorityPolicy.Participant(
                 "flt-a", TargetClass.STANDARD_UAS, false, false, 0,
                 10.7700, 106.7000, 0.0, 15.0);
-        var equalSpeedAftRight = new SeraRightOfWayEvaluator.Participant(
+        var equalSpeedAftRight = new SeraPriorityPolicy.Participant(
                 "flt-z", TargetClass.STANDARD_UAS, false, false, 0,
                 10.77138, 106.70118, 100.0, 15.0);
 
-        var eqAb = SeraRightOfWayEvaluator.evaluate(equalSpeedForwardRight, equalSpeedAftRight);
-        var eqBa = SeraRightOfWayEvaluator.evaluate(equalSpeedAftRight, equalSpeedForwardRight);
+        var eqAb = policy.evaluate(equalSpeedForwardRight, equalSpeedAftRight);
+        var eqBa = policy.evaluate(equalSpeedAftRight, equalSpeedForwardRight);
 
         assertThat(eqAb.encounterGeometry()).isEqualTo(EncounterGeometry.CONVERGING);
         assertThat(eqAb.giveWayFlightId()).isEqualTo("flt-a");
@@ -142,15 +147,15 @@ class SeraRightOfWayEvaluatorTest {
     @Test
     @DisplayName("When both aircraft see each other in forward-right sector, closer alignment to 55 deg yields")
     void evaluate_whenBothInForwardRightSector_strongerForwardRightAlignmentYields() {
-        var closerTo55Deg = new SeraRightOfWayEvaluator.Participant(
+        var closerTo55Deg = new SeraPriorityPolicy.Participant(
                 "flt-a", TargetClass.STANDARD_UAS, false, false, 0,
                 10.7700, 106.7000, 0.0, 15.0);
-        var widerRightAngle = new SeraRightOfWayEvaluator.Participant(
+        var widerRightAngle = new SeraPriorityPolicy.Participant(
                 "flt-z", TargetClass.STANDARD_UAS, false, false, 0,
                 10.7720, 106.7020, 125.0, 15.0);
 
-        var ab = SeraRightOfWayEvaluator.evaluate(closerTo55Deg, widerRightAngle);
-        var ba = SeraRightOfWayEvaluator.evaluate(widerRightAngle, closerTo55Deg);
+        var ab = policy.evaluate(closerTo55Deg, widerRightAngle);
+        var ba = policy.evaluate(widerRightAngle, closerTo55Deg);
 
         assertThat(ab.encounterGeometry()).isEqualTo(EncounterGeometry.CONVERGING);
         assertThat(ab.giveWayFlightId()).isEqualTo("flt-a");

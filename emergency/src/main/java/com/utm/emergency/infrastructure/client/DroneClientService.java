@@ -1,0 +1,19 @@
+package com.utm.emergency.infrastructure.client;
+
+import com.utm.emergency.api.viewmodel.client.DroneBriefVm;
+
+import java.util.Map;
+import java.util.Optional;
+
+public interface DroneClientService {
+    boolean sendEmergencyCommand(String droneId, String command, String flightId, String incidentId);
+
+    default boolean sendEmergencyCommand(String droneId, String command, String flightId, String incidentId,
+            Map<String, Object> extraParams) {
+        return sendEmergencyCommand(droneId, command, flightId, incidentId);
+    }
+
+    default Optional<DroneBriefVm> getDroneById(String droneId) {
+        return Optional.empty();
+    }
+}

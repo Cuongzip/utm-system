@@ -4,28 +4,30 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.utm.commonlibrary.ai.LlmReasoningClient;
 import com.utm.commonlibrary.exception.BadRequestException;
 import com.utm.commonlibrary.exception.NotFoundException;
-import com.utm.conflict.config.ServiceUrlConfig;
-import com.utm.conflict.mapper.ConflictMapper;
-import com.utm.conflict.model.Conflict;
-import com.utm.conflict.model.enumeration.ConflictSeverity;
-import com.utm.conflict.model.enumeration.ConflictStatus;
-import com.utm.conflict.model.enumeration.ConflictType;
-import com.utm.conflict.model.enumeration.ResolutionStrategy;
-import com.utm.conflict.repository.ConflictRepository;
-import com.utm.conflict.viewmodel.client.AirspaceCheckResponseVm;
-import com.utm.conflict.viewmodel.client.FlightBriefVm;
-import com.utm.conflict.viewmodel.client.LocationVm;
-import com.utm.conflict.viewmodel.client.TelemetryBriefVm;
-import com.utm.conflict.viewmodel.conflict.ConflictPostVm;
-import com.utm.conflict.viewmodel.conflict.ConflictResolvePostVm;
-import com.utm.conflict.viewmodel.conflict.ConflictVm;
+import com.utm.conflict.ConflictTestAssembler;
+import com.utm.conflict.api.viewmodel.client.AirspaceCheckResponseVm;
+import com.utm.conflict.api.viewmodel.client.FlightBriefVm;
+import com.utm.conflict.api.viewmodel.client.LocationVm;
+import com.utm.conflict.api.viewmodel.client.TelemetryBriefVm;
+import com.utm.conflict.api.viewmodel.conflict.ConflictPostVm;
+import com.utm.conflict.api.viewmodel.conflict.ConflictResolvePostVm;
+import com.utm.conflict.api.viewmodel.conflict.ConflictVm;
+import com.utm.conflict.application.ConflictDetectionService;
+import com.utm.conflict.application.ConflictServiceImpl;
+import com.utm.conflict.domain.model.ConflictSeverity;
+import com.utm.conflict.domain.model.ConflictStatus;
+import com.utm.conflict.domain.model.ConflictType;
+import com.utm.conflict.domain.model.ResolutionStrategy;
+import com.utm.conflict.infrastructure.config.ServiceUrlConfig;
+import com.utm.conflict.infrastructure.mapper.ConflictMapper;
+import com.utm.conflict.infrastructure.persistence.entity.Conflict;
+import com.utm.conflict.infrastructure.persistence.repository.ConflictRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentMatchers;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.i18n.LocaleContextHolder;
@@ -66,7 +68,6 @@ class ConflictServiceImplTest {
     @Mock
     private ObjectMapper objectMapper;
 
-    @InjectMocks
     private ConflictServiceImpl conflictService;
 
     private Conflict testConflict;
@@ -74,6 +75,8 @@ class ConflictServiceImplTest {
 
     @BeforeEach
     void setUp() {
+        conflictService = ConflictTestAssembler.assembleConflictService(
+                conflictRepository, conflictMapper, objectMapper, null, null, null, null);
         testConflict = Conflict.builder()
                 .id(CONFLICT_ID)
                 .conflictType(ConflictType.LOSS_OF_SEPARATION)
@@ -500,7 +503,7 @@ class ConflictServiceImplTest {
             org.mockito.Mockito.doAnswer(inv -> postResp).when(postSpec).retrieve();
             org.mockito.Mockito.doReturn(org.springframework.http.ResponseEntity.ok().build()).when(postResp).toBodilessEntity();
 
-            ConflictServiceImpl fullService = new ConflictServiceImpl(
+            ConflictServiceImpl fullService = ConflictTestAssembler.assembleConflictService(
                     conflictRepository, conflictMapper, new ObjectMapper(), mockRest, urlCfg, null, mockDetector);
             try {
                 when(conflictRepository.findById(CONFLICT_ID)).thenReturn(Optional.of(testConflict));
@@ -546,7 +549,7 @@ class ConflictServiceImplTest {
             org.mockito.Mockito.doAnswer(inv -> postResp).when(postSpec).retrieve();
             org.mockito.Mockito.doReturn(org.springframework.http.ResponseEntity.ok().build()).when(postResp).toBodilessEntity();
 
-            ConflictServiceImpl fullService = new ConflictServiceImpl(
+            ConflictServiceImpl fullService = ConflictTestAssembler.assembleConflictService(
                     conflictRepository, conflictMapper, new ObjectMapper(), mockRest, urlCfg, null, mockDetector);
             try {
                 when(conflictRepository.findById(CONFLICT_ID)).thenReturn(Optional.of(testConflict));
@@ -696,8 +699,8 @@ class ConflictServiceImplTest {
                     org.mockito.ArgumentMatchers.any(),
                     org.mockito.ArgumentMatchers.anyInt());
 
-            ConflictServiceImpl geometryService = new ConflictServiceImpl(
-                    conflictRepository, conflictMapper, objectMapper, mockRest, urlCfg, mockLlm);
+            ConflictServiceImpl geometryService = ConflictTestAssembler.assembleConflictService(
+                    conflictRepository, conflictMapper, objectMapper, mockRest, urlCfg, mockLlm, null);
 
             testConflict.setConflictType(ConflictType.CONVERGENCE);
             when(conflictRepository.findById(CONFLICT_ID)).thenReturn(Optional.of(testConflict));
@@ -814,8 +817,8 @@ class ConflictServiceImplTest {
             org.mockito.Mockito.doReturn(org.springframework.http.ResponseEntity.ok().build()).when(postResp)
                     .toBodilessEntity();
 
-            ConflictServiceImpl seraService = new ConflictServiceImpl(
-                    conflictRepository, conflictMapper, new ObjectMapper(), mockRest, urlCfg, null);
+            ConflictServiceImpl seraService = ConflictTestAssembler.assembleConflictService(
+                    conflictRepository, conflictMapper, new ObjectMapper(), mockRest, urlCfg, null, null);
 
             testConflict.setConflictType(ConflictType.CONVERGENCE);
             when(conflictRepository.findById(CONFLICT_ID)).thenReturn(Optional.of(testConflict));
@@ -872,8 +875,8 @@ class ConflictServiceImplTest {
             org.mockito.Mockito.doReturn(org.springframework.http.ResponseEntity.ok().build()).when(postResp)
                     .toBodilessEntity();
 
-            ConflictServiceImpl service = new ConflictServiceImpl(
-                    conflictRepository, conflictMapper, new ObjectMapper(), mockRest, urlCfg, null);
+            ConflictServiceImpl service = ConflictTestAssembler.assembleConflictService(
+                    conflictRepository, conflictMapper, new ObjectMapper(), mockRest, urlCfg, null, null);
             testConflict.setGiveWayFlightId(SECONDARY_FLIGHT_ID);
             when(conflictRepository.findById(CONFLICT_ID)).thenReturn(Optional.of(testConflict));
             when(conflictRepository.save(testConflict)).thenReturn(testConflict);
@@ -944,8 +947,8 @@ class ConflictServiceImplTest {
             when(postResp.body(AirspaceCheckResponseVm.class))
                     .thenReturn(new AirspaceCheckResponseVm(true, List.of()));
 
-            ConflictServiceImpl service = new ConflictServiceImpl(
-                    conflictRepository, conflictMapper, new ObjectMapper(), mockRest, urlCfg, null);
+            ConflictServiceImpl service = ConflictTestAssembler.assembleConflictService(
+                    conflictRepository, conflictMapper, new ObjectMapper(), mockRest, urlCfg, null, null);
             try {
                 testConflict.setConflictType(ConflictType.CONVERGENCE);
                 when(conflictRepository.findById(CONFLICT_ID)).thenReturn(Optional.of(testConflict));
@@ -1008,8 +1011,8 @@ class ConflictServiceImplTest {
                 org.mockito.Mockito.doReturn(spec).when(spec).contentType(any());
                 org.mockito.Mockito.doAnswer(bodyInv -> {
                     Map<String, Object> payload = bodyInv.getArgument(0);
-                    List<com.utm.conflict.viewmodel.client.AirspaceCheckPostVm> pts =
-                            (List<com.utm.conflict.viewmodel.client.AirspaceCheckPostVm>) payload.get("points");
+                    List<com.utm.conflict.api.viewmodel.client.AirspaceCheckPostVm> pts =
+                            (List<com.utm.conflict.api.viewmodel.client.AirspaceCheckPostVm>) payload.get("points");
                     boolean isRightSide = pts.get(1).lon() > 106.7000;
                     when(resp.body(AirspaceCheckResponseVm.class))
                             .thenReturn(new AirspaceCheckResponseVm(!isRightSide, List.of()));
@@ -1019,8 +1022,8 @@ class ConflictServiceImplTest {
                 return spec;
             }).when(postUriSpec).uri(eq("http://airspace:8087/airspace/api/v1/airspace/check-path"));
 
-            ConflictServiceImpl service = new ConflictServiceImpl(
-                    conflictRepository, conflictMapper, new ObjectMapper(), mockRest, urlCfg, null);
+            ConflictServiceImpl service = ConflictTestAssembler.assembleConflictService(
+                    conflictRepository, conflictMapper, new ObjectMapper(), mockRest, urlCfg, null, null);
             try {
                 testConflict.setConflictType(ConflictType.HEAD_ON);
                 when(conflictRepository.findById(CONFLICT_ID)).thenReturn(Optional.of(testConflict));
@@ -1091,8 +1094,8 @@ class ConflictServiceImplTest {
             org.mockito.Mockito.doReturn(org.springframework.http.ResponseEntity.ok().build()).when(postResp)
                     .toBodilessEntity();
 
-            ConflictServiceImpl service = new ConflictServiceImpl(
-                    conflictRepository, conflictMapper, new ObjectMapper(), mockRest, urlCfg, null);
+            ConflictServiceImpl service = ConflictTestAssembler.assembleConflictService(
+                    conflictRepository, conflictMapper, new ObjectMapper(), mockRest, urlCfg, null, null);
             try {
                 service.executeAutoResume(
                         CONFLICT_ID, PRIMARY_FLIGHT_ID, SECONDARY_FLIGHT_ID,
