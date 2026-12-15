@@ -2,6 +2,12 @@ export const API_ENDPOINTS = {
     AUTH: {
         CURRENT_USER: "/authentication/user",
     },
+    BFF: {
+        LIVE_ALERTS_FEED: "/api/v1/bff/alerts/live-feed",
+        FLIGHT_REPLAY_DOSSIER: (id: string) => `/api/v1/bff/flights/${id}/replay-dossier`,
+        DASHBOARD_SNAPSHOT: "/api/v1/bff/dashboard/snapshot",
+        AUTH_CAPABILITIES: "/api/v1/bff/auth/capabilities",
+    },
     ORGANIZATIONS: {
         BASE: "/api/api/v1/organizations",
         BY_ID: (id: string) => `/api/api/v1/organizations/${id}`,

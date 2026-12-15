@@ -7,44 +7,56 @@ import { DashboardKpiStrip } from "@/components/dashboard/DashboardKpiStrip";
 import { DashboardTacticalMap } from "@/components/dashboard/DashboardTacticalMap";
 import { DashboardFlightLog } from "@/components/dashboard/DashboardFlightLog";
 import { ActiveAlerts } from "@/components/control-center/ActiveAlerts";
+import { useBffDashboardSnapshot, useLiveTelemetry } from "@/hooks";
 import {
-    useFlightsAll,
-    useHubsAll,
-    useDronesAll,
-    useActiveAlerts,
-    useConflictsActive,
-    useAirspaceAll,
-    useLiveTelemetry,
-} from "@/hooks";
-import { ACTIVE_FLIGHT_STATUSES, ACTIVE_HUB_STATUS, ALERT_STATUS } from "@/types";
+    ACTIVE_FLIGHT_STATUSES,
+    ACTIVE_HUB_STATUS,
+    ALERT_STATUS,
+    type AirspaceZone,
+    type AlertVm,
+    type Conflict,
+    type Drone,
+    type Flight,
+    type Hub,
+} from "@/types";
+
+const EMPTY_FLIGHTS: Flight[] = [];
+const EMPTY_HUBS: Hub[] = [];
+const EMPTY_DRONES: Drone[] = [];
+const EMPTY_ALERTS: AlertVm[] = [];
+const EMPTY_CONFLICTS: Conflict[] = [];
+const EMPTY_ZONES: AirspaceZone[] = [];
 
 export default function DashboardPage() {
     const t = useTranslations("dashboard");
     const {
-        data: allFlights = [],
-        isLoading: isLoadingFlights,
-        isError: isErrorFlights,
-    } = useFlightsAll();
-    const { data: hubs = [], isLoading: isLoadingHubs, isError: isErrorHubs } = useHubsAll();
-    const {
-        data: drones = [],
-        isLoading: isLoadingDrones,
-        isError: isErrorDrones,
-    } = useDronesAll();
-    const { data: activeAlerts = [], isError: isErrorAlerts } = useActiveAlerts();
-    const { data: activeConflicts = [] } = useConflictsActive();
-    const { data: zones = [], isError: isErrorZones } = useAirspaceAll();
+        data: snapshot,
+        isLoading: isLoadingSnapshot,
+        isError: isErrorSnapshot,
+    } = useBffDashboardSnapshot();
+
+    const allFlights = snapshot?.flights ?? EMPTY_FLIGHTS;
+    const hubs = snapshot?.hubs ?? EMPTY_HUBS;
+    const drones = snapshot?.drones ?? EMPTY_DRONES;
+    const activeAlerts = snapshot?.activeAlerts ?? EMPTY_ALERTS;
+    const activeConflicts = snapshot?.activeConflicts ?? EMPTY_CONFLICTS;
+    const zones = snapshot?.airspaceZones ?? EMPTY_ZONES;
+
+    const snapshotActiveFlights = snapshot?.activeFlights;
+    const snapshotOnlineHubs = snapshot?.summary?.onlineHubs;
 
     const activeFlights = useMemo(() => {
+        if (snapshotActiveFlights) return snapshotActiveFlights;
         return allFlights.filter((f) => f.status && ACTIVE_FLIGHT_STATUSES.includes(f.status));
-    }, [allFlights]);
+    }, [snapshotActiveFlights, allFlights]);
 
     const { telemetryMap, trailHistoryMap, isSocketConnected, activeTelemetryCount } =
         useLiveTelemetry(activeFlights);
 
     const onlineHubsCount = useMemo(() => {
+        if (snapshotOnlineHubs !== undefined) return snapshotOnlineHubs;
         return hubs.filter((h) => (h.status ?? ACTIVE_HUB_STATUS) === ACTIVE_HUB_STATUS).length;
-    }, [hubs]);
+    }, [snapshotOnlineHubs, hubs]);
 
     const actionableAlertsCount = useMemo(() => {
         return activeAlerts.filter(
@@ -55,14 +67,16 @@ export default function DashboardPage() {
         ).length;
     }, [activeAlerts]);
 
+    const degradedCount = snapshot?.degradedSources?.length ?? 0;
+
     const headerBadge = useMemo(() => {
-        if (isLoadingFlights || isLoadingHubs || isLoadingDrones) {
+        if (isLoadingSnapshot) {
             return { status: "syncing" as const, label: undefined };
         }
-        if (isErrorFlights && isErrorHubs) {
+        if (isErrorSnapshot && !snapshot) {
             return { status: "offline" as const, label: undefined };
         }
-        if (isErrorFlights || isErrorHubs || isErrorDrones || isErrorAlerts || isErrorZones) {
+        if (degradedCount > 0) {
             return { status: "degraded" as const, label: undefined };
         }
         if (activeTelemetryCount > 0) {
@@ -76,14 +90,10 @@ export default function DashboardPage() {
         }
         return { status: "standby" as const, label: undefined };
     }, [
-        isLoadingFlights,
-        isLoadingHubs,
-        isLoadingDrones,
-        isErrorFlights,
-        isErrorHubs,
-        isErrorDrones,
-        isErrorAlerts,
-        isErrorZones,
+        isLoadingSnapshot,
+        isErrorSnapshot,
+        snapshot,
+        degradedCount,
         activeTelemetryCount,
         isSocketConnected,
         t,
@@ -105,7 +115,7 @@ export default function DashboardPage() {
                 fleetCount={drones.length}
                 conflictsCount={activeConflicts.length}
                 activeTelemetryCount={activeTelemetryCount}
-                isLoading={isLoadingFlights || isLoadingHubs}
+                isLoading={isLoadingSnapshot}
             />
 
             <DashboardTacticalMap
@@ -126,7 +136,7 @@ export default function DashboardPage() {
                 <DashboardFlightLog
                     flights={allFlights}
                     hubs={hubs}
-                    isLoading={isLoadingFlights}
+                    isLoading={isLoadingSnapshot}
                     className="h-full"
                 />
                 {showAlertColumn && <ActiveAlerts fixedHeight={false} className="h-full" />}

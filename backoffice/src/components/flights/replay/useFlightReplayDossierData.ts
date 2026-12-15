@@ -9,15 +9,7 @@ import {
     projectOntoRouteSegment,
     type RouteDistanceNode,
 } from "../routeProgressUtils";
-import {
-    getRecordTimestampMs,
-    useAirspaceAll,
-    useConflictsAll,
-    useEmergencyIncidents,
-    useFlightCommands,
-    useFlightConformance,
-    useFlightDeckTelemetry,
-} from "@/hooks";
+import { getRecordTimestampMs, useBffFlightReplayDossier, useFlightDeckTelemetry } from "@/hooks";
 import type { AppLocale } from "@/i18n";
 import {
     calculateDistance,
@@ -26,7 +18,6 @@ import {
     localizeServerText,
 } from "@/utils";
 import {
-    AIRSPACE_ZONE_STATUS,
     EMERGENCY_TYPES,
     FLIGHT_STATUS,
     type Drone,
@@ -35,6 +26,7 @@ import {
     type Hub,
     type TelemetryRecord,
 } from "@/types";
+import { extractReplayDossierAssets } from "./dossierMappers";
 
 export type ReplayEventWindowStatus = "in_window" | "pre_flight" | "post_flight" | "unknown";
 
@@ -72,23 +64,36 @@ export function useFlightReplayDossierData({
     const tConflicts = useTranslations("conflicts");
     const locale = useLocale() as AppLocale;
 
-    const { data: airspaceZones = [] } = useAirspaceAll();
     const isTerminal =
         flight.status === FLIGHT_STATUS.COMPLETED ||
         flight.status === FLIGHT_STATUS.EMERGENCY_LANDING ||
         flight.status === FLIGHT_STATUS.CANCELLED;
-    const pollOverride = isTerminal ? false : undefined;
-    const { data: conformance } = useFlightConformance(flight.id, Boolean(flight.id), pollOverride);
-    const { data: flightCommands = [] } = useFlightCommands(
+    const pollOverride: number | false = isTerminal ? false : 5000;
+    const { data: dossier } = useBffFlightReplayDossier(
         flight.id,
         Boolean(flight.id),
         pollOverride
     );
-    const { data: conflictsData } = useConflictsAll({ flightId: flight.id }, pollOverride);
-    const { data: incidentsData } = useEmergencyIncidents(
-        { droneId: flight.droneId ?? undefined, limit: 200 },
-        Boolean(flight.id)
+
+    const dossierAssets = useMemo(
+        () => extractReplayDossierAssets(dossier, flight, hubs, drones),
+        [dossier, flight, hubs, drones]
     );
+
+    const effectiveFlight = dossierAssets.flight;
+    const conformance = dossier?.conformance ?? null;
+    const {
+        activeZones,
+        drone,
+        allHubs: dossierHubs,
+        departureHub,
+        arrivalHub,
+        relevantHubs,
+        hubCodeMap,
+        sortedCommands,
+        recordedConflicts,
+        recordedIncidents,
+    } = dossierAssets;
 
     const {
         timeline,
@@ -103,40 +108,10 @@ export function useFlightReplayDossierData({
         stepFrame,
         seekToTimestamp,
         togglePlay,
-    } = useFlightDeckTelemetry(flight, true);
-
-    const activeZones = useMemo(
-        () => airspaceZones.filter((z) => z.status === AIRSPACE_ZONE_STATUS.ACTIVE),
-        [airspaceZones]
-    );
-
-    const drone = useMemo(
-        () => drones.find((d) => d.id === flight.droneId) ?? null,
-        [drones, flight.droneId]
-    );
-    const departureHub = useMemo(
-        () => hubs.find((h) => h.id === flight.departureHubId) ?? null,
-        [hubs, flight.departureHubId]
-    );
-    const arrivalHub = useMemo(
-        () => hubs.find((h) => h.id === flight.arrivalHubId) ?? null,
-        [hubs, flight.arrivalHubId]
-    );
-
-    const relevantHubs = useMemo(() => {
-        const ids = new Set<string>();
-        if (flight.departureHubId) ids.add(flight.departureHubId);
-        if (flight.arrivalHubId) ids.add(flight.arrivalHubId);
-        return hubs.filter((h) => ids.has(h.id));
-    }, [hubs, flight.departureHubId, flight.arrivalHubId]);
-
-    const hubCodeMap = useMemo(() => {
-        const m = new Map<string, string>();
-        for (const h of hubs) {
-            if (h.id) m.set(h.id, h.code || h.name || h.id);
-        }
-        return m;
-    }, [hubs]);
+    } = useFlightDeckTelemetry(effectiveFlight, true, {
+        externalHistory: dossier?.telemetry,
+        skipHistoryFetch: true,
+    });
 
     const flightCallsignMap = useMemo(() => {
         const m = new Map<string, string>(hubCodeMap);
@@ -402,26 +377,6 @@ export function useFlightReplayDossierData({
         return { ...staticDebriefMetrics, elapsedSec };
     }, [staticDebriefMetrics, activeRecord]);
 
-    const sortedCommands = useMemo(() => {
-        return [...flightCommands].sort((a, b) => {
-            const tA = Date.parse(a.issuedAt || a.createdOn || "") || 0;
-            const tB = Date.parse(b.issuedAt || b.createdOn || "") || 0;
-            return tB - tA;
-        });
-    }, [flightCommands]);
-
-    const recordedConflicts = useMemo(() => {
-        const list = conflictsData ?? [];
-        return list.filter(
-            (c) => c.primaryFlightId === flight.id || c.secondaryFlightId === flight.id
-        );
-    }, [conflictsData, flight.id]);
-
-    const recordedIncidents = useMemo(() => {
-        const list = incidentsData?.data ?? [];
-        return list.filter((inc) => inc.flightId === flight.id);
-    }, [incidentsData, flight.id]);
-
     const getEventWindowStatus = useCallback(
         (iso?: string | null): ReplayEventWindowStatus => {
             if (
@@ -506,6 +461,7 @@ export function useFlightReplayDossierData({
         conformance,
         activeZones,
         drone,
+        dossierHubs,
         departureHub,
         arrivalHub,
         relevantHubs,

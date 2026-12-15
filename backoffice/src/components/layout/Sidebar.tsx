@@ -28,8 +28,8 @@ import {
 } from "lucide-react";
 
 import {
+    useBffLiveAlertsFeed,
     useConflictsActive,
-    useEmergencyActiveIncidents,
     usePermissions,
     type Permissions,
 } from "@/hooks";
@@ -136,17 +136,17 @@ function SidebarContent({ pathname }: { pathname: string }) {
     const t = useTranslations("nav");
     const permissions = usePermissions();
     const { data: activeConflicts = [] } = useConflictsActive();
-    const { data: activeIncidents = [] } = useEmergencyActiveIncidents();
+    const { data: liveAlertsFeed } = useBffLiveAlertsFeed();
     const [mobileOpen, setMobileOpen] = useState(false);
     const menuTriggerRef = useRef<HTMLButtonElement>(null);
 
     const conflictsCount = activeConflicts.length;
     const emergencyCount = useMemo(
         () =>
-            activeIncidents.filter(
+            (liveAlertsFeed?.activeIncidents ?? []).filter(
                 (inc) => !inc.status || !CLOSED_INCIDENT_STATUSES.includes(inc.status)
             ).length,
-        [activeIncidents]
+        [liveAlertsFeed?.activeIncidents]
     );
 
     const visibleSections = NAV_SECTIONS.map((section) => ({

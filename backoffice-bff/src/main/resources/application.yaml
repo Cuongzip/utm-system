@@ -148,6 +148,21 @@ management:
       probes:
         enabled: true
 
+utm:
+  services:
+    registry: ${REGISTRY_SERVICE_URL:http://registry-service:8083}
+    telemetry-gateway: ${TELEMETRY_GATEWAY_SERVICE_URL:http://telemetry-gateway-service:8089}
+    flight-ops: ${FLIGHT_OPS_SERVICE_URL:http://flight-ops-service:8086}
+    safety: ${SAFETY_SERVICE_URL:http://safety-service:8092}
+    simulation: ${SIMULATION_SERVICE_URL:http://simulation-service:8090}
+    external-ais-ai: ${EXTERNAL_AIS_AI_SERVICE_URL:http://external-ais-ai-service:8097}
+
+bff:
+  upstream:
+    timeout-ms: ${BFF_UPSTREAM_TIMEOUT_MS:5000}
+    connect-timeout-ms: ${BFF_UPSTREAM_CONNECT_TIMEOUT_MS:2000}
+    max-in-memory-bytes: ${BFF_UPSTREAM_MAX_IN_MEMORY_BYTES:8388608}
+
 logging:
   level:
     org.springframework.security: INFO

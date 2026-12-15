@@ -114,12 +114,12 @@ jobs:
           echo "base_ref=${BASE_REF}" >> "$GITHUB_OUTPUT"
           echo "Resolved BASE_REF=${BASE_REF:-<auto>}"
 
-      # TODO(P0.2): switch verify-compose-hygiene.sh and verify-rbac-sync.sh to --strict
+      # TODO(P0.2): switch verify-compose-hygiene.sh to --strict once all compose targets finalize
       - name: Verify Docker Compose syntax & baseline hygiene
         run: bash scripts/ci/verify-compose-hygiene.sh
 
-      - name: Verify RBAC sync (baseline)
-        run: bash scripts/ci/verify-rbac-sync.sh
+      - name: Verify RBAC sync (strict)
+        run: bash scripts/ci/verify-rbac-sync.sh --strict
 
       # Active PR/push gate: blocks any NEW or MODIFIED file > 1 MiB.
       # TODO(P0.4): switch to --strict (--all) after cleaning up legacy large files.

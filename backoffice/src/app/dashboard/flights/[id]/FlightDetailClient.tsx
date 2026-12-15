@@ -29,14 +29,20 @@ export function FlightDetailClient() {
     const flightId = Array.isArray(params?.id) ? params.id[0] : (params?.id as string);
     const tabParam = searchParams.get("tab");
 
-    const { data: hubs = [], isLoading: hubsLoading } = useHubsAll();
-    const { data: drones = [], isLoading: dronesLoading } = useDronesAll();
-
     const {
         data: flight,
         isLoading: flightLoading,
         error: flightError,
     } = useFlightDetail(flightId, 5000);
+
+    const isPostFlight =
+        flight?.status === FLIGHT_STATUS.COMPLETED ||
+        flight?.status === FLIGHT_STATUS.EMERGENCY_LANDING ||
+        flight?.status === FLIGHT_STATUS.CANCELLED;
+    const needsEditorAssets = Boolean(flight) && (!isPostFlight || tabParam === "plan");
+
+    const { data: hubs = [], isLoading: hubsLoading } = useHubsAll(needsEditorAssets);
+    const { data: drones = [], isLoading: dronesLoading } = useDronesAll(needsEditorAssets);
 
     const updateMutation = useMutation({
         mutationFn: (payload: UpdateFlightPayload) => flightService.updateFlight(flightId, payload),
@@ -53,7 +59,7 @@ export function FlightDetailClient() {
         await updateMutation.mutateAsync(payload as UpdateFlightPayload);
     };
 
-    if (flightLoading || hubsLoading || dronesLoading) {
+    if (flightLoading || (needsEditorAssets && (hubsLoading || dronesLoading))) {
         return <PageEditorSkeleton />;
     }
 
@@ -76,11 +82,6 @@ export function FlightDetailClient() {
             </div>
         );
     }
-
-    const isPostFlight =
-        flight.status === FLIGHT_STATUS.COMPLETED ||
-        flight.status === FLIGHT_STATUS.EMERGENCY_LANDING ||
-        flight.status === FLIGHT_STATUS.CANCELLED;
 
     if (isPostFlight && tabParam !== "plan") {
         return (

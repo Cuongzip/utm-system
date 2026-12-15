@@ -4,14 +4,17 @@ import { memo, useMemo } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Check, ShieldCheck } from "lucide-react";
 import { ChamferCard, ChamferButton, StatusBadge, EmptyState, Skeleton } from "@/components/ui";
-import { useActiveAlerts, useEntityCodeMap, QUERY_KEYS } from "@/hooks";
+import { useBffLiveAlertsFeed, QUERY_KEYS } from "@/hooks";
+import { buildLiveFeedEntityMap } from "@/providers/liveAlerts/liveFeedMappers";
 import { alertService } from "@/services";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { cn } from "@/lib";
 import { formatTime, localizeAlertTypeTitle, localizeServerText } from "@/utils";
 import type { AppLocale } from "@/i18n";
-import { ALERT_SEVERITY, ALERT_STATUS } from "@/types";
+import { ALERT_SEVERITY, ALERT_STATUS, type AlertVm } from "@/types";
+
+const EMPTY_ALERTS: AlertVm[] = [];
 
 interface ActiveAlertsProps {
     fixedHeight?: boolean;
@@ -26,15 +29,18 @@ export const ActiveAlerts = memo(function ActiveAlerts({
     const ta = useTranslations("alerts");
     const tc = useTranslations("common");
     const locale = useLocale() as AppLocale;
-    const entityMap = useEntityCodeMap();
     const queryClient = useQueryClient();
-    const { data: alerts = [], isLoading } = useActiveAlerts();
+    const { data: liveFeed, isLoading } = useBffLiveAlertsFeed();
+    const alerts = liveFeed?.alerts ?? EMPTY_ALERTS;
+    const entityMap = useMemo(() => buildLiveFeedEntityMap(liveFeed), [liveFeed]);
 
     const acknowledgeMutation = useMutation({
         mutationFn: (alertId: string) => alertService.acknowledgeAlert(alertId),
         onSuccess: () => {
             toast.success(ta("alertAcknowledged"));
+            queryClient.invalidateQueries({ queryKey: QUERY_KEYS.bffAlertsLiveFeed });
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.alertsActive });
+            queryClient.invalidateQueries({ queryKey: QUERY_KEYS.bffDashboardSnapshot });
         },
         meta: { defaultErrorMessage: ta("failedToAcknowledge") },
     });

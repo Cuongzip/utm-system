@@ -52,6 +52,7 @@ export function FlightReplayDossier({
         conformance,
         activeZones,
         drone,
+        dossierHubs,
         departureHub,
         arrivalHub,
         relevantHubs,
@@ -182,7 +183,7 @@ export function FlightReplayDossier({
                                 selectedFlightId={flight.id}
                                 showRouteLabels="none"
                                 routeStyle="reference"
-                                hubs={hubs}
+                                hubs={dossierHubs}
                             />
                             <LiveTelemetryLayer
                                 flights={telemetryFlights}

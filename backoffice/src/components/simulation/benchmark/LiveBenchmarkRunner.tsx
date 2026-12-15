@@ -42,8 +42,7 @@ import {
 export function LiveBenchmarkRunner() {
     const t = useTranslations("simulation.benchmark");
     const queryClient = useQueryClient();
-    const { isAdmin, isAtc, isHubOperator } = usePermissions();
-    const canRunBenchmark = isAdmin || isAtc || isHubOperator;
+    const { canRunBenchmark } = usePermissions();
 
     const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
 
