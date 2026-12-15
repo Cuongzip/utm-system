@@ -16,7 +16,7 @@ public class ServiceUrlConfig {
     private static final String DEFAULT_DRONE_URL = "http://registry-service:8083";
     private static final String DEFAULT_MISSION_URL = "http://mission:8095";
     private static final String DEFAULT_FLIGHT_URL = "http://flight:8086";
-    private static final String DEFAULT_TELEMETRY_URL = "http://telemetry:8089";
+    private static final String DEFAULT_TELEMETRY_URL = "http://telemetry-gateway-service:8089";
 
     private String hub = DEFAULT_HUB_URL;
     private String drone = DEFAULT_DRONE_URL;
@@ -41,6 +41,6 @@ public class ServiceUrlConfig {
     }
 
     public String getTelemetryUrl() {
-        return ClientUrlUtils.normalizeBaseUrl(telemetry, DEFAULT_TELEMETRY_URL, "/telemetry");
+        return ClientUrlUtils.normalizeBaseUrl(telemetry, DEFAULT_TELEMETRY_URL, "");
     }
 }

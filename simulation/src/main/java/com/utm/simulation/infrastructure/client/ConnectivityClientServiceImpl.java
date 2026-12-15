@@ -115,6 +115,6 @@ public class ConnectivityClientServiceImpl implements ConnectivityClientService 
             return null;
         }
         return ClientUrlUtils.normalizeBaseUrl(
-                serviceUrlConfig.connectivity().url(), "http://connectivity:8094", "connectivity");
+                serviceUrlConfig.connectivity().url(), "http://telemetry-gateway-service:8089", "");
     }
 }

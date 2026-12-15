@@ -75,7 +75,7 @@ class EmergencyUpstreamDegradationTest {
         EmergencyUpstreamDegradationTracker tracker = EmergencyUpstreamDegradationTracker.forRegistry(meterRegistry);
         ServiceUrlConfig urls = new ServiceUrlConfig(
                 "http://flight:8086", "http://drone:8085", "http://hub:8084",
-                "http://alert:8093", "http://telemetry:8089", "http://airspace:8087");
+                "http://alert:8093", "http://telemetry-gateway-service:8089", "http://airspace:8087");
 
         AirspaceClientServiceImpl airspaceClient = new AirspaceClientServiceImpl(restClient, urls, tracker);
         FlightClientServiceImpl flightClient = new FlightClientServiceImpl(restClient, urls, tracker);
@@ -126,7 +126,7 @@ class EmergencyUpstreamDegradationTest {
         EmergencyUpstreamDegradationTracker tracker = EmergencyUpstreamDegradationTracker.forRegistry(meterRegistry);
         ServiceUrlConfig urls = new ServiceUrlConfig(
                 "http://flight:8086", "http://drone:8085", "http://hub:8084",
-                "http://alert:8093", "http://telemetry:8089", "http://airspace:8087");
+                "http://alert:8093", "http://telemetry-gateway-service:8089", "http://airspace:8087");
 
         AirspaceClientServiceImpl airspaceClient = new AirspaceClientServiceImpl(restClient, urls, tracker);
         FlightClientServiceImpl flightClient = new FlightClientServiceImpl(restClient, urls, tracker);

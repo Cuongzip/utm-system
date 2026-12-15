@@ -1,0 +1,11 @@
+databaseChangeLog:
+  - include:
+      file: db/changelog/connectivity/changes/01-create-device-registration-table.yaml
+  - include:
+      file: db/changelog/connectivity/changes/02-standardize-connectivity-schema.yaml
+  - include:
+      file: db/changelog/connectivity/changes/03-add-pki-adaptive-rate-and-oem-integration.yaml
+  - include:
+      file: db/changelog/connectivity/changes/04-add-connectivity-performance-indexes.yaml
+  - include:
+      file: db/changelog/connectivity/changes/05-create-outbox-and-active-flight-projection-tables.yaml

@@ -22,7 +22,7 @@ public record ServiceUrlConfig(
 
     public String getTelemetryUrl() {
         String configured = telemetry != null ? telemetry.url() : null;
-        return ClientUrlUtils.normalizeBaseUrl(configured, "http://telemetry:8089", "telemetry");
+        return ClientUrlUtils.normalizeBaseUrl(configured, "http://telemetry-gateway-service:8089", "");
     }
 
     public String getFlightUrl() {
@@ -32,7 +32,7 @@ public record ServiceUrlConfig(
 
     public String getConnectivityUrl() {
         String configured = connectivity != null ? connectivity.url() : null;
-        return ClientUrlUtils.normalizeBaseUrl(configured, "http://connectivity:8094", "connectivity");
+        return ClientUrlUtils.normalizeBaseUrl(configured, "http://telemetry-gateway-service:8089", "");
     }
 
     public String getMissionUrl() {

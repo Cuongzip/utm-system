@@ -484,7 +484,7 @@ class ConflictServiceImplTest {
 
             var urlCfg = new ServiceUrlConfig(
                     "http://flight:8086",
-                    "http://telemetry:8089",
+                    "http://telemetry-gateway-service:8089",
                     "http://registry-service:8083",
                     "http://registry-service:8083",
                     "http://alert:8093",
@@ -536,7 +536,7 @@ class ConflictServiceImplTest {
 
             var urlCfg = new ServiceUrlConfig(
                     "http://flight:8086",
-                    "http://telemetry:8089",
+                    "http://telemetry-gateway-service:8089",
                     "http://registry-service:8083",
                     "http://registry-service:8083",
                     "http://alert:8093",
@@ -644,7 +644,7 @@ class ConflictServiceImplTest {
 
             var urlCfg = new ServiceUrlConfig(
                     "http://flight:8086",
-                    "http://telemetry:8089",
+                    "http://telemetry-gateway-service:8089",
                     "http://registry-service:8083",
                     "http://registry-service:8083",
                     "http://alert:8093",
@@ -770,7 +770,7 @@ class ConflictServiceImplTest {
 
             var urlCfg = new ServiceUrlConfig(
                     "http://flight:8086",
-                    "http://telemetry:8089",
+                    "http://telemetry-gateway-service:8089",
                     "http://registry-service:8083",
                     "http://registry-service:8083",
                     "http://alert:8093",
@@ -855,7 +855,7 @@ class ConflictServiceImplTest {
 
             var urlCfg = new ServiceUrlConfig(
                     "http://flight:8086",
-                    "http://telemetry:8089",
+                    "http://telemetry-gateway-service:8089",
                     "http://registry-service:8083",
                     "http://registry-service:8083",
                     "http://alert:8093",
@@ -912,7 +912,7 @@ class ConflictServiceImplTest {
 
             var urlCfg = new ServiceUrlConfig(
                     "http://flight:8086",
-                    "http://telemetry:8089",
+                    "http://telemetry-gateway-service:8089",
                     "http://registry-service:8083",
                     "http://registry-service:8083",
                     "http://alert:8093",
@@ -978,7 +978,7 @@ class ConflictServiceImplTest {
 
             var urlCfg = new ServiceUrlConfig(
                     "http://flight:8086",
-                    "http://telemetry:8089",
+                    "http://telemetry-gateway-service:8089",
                     "http://registry-service:8083",
                     "http://registry-service:8083",
                     "http://alert:8093",
@@ -1057,7 +1057,7 @@ class ConflictServiceImplTest {
 
             var urlCfg = new ServiceUrlConfig(
                     "http://flight:8086",
-                    "http://telemetry:8089",
+                    "http://telemetry-gateway-service:8089",
                     "http://registry-service:8083",
                     "http://registry-service:8083",
                     "http://alert:8093",

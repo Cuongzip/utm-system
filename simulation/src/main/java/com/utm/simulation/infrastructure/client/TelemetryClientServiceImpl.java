@@ -113,6 +113,6 @@ public class TelemetryClientServiceImpl implements TelemetryClientService {
 
     private String buildBaseUrl() {
         String configured = serviceUrlConfig.telemetry() != null ? serviceUrlConfig.telemetry().url() : null;
-        return ClientUrlUtils.normalizeBaseUrl(configured, "http://telemetry:8089", "telemetry");
+        return ClientUrlUtils.normalizeBaseUrl(configured, "http://telemetry-gateway-service:8089", "");
     }
 }
