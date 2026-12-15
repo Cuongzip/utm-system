@@ -6,18 +6,16 @@ map $http_upgrade $connection_upgrade {
 upstream registry-upstream          { server registry-service:8083;          keepalive 32; }
 upstream flight-ops-upstream        { server flight-ops-service:8086;        keepalive 32; }
 upstream telemetry-gateway-upstream { server telemetry-gateway-service:8089; keepalive 32; }
-upstream simulation-upstream        { server simulation:8090;                keepalive 16; }
 upstream safety-upstream            { server safety-service:8092;            keepalive 32; }
-upstream weather-ais-upstream       { server weather-ais:8097;               keepalive 16; }
-upstream intelligence-upstream      { server intelligence:8100;              keepalive 16; }
+upstream external-ais-ai-upstream   { server external-ais-ai-service:8097;   keepalive 16; }
 upstream backoffice-bff-upstream { server backoffice-bff:8082; keepalive 32; }
 upstream backoffice-upstream     { server backoffice:3000;     keepalive 32; }
 
 server {
   server_name api.utm.local localhost;
 
-  # Docker DNS
-  resolver 127.0.0.11 valid=30s;
+  # Docker DNS (re-resolved dynamically for optional profiles such as simulation-service & swagger-ui)
+  resolver 127.0.0.11 valid=10s ipv6=off;
 
   proxy_http_version 1.1;
   proxy_set_header Connection "";
@@ -112,11 +110,14 @@ server {
   }
 
   location /simulation/ {
-    proxy_pass http://simulation-upstream/simulation/;
+    set $simulation_upstream http://simulation-service:8090;
+    rewrite ^/simulation/(.*)$ /$1 break;
+    proxy_pass $simulation_upstream;
   }
 
   location /api/v1/simulation {
-    proxy_pass http://simulation-upstream/simulation/api/v1/simulation;
+    set $simulation_upstream http://simulation-service:8090;
+    proxy_pass $simulation_upstream;
   }
 
   location /safety/ {
@@ -238,28 +239,32 @@ server {
     proxy_pass http://safety-upstream/api/v1/emergency;
   }
 
+  location /external-ais-ai/ {
+    proxy_pass http://external-ais-ai-upstream/;
+  }
+
   location /weather-ais/ {
-    proxy_pass http://weather-ais-upstream/weather-ais/;
+    proxy_pass http://external-ais-ai-upstream/;
   }
 
   location /api/v1/weather {
-    proxy_pass http://weather-ais-upstream/weather-ais/api/v1/weather;
+    proxy_pass http://external-ais-ai-upstream/api/v1/weather;
   }
 
   location /api/v1/adsb {
-    proxy_pass http://weather-ais-upstream/weather-ais/api/v1/adsb;
+    proxy_pass http://external-ais-ai-upstream/api/v1/adsb;
   }
 
   location /api/v1/notam {
-    proxy_pass http://weather-ais-upstream/weather-ais/api/v1/notam;
+    proxy_pass http://external-ais-ai-upstream/api/v1/notam;
   }
 
   location /api/v1/openaip {
-    proxy_pass http://weather-ais-upstream/weather-ais/api/v1/openaip;
+    proxy_pass http://external-ais-ai-upstream/api/v1/openaip;
   }
 
   location /api/v1/dagr {
-    proxy_pass http://weather-ais-upstream/weather-ais/api/v1/dagr;
+    proxy_pass http://external-ais-ai-upstream/api/v1/dagr;
   }
 
   location /fleet/ {
@@ -271,15 +276,16 @@ server {
   }
 
   location /intelligence/ {
-    proxy_pass http://intelligence-upstream/intelligence/;
+    proxy_pass http://external-ais-ai-upstream/;
   }
 
   location /api/v1/briefing {
-    proxy_pass http://intelligence-upstream/intelligence/api/v1/briefing;
+    proxy_pass http://external-ais-ai-upstream/api/v1/briefing;
   }
 
   location /api/v1/foresight/demo {
-    proxy_pass http://intelligence-upstream/intelligence/api/v1/foresight/demo;
+    set $simulation_upstream http://simulation-service:8090;
+    proxy_pass $simulation_upstream;
   }
 
   location /api/v1/foresight {
@@ -287,7 +293,7 @@ server {
   }
 
   location /api/v1/copilot {
-    proxy_pass http://intelligence-upstream/intelligence/api/v1/copilot;
+    proxy_pass http://external-ais-ai-upstream/api/v1/copilot;
   }
 
   location /swagger-ui/ {

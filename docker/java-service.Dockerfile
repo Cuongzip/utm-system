@@ -7,24 +7,21 @@ ARG SERVICE_PORT=8080
 WORKDIR /build
 
 COPY pom.xml ./
-COPY common-library/pom.xml ./common-library/
-COPY utm-contracts/pom.xml ./utm-contracts/
 COPY utm-common-starter/pom.xml ./utm-common-starter/
+COPY utm-contracts/pom.xml ./utm-contracts/
+COPY backoffice-bff/pom.xml ./backoffice-bff/
 COPY registry-service/pom.xml ./registry-service/
 COPY telemetry-gateway-service/pom.xml ./telemetry-gateway-service/
 COPY flight-ops-service/pom.xml ./flight-ops-service/
-COPY simulation/pom.xml ./simulation/
 COPY safety-service/pom.xml ./safety-service/
-COPY backoffice-bff/pom.xml ./backoffice-bff/
-COPY weather-ais/pom.xml ./weather-ais/
-COPY intelligence/pom.xml ./intelligence/
+COPY simulation-service/pom.xml ./simulation-service/
+COPY external-ais-ai-service/pom.xml ./external-ais-ai-service/
 
 RUN --mount=type=cache,target=/root/.m2 \
     mvn -pl "${SERVICE_MODULE}" -am dependency:go-offline -DexcludeGroupIds=com.utm -B
 
-COPY common-library/src ./common-library/src
-COPY utm-contracts/src ./utm-contracts/src
 COPY utm-common-starter/src ./utm-common-starter/src
+COPY utm-contracts/src ./utm-contracts/src
 COPY ${SERVICE_MODULE}/src ./${SERVICE_MODULE}/src
 
 RUN --mount=type=cache,target=/root/.m2 \
@@ -59,6 +56,6 @@ ENV SERVICE_MODULE=${SERVICE_MODULE}
 EXPOSE ${SERVICE_PORT}
 
 HEALTHCHECK --interval=15s --timeout=5s --start-period=45s --retries=5 \
-    CMD curl -fsS "http://127.0.0.1:${SERVER_PORT}/actuator/health" >/dev/null 2>&1 || curl -fsS "http://127.0.0.1:${SERVER_PORT}/${SERVICE_MODULE}/actuator/health" >/dev/null 2>&1 || exit 1
+    CMD curl -fsS "http://127.0.0.1:${SERVER_PORT}/actuator/health/readiness" >/dev/null || exit 1
 
 ENTRYPOINT ["java", "org.springframework.boot.loader.launch.JarLauncher"]

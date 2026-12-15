@@ -1,557 +1,264 @@
+x-java-service: &java-service
+  restart: unless-stopped
+  networks: [utm-network]
+  healthcheck: { test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:$$SERVER_PORT/actuator/health/readiness >/dev/null || exit 1"], interval: 15s, timeout: 5s, start_period: 60s, retries: 5 }
+
+x-java-env: &java-env
+  KEYCLOAK_URL: http://identity
+  REDIS_HOST: redis
+  REDIS_PORT: "6379"
+  UTM_SYSTEM_AUTH_CLIENT_ID: ${UTM_SYSTEM_AUTH_CLIENT_ID:-utm-internal-m2m}
+  UTM_SYSTEM_AUTH_CLIENT_SECRET: ${UTM_SYSTEM_AUTH_CLIENT_SECRET:-}
+
+x-pg-kafka-env: &pg-kafka-env
+  POSTGRES_HOST: postgres
+  POSTGRES_PORT: "5432"
+  POSTGRES_USER: ${POSTGRES_USER:-admin}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-admin}
+  KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+
+x-tier01-urls: &tier01-urls
+  HUB_SERVICE_URL: http://registry-service:8083
+  DRONE_SERVICE_URL: http://registry-service:8083
+  AIRSPACE_SERVICE_URL: http://registry-service:8083
+  ORGANIZATION_SERVICE_URL: http://registry-service:8083
+  TELEMETRY_SERVICE_URL: http://telemetry-gateway-service:8089
+  CONNECTIVITY_SERVICE_URL: http://telemetry-gateway-service:8089
+
+x-tier23-urls: &tier23-urls
+  FLIGHT_SERVICE_URL: http://flight-ops-service:8086
+  MISSION_SERVICE_URL: http://flight-ops-service:8086
+  FLEET_SERVICE_URL: http://flight-ops-service:8086
+  SAFETY_SERVICE_URL: http://safety-service:8092
+  CONFLICT_SERVICE_URL: http://safety-service:8092
+  ALERT_SERVICE_URL: http://safety-service:8092
+  EMERGENCY_SERVICE_URL: http://safety-service:8092
+
+x-core-deps: &core-deps { postgres: { condition: service_healthy }, redis: { condition: service_healthy }, kafka: { condition: service_healthy } }
+
 services:
   nginx:
     image: nginx:1.27.2
     restart: unless-stopped
-    mem_limit: 128m
-    volumes:
-      - ./nginx/templates:/etc/nginx/templates
-      - ./nginx/configuration/custom_proxy_settings.conf:/etc/nginx/conf.d/custom_proxy_settings.conf
-    ports:
-      - "${NGINX_PORT:-8081}:80"
-    depends_on:
-      - registry-service
-      - flight-ops-service
-      - telemetry-gateway-service
-      - simulation
-      - safety-service
-      - weather-ais
-      - intelligence
-      - backoffice-bff
-      - identity
-    networks:
-      - utm-network
+    mem_limit: 64m
+    volumes: ["./nginx/templates:/etc/nginx/templates", "./nginx/configuration/custom_proxy_settings.conf:/etc/nginx/conf.d/custom_proxy_settings.conf"]
+    ports: ["${NGINX_PORT:-8081}:80"]
+    healthcheck: { test: ["CMD-SHELL", "test -s /var/run/nginx.pid && nginx -t >/dev/null 2>&1 || exit 1"], interval: 15s, timeout: 5s, start_period: 15s, retries: 5 }
+    depends_on: [registry-service, flight-ops-service, telemetry-gateway-service, safety-service, external-ais-ai-service, backoffice-bff, backoffice, identity]
+    networks: [utm-network]
 
   backoffice-bff:
-    build:
-      context: .
-      dockerfile: docker/java-service.Dockerfile
-      args:
-        SERVICE_MODULE: backoffice-bff
-        SERVICE_PORT: 8082
+    <<: *java-service
+    build: { context: ., dockerfile: docker/java-service.Dockerfile, args: { SERVICE_MODULE: backoffice-bff, SERVICE_PORT: 8082 } }
     image: backoffice-bff:latest
-    ports:
-      - "8082:8082"
-    mem_limit: 320m
+    ports: ["8082:8082"]
+    mem_limit: 288m
     environment:
-      - SERVER_PORT=8082
-      - JAVA_TOOL_OPTIONS=-XX:+UseG1GC -XX:MaxGCPauseMillis=50 -Xms32m -Xmx160m -XX:MaxMetaspaceSize=128m -Xss512k -XX:ReservedCodeCacheSize=64m
-      - KEYCLOAK_AUTH_URL=http://localhost:8080/realms/UTM/protocol/openid-connect/auth
-      - KEYCLOAK_TOKEN_URL=http://identity/realms/UTM/protocol/openid-connect/token
-      - KEYCLOAK_JWKS_URL=http://identity/realms/UTM/protocol/openid-connect/certs
-      - KEYCLOAK_USERINFO_URL=http://identity/realms/UTM/protocol/openid-connect/userinfo
-      - KEYCLOAK_CLIENT_SECRET=${KEYCLOAK_CLIENT_SECRET}
-      - REDIS_HOST=redis
-      - REDIS_PORT=6379
-      - API_GATEWAY_URL=http://nginx
-      - BACKOFFICE_UI_URL=http://backoffice:3000
-    depends_on:
-      - identity
-      - redis
-    networks:
-      - utm-network
+      SERVER_PORT: "8082"
+      JAVA_TOOL_OPTIONS: "-XX:+UseG1GC -XX:MaxGCPauseMillis=50 -Xms32m -Xmx144m -XX:MaxMetaspaceSize=112m -Xss512k -XX:ReservedCodeCacheSize=48m"
+      KEYCLOAK_AUTH_URL: http://localhost:8080/realms/UTM/protocol/openid-connect/auth
+      KEYCLOAK_TOKEN_URL: http://identity/realms/UTM/protocol/openid-connect/token
+      KEYCLOAK_JWKS_URL: http://identity/realms/UTM/protocol/openid-connect/certs
+      KEYCLOAK_USERINFO_URL: http://identity/realms/UTM/protocol/openid-connect/userinfo
+      KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET}
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      API_GATEWAY_URL: http://nginx
+      BACKOFFICE_UI_URL: http://backoffice:3000
+    depends_on: { identity: { condition: service_started }, redis: { condition: service_healthy } }
 
   backoffice:
-    build:
-      context: ./backoffice
-      dockerfile: Dockerfile
-      args:
-        NEXT_PUBLIC_CESIUM_ION_TOKEN: ${NEXT_PUBLIC_CESIUM_ION_TOKEN:-}
+    build: { context: ./backoffice, dockerfile: Dockerfile, args: { NEXT_PUBLIC_CESIUM_ION_TOKEN: "${NEXT_PUBLIC_CESIUM_ION_TOKEN:-}" } }
     image: backoffice:latest
-    mem_limit: 384m
-    ports:
-      - "${BACKOFFICE_PORT:-3000}:3000"
-    environment:
-      - NODE_ENV=production
-      - NODE_OPTIONS=--max-old-space-size=256
-      - API_GATEWAY_URL=http://nginx
-    networks:
-      - utm-network
+    restart: unless-stopped
+    mem_limit: 320m
+    ports: ["${BACKOFFICE_PORT:-3000}:3000"]
+    environment: { NODE_ENV: production, NODE_OPTIONS: "--max-old-space-size=224", API_GATEWAY_URL: http://nginx }
+    healthcheck: { test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/',{redirect:'manual'}).then(r=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))"], interval: 20s, timeout: 5s, start_period: 20s, retries: 5 }
+    networks: [utm-network]
 
   registry-service:
-    build:
-      context: .
-      dockerfile: docker/java-service.Dockerfile
-      args:
-        SERVICE_MODULE: registry-service
-        SERVICE_PORT: 8083
+    <<: *java-service
+    build: { context: ., dockerfile: docker/java-service.Dockerfile, args: { SERVICE_MODULE: registry-service, SERVICE_PORT: 8083 } }
     image: registry-service:latest
-    ports:
-      - "8083:8083"
+    ports: ["8083:8083"]
     mem_limit: 512m
     environment:
-      - SERVER_PORT=8083
-      - JAVA_TOOL_OPTIONS=-XX:+UseG1GC -XX:MaxGCPauseMillis=50 -Xms64m -Xmx224m -XX:MaxMetaspaceSize=192m -Xss512k -XX:ReservedCodeCacheSize=64m
-      - SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE=10
-      - SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE=2
-      - POSTGRES_HOST=postgres
-      - POSTGRES_PORT=5432
-      - POSTGRES_DB=utm_registry
-      - POSTGRES_USER=${POSTGRES_USER:-admin}
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-admin}
-      - KEYCLOAK_URL=http://identity
-      - REDIS_HOST=redis
-      - REDIS_PORT=6379
-      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
-      - UTM_SYSTEM_AUTH_CLIENT_ID=${UTM_SYSTEM_AUTH_CLIENT_ID:-utm-internal-m2m}
-      - UTM_SYSTEM_AUTH_CLIENT_SECRET=${UTM_SYSTEM_AUTH_CLIENT_SECRET:-}
-    healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8083/actuator/health/readiness >/dev/null || exit 1"]
-      interval: 15s
-      timeout: 5s
-      start_period: 45s
-      retries: 5
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-      kafka:
-        condition: service_healthy
-    networks:
-      - utm-network
-
-  flight-ops-service:
-    build:
-      context: .
-      dockerfile: docker/java-service.Dockerfile
-      args:
-        SERVICE_MODULE: flight-ops-service
-        SERVICE_PORT: 8086
-    image: flight-ops-service:latest
-    ports:
-      - "8086:8086"
-    mem_limit: 640m
-    environment:
-      - SERVER_PORT=8086
-      - JAVA_TOOL_OPTIONS=-XX:+UseG1GC -XX:MaxGCPauseMillis=50 -Xms64m -Xmx288m -XX:MaxMetaspaceSize=224m -Xss512k -XX:ReservedCodeCacheSize=64m
-      - SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE=12
-      - SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE=2
-      - DB_URL=jdbc:postgresql://postgres:5432/utm_flight_ops
-      - POSTGRES_HOST=postgres
-      - POSTGRES_PORT=5432
-      - POSTGRES_DB=utm_flight_ops
-      - POSTGRES_USER=${POSTGRES_USER:-admin}
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-admin}
-      - KEYCLOAK_URL=http://identity
-      - DRONE_SERVICE_URL=http://registry-service:8083
-      - HUB_SERVICE_URL=http://registry-service:8083
-      - AIRSPACE_SERVICE_URL=http://registry-service:8083
-      - TELEMETRY_SERVICE_URL=http://telemetry-gateway-service:8089
-      - REDIS_HOST=redis
-      - REDIS_PORT=6379
-      - UTM_AI_API_KEY=${UTM_AI_API_KEY:-}
-      - UTM_SYSTEM_AUTH_CLIENT_ID=${UTM_SYSTEM_AUTH_CLIENT_ID:-utm-internal-m2m}
-      - UTM_SYSTEM_AUTH_CLIENT_SECRET=${UTM_SYSTEM_AUTH_CLIENT_SECRET:-}
-      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
-    healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8086/actuator/health/readiness >/dev/null || exit 1"]
-      interval: 15s
-      timeout: 5s
-      start_period: 60s
-      retries: 5
-    depends_on:
-      postgres:
-        condition: service_healthy
-      kafka:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-      registry-service:
-        condition: service_started
-      telemetry-gateway-service:
-        condition: service_started
-    networks:
-      - utm-network
+      <<: [*java-env, *pg-kafka-env]
+      SERVER_PORT: "8083"
+      JAVA_TOOL_OPTIONS: "-XX:+UseG1GC -XX:MaxGCPauseMillis=50 -Xms64m -Xmx224m -XX:MaxMetaspaceSize=192m -Xss512k -XX:ReservedCodeCacheSize=64m"
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "10"
+      SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE: "2"
+      POSTGRES_DB: utm_registry
+    depends_on: *core-deps
 
   telemetry-gateway-service:
-    build:
-      context: .
-      dockerfile: docker/java-service.Dockerfile
-      args:
-        SERVICE_MODULE: telemetry-gateway-service
-        SERVICE_PORT: 8089
+    <<: *java-service
+    build: { context: ., dockerfile: docker/java-service.Dockerfile, args: { SERVICE_MODULE: telemetry-gateway-service, SERVICE_PORT: 8089 } }
     image: telemetry-gateway-service:latest
-    ports:
-      - "8089:8089"
-      - "${MAVLINK_UDP_PORT:-14540}:14540/udp"
+    ports: ["8089:8089", "${MAVLINK_UDP_PORT:-14540}:14540/udp"]
     mem_limit: 512m
     environment:
-      - SERVER_PORT=8089
-      - JAVA_TOOL_OPTIONS=-XX:+UseG1GC -XX:MaxGCPauseMillis=50 -Xms64m -Xmx224m -XX:MaxMetaspaceSize=192m -Xss512k -XX:ReservedCodeCacheSize=64m
-      - SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE=12
-      - SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE=2
-      - DB_URL=jdbc:postgresql://postgres:5432/utm_telemetry?reWriteBatchedInserts=true
-      - POSTGRES_HOST=postgres
-      - POSTGRES_PORT=5432
-      - POSTGRES_DB=utm_telemetry
-      - POSTGRES_USER=${POSTGRES_USER:-admin}
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-admin}
-      - KEYCLOAK_URL=http://identity
-      - DRONE_SERVICE_URL=http://registry-service:8083
-      - HUB_SERVICE_URL=http://registry-service:8083
-      - REDIS_HOST=redis
-      - REDIS_PORT=6379
-      - WS_REQUIRE_AUTH=${WS_REQUIRE_AUTH:-false}
-      - MAVLINK_ENABLED=${MAVLINK_ENABLED:-true}
-      - MAVLINK_UDP_PORT=${MAVLINK_UDP_PORT:-14540}
-      - MAVLINK_AUTO_UPLOAD_MISSION=${MAVLINK_AUTO_UPLOAD_MISSION:-true}
-      - UTM_SYSTEM_AUTH_CLIENT_ID=${UTM_SYSTEM_AUTH_CLIENT_ID:-utm-internal-m2m}
-      - UTM_SYSTEM_AUTH_CLIENT_SECRET=${UTM_SYSTEM_AUTH_CLIENT_SECRET:-}
-      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
-    healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8089/actuator/health/readiness >/dev/null || exit 1"]
-      interval: 15s
-      timeout: 5s
-      start_period: 45s
-      retries: 5
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-      kafka:
-        condition: service_healthy
-      registry-service:
-        condition: service_started
-    networks:
-      - utm-network
+      <<: [*java-env, *pg-kafka-env]
+      SERVER_PORT: "8089"
+      JAVA_TOOL_OPTIONS: "-XX:+UseG1GC -XX:MaxGCPauseMillis=50 -Xms64m -Xmx224m -XX:MaxMetaspaceSize=192m -Xss512k -XX:ReservedCodeCacheSize=64m"
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "12"
+      SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE: "2"
+      DB_URL: jdbc:postgresql://postgres:5432/utm_telemetry?reWriteBatchedInserts=true
+      POSTGRES_DB: utm_telemetry
+      DRONE_SERVICE_URL: http://registry-service:8083
+      HUB_SERVICE_URL: http://registry-service:8083
+      WS_REQUIRE_AUTH: ${WS_REQUIRE_AUTH:-false}
+      MAVLINK_ENABLED: ${MAVLINK_ENABLED:-true}
+      MAVLINK_UDP_PORT: ${MAVLINK_UDP_PORT:-14540}
+      MAVLINK_AUTO_UPLOAD_MISSION: ${MAVLINK_AUTO_UPLOAD_MISSION:-true}
+    depends_on: { <<: *core-deps, registry-service: { condition: service_started } }
 
-  simulation:
-    build:
-      context: .
-      dockerfile: docker/java-service.Dockerfile
-      args:
-        SERVICE_MODULE: simulation
-        SERVICE_PORT: 8090
-    image: simulation:latest
-    ports:
-      - "8090:8090"
-    mem_limit: 448m
+  flight-ops-service:
+    <<: *java-service
+    build: { context: ., dockerfile: docker/java-service.Dockerfile, args: { SERVICE_MODULE: flight-ops-service, SERVICE_PORT: 8086 } }
+    image: flight-ops-service:latest
+    ports: ["8086:8086"]
+    mem_limit: 640m
     environment:
-      - SERVER_PORT=8090
-      - JAVA_TOOL_OPTIONS=-XX:+UseG1GC -XX:MaxGCPauseMillis=50 -Xms48m -Xmx192m -XX:MaxMetaspaceSize=160m -Xss512k -XX:ReservedCodeCacheSize=64m
-      - SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE=8
-      - SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE=2
-      - POSTGRES_HOST=postgres
-      - POSTGRES_PORT=5432
-      - POSTGRES_DB=utm_simulation
-      - POSTGRES_USER=${POSTGRES_USER:-admin}
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-admin}
-      - KEYCLOAK_URL=http://identity
-      - TELEMETRY_SERVICE_URL=http://telemetry-gateway-service:8089
-      - FLIGHT_SERVICE_URL=http://flight-ops-service:8086
-      - CONNECTIVITY_SERVICE_URL=http://telemetry-gateway-service:8089
-      - MISSION_SERVICE_URL=http://flight-ops-service:8086
-      - UTM_SYSTEM_AUTH_CLIENT_ID=${UTM_SYSTEM_AUTH_CLIENT_ID:-utm-internal-m2m}
-      - UTM_SYSTEM_AUTH_CLIENT_SECRET=${UTM_SYSTEM_AUTH_CLIENT_SECRET:-}
-      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
-    depends_on:
-      postgres:
-        condition: service_healthy
-      kafka:
-        condition: service_healthy
-      telemetry-gateway-service:
-        condition: service_started
-      flight-ops-service:
-        condition: service_started
-    networks:
-      - utm-network
+      <<: [*java-env, *pg-kafka-env, *tier01-urls]
+      SERVER_PORT: "8086"
+      JAVA_TOOL_OPTIONS: "-XX:+UseG1GC -XX:MaxGCPauseMillis=50 -Xms64m -Xmx288m -XX:MaxMetaspaceSize=224m -Xss512k -XX:ReservedCodeCacheSize=64m"
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "12"
+      SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE: "2"
+      DB_URL: jdbc:postgresql://postgres:5432/utm_flight_ops
+      POSTGRES_DB: utm_flight_ops
+      UTM_AI_API_KEY: ${UTM_AI_API_KEY:-}
+    depends_on: { <<: *core-deps, registry-service: { condition: service_started }, telemetry-gateway-service: { condition: service_started } }
 
   safety-service:
-    build:
-      context: .
-      dockerfile: docker/java-service.Dockerfile
-      args:
-        SERVICE_MODULE: safety-service
-        SERVICE_PORT: 8092
+    <<: *java-service
+    build: { context: ., dockerfile: docker/java-service.Dockerfile, args: { SERVICE_MODULE: safety-service, SERVICE_PORT: 8092 } }
     image: safety-service:latest
-    ports:
-      - "8092:8092"
+    ports: ["8092:8092"]
     mem_limit: 768m
     environment:
-      - SERVER_PORT=8092
-      - JAVA_TOOL_OPTIONS=-XX:+UseG1GC -XX:MaxGCPauseMillis=50 -Xms64m -Xmx320m -XX:MaxMetaspaceSize=256m -Xss512k -XX:ReservedCodeCacheSize=64m
-      - SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE=12
-      - SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE=2
-      - DB_URL=jdbc:postgresql://postgres:5432/utm_safety
-      - POSTGRES_HOST=postgres
-      - POSTGRES_PORT=5432
-      - POSTGRES_DB=utm_safety
-      - POSTGRES_USER=${POSTGRES_USER:-admin}
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-admin}
-      - KEYCLOAK_URL=http://identity
-      - FLIGHT_SERVICE_URL=http://flight-ops-service:8086
-      - TELEMETRY_SERVICE_URL=http://telemetry-gateway-service:8089
-      - DRONE_SERVICE_URL=http://registry-service:8083
-      - HUB_SERVICE_URL=http://registry-service:8083
-      - AIRSPACE_SERVICE_URL=http://registry-service:8083
-      - REDIS_HOST=redis
-      - REDIS_PORT=6379
-      - WS_REQUIRE_AUTH=${WS_REQUIRE_AUTH:-false}
-      - UTM_SYSTEM_AUTH_CLIENT_ID=${UTM_SYSTEM_AUTH_CLIENT_ID:-utm-internal-m2m}
-      - UTM_SYSTEM_AUTH_CLIENT_SECRET=${UTM_SYSTEM_AUTH_CLIENT_SECRET:-}
-      - UTM_AI_API_KEY=${UTM_AI_API_KEY:-}
-      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
-    healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8092/actuator/health/readiness >/dev/null || exit 1"]
-      interval: 15s
-      timeout: 5s
-      start_period: 60s
-      retries: 5
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-      kafka:
-        condition: service_healthy
-      registry-service:
-        condition: service_started
-      telemetry-gateway-service:
-        condition: service_started
-      flight-ops-service:
-        condition: service_started
-    networks:
-      - utm-network
+      <<: [*java-env, *pg-kafka-env, *tier01-urls]
+      SERVER_PORT: "8092"
+      JAVA_TOOL_OPTIONS: "-XX:+UseG1GC -XX:MaxGCPauseMillis=50 -Xms64m -Xmx320m -XX:MaxMetaspaceSize=256m -Xss512k -XX:ReservedCodeCacheSize=64m"
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "12"
+      SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE: "2"
+      DB_URL: jdbc:postgresql://postgres:5432/utm_safety
+      POSTGRES_DB: utm_safety
+      FLIGHT_SERVICE_URL: http://flight-ops-service:8086
+      WS_REQUIRE_AUTH: ${WS_REQUIRE_AUTH:-false}
+      UTM_AI_API_KEY: ${UTM_AI_API_KEY:-}
+    depends_on: { <<: *core-deps, registry-service: { condition: service_started }, telemetry-gateway-service: { condition: service_started }, flight-ops-service: { condition: service_started } }
 
-  weather-ais:
-    build:
-      context: .
-      dockerfile: docker/java-service.Dockerfile
-      args:
-        SERVICE_MODULE: weather-ais
-        SERVICE_PORT: 8097
-    image: weather-ais:latest
-    ports:
-      - "8097:8097"
-    mem_limit: 320m
-    environment:
-      - SERVER_PORT=8097
-      - JAVA_TOOL_OPTIONS=-XX:+UseG1GC -XX:MaxGCPauseMillis=50 -Xms32m -Xmx160m -XX:MaxMetaspaceSize=128m -Xss512k -XX:ReservedCodeCacheSize=48m
-      - KEYCLOAK_URL=http://identity
-      - HUB_SERVICE_URL=http://registry-service:8083
-      - REDIS_HOST=redis
-      - REDIS_PORT=6379
-      - UTM_SYSTEM_AUTH_CLIENT_ID=${UTM_SYSTEM_AUTH_CLIENT_ID:-utm-internal-m2m}
-      - UTM_SYSTEM_AUTH_CLIENT_SECRET=${UTM_SYSTEM_AUTH_CLIENT_SECRET:-}
-      - OPENAIP_API_KEY=${OPENAIP_API_KEY:-}
-      - AUTOROUTER_CLIENT_ID=${AUTOROUTER_CLIENT_ID:-}
-      - AUTOROUTER_CLIENT_SECRET=${AUTOROUTER_CLIENT_SECRET:-}
-      - UTM_WMS_URL=${UTM_WMS_URL:-}
-    depends_on:
-      redis:
-        condition: service_healthy
-      registry-service:
-        condition: service_started
-    networks:
-      - utm-network
-
-  intelligence:
-    build:
-      context: .
-      dockerfile: docker/java-service.Dockerfile
-      args:
-        SERVICE_MODULE: intelligence
-        SERVICE_PORT: 8100
-    image: intelligence:latest
-    ports:
-      - "8100:8100"
+  external-ais-ai-service:
+    <<: *java-service
+    build: { context: ., dockerfile: docker/java-service.Dockerfile, args: { SERVICE_MODULE: external-ais-ai-service, SERVICE_PORT: 8097 } }
+    image: external-ais-ai-service:latest
+    ports: ["8097:8097"]
     mem_limit: 384m
     environment:
-      - SERVER_PORT=8100
-      - JAVA_TOOL_OPTIONS=-XX:+UseG1GC -XX:MaxGCPauseMillis=50 -Xms48m -Xmx192m -XX:MaxMetaspaceSize=128m -Xss512k -XX:ReservedCodeCacheSize=64m
-      - KEYCLOAK_URL=http://identity
-      - HUB_SERVICE_URL=http://registry-service:8083
-      - DRONE_SERVICE_URL=http://registry-service:8083
-      - FLIGHT_SERVICE_URL=http://flight-ops-service:8086
-      - AIRSPACE_SERVICE_URL=http://registry-service:8083
-      - TELEMETRY_SERVICE_URL=http://telemetry-gateway-service:8089
-      - SIMULATION_SERVICE_URL=http://simulation:8090
-      - SAFETY_SERVICE_URL=http://safety-service:8092
-      - CONFLICT_SERVICE_URL=http://safety-service:8092
-      - ALERT_SERVICE_URL=http://safety-service:8092
-      - EMERGENCY_SERVICE_URL=http://safety-service:8092
-      - WEATHER_AIS_SERVICE_URL=http://weather-ais:8097
-      - FLEET_SERVICE_URL=http://flight-ops-service:8086
-      - ORGANIZATION_SERVICE_URL=http://registry-service:8083
-      - REDIS_HOST=redis
-      - REDIS_PORT=6379
-      - UTM_SYSTEM_AUTH_CLIENT_ID=${UTM_SYSTEM_AUTH_CLIENT_ID:-utm-internal-m2m}
-      - UTM_SYSTEM_AUTH_CLIENT_SECRET=${UTM_SYSTEM_AUTH_CLIENT_SECRET:-}
-      - UTM_AI_API_KEY=${UTM_AI_API_KEY:-}
-    depends_on:
-      redis:
-        condition: service_healthy
-      registry-service:
-        condition: service_started
-      flight-ops-service:
-        condition: service_started
-      safety-service:
-        condition: service_started
-      weather-ais:
-        condition: service_started
-    networks:
-      - utm-network
+      <<: [*java-env, *tier01-urls, *tier23-urls]
+      SERVER_PORT: "8097"
+      JAVA_TOOL_OPTIONS: "-XX:+UseG1GC -XX:MaxGCPauseMillis=50 -Xms32m -Xmx144m -XX:MaxMetaspaceSize=160m -Xss512k -XX:ReservedCodeCacheSize=48m"
+      OPENAIP_API_KEY: ${OPENAIP_API_KEY:-}
+      AUTOROUTER_CLIENT_ID: ${AUTOROUTER_CLIENT_ID:-}
+      AUTOROUTER_CLIENT_SECRET: ${AUTOROUTER_CLIENT_SECRET:-}
+      UTM_WMS_URL: ${UTM_WMS_URL:-}
+      UTM_AI_API_KEY: ${UTM_AI_API_KEY:-}
+    depends_on: { redis: { condition: service_healthy }, registry-service: { condition: service_started }, flight-ops-service: { condition: service_started }, safety-service: { condition: service_started } }
 
-  swagger-ui:
-    profiles: ["tools"]
-    image: swaggerapi/swagger-ui:v5.17.14
-    mem_limit: 128m
-    ports:
-      - "8088:8080"
+  simulation-service:
+    <<: *java-service
+    profiles: ["sim"]
+    build: { context: ., dockerfile: docker/java-service.Dockerfile, args: { SERVICE_MODULE: simulation-service, SERVICE_PORT: 8090 } }
+    image: simulation-service:latest
+    ports: ["8090:8090"]
+    mem_limit: 384m
     environment:
-      - BASE_URL=/swagger-ui
-      - "URLS=[{ url: '/registry/v3/api-docs', name: 'Registry Service (Org / Hub / Drone / Airspace)' }, { url: '/flight-ops/v3/api-docs', name: 'Flight Ops Service (Flight / Mission / Fleet)' }, { url: '/telemetry-gateway/v3/api-docs', name: 'Telemetry Gateway Service (Telemetry / Connectivity / MAVLink)' }, { url: '/simulation/v3/api-docs', name: 'Simulation Service' }, { url: '/safety/v3/api-docs', name: 'Safety Service (Conflict / Emergency / Alert / Foresight)' }, { url: '/weather-ais/v3/api-docs', name: 'Weather & AIS Service' }, { url: '/intelligence/v3/api-docs', name: 'Intelligence & AI Copilot Service' }]"
-      - OAUTH_CLIENT_ID=swagger-ui
-      - OAUTH_USE_PKCE=true
-    networks:
-      - utm-network
+      <<: [*java-env, *pg-kafka-env, *tier01-urls, *tier23-urls]
+      SERVER_PORT: "8090"
+      JAVA_TOOL_OPTIONS: "-XX:+UseG1GC -XX:MaxGCPauseMillis=50 -Xms32m -Xmx112m -XX:MaxMetaspaceSize=192m -Xss512k -XX:ReservedCodeCacheSize=40m"
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "6"
+      SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE: "1"
+      DB_URL: jdbc:postgresql://postgres:5432/utm_simulation
+      POSTGRES_DB: utm_simulation
+    depends_on: { <<: *core-deps, registry-service: { condition: service_started }, telemetry-gateway-service: { condition: service_started }, flight-ops-service: { condition: service_started }, safety-service: { condition: service_started } }
 
   identity:
-    build:
-      context: ./identity
-      dockerfile: Dockerfile
+    build: { context: ./identity, dockerfile: Dockerfile }
     image: utm-identity:latest
-    mem_limit: 768m
+    mem_limit: 640m
     entrypoint: ["/bin/bash", "/opt/keycloak/scripts/docker-entrypoint.sh"]
     command: ["start-dev", "--import-realm"]
-    environment:
-      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
-      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
-      KC_DB: postgres
-      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
-      KC_DB_USERNAME: ${POSTGRES_USER:-admin}
-      KC_DB_PASSWORD: ${POSTGRES_PASSWORD:-admin}
-      KC_HTTP_PORT: 80
-      KC_HOSTNAME: "http://localhost:8080"
-      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
-      KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET}
-      UTM_SYSTEM_AUTH_CLIENT_SECRET: ${UTM_SYSTEM_AUTH_CLIENT_SECRET}
-      JAVA_OPTS_APPEND: "-Xms64m -Xmx384m -XX:MaxMetaspaceSize=192m"
-    ports:
-      - "8080:80"
-    volumes:
-      - ./identity/realm-export.json:/opt/keycloak/data/import-template/realm-export.json:ro
-      - ./identity/docker-entrypoint.sh:/opt/keycloak/scripts/docker-entrypoint.sh:ro
-    depends_on:
-      postgres:
-        condition: service_healthy
-    networks:
-      - utm-network
+    environment: { KC_BOOTSTRAP_ADMIN_USERNAME: "${KEYCLOAK_ADMIN:-admin}", KC_BOOTSTRAP_ADMIN_PASSWORD: "${KEYCLOAK_ADMIN_PASSWORD:-admin}", KC_DB: postgres, KC_DB_URL: "jdbc:postgresql://postgres:5432/keycloak", KC_DB_USERNAME: "${POSTGRES_USER:-admin}", KC_DB_PASSWORD: "${POSTGRES_PASSWORD:-admin}", KC_DB_POOL_MAX_SIZE: "15", KC_HEALTH_ENABLED: "true", KC_HTTP_PORT: "80", KC_HOSTNAME: "http://localhost:8080", KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true", KEYCLOAK_CLIENT_SECRET: "${KEYCLOAK_CLIENT_SECRET}", UTM_SYSTEM_AUTH_CLIENT_SECRET: "${UTM_SYSTEM_AUTH_CLIENT_SECRET}", JAVA_OPTS_APPEND: "-Xms64m -Xmx320m -XX:MaxMetaspaceSize=192m" }
+    ports: ["8080:80"]
+    volumes: ["./identity/realm-export.json:/opt/keycloak/data/import-template/realm-export.json:ro", "./identity/docker-entrypoint.sh:/opt/keycloak/scripts/docker-entrypoint.sh:ro"]
+    healthcheck: { test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && read -r line <&3 && [[ \"$$line\" == *\"200\"* ]]"], interval: 15s, timeout: 5s, start_period: 60s, retries: 10 }
+    depends_on: { postgres: { condition: service_healthy } }
+    networks: [utm-network]
 
   postgres:
     image: postgres:16-alpine
     command: "postgres -c max_connections=150 -c shared_buffers=128MB -c work_mem=4MB"
-    mem_limit: 768m
+    mem_limit: 512m
     hostname: ${POSTGRES_HOST:-postgres}
-    ports:
-      - "${POSTGRES_LOCAL_PORT:-54320}:5432"
-    volumes:
-      - ./postgres_init.sql:/docker-entrypoint-initdb.d/postgres_init.sql
-      - postgres_data:/var/lib/postgresql/data
-    environment:
-      - POSTGRES_USER=${POSTGRES_USER:-admin}
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-admin}
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-admin} -d postgres"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
-    networks:
-      - utm-network
-
-  pgadmin:
-    profiles: ["tools"]
-    image: dpage/pgadmin4:8.12
-    mem_limit: 256m
-    ports:
-      - "5050:80"
-    environment:
-      PGADMIN_DEFAULT_EMAIL: admin@utm.com
-      PGADMIN_DEFAULT_PASSWORD: admin
-    volumes:
-      - pgadmin_data:/var/lib/pgadmin
-    networks:
-      - utm-network
+    ports: ["${POSTGRES_LOCAL_PORT:-54320}:5432"]
+    volumes: ["./postgres_init.sql:/docker-entrypoint-initdb.d/postgres_init.sql", "postgres_data:/var/lib/postgresql/data"]
+    environment: { POSTGRES_USER: "${POSTGRES_USER:-admin}", POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-admin}" }
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-admin} -d postgres"], interval: 5s, timeout: 3s, retries: 10 }
+    networks: [utm-network]
 
   kafka:
     image: confluentinc/cp-kafka:7.7.1
     hostname: kafka
-    mem_limit: 640m
-    ports:
-      - "9092:9092"
-      - "29092:29092"
-    environment:
-      - CLUSTER_ID=MkU3OEVBNTcwNTJENDM2Qk
-      - KAFKA_NODE_ID=1
-      - KAFKA_PROCESS_ROLES=broker,controller
-      - KAFKA_CONTROLLER_QUORUM_VOTERS=1@kafka:9093
-      - KAFKA_CONTROLLER_LISTENER_NAMES=CONTROLLER
-      - KAFKA_LISTENERS=PLAINTEXT://:9092,PLAINTEXT_HOST://:29092,CONTROLLER://:9093
-      - KAFKA_ADVERTISED_LISTENERS=PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:29092
-      - KAFKA_LISTENER_SECURITY_PROTOCOL_MAP=CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
-      - KAFKA_INTER_BROKER_LISTENER_NAME=PLAINTEXT
-      - KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR=1
-      - KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR=1
-      - KAFKA_TRANSACTION_STATE_LOG_MIN_ISR=1
-      - KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS=0
-      - KAFKA_HEAP_OPTS=-Xms128m -Xmx320m
-      - KAFKA_OPTS=-Xss512k -XX:MaxMetaspaceSize=128m -XX:ReservedCodeCacheSize=48m
-      - KAFKA_LOG_CLEANER_DEDUPE_BUFFER_SIZE=16777216
-      - KAFKA_NUM_PARTITIONS=4
-      - KAFKA_LOG_RETENTION_HOURS=24
-      - KAFKA_LOG_RETENTION_BYTES=1073741824
-      - KAFKA_LOG_SEGMENT_BYTES=268435456
-      - KAFKA_LOG_RETENTION_CHECK_INTERVAL_MS=300000
-    volumes:
-      - kafka_data:/var/lib/kafka/data
-    healthcheck:
-      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/9092'"]
-      interval: 5s
-      timeout: 3s
-      retries: 15
-    networks:
-      - utm-network
-
-  kafka-ui:
-    profiles: ["tools"]
-    container_name: kafka-ui
-    image: provectuslabs/kafka-ui:v0.7.2
-    mem_limit: 384m
-    environment:
-      DYNAMIC_CONFIG_ENABLED: 'true'
-      KAFKA_CLUSTERS_0_NAME: utm-cluster
-      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
-      JAVA_OPTS: "-Xms64m -Xmx256m"
-    ports:
-      - "8099:8080"
-    depends_on:
-      kafka:
-        condition: service_healthy
-    networks:
-      - utm-network
+    mem_limit: 512m
+    ports: ["9092:9092", "29092:29092"]
+    environment: { CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk, KAFKA_NODE_ID: "1", KAFKA_PROCESS_ROLES: "broker,controller", KAFKA_CONTROLLER_QUORUM_VOTERS: "1@kafka:9093", KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER, KAFKA_LISTENERS: "PLAINTEXT://:9092,PLAINTEXT_HOST://:29092,CONTROLLER://:9093", KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:29092", KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT", KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT, KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1", KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1", KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1", KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0", KAFKA_HEAP_OPTS: "-Xms128m -Xmx256m", KAFKA_OPTS: "-Xss512k -XX:MaxMetaspaceSize=128m -XX:ReservedCodeCacheSize=48m", KAFKA_LOG_CLEANER_DEDUPE_BUFFER_SIZE: "16777216", KAFKA_NUM_PARTITIONS: "4", KAFKA_LOG_RETENTION_HOURS: "24", KAFKA_LOG_RETENTION_BYTES: "1073741824", KAFKA_LOG_SEGMENT_BYTES: "268435456", KAFKA_LOG_RETENTION_CHECK_INTERVAL_MS: "300000" }
+    volumes: ["kafka_data:/var/lib/kafka/data"]
+    healthcheck: { test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/9092'"], interval: 5s, timeout: 3s, retries: 15 }
+    networks: [utm-network]
 
   redis:
     image: redis:7-alpine
     command: redis-server --maxmemory 96mb --maxmemory-policy volatile-lru
     restart: unless-stopped
     mem_limit: 128m
-    ports:
-      - "${REDIS_PORT:-6379}:6379"
-    volumes:
-      - redis_data:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
-    networks:
-      - utm-network
+    ports: ["${REDIS_PORT:-6379}:6379"]
+    volumes: ["redis_data:/data"]
+    healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 5s, timeout: 3s, retries: 10 }
+    networks: [utm-network]
+
+  swagger-ui:
+    profiles: ["tools"]
+    image: swaggerapi/swagger-ui:v5.17.14
+    mem_limit: 96m
+    ports: ["8088:8080"]
+    environment: { BASE_URL: /swagger-ui, OAUTH_CLIENT_ID: swagger-ui, OAUTH_USE_PKCE: "true", URLS: "[{ url: '/registry/v3/api-docs', name: 'Registry Service (Org / Hub / Drone / Airspace)' }, { url: '/flight-ops/v3/api-docs', name: 'Flight Ops Service (Flight / Mission / Fleet)' }, { url: '/telemetry-gateway/v3/api-docs', name: 'Telemetry Gateway Service (Telemetry / Connectivity / MAVLink)' }, { url: '/safety/v3/api-docs', name: 'Safety Service (Conflict / Emergency / Alert / Foresight)' }, { url: '/simulation/v3/api-docs', name: 'Simulation Service (Simulation / Foresight Demo)' }, { url: '/external-ais-ai/v3/api-docs', name: 'External AIS & AI Service (Weather / AIS / Briefing / Copilot)' }]" }
+    healthcheck: { test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/swagger-ui/ >/dev/null || exit 1"], interval: 20s, timeout: 5s, retries: 5 }
+    networks: [utm-network]
+
+  pgadmin:
+    profiles: ["tools"]
+    image: dpage/pgadmin4:8.12
+    mem_limit: 256m
+    ports: ["5050:80"]
+    environment: { PGADMIN_DEFAULT_EMAIL: admin@utm.com, PGADMIN_DEFAULT_PASSWORD: admin }
+    volumes: ["pgadmin_data:/var/lib/pgadmin"]
+    healthcheck: { test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:80/misc/ping >/dev/null || exit 1"], interval: 20s, timeout: 5s, retries: 5 }
+    networks: [utm-network]
+
+  kafka-ui:
+    profiles: ["tools"]
+    image: provectuslabs/kafka-ui:v0.7.2
+    mem_limit: 320m
+    ports: ["8099:8080"]
+    environment: { DYNAMIC_CONFIG_ENABLED: "true", KAFKA_CLUSTERS_0_NAME: utm-cluster, KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: "kafka:9092", JAVA_OPTS: "-Xms64m -Xmx192m" }
+    healthcheck: { test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/actuator/health >/dev/null || exit 1"], interval: 20s, timeout: 5s, start_period: 30s, retries: 5 }
+    depends_on: { kafka: { condition: service_healthy } }
+    networks: [utm-network]
 
 networks:
-  utm-network:
-    driver: bridge
-    name: utm-network
+  utm-network: { driver: bridge, name: utm-network }
 
 volumes:
   postgres_data:

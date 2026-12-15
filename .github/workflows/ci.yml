@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   backend-unit-tests:
-    name: Backend Unit Tests (11 Maven modules)
+    name: Backend Unit Tests (9 Maven modules)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
