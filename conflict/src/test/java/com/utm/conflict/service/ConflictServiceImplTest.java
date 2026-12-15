@@ -483,7 +483,7 @@ class ConflictServiceImplTest {
             var mockDetector = org.mockito.Mockito.mock(ConflictDetectionService.class);
 
             var urlCfg = new ServiceUrlConfig(
-                    "http://flight:8086",
+                    "http://flight-ops-service:8086",
                     "http://telemetry-gateway-service:8089",
                     "http://registry-service:8083",
                     "http://registry-service:8083",
@@ -535,7 +535,7 @@ class ConflictServiceImplTest {
             var mockDetector = org.mockito.Mockito.mock(ConflictDetectionService.class);
 
             var urlCfg = new ServiceUrlConfig(
-                    "http://flight:8086",
+                    "http://flight-ops-service:8086",
                     "http://telemetry-gateway-service:8089",
                     "http://registry-service:8083",
                     "http://registry-service:8083",
@@ -643,7 +643,7 @@ class ConflictServiceImplTest {
             var postResp = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.ResponseSpec.class);
 
             var urlCfg = new ServiceUrlConfig(
-                    "http://flight:8086",
+                    "http://flight-ops-service:8086",
                     "http://telemetry-gateway-service:8089",
                     "http://registry-service:8083",
                     "http://registry-service:8083",
@@ -769,7 +769,7 @@ class ConflictServiceImplTest {
             var postResp = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.ResponseSpec.class);
 
             var urlCfg = new ServiceUrlConfig(
-                    "http://flight:8086",
+                    "http://flight-ops-service:8086",
                     "http://telemetry-gateway-service:8089",
                     "http://registry-service:8083",
                     "http://registry-service:8083",
@@ -854,7 +854,7 @@ class ConflictServiceImplTest {
             var postResp = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.ResponseSpec.class);
 
             var urlCfg = new ServiceUrlConfig(
-                    "http://flight:8086",
+                    "http://flight-ops-service:8086",
                     "http://telemetry-gateway-service:8089",
                     "http://registry-service:8083",
                     "http://registry-service:8083",
@@ -911,7 +911,7 @@ class ConflictServiceImplTest {
             var postResp = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.ResponseSpec.class);
 
             var urlCfg = new ServiceUrlConfig(
-                    "http://flight:8086",
+                    "http://flight-ops-service:8086",
                     "http://telemetry-gateway-service:8089",
                     "http://registry-service:8083",
                     "http://registry-service:8083",
@@ -977,7 +977,7 @@ class ConflictServiceImplTest {
             var postUriSpec = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.RequestBodyUriSpec.class);
 
             var urlCfg = new ServiceUrlConfig(
-                    "http://flight:8086",
+                    "http://flight-ops-service:8086",
                     "http://telemetry-gateway-service:8089",
                     "http://registry-service:8083",
                     "http://registry-service:8083",
@@ -1056,7 +1056,7 @@ class ConflictServiceImplTest {
             var postResp = org.mockito.Mockito.mock(org.springframework.web.client.RestClient.ResponseSpec.class);
 
             var urlCfg = new ServiceUrlConfig(
-                    "http://flight:8086",
+                    "http://flight-ops-service:8086",
                     "http://telemetry-gateway-service:8089",
                     "http://registry-service:8083",
                     "http://registry-service:8083",

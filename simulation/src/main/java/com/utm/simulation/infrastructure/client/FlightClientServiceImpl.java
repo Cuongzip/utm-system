@@ -253,6 +253,6 @@ public class FlightClientServiceImpl implements FlightClientService {
     }
 
     private String buildBaseUrl() {
-        return ClientUrlUtils.normalizeBaseUrl(serviceUrlConfig.flight().url(), "http://flight:8086", "flight");
+        return ClientUrlUtils.normalizeBaseUrl(serviceUrlConfig.flight().url(), "http://flight-ops-service:8086", "");
     }
 }

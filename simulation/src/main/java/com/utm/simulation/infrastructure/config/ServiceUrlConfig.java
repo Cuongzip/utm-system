@@ -27,7 +27,7 @@ public record ServiceUrlConfig(
 
     public String getFlightUrl() {
         String configured = flight != null ? flight.url() : null;
-        return ClientUrlUtils.normalizeBaseUrl(configured, "http://flight:8086", "flight");
+        return ClientUrlUtils.normalizeBaseUrl(configured, "http://flight-ops-service:8086", "");
     }
 
     public String getConnectivityUrl() {
@@ -37,6 +37,6 @@ public record ServiceUrlConfig(
 
     public String getMissionUrl() {
         String configured = mission != null ? mission.url() : null;
-        return ClientUrlUtils.normalizeBaseUrl(configured, "http://mission:8095", "mission");
+        return ClientUrlUtils.normalizeBaseUrl(configured, "http://flight-ops-service:8086", "");
     }
 }

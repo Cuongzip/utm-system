@@ -1,0 +1,27 @@
+databaseChangeLog:
+  - include:
+      file: db/changelog/mission/changes/01-create-mission-tables.yaml
+  - include:
+      file: db/changelog/mission/changes/02-create-mission-execution-table.yaml
+  - include:
+      file: db/changelog/mission/changes/03-add-code-to-mission.yaml
+  - include:
+      file: db/changelog/mission/changes/04-enrich-mission-and-waypoint-realworld.yaml
+  - include:
+      file: db/changelog/mission/changes/05-clean-mission-and-waypoint-fields.yaml
+  - include:
+      file: db/changelog/mission/changes/06-drop-waypoint-hub-id.yaml
+  - include:
+      file: db/changelog/mission/changes/07-multi-leg-mission-execution-architecture.yaml
+  - include:
+      file: db/changelog/mission/changes/08-standardize-mission-schema.yaml
+  - include:
+      file: db/changelog/mission/changes/09-align-mission-and-templates.yaml
+  - include:
+      file: db/changelog/mission/changes/10-hub-waypoint-and-execution-progress.yaml
+  - include:
+      file: db/changelog/mission/changes/11-allow-terminal-hub-waypoints.yaml
+  - include:
+      file: db/changelog/mission/changes/12-add-mission-operation-profile.yaml
+  - include:
+      file: db/changelog/mission/changes/13-add-mission-performance-indexes.yaml

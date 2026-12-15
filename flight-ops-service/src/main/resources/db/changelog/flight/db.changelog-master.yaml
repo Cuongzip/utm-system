@@ -1,0 +1,27 @@
+databaseChangeLog:
+  - include:
+      file: db/changelog/flight/changes/01-create-flight-table.yaml
+  - include:
+      file: db/changelog/flight/changes/03-create-flight-conformance-tables.yaml
+  - include:
+      file: db/changelog/flight/changes/04-create-feasibility-evaluation-tables.yaml
+  - include:
+      file: db/changelog/flight/changes/05-add-waypoints-to-flight.yaml
+  - include:
+      file: db/changelog/flight/changes/06-add-multi-leg-and-payload-to-flight.yaml
+  - include:
+      file: db/changelog/flight/changes/07-standardize-flight-schema.yaml
+  - include:
+      file: db/changelog/flight/changes/08-align-drops-flight-fields.yaml
+  - include:
+      file: db/changelog/flight/changes/09-multi-leg-turnaround-and-battery-gate.yaml
+  - include:
+      file: db/changelog/flight/changes/10-add-conformance-sla-and-deviation-thresholds.yaml
+  - include:
+      file: db/changelog/flight/changes/11-add-annex-iv-sora-and-activation-fields.yaml
+  - include:
+      file: db/changelog/flight/changes/12-add-contingency-route-to-flight.yaml
+  - include:
+      file: db/changelog/flight/changes/13-add-flight-performance-indexes.yaml
+  - include:
+      file: db/changelog/flight/changes/14-create-outbox-event-table.yaml

@@ -20,15 +20,13 @@
         <module>utm-common-starter</module>
         <module>registry-service</module>
         <module>telemetry-gateway-service</module>
-        <module>flight</module>
+        <module>flight-ops-service</module>
         <module>simulation</module>
         <module>conflict</module>
         <module>alert</module>
-        <module>mission</module>
         <module>backoffice-bff</module>
         <module>emergency</module>
         <module>weather-ais</module>
-        <module>fleet</module>
         <module>intelligence</module>
     </modules>
 
