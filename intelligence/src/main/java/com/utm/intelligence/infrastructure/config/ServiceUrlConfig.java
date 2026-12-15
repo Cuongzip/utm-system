@@ -12,10 +12,10 @@ import org.springframework.context.annotation.Configuration;
 @Setter
 public class ServiceUrlConfig {
 
-    private String hub = "http://hub:8084";
-    private String drone = "http://drone:8085";
+    private String hub = "http://registry-service:8083";
+    private String drone = "http://registry-service:8083";
     private String flight = "http://flight:8086";
-    private String airspace = "http://airspace:8087";
+    private String airspace = "http://registry-service:8083";
     private String telemetry = "http://telemetry:8089";
     private String simulation = "http://simulation:8090";
     private String conflict = "http://conflict:8092";
@@ -23,14 +23,14 @@ public class ServiceUrlConfig {
     private String emergency = "http://emergency:8096";
     private String weatherAis = "http://weather-ais:8097";
     private String fleet = "http://fleet:8098";
-    private String organization = "http://organization:8083";
+    private String organization = "http://registry-service:8083";
 
     public String getHubUrl() {
-        return ClientUrlUtils.normalizeBaseUrl(hub, "http://hub:8084", "/hub");
+        return ClientUrlUtils.normalizeBaseUrl(hub, "http://registry-service:8083", "");
     }
 
     public String getDroneUrl() {
-        return ClientUrlUtils.normalizeBaseUrl(drone, "http://drone:8085", "/drone");
+        return ClientUrlUtils.normalizeBaseUrl(drone, "http://registry-service:8083", "");
     }
 
     public String getFlightUrl() {
@@ -38,7 +38,7 @@ public class ServiceUrlConfig {
     }
 
     public String getAirspaceUrl() {
-        return ClientUrlUtils.normalizeBaseUrl(airspace, "http://airspace:8087", "/airspace");
+        return ClientUrlUtils.normalizeBaseUrl(airspace, "http://registry-service:8083", "");
     }
 
     public String getTelemetryUrl() {
@@ -70,6 +70,6 @@ public class ServiceUrlConfig {
     }
 
     public String getOrganizationUrl() {
-        return ClientUrlUtils.normalizeBaseUrl(organization, "http://organization:8083", "/organization");
+        return ClientUrlUtils.normalizeBaseUrl(organization, "http://registry-service:8083", "");
     }
 }

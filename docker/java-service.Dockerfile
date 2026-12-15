@@ -10,11 +10,8 @@ COPY pom.xml ./
 COPY common-library/pom.xml ./common-library/
 COPY utm-contracts/pom.xml ./utm-contracts/
 COPY utm-common-starter/pom.xml ./utm-common-starter/
-COPY organization/pom.xml ./organization/
-COPY drone/pom.xml ./drone/
-COPY hub/pom.xml ./hub/
+COPY registry-service/pom.xml ./registry-service/
 COPY flight/pom.xml ./flight/
-COPY airspace/pom.xml ./airspace/
 COPY telemetry/pom.xml ./telemetry/
 COPY simulation/pom.xml ./simulation/
 COPY conflict/pom.xml ./conflict/

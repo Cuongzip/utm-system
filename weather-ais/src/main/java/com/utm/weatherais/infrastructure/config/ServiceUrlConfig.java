@@ -7,6 +7,6 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public record ServiceUrlConfig(String hub) {
 
     public String getHubUrl() {
-        return ClientUrlUtils.normalizeBaseUrl(hub, "http://hub:8084", "hub");
+        return ClientUrlUtils.normalizeBaseUrl(hub, "http://registry-service:8083", "");
     }
 }

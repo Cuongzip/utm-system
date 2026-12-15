@@ -24,7 +24,8 @@
 -- ------------------------------------------------------------------------------
 -- 1. utm_organization (6 organizations across 5 types & 2 statuses)
 -- ------------------------------------------------------------------------------
-\c utm_organization;
+\c utm_registry;
+SET search_path TO org;
 
 TRUNCATE TABLE organization CASCADE;
 
@@ -114,7 +115,8 @@ VALUES
 -- ------------------------------------------------------------------------------
 -- 2. utm_hub (6 hubs: 5 ACTIVE with balanced/donor/shortage fleet + 1 MAINTENANCE)
 -- ------------------------------------------------------------------------------
-\c utm_hub;
+\c utm_registry;
+SET search_path TO hub;
 
 TRUNCATE TABLE hub CASCADE;
 
@@ -242,7 +244,8 @@ UPDATE hub SET vertiport_class='GENERAL_AVIATION', controlling_dimension_d_m=14.
 -- 3. utm_airspace (8 zones covering 8 zone_types, active/inactive, TFR windows)
 --    All PROHIBITED/NO_FLY_ZONE/TFR polygons sit cleanly outside standard corridors.
 -- ------------------------------------------------------------------------------
-\c utm_airspace;
+\c utm_registry;
+SET search_path TO airspace;
 
 TRUNCATE TABLE airspace_zone CASCADE;
 
@@ -461,7 +464,8 @@ VALUES
 --      HUB-SGN-TSN: 0 (Critical shortage -> 1 CHARGING)
 --      HUB-SGN-CG: 0 (MAINTENANCE hub -> 1 OFFLINE)
 -- ------------------------------------------------------------------------------
-\c utm_drone;
+\c utm_registry;
+SET search_path TO drone;
 
 TRUNCATE TABLE drone_command, drone CASCADE;
 
