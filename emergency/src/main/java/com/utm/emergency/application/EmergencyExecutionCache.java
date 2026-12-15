@@ -4,18 +4,24 @@ import com.utm.emergency.api.viewmodel.client.DroneBriefVm;
 import com.utm.emergency.api.viewmodel.client.FlightSummaryVm;
 import com.utm.emergency.api.viewmodel.client.HubLocationVm;
 import com.utm.emergency.api.viewmodel.client.TelemetryStreamVm;
+import com.utm.emergency.domain.model.EmergencyDomainModels.DroneEnergyProfile;
 import com.utm.emergency.domain.model.EmergencyDomainModels.PhysicsEnergyResult;
 import com.utm.emergency.domain.model.EmergencyDomainModels.Waypoint3D;
 import com.utm.emergency.infrastructure.client.DroneClientService;
 import com.utm.emergency.infrastructure.client.FlightClientService;
 import com.utm.emergency.infrastructure.client.HubClientService;
 import com.utm.emergency.infrastructure.client.TelemetryClientService;
+import com.utm.emergency.infrastructure.persistence.entity.EmergencyIncident;
+import lombok.extern.slf4j.Slf4j;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+@Slf4j
 public final class EmergencyExecutionCache {
 
     public record DiversionSelection(
@@ -114,5 +120,48 @@ public final class EmergencyExecutionCache {
             Optional<TelemetryStreamVm> res = telemetryClient.getLatestByDroneId(id);
             return res != null ? res : Optional.empty();
         });
+    }
+
+    public void hydrateCoordinatesIfMissing(EmergencyIncident incident) {
+        if (incident == null || (incident.getLatitude() != null && incident.getLongitude() != null)
+                || telemetryClient == null || incident.getDroneId() == null || incident.getDroneId().isBlank()) return;
+        try {
+            getLatestTelemetry(incident.getDroneId()).ifPresent(latest -> {
+                if (latest.latitude() != null && latest.longitude() != null) {
+                    incident.setLatitude(latest.latitude());
+                    incident.setLongitude(latest.longitude());
+                    if (incident.getAltitude() == null && latest.getEffectiveAltitudeAgl() != null) {
+                        incident.setAltitude(latest.getEffectiveAltitudeAgl());
+                    }
+                }
+            });
+        } catch (Exception ex) {
+            log.debug("Could not hydrate incident coordinates for drone {}: {}", incident.getDroneId(), ex.getMessage());
+        }
+    }
+
+    public HubLocationVm findActiveHubById(String hubId) {
+        if (hubClient == null || hubId == null || hubId.isBlank()) return null;
+        return getActiveHubs().stream()
+                .filter(h -> h != null && hubId.equals(h.id()) && h.latitude() != null && h.longitude() != null)
+                .findFirst().orElse(null);
+    }
+
+    public static DroneEnergyProfile toEnergyProfile(DroneBriefVm d) {
+        return d == null ? DroneEnergyProfile.defaults() : new DroneEnergyProfile(d.batteryCapacityWh(), d.batteryHealthPct(),
+                d.hoverPowerW(), d.cruisePowerW(), d.cruiseSpeedMs(), d.windToleranceMs());
+    }
+
+    public static List<Map<String, Object>> serializeWaypoints(List<Waypoint3D> pts) {
+        List<Map<String, Object>> list = new ArrayList<>(pts.size());
+        for (Waypoint3D pt : pts) list.add(Map.of("lat", pt.lat(), "lon", pt.lon(), "alt", pt.alt()));
+        return list;
+    }
+
+    public static void attachRthRouteData(EmergencyIncident incident, String mode, List<Waypoint3D> pts) {
+        Map<String, Object> data = incident.getDetectionData() != null ? new LinkedHashMap<>(incident.getDetectionData()) : new LinkedHashMap<>();
+        data.put("rthMode", mode);
+        data.put("backtrackWaypoints", serializeWaypoints(pts));
+        incident.setDetectionData(data);
     }
 }

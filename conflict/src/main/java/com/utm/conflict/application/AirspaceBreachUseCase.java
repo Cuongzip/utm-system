@@ -83,7 +83,7 @@ public class AirspaceBreachUseCase {
     }
 
     public void evaluateLiveAirspace(TelemetryBriefVm incoming, FlightBriefVm currentFlight) {
-        double incomingEffAlt = incoming.effectiveAltitudeM();
+        double incomingEffAlt = incoming.effectiveAltitudeM() != null ? incoming.effectiveAltitudeM() : 0.0;
         AirspaceCheckResponseVm airspaceCheck = checkCompliance(incoming.flightId(), incoming);
         EffectiveAirspaceBreach breach = classifyBreach(airspaceCheck, currentFlight, incoming, incoming.flightId());
         if (breach != null) {
@@ -171,7 +171,7 @@ public class AirspaceBreachUseCase {
                     Conflict savedSingle = runInTransaction(() -> {
                         Conflict single = conflictDetectionMapper.toSingleFlightConflict(
                                 ft.flight(), ConflictType.AIRSPACE_BREACH, breach.severity(),
-                                ft.telemetry().latitude(), ft.telemetry().longitude(), ft.telemetry().altitude(),
+                                ft.telemetry().latitude(), ft.telemetry().longitude(), ft.telemetry().effectiveAltitudeM(),
                                 breach.description());
                         single.setAirspaceZoneId(breach.zoneUuidOrNull());
                         single.setEncounterGeometry(EncounterGeometry.AIRSPACE_OR_SINGLE);
@@ -180,7 +180,7 @@ public class AirspaceBreachUseCase {
                         domainAdapter.attachMessageMetadata(single, breach.messageKey(), breach.messageParams());
                         single = conflictRepository.save(single);
                         conflictSnapshotService.recordSnapshot(
-                                single, ft.telemetry().latitude(), ft.telemetry().longitude(), ft.telemetry().altitude(),
+                                single, ft.telemetry().latitude(), ft.telemetry().longitude(), ft.telemetry().effectiveAltitudeM(),
                                 null, null, null, 0.0, 0.0, 0, breach.severity());
                         return single;
                     });
@@ -190,7 +190,7 @@ public class AirspaceBreachUseCase {
                         alertClient.triggerAlert(domainAdapter.buildOperationalAlertPayload(
                                 ft.flight().droneId(), ft.flight().id(), savedSingle.getId(), "AIRSPACE_BREACH",
                                 resolutionRuleAdvisor.mapConflictToAlertSeverity(breach.severity()), breach.alertMessage(),
-                                ft.telemetry().altitude(), breach.thresholdAltitude() != null ? breach.thresholdAltitude() : 120.0,
+                                ft.telemetry().effectiveAltitudeM(), breach.thresholdAltitude() != null ? breach.thresholdAltitude() : 120.0,
                                 breach.alertMessageKey(), breach.alertMessageParams()));
                     }
                     newConflicts++;

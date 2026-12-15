@@ -3,20 +3,20 @@ package com.utm.emergency.infrastructure.client;
 import com.utm.emergency.infrastructure.config.ServiceUrlConfig;
 import com.utm.emergency.api.viewmodel.client.AlertPostVm;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 
 import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
-@Slf4j
 public class AlertClientServiceImpl implements AlertClientService {
 
     private final RestClient restClient;
     private final ServiceUrlConfig serviceUrlConfig;
+    private final EmergencyUpstreamDegradationTracker degradationTracker;
 
     @Override
     public void publishAlert(AlertPostVm alertPostVm) {
@@ -29,7 +29,9 @@ public class AlertClientServiceImpl implements AlertClientService {
                     .retrieve()
                     .toBodilessEntity();
         } catch (Exception e) {
-            log.warn("Failed to notify Alert Service of emergency alert: {}", e.getMessage());
+            if (degradationTracker != null) {
+                degradationTracker.recordFailure("alert", "publishAlert", e);
+            }
         }
     }
 
@@ -49,8 +51,12 @@ public class AlertClientServiceImpl implements AlertClientService {
                                     : "Linked emergency incident resolved"))
                     .retrieve()
                     .toBodilessEntity();
+        } catch (HttpClientErrorException.NotFound ignored) {
+            // No linked alerts exist for this incident.
         } catch (Exception e) {
-            log.warn("Failed to auto-resolve alerts for emergency incident {}: {}", incidentId, e.getMessage());
+            if (!EmergencyUpstreamDegradationTracker.isNotFound(e) && degradationTracker != null) {
+                degradationTracker.recordFailure("alert", "resolveAlertsByIncident", e);
+            }
         }
     }
 }

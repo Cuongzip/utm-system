@@ -365,12 +365,16 @@ services:
       - AIRSPACE_SERVICE_URL=http://airspace:8087
       - ALERT_SERVICE_URL=http://alert:8093
       - EMERGENCY_SERVICE_URL=http://emergency:8096
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
       - UTM_SYSTEM_AUTH_CLIENT_ID=${UTM_SYSTEM_AUTH_CLIENT_ID:-utm-internal-m2m}
       - UTM_SYSTEM_AUTH_CLIENT_SECRET=${UTM_SYSTEM_AUTH_CLIENT_SECRET:-}
       - UTM_AI_API_KEY=${UTM_AI_API_KEY:-}
       - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
     depends_on:
       postgres:
+        condition: service_healthy
+      redis:
         condition: service_healthy
       flight:
         condition: service_started
@@ -659,10 +663,14 @@ services:
       - WEATHER_AIS_SERVICE_URL=http://weather-ais:8097
       - FLEET_SERVICE_URL=http://fleet:8098
       - ORGANIZATION_SERVICE_URL=http://organization:8083
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
       - UTM_SYSTEM_AUTH_CLIENT_ID=${UTM_SYSTEM_AUTH_CLIENT_ID:-utm-internal-m2m}
       - UTM_SYSTEM_AUTH_CLIENT_SECRET=${UTM_SYSTEM_AUTH_CLIENT_SECRET:-}
       - UTM_AI_API_KEY=${UTM_AI_API_KEY:-}
     depends_on:
+      redis:
+        condition: service_healthy
       hub:
         condition: service_started
       drone:

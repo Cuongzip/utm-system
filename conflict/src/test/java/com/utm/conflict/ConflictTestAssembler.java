@@ -39,6 +39,7 @@ import com.utm.conflict.infrastructure.client.ConflictLlmAdviceClient;
 import com.utm.conflict.infrastructure.client.ConflictLlmAdviceClientImpl;
 import com.utm.conflict.infrastructure.client.ConflictTelemetryClient;
 import com.utm.conflict.infrastructure.client.ConflictTelemetryClientImpl;
+import com.utm.conflict.infrastructure.client.ConflictUpstreamDegradationTracker;
 import com.utm.conflict.infrastructure.config.ConflictThresholdsProperties;
 import com.utm.conflict.infrastructure.config.ServiceUrlConfig;
 import com.utm.conflict.infrastructure.mapper.ConflictDetectionMapper;
@@ -81,12 +82,13 @@ public final class ConflictTestAssembler {
         ConflictDomainAdapter domainAdapter = new ConflictDomainAdapter();
         RedisConflictStateStore stateStore = new RedisConflictStateStore(providerOf(null), providerOf(null), clock);
 
-        ConflictFlightClient flightClient = new ConflictFlightClientImpl(restClient, serviceUrlConfig);
-        ConflictTelemetryClient telemetryClient = new ConflictTelemetryClientImpl(restClient, serviceUrlConfig);
-        ConflictAirspaceClient airspaceClient = new ConflictAirspaceClientImpl(restClient, serviceUrlConfig);
-        ConflictAlertClient alertClient = new ConflictAlertClientImpl(restClient, serviceUrlConfig);
-        ConflictEmergencyClient emergencyClient = new ConflictEmergencyClientImpl(restClient, serviceUrlConfig);
-        ConflictDroneCommandClient droneCommandClient = new ConflictDroneCommandClientImpl(restClient, serviceUrlConfig);
+        ConflictUpstreamDegradationTracker tracker = ConflictUpstreamDegradationTracker.noop();
+        ConflictFlightClient flightClient = new ConflictFlightClientImpl(restClient, serviceUrlConfig, tracker);
+        ConflictTelemetryClient telemetryClient = new ConflictTelemetryClientImpl(restClient, serviceUrlConfig, tracker);
+        ConflictAirspaceClient airspaceClient = new ConflictAirspaceClientImpl(restClient, serviceUrlConfig, tracker);
+        ConflictAlertClient alertClient = new ConflictAlertClientImpl(restClient, serviceUrlConfig, tracker);
+        ConflictEmergencyClient emergencyClient = new ConflictEmergencyClientImpl(restClient, serviceUrlConfig, tracker);
+        ConflictDroneCommandClient droneCommandClient = new ConflictDroneCommandClientImpl(restClient, serviceUrlConfig, tracker);
 
         ActiveFlightSnapshotProvider snapshotProvider = new ActiveFlightSnapshotProvider(flightClient, clock);
         AirspaceBreachUseCase airspaceBreachUseCase = new AirspaceBreachUseCase(
@@ -133,12 +135,13 @@ public final class ConflictTestAssembler {
         ConflictDomainAdapter domainAdapter = new ConflictDomainAdapter();
 
         boolean hasHttp = restClient != null && serviceUrlConfig != null;
-        ConflictFlightClient flightClient = hasHttp ? new ConflictFlightClientImpl(restClient, serviceUrlConfig) : null;
-        ConflictTelemetryClient telemetryClient = hasHttp ? new ConflictTelemetryClientImpl(restClient, serviceUrlConfig) : null;
-        ConflictAirspaceClient airspaceClient = hasHttp ? new ConflictAirspaceClientImpl(restClient, serviceUrlConfig) : null;
-        ConflictAlertClient alertClient = hasHttp ? new ConflictAlertClientImpl(restClient, serviceUrlConfig) : null;
-        ConflictEmergencyClient emergencyClient = hasHttp ? new ConflictEmergencyClientImpl(restClient, serviceUrlConfig) : null;
-        ConflictDroneCommandClient droneCommandClient = hasHttp ? new ConflictDroneCommandClientImpl(restClient, serviceUrlConfig) : null;
+        ConflictUpstreamDegradationTracker tracker = ConflictUpstreamDegradationTracker.noop();
+        ConflictFlightClient flightClient = hasHttp ? new ConflictFlightClientImpl(restClient, serviceUrlConfig, tracker) : null;
+        ConflictTelemetryClient telemetryClient = hasHttp ? new ConflictTelemetryClientImpl(restClient, serviceUrlConfig, tracker) : null;
+        ConflictAirspaceClient airspaceClient = hasHttp ? new ConflictAirspaceClientImpl(restClient, serviceUrlConfig, tracker) : null;
+        ConflictAlertClient alertClient = hasHttp ? new ConflictAlertClientImpl(restClient, serviceUrlConfig, tracker) : null;
+        ConflictEmergencyClient emergencyClient = hasHttp ? new ConflictEmergencyClientImpl(restClient, serviceUrlConfig, tracker) : null;
+        ConflictDroneCommandClient droneCommandClient = hasHttp ? new ConflictDroneCommandClientImpl(restClient, serviceUrlConfig, tracker) : null;
         ConflictLlmAdviceClient llmAdviceClient = new ConflictLlmAdviceClientImpl(providerOf(llmReasoningClient));
 
         ConflictAutoResumeCoordinator autoResumeCoordinator = new ConflictAutoResumeCoordinator(

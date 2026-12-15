@@ -17,8 +17,10 @@ import org.springframework.stereotype.Component;
 
 import java.time.Duration;
 import java.time.ZonedDateTime;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -52,30 +54,42 @@ public class PendingActionTimerRegistry {
         try {
             List<EmergencyPendingAction> persisted = pendingActionRepo.findByStatusOrderByTimeoutAtAsc(PendingActionStatus.PENDING);
             ZonedDateTime now = ZonedDateTime.now();
+            Set<String> recoveredIncidentIds = new HashSet<>();
             if (persisted != null && !persisted.isEmpty()) {
                 for (EmergencyPendingAction pa : persisted) {
                     EmergencyIncident incident = incidentRepo.findById(pa.getIncidentId()).orElse(null);
-                    if (incident == null || incident.getStatus() != IncidentStatus.PENDING_CONFIRMATION) continue;
+                    if (incident == null || incident.getStatus() != IncidentStatus.PENDING_CONFIRMATION) {
+                        pa.setStatus(PendingActionStatus.CANCELLED);
+                        pendingActionRepo.save(pa);
+                        continue;
+                    }
                     EmergencyProtocol protocol = protocolLookup.apply(incident.getEmergencyType(), incident.getSeverity());
-                    schedule(pa.getIncidentId(), incident, protocol,
-                            Math.max(0L, Duration.between(now, pa.getTimeoutAt()).getSeconds()), onTimeout);
+                    long delaySec = pa.getTimeoutAt() != null
+                            ? Math.max(0L, Duration.between(now, pa.getTimeoutAt()).getSeconds())
+                            : 0L;
+                    schedule(pa.getIncidentId(), incident, protocol, delaySec, onTimeout);
+                    recoveredIncidentIds.add(pa.getIncidentId());
                 }
-                return;
             }
             List<EmergencyIncident> pending = incidentRepo.findByStatusInOrderByDetectedAtDesc(List.of(IncidentStatus.PENDING_CONFIRMATION));
-            if (pending == null || pending.isEmpty()) return;
-            for (EmergencyIncident incident : pending) {
-                EmergencyProtocol protocol = protocolLookup.apply(incident.getEmergencyType(), incident.getSeverity());
-                if (protocol == null) continue;
-                ZonedDateTime timeoutAt = incident.getConfirmationTimeoutAt() != null
-                        ? incident.getConfirmationTimeoutAt()
-                        : now.plusSeconds(Math.max(1, protocol.getConfirmationTimeoutSeconds()));
-                ResponseAction action = incident.getResponseAction() != null ? incident.getResponseAction() : protocol.getResponseAction();
-                upsertPendingRecord(incident, protocol, action, timeoutAt);
-                schedule(incident.getId(), incident, protocol,
-                        Math.max(0L, Duration.between(now, timeoutAt).getSeconds()), onTimeout);
+            if (pending != null && !pending.isEmpty()) {
+                for (EmergencyIncident incident : pending) {
+                    if (incident == null || recoveredIncidentIds.contains(incident.getId())) continue;
+                    EmergencyProtocol protocol = protocolLookup.apply(incident.getEmergencyType(), incident.getSeverity());
+                    if (protocol == null) continue;
+                    ZonedDateTime timeoutAt = incident.getConfirmationTimeoutAt() != null
+                            ? incident.getConfirmationTimeoutAt()
+                            : now.plusSeconds(Math.max(1, protocol.getConfirmationTimeoutSeconds()));
+                    ResponseAction action = incident.getResponseAction() != null ? incident.getResponseAction() : protocol.getResponseAction();
+                    upsertPendingRecord(incident, protocol, action, timeoutAt);
+                    schedule(incident.getId(), incident, protocol,
+                            Math.max(0L, Duration.between(now, timeoutAt).getSeconds()), onTimeout);
+                    recoveredIncidentIds.add(incident.getId());
+                }
             }
-            log.info("Recovered {} pending emergency confirmation(s) on startup", pending.size());
+            if (!recoveredIncidentIds.isEmpty()) {
+                log.info("Recovered {} pending emergency confirmation(s) on startup", recoveredIncidentIds.size());
+            }
         } catch (Exception ex) {
             log.warn("Failed to recover pending emergency confirmations on startup: {}", ex.getMessage());
         }
@@ -103,6 +117,10 @@ public class PendingActionTimerRegistry {
             EmergencyProtocol protocol,
             long delaySec,
             Consumer<String> onTimeout) {
+        TimerHandle existing = activeTimers.remove(incidentId);
+        if (existing != null && existing.future() != null) {
+            existing.future().cancel(false);
+        }
         ScheduledFuture<?> future = scheduler.schedule(() -> {
             try {
                 onTimeout.accept(incidentId);
@@ -113,7 +131,10 @@ public class PendingActionTimerRegistry {
                 log.error("Error executing confirmation timeout for incident {}: {}", incidentId, ex.getMessage());
             }
         }, delaySec, TimeUnit.SECONDS);
-        activeTimers.put(incidentId, new TimerHandle(future, incident, protocol));
+        TimerHandle replaced = activeTimers.put(incidentId, new TimerHandle(future, incident, protocol));
+        if (replaced != null && replaced.future() != null) {
+            replaced.future().cancel(false);
+        }
     }
 
     public void upsertPendingRecord(

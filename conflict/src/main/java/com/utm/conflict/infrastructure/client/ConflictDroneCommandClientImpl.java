@@ -14,10 +14,15 @@ public class ConflictDroneCommandClientImpl implements ConflictDroneCommandClien
 
     private final RestClient restClient;
     private final ServiceUrlConfig serviceUrlConfig;
+    private final ConflictUpstreamDegradationTracker degradationTracker;
 
-    public ConflictDroneCommandClientImpl(RestClient restClient, ServiceUrlConfig serviceUrlConfig) {
+    public ConflictDroneCommandClientImpl(
+            RestClient restClient,
+            ServiceUrlConfig serviceUrlConfig,
+            ConflictUpstreamDegradationTracker degradationTracker) {
         this.restClient = restClient;
         this.serviceUrlConfig = serviceUrlConfig;
+        this.degradationTracker = degradationTracker != null ? degradationTracker : ConflictUpstreamDegradationTracker.noop();
     }
 
     @Override
@@ -46,8 +51,7 @@ public class ConflictDroneCommandClientImpl implements ConflictDroneCommandClien
                     commandType, priority, droneId, flightId);
             return true;
         } catch (Exception ex) {
-            log.warn("Failed to dispatch C2 command {} to drone {} (flight {}): {}",
-                    commandType, droneId, flightId, ex.getMessage());
+            degradationTracker.recordFailure("drone", "dispatchCommand", ex);
             return false;
         }
     }

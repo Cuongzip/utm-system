@@ -1,11 +1,12 @@
 package com.utm.emergency.infrastructure.client;
 
+import com.utm.contracts.common.DegradedData;
 import com.utm.emergency.infrastructure.config.ServiceUrlConfig;
 import com.utm.emergency.api.viewmodel.client.TelemetryStreamVm;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.util.UriComponentsBuilder;
 
@@ -16,7 +17,6 @@ import java.util.Optional;
 
 @Service
 @RequiredArgsConstructor
-@Slf4j
 public class TelemetryClientServiceImpl implements TelemetryClientService {
 
     private static final ParameterizedTypeReference<List<TelemetryStreamVm>> TELEMETRY_LIST_TYPE =
@@ -24,11 +24,12 @@ public class TelemetryClientServiceImpl implements TelemetryClientService {
 
     private final RestClient restClient;
     private final ServiceUrlConfig serviceUrlConfig;
+    private final EmergencyUpstreamDegradationTracker degradationTracker;
 
     @Override
-    public Optional<TelemetryStreamVm> getLatestByDroneId(String droneId) {
+    public DegradedData<Optional<TelemetryStreamVm>> fetchLatestByDroneId(String droneId) {
         if (droneId == null || droneId.isBlank()) {
-            return Optional.empty();
+            return DegradedData.live(Optional.empty());
         }
         try {
             var url = serviceUrlConfig.getTelemetryUrl() + "/api/v1/telemetry/drone/" + droneId.trim() + "/latest";
@@ -36,62 +37,78 @@ public class TelemetryClientServiceImpl implements TelemetryClientService {
                     .uri(url)
                     .retrieve()
                     .body(TelemetryStreamVm.class);
-            return Optional.ofNullable(vm);
+            return DegradedData.live(Optional.ofNullable(vm));
+        } catch (HttpClientErrorException.NotFound ex) {
+            return DegradedData.live(Optional.empty());
         } catch (Exception e) {
-            log.debug("Unable to fetch latest telemetry for drone {}: {}", droneId, e.getMessage());
-            return Optional.empty();
+            if (EmergencyUpstreamDegradationTracker.isNotFound(e)) {
+                return DegradedData.live(Optional.empty());
+            }
+            if (degradationTracker != null) {
+                degradationTracker.recordFailure("telemetry", "getLatestByDroneId", e);
+            }
+            return DegradedData.unavailable("telemetry");
         }
+    }
+
+    @Override
+    public Optional<TelemetryStreamVm> getLatestByDroneId(String droneId) {
+        DegradedData<Optional<TelemetryStreamVm>> res = fetchLatestByDroneId(droneId);
+        return res.isAvailable() ? res.data() : Optional.empty();
+    }
+
+    @Override
+    public DegradedData<List<TelemetryStreamVm>> fetchFlightHistory(String flightId, ZonedDateTime from, ZonedDateTime to) {
+        return fetchHistory(flightId, "/api/v1/telemetry/flight/{id}", "getFlightHistory", from, to);
     }
 
     @Override
     public List<TelemetryStreamVm> getFlightHistory(String flightId, ZonedDateTime from, ZonedDateTime to) {
-        if (flightId == null || flightId.isBlank()) {
-            return List.of();
-        }
-        try {
-            UriComponentsBuilder builder = UriComponentsBuilder
-                    .fromUriString(serviceUrlConfig.getTelemetryUrl() + "/api/v1/telemetry/flight/{flightId}");
-            if (from != null) {
-                builder.queryParam("from", from.toInstant().toString());
-            }
-            if (to != null) {
-                builder.queryParam("to", to.toInstant().toString());
-            }
-            URI uri = builder.buildAndExpand(flightId.trim()).encode().toUri();
-            List<TelemetryStreamVm> history = restClient.get()
-                    .uri(uri)
-                    .retrieve()
-                    .body(TELEMETRY_LIST_TYPE);
-            return history != null ? history : List.of();
-        } catch (Exception e) {
-            log.debug("Unable to fetch flight telemetry history for flight {}: {}", flightId, e.getMessage());
-            return List.of();
-        }
+        DegradedData<List<TelemetryStreamVm>> res = fetchFlightHistory(flightId, from, to);
+        return res.isAvailable() ? res.data() : List.of();
+    }
+
+    @Override
+    public DegradedData<List<TelemetryStreamVm>> fetchDroneHistory(String droneId, ZonedDateTime from, ZonedDateTime to) {
+        return fetchHistory(droneId, "/api/v1/telemetry/drone/{id}", "getDroneHistory", from, to);
     }
 
     @Override
     public List<TelemetryStreamVm> getDroneHistory(String droneId, ZonedDateTime from, ZonedDateTime to) {
-        if (droneId == null || droneId.isBlank()) {
-            return List.of();
+        DegradedData<List<TelemetryStreamVm>> res = fetchDroneHistory(droneId, from, to);
+        return res.isAvailable() ? res.data() : List.of();
+    }
+
+    private DegradedData<List<TelemetryStreamVm>> fetchHistory(
+            String id, String pathTemplate, String operation, ZonedDateTime from, ZonedDateTime to) {
+        if (id == null || id.isBlank()) {
+            return DegradedData.live(List.of());
         }
         try {
             UriComponentsBuilder builder = UriComponentsBuilder
-                    .fromUriString(serviceUrlConfig.getTelemetryUrl() + "/api/v1/telemetry/drone/{droneId}");
+                    .fromUriString(serviceUrlConfig.getTelemetryUrl() + pathTemplate);
             if (from != null) {
                 builder.queryParam("from", from.toInstant().toString());
             }
             if (to != null) {
                 builder.queryParam("to", to.toInstant().toString());
             }
-            URI uri = builder.buildAndExpand(droneId.trim()).encode().toUri();
+            URI uri = builder.buildAndExpand(id.trim()).encode().toUri();
             List<TelemetryStreamVm> history = restClient.get()
                     .uri(uri)
                     .retrieve()
                     .body(TELEMETRY_LIST_TYPE);
-            return history != null ? history : List.of();
+            return DegradedData.live(history != null ? history : List.of());
+        } catch (HttpClientErrorException.NotFound ex) {
+            return DegradedData.live(List.of());
         } catch (Exception e) {
-            log.debug("Unable to fetch drone telemetry history for drone {}: {}", droneId, e.getMessage());
-            return List.of();
+            if (EmergencyUpstreamDegradationTracker.isNotFound(e)) {
+                return DegradedData.live(List.of());
+            }
+            if (degradationTracker != null) {
+                degradationTracker.recordFailure("telemetry", operation, e);
+            }
+            return DegradedData.unavailable("telemetry");
         }
     }
 }

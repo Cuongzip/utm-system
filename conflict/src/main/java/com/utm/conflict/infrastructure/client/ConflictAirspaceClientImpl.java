@@ -3,40 +3,58 @@ package com.utm.conflict.infrastructure.client;
 import com.utm.conflict.api.viewmodel.client.AirspaceCheckPostVm;
 import com.utm.conflict.api.viewmodel.client.AirspaceCheckResponseVm;
 import com.utm.conflict.infrastructure.config.ServiceUrlConfig;
-import lombok.extern.slf4j.Slf4j;
+import com.utm.contracts.common.DegradedData;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 @Component
-@Slf4j
 public class ConflictAirspaceClientImpl implements ConflictAirspaceClient {
 
     private final RestClient restClient;
     private final ServiceUrlConfig serviceUrlConfig;
+    private final ConflictUpstreamDegradationTracker degradationTracker;
 
-    public ConflictAirspaceClientImpl(RestClient restClient, ServiceUrlConfig serviceUrlConfig) {
+    public ConflictAirspaceClientImpl(
+            RestClient restClient,
+            ServiceUrlConfig serviceUrlConfig,
+            ConflictUpstreamDegradationTracker degradationTracker) {
         this.restClient = restClient;
         this.serviceUrlConfig = serviceUrlConfig;
+        this.degradationTracker = degradationTracker != null ? degradationTracker : ConflictUpstreamDegradationTracker.noop();
     }
 
     @Override
-    public AirspaceCheckResponseVm checkPoint(double lat, double lon, Double alt) {
+    public DegradedData<Optional<AirspaceCheckResponseVm>> fetchCheckPoint(double lat, double lon, Double alt) {
         try {
             String url = serviceUrlConfig.getAirspaceUrl() + "/api/v1/airspace/check";
-            return restClient.post()
+            AirspaceCheckResponseVm body = restClient.post()
                     .uri(url)
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(new AirspaceCheckPostVm(lat, lon, alt))
                     .retrieve()
                     .body(AirspaceCheckResponseVm.class);
+            return DegradedData.live(Optional.ofNullable(body));
+        } catch (HttpClientErrorException.NotFound ex) {
+            return DegradedData.live(Optional.empty());
         } catch (Exception ex) {
-            log.debug("Airspace compliance check failed for [lat={}, lon={}, alt={}]: {}", lat, lon, alt, ex.getMessage());
-            return null;
+            if (ConflictUpstreamDegradationTracker.isNotFound(ex)) {
+                return DegradedData.live(Optional.empty());
+            }
+            degradationTracker.recordFailure("airspace", "checkPoint", ex);
+            return DegradedData.unavailable("airspace");
         }
+    }
+
+    @Override
+    public AirspaceCheckResponseVm checkPoint(double lat, double lon, Double alt) {
+        DegradedData<Optional<AirspaceCheckResponseVm>> res = fetchCheckPoint(lat, lon, alt);
+        return res.isAvailable() ? res.data().orElse(null) : null;
     }
 
     @Override
@@ -63,8 +81,12 @@ public class ConflictAirspaceClientImpl implements ConflictAirspaceClient {
             if (pathRes != null) {
                 return pathRes.safe();
             }
+        } catch (HttpClientErrorException.NotFound ignored) {
+            // Fall back to endpoint check when check-path endpoint is absent.
         } catch (Exception ex) {
-            log.debug("Could not verify bypass path via check-path, falling back to endpoint check: {}", ex.getMessage());
+            if (!ConflictUpstreamDegradationTracker.isNotFound(ex)) {
+                degradationTracker.recordFailure("airspace", "checkPath", ex);
+            }
         }
         return checkPointSafe(endLat, endLon, alt);
     }

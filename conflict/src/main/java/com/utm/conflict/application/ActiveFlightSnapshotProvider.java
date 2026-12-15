@@ -2,6 +2,7 @@ package com.utm.conflict.application;
 
 import com.utm.conflict.api.viewmodel.client.FlightBriefVm;
 import com.utm.conflict.infrastructure.client.ConflictFlightClient;
+import com.utm.contracts.common.DegradedData;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
@@ -24,7 +25,11 @@ public class ActiveFlightSnapshotProvider {
     public record CachedActiveFlights(
             List<FlightBriefVm> flights,
             Map<String, FlightBriefVm> activeFlightsById,
-            long fetchedAtMs) {
+            long fetchedAtMs,
+            boolean degraded) {
+        public CachedActiveFlights(List<FlightBriefVm> flights, Map<String, FlightBriefVm> activeFlightsById, long fetchedAtMs) {
+            this(flights, activeFlightsById, fetchedAtMs, false);
+        }
     }
 
     private final ConflictFlightClient flightClient;
@@ -64,6 +69,13 @@ public class ActiveFlightSnapshotProvider {
         return fetchWithFallback(null).flights();
     }
 
+    public DegradedData<List<FlightBriefVm>> fetchFreshFlightsDegraded() {
+        CachedActiveFlights result = fetchWithFallback(null);
+        return result.degraded()
+                ? DegradedData.unavailable("flight")
+                : DegradedData.live(result.flights());
+    }
+
     public Set<String> currentCachedFlightIds() {
         CachedActiveFlights cached = activeFlightsCache.get();
         return cached != null && cached.activeFlightsById() != null
@@ -73,10 +85,11 @@ public class ActiveFlightSnapshotProvider {
 
     private CachedActiveFlights fetchWithFallback(CachedActiveFlights stale) {
         try {
-            List<FlightBriefVm> items = flightClient.getActiveFlights();
-            if (items == null) {
-                items = Collections.emptyList();
+            DegradedData<List<FlightBriefVm>> fetched = flightClient.fetchActiveFlights();
+            if (fetched == null || fetched.isDegraded()) {
+                return fallbackSnapshot(stale);
             }
+            List<FlightBriefVm> items = fetched.data() != null ? fetched.data() : Collections.emptyList();
             Map<String, FlightBriefVm> byId = new LinkedHashMap<>(Math.max(16, items.size() * 2));
             for (FlightBriefVm item : items) {
                 if (item != null && item.id() != null) {
@@ -84,15 +97,19 @@ public class ActiveFlightSnapshotProvider {
                 }
             }
             CachedActiveFlights fresh = new CachedActiveFlights(
-                    items, Collections.unmodifiableMap(byId), clock.millis());
+                    items, Collections.unmodifiableMap(byId), clock.millis(), false);
             activeFlightsCache.set(fresh);
             return fresh;
         } catch (Exception ex) {
             log.warn("Failed to query active flights from flight service: {}", ex.getMessage());
-            if (stale != null && (clock.millis() - stale.fetchedAtMs()) < ACTIVE_FLIGHTS_STALE_MAX_MS) {
-                return stale;
-            }
-            return new CachedActiveFlights(Collections.emptyList(), Collections.emptyMap(), 0L);
+            return fallbackSnapshot(stale);
         }
+    }
+
+    private CachedActiveFlights fallbackSnapshot(CachedActiveFlights stale) {
+        if (stale != null && (clock.millis() - stale.fetchedAtMs()) < ACTIVE_FLIGHTS_STALE_MAX_MS) {
+            return new CachedActiveFlights(stale.flights(), stale.activeFlightsById(), stale.fetchedAtMs(), true);
+        }
+        return new CachedActiveFlights(Collections.emptyList(), Collections.emptyMap(), 0L, true);
     }
 }

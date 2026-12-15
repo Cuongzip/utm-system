@@ -1,5 +1,6 @@
 package com.utm.emergency.infrastructure.client;
 
+import com.utm.contracts.common.DegradedData;
 import com.utm.emergency.api.viewmodel.client.DroneBriefVm;
 
 import java.util.Map;
@@ -15,5 +16,9 @@ public interface DroneClientService {
 
     default Optional<DroneBriefVm> getDroneById(String droneId) {
         return Optional.empty();
+    }
+
+    default DegradedData<Optional<DroneBriefVm>> fetchDroneById(String droneId) {
+        return DegradedData.live(getDroneById(droneId));
     }
 }

@@ -15,6 +15,7 @@ import com.utm.intelligence.shared.model.WeatherGoNoGoClientVm;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 
 import java.time.Clock;
@@ -59,7 +60,12 @@ public class AirspaceWeatherHttpClient {
                     .retrieve()
                     .body(WeatherGoNoGoClientVm.class);
             return DegradedData.live(Optional.ofNullable(body));
+        } catch (HttpClientErrorException.NotFound ex) {
+            return DegradedData.live(Optional.empty());
         } catch (Exception ex) {
+            if (UpstreamDegradationTracker.isNotFound(ex)) {
+                return DegradedData.live(Optional.empty());
+            }
             degradationTracker.recordFailure("weather-ais", "getWeatherGoNoGo", ex);
             return DegradedData.unavailable("weather-ais");
         }

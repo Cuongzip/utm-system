@@ -8,6 +8,9 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.redis.core.StringRedisTemplate;
 
 import java.time.Duration;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.function.Function;
 
 @Slf4j
 final class RedisKeyValueCodec {
@@ -100,5 +103,54 @@ final class RedisKeyValueCodec {
         } catch (Exception ex) {
             log.warn("Redis foresight delete fallback for {}: {}", key, ex.getMessage());
         }
+    }
+
+    void addSetMember(String indexKey, String member, Duration ttl) {
+        StringRedisTemplate tpl = redis();
+        if (tpl == null || member == null || member.isBlank()) return;
+        try {
+            var setOps = tpl.opsForSet();
+            if (setOps == null) return;
+            setOps.add(indexKey, member);
+            if (ttl != null) tpl.expire(indexKey, ttl);
+        } catch (Exception ex) {
+            log.warn("Redis foresight index add fallback for {}: {}", indexKey, ex.getMessage());
+        }
+    }
+
+    void removeSetMember(String indexKey, String member) {
+        StringRedisTemplate tpl = redis();
+        if (tpl == null || member == null || member.isBlank()) return;
+        try {
+            var setOps = tpl.opsForSet();
+            if (setOps == null) return;
+            setOps.remove(indexKey, member);
+        } catch (Exception ex) {
+            log.warn("Redis foresight index remove fallback for {}: {}", indexKey, ex.getMessage());
+        }
+    }
+
+    Set<String> readSetMembers(String indexKey) {
+        StringRedisTemplate tpl = redis();
+        if (tpl == null) return null;
+        try {
+            var setOps = tpl.opsForSet();
+            if (setOps == null) return null;
+            Set<String> members = setOps.members(indexKey);
+            return members != null ? members : Set.of();
+        } catch (Exception ex) {
+            log.warn("Redis foresight index read fallback for {}: {}", indexKey, ex.getMessage());
+            return null;
+        }
+    }
+
+    void deleteIndexedGroup(String indexKey, Set<String> localKeys, Function<String, String> keyMapper) {
+        Set<String> allIds = new HashSet<>(localKeys);
+        Set<String> indexed = readSetMembers(indexKey);
+        if (indexed != null) allIds.addAll(indexed);
+        for (String id : allIds) {
+            deleteKey(keyMapper.apply(id));
+        }
+        deleteKey(indexKey);
     }
 }

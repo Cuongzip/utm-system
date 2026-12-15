@@ -1,28 +1,29 @@
 package com.utm.emergency.infrastructure.client;
 
+import com.utm.contracts.common.DegradedData;
 import com.utm.emergency.infrastructure.config.ServiceUrlConfig;
 import com.utm.emergency.api.viewmodel.client.AirspaceCheckPathRequestVm;
 import com.utm.emergency.api.viewmodel.client.AirspaceCheckPathResponseVm;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 
 import java.util.Optional;
 
 @Service
 @RequiredArgsConstructor
-@Slf4j
 public class AirspaceClientServiceImpl implements AirspaceClientService {
 
     private final RestClient restClient;
     private final ServiceUrlConfig serviceUrlConfig;
+    private final EmergencyUpstreamDegradationTracker degradationTracker;
 
     @Override
-    public Optional<AirspaceCheckPathResponseVm> checkPath(AirspaceCheckPathRequestVm request) {
+    public DegradedData<Optional<AirspaceCheckPathResponseVm>> checkPathWithStatus(AirspaceCheckPathRequestVm request) {
         if (request == null || request.points() == null || request.points().size() < 2) {
-            return Optional.empty();
+            return DegradedData.live(Optional.empty());
         }
         try {
             var url = serviceUrlConfig.getAirspaceUrl() + "/api/v1/airspace/check-path";
@@ -32,10 +33,23 @@ public class AirspaceClientServiceImpl implements AirspaceClientService {
                     .body(request)
                     .retrieve()
                     .body(AirspaceCheckPathResponseVm.class);
-            return Optional.ofNullable(response);
+            return DegradedData.live(Optional.ofNullable(response));
+        } catch (HttpClientErrorException.NotFound ex) {
+            return DegradedData.live(Optional.empty());
         } catch (Exception ex) {
-            log.warn("Failed to verify diversion path with Airspace Service: {}", ex.getMessage());
-            return Optional.empty();
+            if (EmergencyUpstreamDegradationTracker.isNotFound(ex)) {
+                return DegradedData.live(Optional.empty());
+            }
+            if (degradationTracker != null) {
+                degradationTracker.recordFailure("airspace", "checkPath", ex);
+            }
+            return DegradedData.unavailable("airspace");
         }
+    }
+
+    @Override
+    public Optional<AirspaceCheckPathResponseVm> checkPath(AirspaceCheckPathRequestVm request) {
+        DegradedData<Optional<AirspaceCheckPathResponseVm>> res = checkPathWithStatus(request);
+        return res.isAvailable() ? res.data() : Optional.empty();
     }
 }
