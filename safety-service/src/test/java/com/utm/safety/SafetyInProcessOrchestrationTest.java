@@ -43,6 +43,7 @@ import com.utm.safety.conflict.infrastructure.mapper.ConflictMapper;
 import com.utm.safety.conflict.infrastructure.persistence.entity.Conflict;
 import com.utm.safety.conflict.infrastructure.persistence.repository.ConflictRepository;
 import com.utm.safety.emergency.EmergencyTestAssembler;
+import com.utm.safety.emergency.api.CollisionIncidentCommand;
 import com.utm.safety.emergency.api.EmergencyCommandPort;
 import com.utm.safety.emergency.api.viewmodel.incident.EmergencyIncidentVm;
 import com.utm.safety.emergency.application.DecisionEngineService;
@@ -70,6 +71,7 @@ import jakarta.persistence.TransactionRequiredException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mapstruct.factory.Mappers;
+import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
@@ -79,6 +81,8 @@ import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
+import org.springframework.transaction.interceptor.TransactionInterceptor;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -442,11 +446,104 @@ class SafetyInProcessOrchestrationTest {
         verify(alertCommandPort).triggerAlert(any(AlertTriggerCommand.class));
     }
 
+    @Test
+    @DisplayName("Spring @Transactional AOP proxy does not double-open REQUIRES_NEW transactions on port adapters and runs DecisionEngine outside DB transaction")
+    void springTransactionalProxy_portAdaptersAvoidNestedRequiresNewDoublingAndRunDecisionEngineOutsideTx() {
+        JpaTxTestHarness harness = new JpaTxTestHarness();
+        AlertRepository alertRepository = mock(AlertRepository.class);
+        EmergencyIncidentRepository incidentRepository = mock(EmergencyIncidentRepository.class);
+        DecisionEngineService decisionEngine = mock(DecisionEngineService.class);
+        SimpMessagingTemplate messagingTemplate = mock(SimpMessagingTemplate.class);
+
+        when(alertRepository.save(any(Alert.class))).thenAnswer(inv -> {
+            harness.requireActiveTransaction("alert.save");
+            return inv.getArgument(0);
+        });
+        when(incidentRepository.findFirstByDroneIdAndEmergencyTypeAndStatusInOrderByDetectedAtDesc(any(), any(), anyList()))
+                .thenAnswer(inv -> {
+                    harness.requireActiveTransaction("incident.findOpen");
+                    return Optional.empty();
+                });
+        when(incidentRepository.existsByIncidentNumber(any())).thenReturn(false);
+        when(incidentRepository.save(any(EmergencyIncident.class))).thenAnswer(inv -> {
+            harness.requireActiveTransaction("incident.save");
+            EmergencyIncident saved = inv.getArgument(0);
+            if (saved.getId() == null) {
+                saved.setId("inc-proxy-1");
+            }
+            return saved;
+        });
+
+        AtomicReference<Object> txResourceDuringDecisionEngine = new AtomicReference<>("UNSET");
+        AtomicInteger openTxCountDuringDecisionEngine = new AtomicInteger(-1);
+        doAnswer(inv -> {
+            txResourceDuringDecisionEngine.set(TransactionSynchronizationManager.getResource(harness.emf));
+            openTxCountDuringDecisionEngine.set(harness.activeTxCount.get());
+            return null;
+        }).when(decisionEngine).processEmergency(any(EmergencyIncident.class));
+
+        AlertLifecycleUseCase alertLifecycle = new AlertLifecycleUseCase(
+                alertRepository, Mappers.getMapper(AlertMapper.class), new AlertNotificationBroadcaster(messagingTemplate));
+        AlertCommandPort proxiedAlertPort = wrapWithSpringTxProxy(
+                AlertCommandPort.class,
+                AlertCommandPortAdapter.createForTest(alertLifecycle, harness.transactionManager),
+                harness.transactionManager);
+
+        proxiedAlertPort.triggerAlert(new AlertTriggerCommand(
+                "CONFLICT_PROXIMITY", "CRITICAL", "flt-1", "drn-1", "hub-1",
+                "cnf-1", null, "Proximity alert", Map.of()));
+        assertThat(harness.maxConcurrentActiveTx.get()).isEqualTo(1);
+
+        harness.resetConcurrencyCounters();
+        EmergencyTransactionSupport txSupport = new EmergencyTransactionSupport(
+                EmergencyTestAssembler.providerOf(harness.txTemplate));
+        EmergencyProtocolMatcher matcher = new EmergencyProtocolMatcher();
+        EmergencyIncidentMapper incidentMapper = Mappers.getMapper(EmergencyIncidentMapper.class);
+        EmergencyNotificationBroadcaster broadcaster = new EmergencyNotificationBroadcaster(
+                incidentMapper, messagingTemplate, matcher, EmergencyTestAssembler.providerOf(null), txSupport);
+        EmergencyIncidentLifecycleUseCase incidentLifecycle = new EmergencyIncidentLifecycleUseCase(
+                incidentRepository, incidentMapper, decisionEngine, proxiedAlertPort, matcher, broadcaster, txSupport);
+        EmergencyIncidentServiceImpl incidentService = new EmergencyIncidentServiceImpl(
+                incidentLifecycle, new EmergencyIncidentAnalyticsUseCase(incidentRepository));
+        EmergencyCommandPort proxiedEmergencyPort = wrapWithSpringTxProxy(
+                EmergencyCommandPort.class,
+                EmergencyCommandPortAdapter.createForTest(incidentService, harness.transactionManager),
+                harness.transactionManager);
+
+        harness.txTemplate.executeWithoutResult(status -> proxiedEmergencyPort.reportCollisionIncident(
+                new CollisionIncidentCommand(
+                        "drn-1", "flt-1", "cnf-1", "COLLISION_AIRCRAFT", "CRITICAL",
+                        "NMAC collision risk", 10.77, 106.70, 95.0, Map.of("conflictId", "cnf-1"), "CLIMB")));
+
+        verify(decisionEngine).processEmergency(any(EmergencyIncident.class));
+        assertThat(txResourceDuringDecisionEngine.get()).isNull();
+        assertThat(openTxCountDuringDecisionEngine.get()).isEqualTo(1);
+        assertThat(harness.maxConcurrentActiveTx.get()).isEqualTo(2);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T> T wrapWithSpringTxProxy(Class<T> iface, T target, JpaTransactionManager txManager) {
+        TransactionInterceptor interceptor = new TransactionInterceptor();
+        interceptor.setTransactionManager(txManager);
+        interceptor.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
+        interceptor.afterPropertiesSet();
+        ProxyFactory factory = new ProxyFactory(target);
+        factory.addInterface(iface);
+        factory.addAdvice(interceptor);
+        return (T) factory.getProxy();
+    }
+
     private static final class JpaTxTestHarness {
         final EntityManagerFactory emf = mock(EntityManagerFactory.class);
         final JpaTransactionManager transactionManager;
         final TransactionTemplate txTemplate;
         final AtomicInteger commitCount = new AtomicInteger();
+        final AtomicInteger activeTxCount = new AtomicInteger();
+        final AtomicInteger maxConcurrentActiveTx = new AtomicInteger();
+
+        void resetConcurrencyCounters() {
+            maxConcurrentActiveTx.set(0);
+        }
 
         JpaTxTestHarness() {
             when(emf.createEntityManager()).thenAnswer(inv -> createTrackingEntityManager());
@@ -475,6 +572,8 @@ class SafetyInProcessOrchestrationTest {
 
             doAnswer(inv -> {
                 active.set(true);
+                int current = activeTxCount.incrementAndGet();
+                maxConcurrentActiveTx.accumulateAndGet(current, Math::max);
                 return null;
             }).when(tx).begin();
             doAnswer(inv -> {
@@ -482,11 +581,14 @@ class SafetyInProcessOrchestrationTest {
                     throw new IllegalStateException("Cannot commit inactive EntityTransaction");
                 }
                 active.set(false);
+                activeTxCount.decrementAndGet();
                 commitCount.incrementAndGet();
                 return null;
             }).when(tx).commit();
             doAnswer(inv -> {
-                active.set(false);
+                if (active.getAndSet(false)) {
+                    activeTxCount.decrementAndGet();
+                }
                 return null;
             }).when(tx).rollback();
             when(tx.isActive()).thenAnswer(inv -> active.get());

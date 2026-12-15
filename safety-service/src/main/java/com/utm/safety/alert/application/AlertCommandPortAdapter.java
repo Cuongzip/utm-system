@@ -8,8 +8,6 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
-import org.springframework.transaction.annotation.Propagation;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
@@ -46,7 +44,6 @@ public class AlertCommandPortAdapter implements AlertCommandPort {
     }
 
     @Override
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void triggerAlert(AlertTriggerCommand command) {
         if (command == null || command.message() == null || command.message().isBlank()) {
             return;
@@ -74,7 +71,6 @@ public class AlertCommandPortAdapter implements AlertCommandPort {
     }
 
     @Override
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public int resolveByConflictId(String conflictId, String resolutionNotes) {
         if (conflictId == null || conflictId.isBlank()) {
             return 0;
@@ -91,7 +87,6 @@ public class AlertCommandPortAdapter implements AlertCommandPort {
     }
 
     @Override
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public int resolveByIncidentId(String incidentId, String resolutionNotes) {
         if (incidentId == null || incidentId.isBlank()) {
             return 0;
