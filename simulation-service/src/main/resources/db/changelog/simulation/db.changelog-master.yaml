@@ -1,0 +1,9 @@
+databaseChangeLog:
+  - include:
+      file: db/changelog/simulation/changes/01-create-simulation-tables.yaml
+  - include:
+      file: db/changelog/simulation/changes/02-standardize-simulation-schema.yaml
+  - include:
+      file: db/changelog/simulation/changes/03-align-drops-simulation-fields.yaml
+  - include:
+      file: db/changelog/simulation/changes/04-add-simulation-performance-indexes.yaml
