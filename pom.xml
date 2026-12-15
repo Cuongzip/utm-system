@@ -15,17 +15,15 @@
     <name>utm-parent</name>
 
     <modules>
-        <module>common-library</module>
-        <module>utm-contracts</module>
         <module>utm-common-starter</module>
+        <module>utm-contracts</module>
+        <module>backoffice-bff</module>
         <module>registry-service</module>
         <module>telemetry-gateway-service</module>
         <module>flight-ops-service</module>
-        <module>simulation</module>
         <module>safety-service</module>
-        <module>backoffice-bff</module>
-        <module>weather-ais</module>
-        <module>intelligence</module>
+        <module>simulation-service</module>
+        <module>external-ais-ai-service</module>
     </modules>
 
     <properties>
@@ -43,7 +41,6 @@
         <archunit.version>1.4.1</archunit.version>
         <testcontainers.version>2.0.3</testcontainers.version>
         <springdoc-openapi-starter-webmvc-ui.version>3.0.1</springdoc-openapi-starter-webmvc-ui.version>
-        <spring-retry.version>2.0.12</spring-retry.version>
     </properties>
 
     <dependencyManagement>
@@ -76,11 +73,6 @@
             </dependency>
             <dependency>
                 <groupId>com.utm</groupId>
-                <artifactId>common-library</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.utm</groupId>
                 <artifactId>utm-contracts</artifactId>
                 <version>${project.version}</version>
             </dependency>
@@ -88,11 +80,6 @@
                 <groupId>com.utm</groupId>
                 <artifactId>utm-common-starter</artifactId>
                 <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>org.springframework.retry</groupId>
-                <artifactId>spring-retry</artifactId>
-                <version>${spring-retry.version}</version>
             </dependency>
             <dependency>
                 <groupId>org.projectlombok</groupId>

@@ -2098,6 +2098,7 @@ VALUES
 --     All active_scenario values use valid lowercase EmergencyScenarioType codes.
 -- ------------------------------------------------------------------------------
 \c utm_simulation;
+SET search_path TO simulation;
 
 TRUNCATE TABLE simulation_event, simulation_session CASCADE;
 
