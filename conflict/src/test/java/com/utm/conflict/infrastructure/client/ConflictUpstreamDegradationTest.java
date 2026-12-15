@@ -93,7 +93,7 @@ class ConflictUpstreamDegradationTest {
         SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
         ConflictUpstreamDegradationTracker tracker = ConflictUpstreamDegradationTracker.forRegistry(meterRegistry);
         ServiceUrlConfig urls = new ServiceUrlConfig(
-                "http://flight:8086", "http://telemetry-gateway-service:8089", "http://drone:8085",
+                "http://flight-ops-service:8086", "http://telemetry-gateway-service:8089", "http://drone:8085",
                 "http://airspace:8087", "http://alert:8093", "http://emergency:8096");
 
         ConflictFlightClientImpl flightClient = new ConflictFlightClientImpl(restClient, urls, tracker);
@@ -134,7 +134,7 @@ class ConflictUpstreamDegradationTest {
         SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
         ConflictUpstreamDegradationTracker tracker = ConflictUpstreamDegradationTracker.forRegistry(meterRegistry);
         ServiceUrlConfig urls = new ServiceUrlConfig(
-                "http://flight:8086", "http://telemetry-gateway-service:8089", "http://drone:8085",
+                "http://flight-ops-service:8086", "http://telemetry-gateway-service:8089", "http://drone:8085",
                 "http://airspace:8087", "http://alert:8093", "http://emergency:8096");
 
         ConflictFlightClientImpl flightClient = new ConflictFlightClientImpl(restClient, urls, tracker);

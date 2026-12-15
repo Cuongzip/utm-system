@@ -22,7 +22,7 @@ public record ServiceUrlConfig(
     }
 
     public String getFlightUrl() {
-        return ClientUrlUtils.normalizeBaseUrl(flight, "http://flight:8086", "flight");
+        return ClientUrlUtils.normalizeBaseUrl(flight, "http://flight-ops-service:8086", "");
     }
 
     public String getDroneUrl() {

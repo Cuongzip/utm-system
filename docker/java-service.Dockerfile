@@ -12,15 +12,13 @@ COPY utm-contracts/pom.xml ./utm-contracts/
 COPY utm-common-starter/pom.xml ./utm-common-starter/
 COPY registry-service/pom.xml ./registry-service/
 COPY telemetry-gateway-service/pom.xml ./telemetry-gateway-service/
-COPY flight/pom.xml ./flight/
+COPY flight-ops-service/pom.xml ./flight-ops-service/
 COPY simulation/pom.xml ./simulation/
 COPY conflict/pom.xml ./conflict/
 COPY alert/pom.xml ./alert/
-COPY mission/pom.xml ./mission/
 COPY backoffice-bff/pom.xml ./backoffice-bff/
 COPY emergency/pom.xml ./emergency/
 COPY weather-ais/pom.xml ./weather-ais/
-COPY fleet/pom.xml ./fleet/
 COPY intelligence/pom.xml ./intelligence/
 
 RUN --mount=type=cache,target=/root/.m2 \

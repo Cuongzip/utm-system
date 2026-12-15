@@ -959,7 +959,8 @@ VALUES
 --                 statuses/schedules, 29 terminal+stopover+coord waypoints,
 --                 6 executions & 8 legs incl. SAME_DRONE_SEQUENTIAL & MULTI_DRONE_RELAY)
 -- ------------------------------------------------------------------------------
-\c utm_mission;
+\c utm_flight_ops;
+SET search_path TO mission;
 
 TRUNCATE TABLE mission_template, mission_execution_leg, waypoint, mission_execution, mission CASCADE;
 
@@ -1311,7 +1312,8 @@ VALUES
 --    NOTE: Parent legs inserted BEFORE dependent legs (fk_flight_depends_on).
 --    NOTE: Every planned_route follows two-phase VTOL hub anchoring (0->20m->TOC->...->TOD->20m->0).
 -- ------------------------------------------------------------------------------
-\c utm_flight;
+\c utm_flight_ops;
+SET search_path TO flight;
 
 TRUNCATE TABLE flight_conformance, feasibility_evaluations, flight CASCADE;
 
@@ -2399,7 +2401,8 @@ VALUES
 --                5 fleet_assignments across all 5 statuses w/ exact AlternativeDroneVm;
 --                5 rebalancing_tasks across 5 statuses w/ exact RebalancingRuleVm)
 -- ------------------------------------------------------------------------------
-\c utm_fleet;
+\c utm_flight_ops;
+SET search_path TO fleet;
 
 TRUNCATE TABLE rebalancing_task, fleet_assignment, fleet_configuration CASCADE;
 
