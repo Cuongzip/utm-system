@@ -8,12 +8,18 @@ import com.utm.safety.emergency.domain.model.EmergencySeverity;
 import com.utm.safety.emergency.domain.model.EmergencyType;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
-import org.springframework.transaction.annotation.Propagation;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
+
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 @Service
 @Slf4j
@@ -49,7 +55,6 @@ public class EmergencyCommandPortAdapter implements EmergencyCommandPort {
     }
 
     @Override
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void reportCollisionIncident(CollisionIncidentCommand command) {
         if (command == null || command.droneId() == null || command.droneId().isBlank()) {
             return;
@@ -74,8 +79,9 @@ public class EmergencyCommandPortAdapter implements EmergencyCommandPort {
                 command.longitude(),
                 command.altitude());
         try {
-            if (requiresNewTxTemplate != null) {
-                requiresNewTxTemplate.executeWithoutResult(status -> incidentService.createIncident(postVm, "conflict-acas"));
+            if (TransactionSynchronizationManager.isActualTransactionActive()
+                    || TransactionSynchronizationManager.isSynchronizationActive()) {
+                runIsolatedFromCallerTransaction(() -> incidentService.createIncident(postVm, "conflict-acas"));
             } else {
                 incidentService.createIncident(postVm, "conflict-acas");
             }
@@ -91,7 +97,6 @@ public class EmergencyCommandPortAdapter implements EmergencyCommandPort {
     }
 
     @Override
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public int resolveIncidentsByConflict(String conflictId, String resolutionNotes) {
         if (conflictId == null || conflictId.isBlank()) {
             return 0;
@@ -105,6 +110,29 @@ public class EmergencyCommandPortAdapter implements EmergencyCommandPort {
         } catch (Exception ex) {
             log.warn("In-process resolveIncidentsByConflict failed for conflict '{}': {}", conflictId, ex.getMessage());
             return 0;
+        }
+    }
+
+    private static void runIsolatedFromCallerTransaction(Runnable action) {
+        SecurityContext callerContext = SecurityContextHolder.getContext();
+        try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            CompletableFuture.runAsync(() -> {
+                try {
+                    if (callerContext != null) {
+                        SecurityContextHolder.setContext(callerContext);
+                    } else {
+                        SecurityContextHolder.clearContext();
+                    }
+                    action.run();
+                } finally {
+                    SecurityContextHolder.clearContext();
+                }
+            }, executor).join();
+        } catch (CompletionException ex) {
+            if (ex.getCause() instanceof RuntimeException runtimeEx) {
+                throw runtimeEx;
+            }
+            throw ex;
         }
     }
 }
