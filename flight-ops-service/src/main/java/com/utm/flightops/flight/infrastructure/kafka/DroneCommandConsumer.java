@@ -4,9 +4,9 @@ import static com.utm.flightops.flight.infrastructure.kafka.DroneCommandKafkaLis
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.utm.commonlibrary.kafka.cdc.BaseCdcConsumer;
-import com.utm.commonlibrary.kafka.cdc.RetrySupportDql;
-import com.utm.commonlibrary.kafka.event.DroneCommandEvent;
+import com.utm.starter.kafka.cdc.BaseCdcConsumer;
+import com.utm.starter.kafka.cdc.RetrySupportDql;
+import com.utm.contracts.kafka.event.DroneCommandEvent;
 import com.utm.flightops.flight.api.viewmodel.flight.FlightAbortVm;
 import com.utm.flightops.flight.application.FlightConformanceService;
 import com.utm.flightops.flight.application.FlightService;

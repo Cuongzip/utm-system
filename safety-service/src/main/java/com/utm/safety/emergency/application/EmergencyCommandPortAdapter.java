@@ -1,6 +1,6 @@
 package com.utm.safety.emergency.application;
 
-import com.utm.commonlibrary.exception.DuplicatedException;
+import com.utm.contracts.exception.DuplicatedException;
 import com.utm.safety.emergency.api.CollisionIncidentCommand;
 import com.utm.safety.emergency.api.EmergencyCommandPort;
 import com.utm.safety.emergency.api.viewmodel.incident.EmergencyIncidentPostVm;

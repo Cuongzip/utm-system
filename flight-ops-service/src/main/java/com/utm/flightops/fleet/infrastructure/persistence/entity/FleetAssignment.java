@@ -1,6 +1,6 @@
 package com.utm.flightops.fleet.infrastructure.persistence.entity;
 
-import com.utm.commonlibrary.model.AbstractAuditEntity;
+import com.utm.starter.model.AbstractAuditEntity;
 import com.utm.flightops.fleet.domain.model.AssignedByType;
 import com.utm.flightops.fleet.domain.model.AssignmentStatus;
 import com.utm.flightops.fleet.api.viewmodel.assignment.AlternativeDroneVm;

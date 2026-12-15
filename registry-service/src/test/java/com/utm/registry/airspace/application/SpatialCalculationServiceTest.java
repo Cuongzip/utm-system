@@ -2,7 +2,7 @@ package com.utm.registry.airspace.application;
 
 import com.utm.registry.airspace.api.viewmodel.check.AirspaceCheckPointVm;
 import com.utm.registry.airspace.api.viewmodel.zone.GeoJsonPolygonVm;
-import com.utm.commonlibrary.exception.BadRequestException;
+import com.utm.contracts.exception.BadRequestException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 

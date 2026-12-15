@@ -1,6 +1,6 @@
 package com.utm.flightops.mission.application;
 
-import com.utm.commonlibrary.kafka.event.FlightLifecycleEvent;
+import com.utm.contracts.kafka.event.FlightLifecycleEvent;
 import com.utm.flightops.mission.api.viewmodel.execution.MissionExecutePostVm;
 import com.utm.flightops.mission.api.viewmodel.execution.MissionExecutionAbortPostVm;
 import com.utm.flightops.mission.api.viewmodel.execution.MissionExecutionPlanVm;

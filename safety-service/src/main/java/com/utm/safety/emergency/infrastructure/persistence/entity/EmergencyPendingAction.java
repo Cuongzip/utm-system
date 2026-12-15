@@ -1,6 +1,6 @@
 package com.utm.safety.emergency.infrastructure.persistence.entity;
 
-import com.utm.commonlibrary.model.AbstractAuditEntity;
+import com.utm.starter.model.AbstractAuditEntity;
 import com.utm.safety.emergency.domain.model.PendingActionStatus;
 import com.utm.safety.emergency.domain.model.ResponseAction;
 import jakarta.persistence.Column;

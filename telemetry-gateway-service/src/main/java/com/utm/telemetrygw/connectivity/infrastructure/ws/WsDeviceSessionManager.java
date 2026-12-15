@@ -1,7 +1,7 @@
 package com.utm.telemetrygw.connectivity.infrastructure.ws;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.utm.commonlibrary.config.CommonJacksonConfig;
+import com.utm.starter.config.CommonJacksonConfig;
 import com.utm.telemetrygw.connectivity.domain.model.ConnectedAdapterSession;
 import com.utm.telemetrygw.connectivity.domain.model.DeviceConnectionStatus;
 import com.utm.telemetrygw.connectivity.domain.model.DeviceRegistrationStatus;

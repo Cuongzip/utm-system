@@ -1,6 +1,6 @@
 package com.utm.telemetrygw.connectivity.service;
 
-import com.utm.commonlibrary.kafka.event.EmergencyStateEvent;
+import com.utm.contracts.kafka.event.EmergencyStateEvent;
 import com.utm.telemetrygw.connectivity.api.viewmodel.telemetry.DeviceTelemetryModeVm;
 import com.utm.telemetrygw.connectivity.application.AdaptiveRateServiceImpl;
 import com.utm.telemetrygw.connectivity.application.DeviceRegistrationService;

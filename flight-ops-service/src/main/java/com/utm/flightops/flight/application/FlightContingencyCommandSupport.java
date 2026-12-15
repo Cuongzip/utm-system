@@ -1,10 +1,10 @@
 package com.utm.flightops.flight.application;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.utm.commonlibrary.config.CommonJacksonConfig;
-import com.utm.commonlibrary.constants.MessageCode;
-import com.utm.commonlibrary.exception.BadRequestException;
-import com.utm.commonlibrary.viewmodel.common.LocalizedMessageVm;
+import com.utm.starter.config.CommonJacksonConfig;
+import com.utm.contracts.constants.MessageCode;
+import com.utm.contracts.exception.BadRequestException;
+import com.utm.contracts.viewmodel.common.LocalizedMessageVm;
 import com.utm.contracts.ais.WeatherGoNoGoSnapshot;
 import com.utm.contracts.common.DegradedData;
 import com.utm.flightops.flight.api.viewmodel.client.AirspacePathCheckResultVm;

@@ -1,7 +1,7 @@
 package com.utm.flightops.flight.infrastructure.mapper;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
-import com.utm.commonlibrary.config.CommonJacksonConfig;
+import com.utm.starter.config.CommonJacksonConfig;
 import com.utm.flightops.flight.infrastructure.persistence.entity.Flight;
 import com.utm.flightops.flight.infrastructure.persistence.entity.FlightConformance;
 import com.utm.flightops.flight.domain.model.ConformanceStatus;

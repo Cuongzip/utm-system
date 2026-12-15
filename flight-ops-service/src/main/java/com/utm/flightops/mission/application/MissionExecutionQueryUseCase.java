@@ -1,7 +1,7 @@
 package com.utm.flightops.mission.application;
 
-import com.utm.commonlibrary.constants.MessageCode;
-import com.utm.commonlibrary.exception.NotFoundException;
+import com.utm.contracts.constants.MessageCode;
+import com.utm.contracts.exception.NotFoundException;
 import com.utm.flightops.mission.api.viewmodel.execution.MissionExecutionVm;
 import com.utm.flightops.mission.infrastructure.mapper.MissionExecutionMapper;
 import com.utm.flightops.mission.infrastructure.persistence.entity.MissionExecution;

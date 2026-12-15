@@ -1,6 +1,6 @@
 package com.utm.flightops.mission.application;
 
-import com.utm.commonlibrary.exception.BadRequestException;
+import com.utm.contracts.exception.BadRequestException;
 import com.utm.flightops.mission.infrastructure.mapper.MissionTemplateMapper;
 import com.utm.flightops.mission.infrastructure.persistence.entity.Mission;
 import com.utm.flightops.mission.infrastructure.persistence.entity.MissionTemplate;

@@ -1,6 +1,6 @@
 package com.utm.telemetrygw.telemetry.infrastructure.cache;
 
-import com.utm.commonlibrary.config.CommonJacksonConfig;
+import com.utm.starter.config.CommonJacksonConfig;
 import com.utm.telemetrygw.telemetry.api.viewmodel.TelemetryRecordVm;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

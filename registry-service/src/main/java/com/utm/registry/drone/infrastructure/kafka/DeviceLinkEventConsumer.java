@@ -2,8 +2,8 @@ package com.utm.registry.drone.infrastructure.kafka;
 
 import static com.utm.registry.drone.infrastructure.kafka.DeviceLinkKafkaListenerConfig.DEVICE_LINK_LISTENER_CONTAINER_FACTORY;
 
-import com.utm.commonlibrary.kafka.cdc.BaseCdcConsumer;
-import com.utm.commonlibrary.kafka.cdc.RetrySupportDql;
+import com.utm.starter.kafka.cdc.BaseCdcConsumer;
+import com.utm.starter.kafka.cdc.RetrySupportDql;
 import com.utm.contracts.event.DeviceLinkContractEvent;
 import com.utm.registry.drone.application.DroneDeviceLinkProjectionHandler;
 import lombok.RequiredArgsConstructor;

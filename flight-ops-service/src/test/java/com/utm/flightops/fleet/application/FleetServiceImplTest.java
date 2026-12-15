@@ -1,7 +1,7 @@
 package com.utm.flightops.fleet.application;
 
-import com.utm.commonlibrary.exception.AccessDeniedException;
-import com.utm.commonlibrary.kafka.event.FlightLifecycleEvent;
+import com.utm.contracts.exception.AccessDeniedException;
+import com.utm.contracts.kafka.event.FlightLifecycleEvent;
 import com.utm.flightops.fleet.infrastructure.mapper.FleetMapper;
 import com.utm.flightops.fleet.infrastructure.persistence.entity.FleetAssignment;
 import com.utm.flightops.fleet.infrastructure.persistence.entity.FleetConfiguration;

@@ -1,6 +1,6 @@
 package com.utm.safety.conflict.infrastructure.kafka;
 
-import com.utm.commonlibrary.kafka.cdc.config.BaseKafkaListenerConfig;
+import com.utm.starter.kafka.cdc.config.BaseKafkaListenerConfig;
 import com.utm.safety.conflict.api.viewmodel.client.TelemetryBriefVm;
 import org.springframework.boot.kafka.autoconfigure.KafkaProperties;
 import org.springframework.context.annotation.Bean;

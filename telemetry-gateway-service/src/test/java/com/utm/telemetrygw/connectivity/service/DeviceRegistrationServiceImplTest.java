@@ -1,8 +1,8 @@
 package com.utm.telemetrygw.connectivity.service;
 
-import com.utm.commonlibrary.exception.BadRequestException;
-import com.utm.commonlibrary.exception.DuplicatedException;
-import com.utm.commonlibrary.exception.NotFoundException;
+import com.utm.contracts.exception.BadRequestException;
+import com.utm.contracts.exception.DuplicatedException;
+import com.utm.contracts.exception.NotFoundException;
 import com.utm.telemetrygw.connectivity.api.viewmodel.client.DroneBriefVm;
 import com.utm.telemetrygw.connectivity.api.viewmodel.device.DeviceHeartbeatPostVm;
 import com.utm.telemetrygw.connectivity.api.viewmodel.device.DeviceRegistrationListVm;

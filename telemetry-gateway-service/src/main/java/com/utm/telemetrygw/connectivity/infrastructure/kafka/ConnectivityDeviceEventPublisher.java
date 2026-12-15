@@ -1,7 +1,7 @@
 package com.utm.telemetrygw.connectivity.infrastructure.kafka;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.utm.commonlibrary.config.CommonJacksonConfig;
+import com.utm.starter.config.CommonJacksonConfig;
 import com.utm.telemetrygw.connectivity.infrastructure.persistence.entity.DeviceRegistration;
 import com.utm.contracts.event.DeviceLinkContractEvent;
 import com.utm.starter.outbox.OutboxEvent;

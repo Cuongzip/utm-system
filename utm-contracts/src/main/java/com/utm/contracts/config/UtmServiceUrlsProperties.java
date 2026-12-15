@@ -23,9 +23,9 @@ public class UtmServiceUrlsProperties {
     private String connectivity = "http://telemetry-gateway-service:8089";
     private String mission = "http://flight-ops-service:8086";
     private String emergency = "http://safety-service:8092";
-    private String weatherAis = "http://weather-ais:8097";
+    private String weatherAis = "http://external-ais-ai-service:8097";
     private String fleet = "http://flight-ops-service:8086";
-    private String intelligence = "http://intelligence:8100";
+    private String intelligence = "http://external-ais-ai-service:8097";
 
     public String getRegistry() {
         return registry;
@@ -204,7 +204,7 @@ public class UtmServiceUrlsProperties {
     }
 
     public String normalizedSimulationUrl() {
-        return normalizeBaseUrl(simulation, "http://simulation-service:8090", "/simulation");
+        return normalizeBaseUrl(simulation, "http://simulation-service:8090", "");
     }
 
     public String normalizedExternalAisAiUrl() {

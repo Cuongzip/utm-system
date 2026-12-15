@@ -65,10 +65,6 @@
         </dependency>
         <dependency>
             <groupId>com.utm</groupId>
-            <artifactId>common-library</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>com.utm</groupId>
             <artifactId>utm-contracts</artifactId>
         </dependency>
         <dependency>

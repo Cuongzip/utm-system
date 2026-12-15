@@ -1,6 +1,6 @@
 package com.utm.safety.foresight.infrastructure.client;
 
-import com.utm.commonlibrary.service.SystemTokenService;
+import com.utm.starter.service.SystemTokenService;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Component;

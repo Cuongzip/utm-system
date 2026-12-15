@@ -1,7 +1,7 @@
 package com.utm.safety.emergency.infrastructure.mapper;
 
 import com.fasterxml.jackson.core.type.TypeReference;
-import com.utm.commonlibrary.config.CommonJacksonConfig;
+import com.utm.starter.config.CommonJacksonConfig;
 import com.utm.safety.emergency.infrastructure.persistence.entity.EmergencyIncident;
 import com.utm.safety.emergency.domain.model.IncidentTimelineEntry;
 import com.utm.safety.emergency.api.viewmodel.incident.EmergencyIncidentPostVm;

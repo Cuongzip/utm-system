@@ -1,8 +1,8 @@
 package com.utm.registry.drone.application;
 
-import com.utm.commonlibrary.exception.BadRequestException;
-import com.utm.commonlibrary.exception.DuplicatedException;
-import com.utm.commonlibrary.exception.NotFoundException;
+import com.utm.contracts.exception.BadRequestException;
+import com.utm.contracts.exception.DuplicatedException;
+import com.utm.contracts.exception.NotFoundException;
 import com.utm.registry.drone.api.viewmodel.drone.DroneListVm;
 import com.utm.registry.drone.api.viewmodel.drone.DronePostVm;
 import com.utm.registry.drone.api.viewmodel.drone.DronePutVm;

@@ -1,6 +1,6 @@
 package com.utm.registry.drone.application;
 
-import com.utm.commonlibrary.kafka.event.DroneCommandAckEvent;
+import com.utm.contracts.kafka.event.DroneCommandAckEvent;
 import com.utm.registry.drone.domain.model.CommandStatus;
 import com.utm.registry.drone.infrastructure.kafka.DroneCommandAckConsumer;
 import com.utm.registry.drone.infrastructure.persistence.entity.DroneCommand;

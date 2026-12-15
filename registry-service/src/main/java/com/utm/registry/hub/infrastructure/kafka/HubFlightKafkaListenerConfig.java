@@ -1,6 +1,6 @@
 package com.utm.registry.hub.infrastructure.kafka;
 
-import com.utm.commonlibrary.kafka.cdc.config.BaseKafkaListenerConfig;
+import com.utm.starter.kafka.cdc.config.BaseKafkaListenerConfig;
 import com.utm.contracts.event.FlightLifecycleContractEvent;
 import org.springframework.boot.kafka.autoconfigure.KafkaProperties;
 import org.springframework.context.annotation.Bean;

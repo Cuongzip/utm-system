@@ -1,9 +1,9 @@
 package com.utm.flightops.flight.application;
 
-import com.utm.commonlibrary.config.CommonJacksonConfig;
-import com.utm.commonlibrary.constants.MessageCode;
-import com.utm.commonlibrary.exception.BadRequestException;
-import com.utm.commonlibrary.kafka.event.FlightLifecycleEvent;
+import com.utm.starter.config.CommonJacksonConfig;
+import com.utm.contracts.constants.MessageCode;
+import com.utm.contracts.exception.BadRequestException;
+import com.utm.contracts.kafka.event.FlightLifecycleEvent;
 import com.utm.flightops.flight.infrastructure.kafka.FlightEventPublisher;
 import com.utm.flightops.flight.infrastructure.mapper.FlightMapper;
 import com.utm.flightops.flight.infrastructure.persistence.entity.Flight;
@@ -430,7 +430,7 @@ class FlightMultiLegAndSafetyTest {
         com.utm.flightops.flight.infrastructure.kafka.DroneCommandConsumer consumer =
                 com.utm.flightops.flight.infrastructure.kafka.DroneCommandConsumer.createForTest(
                         flightRepository, serviceWithConflict, CommonJacksonConfig.SHARED_MAPPER, null);
-        consumer.onCommandReceived("flt-goto-c2", new com.utm.commonlibrary.kafka.event.DroneCommandEvent(
+        consumer.onCommandReceived("flt-goto-c2", new com.utm.contracts.kafka.event.DroneCommandEvent(
                 "cmd-alt-220", "drone-goto-1", "flt-goto-c2", "SET_ALTITUDE", 1,
                 "{\"targetAltitude\": 220.0}", "PENDING", ZonedDateTime.now()));
 

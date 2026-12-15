@@ -2,8 +2,8 @@ package com.utm.registry.drone.infrastructure.kafka;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.utm.commonlibrary.config.CommonJacksonConfig;
-import com.utm.commonlibrary.kafka.event.DroneCommandEvent;
+import com.utm.starter.config.CommonJacksonConfig;
+import com.utm.contracts.kafka.event.DroneCommandEvent;
 import com.utm.registry.drone.infrastructure.persistence.entity.DroneCommand;
 import com.utm.starter.outbox.OutboxEvent;
 import com.utm.starter.outbox.OutboxPublisher;

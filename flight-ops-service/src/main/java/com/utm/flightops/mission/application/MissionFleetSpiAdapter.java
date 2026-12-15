@@ -1,6 +1,6 @@
 package com.utm.flightops.mission.application;
 
-import com.utm.commonlibrary.exception.NotFoundException;
+import com.utm.contracts.exception.NotFoundException;
 import com.utm.flightops.fleet.api.FleetMissionSpi;
 import com.utm.flightops.fleet.api.FleetMissionSummary;
 import com.utm.flightops.mission.api.viewmodel.mission.MissionListVm;

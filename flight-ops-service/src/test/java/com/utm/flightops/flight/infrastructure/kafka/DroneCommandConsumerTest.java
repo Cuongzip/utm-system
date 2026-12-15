@@ -1,7 +1,7 @@
 package com.utm.flightops.flight.infrastructure.kafka;
 
-import com.utm.commonlibrary.config.CommonJacksonConfig;
-import com.utm.commonlibrary.kafka.event.DroneCommandEvent;
+import com.utm.starter.config.CommonJacksonConfig;
+import com.utm.contracts.kafka.event.DroneCommandEvent;
 import com.utm.flightops.flight.application.FlightConformanceService;
 import com.utm.flightops.flight.application.FlightService;
 import com.utm.flightops.flight.domain.model.FlightStatus;

@@ -1,6 +1,6 @@
 package com.utm.safety.emergency.service;
 
-import com.utm.commonlibrary.exception.NotFoundException;
+import com.utm.contracts.exception.NotFoundException;
 import com.utm.safety.emergency.EmergencyTestAssembler;
 import com.utm.safety.emergency.application.DecisionEngineServiceImpl;
 import com.utm.safety.emergency.application.ResponseExecutorService;
@@ -466,7 +466,7 @@ class DecisionEngineServiceTest {
 
                 assertThat(incident.getStatus()).isEqualTo(IncidentStatus.REJECTED);
                 verify(publisher, never()).publishStateEvent(
-                        eq(com.utm.commonlibrary.kafka.event.EmergencyStateEvent.INCIDENT_CREATED), any());
+                        eq(com.utm.contracts.kafka.event.EmergencyStateEvent.INCIDENT_CREATED), any());
             } finally {
                 engineWithPublisher.destroy();
             }

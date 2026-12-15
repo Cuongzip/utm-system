@@ -1,6 +1,6 @@
 package com.utm.safety.conflict.infrastructure.persistence.entity;
 
-import com.utm.commonlibrary.model.AbstractAuditEntity;
+import com.utm.starter.model.AbstractAuditEntity;
 import com.utm.safety.conflict.domain.model.ConflictSeverity;
 import com.utm.safety.conflict.domain.model.ConflictStatus;
 import com.utm.safety.conflict.domain.model.ConflictType;

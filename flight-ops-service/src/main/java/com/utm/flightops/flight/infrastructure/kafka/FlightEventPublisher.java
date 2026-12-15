@@ -1,8 +1,8 @@
 package com.utm.flightops.flight.infrastructure.kafka;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.utm.commonlibrary.config.CommonJacksonConfig;
-import com.utm.commonlibrary.kafka.event.FlightLifecycleEvent;
+import com.utm.starter.config.CommonJacksonConfig;
+import com.utm.contracts.kafka.event.FlightLifecycleEvent;
 import com.utm.contracts.event.FlightConformanceBreachedEvent;
 import com.utm.contracts.event.FlightLifecycleContractEvent;
 import com.utm.contracts.event.FlightLifecycleContractEvent.WaypointSummary;

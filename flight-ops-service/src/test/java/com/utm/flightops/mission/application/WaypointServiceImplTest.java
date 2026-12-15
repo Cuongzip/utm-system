@@ -1,7 +1,7 @@
 package com.utm.flightops.mission.application;
 
-import com.utm.commonlibrary.exception.BadRequestException;
-import com.utm.commonlibrary.exception.NotFoundException;
+import com.utm.contracts.exception.BadRequestException;
+import com.utm.contracts.exception.NotFoundException;
 import com.utm.flightops.mission.infrastructure.mapper.WaypointMapper;
 import com.utm.flightops.mission.infrastructure.persistence.entity.Mission;
 import com.utm.flightops.mission.infrastructure.persistence.entity.Waypoint;
@@ -410,7 +410,7 @@ class WaypointServiceImplTest {
                 assertThatThrownBy(() -> serviceWithHub.addWaypoint(MISSION_ID, postVm))
                                 .isInstanceOf(BadRequestException.class)
                                 .satisfies(ex -> assertThat(((BadRequestException) ex).getErrorCode())
-                                                .isEqualTo(com.utm.commonlibrary.constants.MessageCode.HUB_NOT_ACTIVE));
+                                                .isEqualTo(com.utm.contracts.constants.MessageCode.HUB_NOT_ACTIVE));
         }
 
         @Test

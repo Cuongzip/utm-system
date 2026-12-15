@@ -1,9 +1,9 @@
 package com.utm.flightops.flight.application;
 
-import com.utm.commonlibrary.ai.LlmReasoningClient;
-import com.utm.commonlibrary.constants.MessageCode;
-import com.utm.commonlibrary.exception.NotFoundException;
-import com.utm.commonlibrary.utils.LocaleUtils;
+import com.utm.starter.ai.LlmReasoningClient;
+import com.utm.contracts.constants.MessageCode;
+import com.utm.contracts.exception.NotFoundException;
+import com.utm.starter.utils.LocaleUtils;
 import com.utm.contracts.ais.WeatherGoNoGoSnapshot;
 import com.utm.contracts.common.DegradedData;
 import com.utm.flightops.flight.api.viewmodel.client.DroneBriefVm;

@@ -1,6 +1,6 @@
 package com.utm.safety.emergency.application;
 
-import com.utm.commonlibrary.exception.DuplicatedException;
+import com.utm.contracts.exception.DuplicatedException;
 import com.utm.contracts.common.DegradedData;
 import com.utm.safety.emergency.api.viewmodel.client.AdsbAircraftBriefVm;
 import com.utm.safety.emergency.api.viewmodel.client.TelemetryStreamVm;

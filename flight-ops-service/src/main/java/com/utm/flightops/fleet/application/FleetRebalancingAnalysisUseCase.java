@@ -1,6 +1,6 @@
 package com.utm.flightops.fleet.application;
 
-import com.utm.commonlibrary.viewmodel.common.LocalizedMessageVm;
+import com.utm.contracts.viewmodel.common.LocalizedMessageVm;
 import com.utm.flightops.fleet.api.viewmodel.client.DroneClientVm;
 import com.utm.flightops.fleet.api.viewmodel.client.HubClientVm;
 import com.utm.flightops.fleet.api.viewmodel.config.FleetThresholdsVm;

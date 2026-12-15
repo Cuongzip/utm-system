@@ -1,6 +1,6 @@
 package com.utm.telemetrygw.connectivity.application;
 
-import com.utm.commonlibrary.kafka.event.DroneCommandEvent;
+import com.utm.contracts.kafka.event.DroneCommandEvent;
 import com.utm.telemetrygw.connectivity.api.viewmodel.stats.CommandStatsVm;
 import com.utm.telemetrygw.connectivity.api.viewmodel.stats.ConnectivityStatusVm;
 import com.utm.telemetrygw.connectivity.api.viewmodel.stats.ProtocolStatsVm;

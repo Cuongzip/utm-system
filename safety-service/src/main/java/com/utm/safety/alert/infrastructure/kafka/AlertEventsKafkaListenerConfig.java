@@ -1,6 +1,6 @@
 package com.utm.safety.alert.infrastructure.kafka;
 
-import com.utm.commonlibrary.kafka.cdc.config.BaseKafkaListenerConfig;
+import com.utm.starter.kafka.cdc.config.BaseKafkaListenerConfig;
 import com.utm.safety.alert.api.viewmodel.alert.AlertPostVm;
 import org.springframework.boot.kafka.autoconfigure.KafkaProperties;
 import org.springframework.context.annotation.Bean;

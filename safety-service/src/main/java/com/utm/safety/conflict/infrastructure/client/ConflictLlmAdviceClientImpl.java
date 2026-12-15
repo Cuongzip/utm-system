@@ -1,8 +1,8 @@
 package com.utm.safety.conflict.infrastructure.client;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import com.utm.commonlibrary.ai.LlmReasoningClient;
-import com.utm.commonlibrary.viewmodel.common.LocalizedMessageVm;
+import com.utm.starter.ai.LlmReasoningClient;
+import com.utm.contracts.viewmodel.common.LocalizedMessageVm;
 import com.utm.safety.conflict.api.viewmodel.conflict.ResolutionAdviceOptionVm;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;

@@ -4,10 +4,10 @@ import static com.utm.telemetrygw.connectivity.infrastructure.kafka.Connectivity
 import static com.utm.telemetrygw.connectivity.infrastructure.kafka.ConnectivityKafkaConfig.EMERGENCY_FACTORY;
 import static com.utm.telemetrygw.connectivity.infrastructure.kafka.ConnectivityKafkaConfig.FLIGHT_FACTORY;
 
-import com.utm.commonlibrary.kafka.cdc.BaseCdcConsumer;
-import com.utm.commonlibrary.kafka.cdc.RetrySupportDql;
-import com.utm.commonlibrary.kafka.event.DroneCommandEvent;
-import com.utm.commonlibrary.kafka.event.EmergencyStateEvent;
+import com.utm.starter.kafka.cdc.BaseCdcConsumer;
+import com.utm.starter.kafka.cdc.RetrySupportDql;
+import com.utm.contracts.kafka.event.DroneCommandEvent;
+import com.utm.contracts.kafka.event.EmergencyStateEvent;
 import com.utm.telemetrygw.connectivity.application.AdaptiveRateService;
 import com.utm.telemetrygw.connectivity.application.CommandRouterService;
 import com.utm.telemetrygw.connectivity.application.ProtocolGatewayService;

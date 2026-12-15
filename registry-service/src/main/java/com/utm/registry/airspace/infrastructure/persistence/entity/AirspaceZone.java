@@ -7,7 +7,7 @@ import com.utm.registry.airspace.domain.model.AirspaceZoneType;
 import com.utm.registry.airspace.domain.model.AirspaceZoneAuthority;
 import com.utm.registry.airspace.domain.model.GeoJsonPolygon;
 import com.utm.registry.airspace.domain.model.VerticalReferenceType;
-import com.utm.commonlibrary.model.AbstractAuditEntity;
+import com.utm.starter.model.AbstractAuditEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;

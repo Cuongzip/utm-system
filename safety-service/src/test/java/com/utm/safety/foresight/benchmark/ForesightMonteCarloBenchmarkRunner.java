@@ -252,7 +252,7 @@ public class ForesightMonteCarloBenchmarkRunner {
         if (prop != null && !prop.isBlank()) {
             return Path.of(prop.trim());
         }
-        if (Files.isDirectory(Path.of("intelligence")) && Files.exists(Path.of("pom.xml"))) {
+        if (Files.isDirectory(Path.of("safety-service")) && Files.exists(Path.of("pom.xml"))) {
             return Path.of("benchmarks", "results");
         }
         return Path.of("..", "benchmarks", "results").normalize();

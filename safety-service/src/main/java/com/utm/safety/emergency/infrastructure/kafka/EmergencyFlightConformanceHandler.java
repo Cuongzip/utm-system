@@ -1,6 +1,6 @@
 package com.utm.safety.emergency.infrastructure.kafka;
 
-import com.utm.commonlibrary.exception.DuplicatedException;
+import com.utm.contracts.exception.DuplicatedException;
 import com.utm.contracts.event.FlightConformanceBreachedEvent;
 import com.utm.safety.emergency.domain.model.EmergencySeverity;
 import com.utm.safety.emergency.domain.model.EmergencyType;

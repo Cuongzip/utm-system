@@ -1,6 +1,6 @@
 package com.utm.safety.foresight;
 
-import com.utm.commonlibrary.ai.LlmReasoningClient;
+import com.utm.starter.ai.LlmReasoningClient;
 import com.utm.safety.foresight.application.ForesightBenchmarkService;
 import com.utm.safety.foresight.application.ForesightBenchmarkUseCase;
 import com.utm.safety.foresight.application.ForesightService;

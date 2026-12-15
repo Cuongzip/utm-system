@@ -1,6 +1,6 @@
 package com.utm.safety.conflict.infrastructure.client;
 
-import com.utm.commonlibrary.viewmodel.common.LocalizedMessageVm;
+import com.utm.contracts.viewmodel.common.LocalizedMessageVm;
 import com.utm.safety.conflict.api.viewmodel.conflict.ResolutionAdviceOptionVm;
 
 import java.util.List;

@@ -16,7 +16,7 @@ class UtmServiceUrlsPropertiesTest {
         assertThat(props.normalizedTelemetryGatewayUrl()).isEqualTo("http://telemetry-gateway-service:8089");
         assertThat(props.normalizedFlightOpsUrl()).isEqualTo("http://flight-ops-service:8086");
         assertThat(props.normalizedSafetyUrl()).isEqualTo("http://safety-service:8092");
-        assertThat(props.normalizedSimulationUrl()).isEqualTo("http://simulation-service:8090/simulation");
+        assertThat(props.normalizedSimulationUrl()).isEqualTo("http://simulation-service:8090");
         assertThat(props.normalizedExternalAisAiUrl()).isEqualTo("http://external-ais-ai-service:8097");
 
         props.setRegistry("http://localhost:18083///");

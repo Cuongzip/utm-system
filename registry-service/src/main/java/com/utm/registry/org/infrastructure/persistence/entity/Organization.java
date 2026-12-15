@@ -1,6 +1,6 @@
 package com.utm.registry.org.infrastructure.persistence.entity;
 
-import com.utm.commonlibrary.model.AbstractAuditEntity;
+import com.utm.starter.model.AbstractAuditEntity;
 import com.utm.registry.org.domain.model.OrganizationStatus;
 import com.utm.registry.org.domain.model.OrganizationType;
 import jakarta.persistence.Column;

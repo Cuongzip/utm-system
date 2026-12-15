@@ -1,6 +1,6 @@
 package com.utm.safety.alert.infrastructure.persistence.entity;
 
-import com.utm.commonlibrary.model.AbstractAuditEntity;
+import com.utm.starter.model.AbstractAuditEntity;
 import com.utm.safety.alert.domain.model.AlertSeverity;
 import com.utm.safety.alert.domain.model.AlertStatus;
 import com.utm.safety.alert.domain.model.AlertType;

@@ -1,7 +1,7 @@
 package com.utm.flightops.mission.application;
 
-import com.utm.commonlibrary.constants.MessageCode;
-import com.utm.commonlibrary.exception.BadRequestException;
+import com.utm.contracts.constants.MessageCode;
+import com.utm.contracts.exception.BadRequestException;
 import com.utm.flightops.flight.api.CreateFlightCommand;
 import com.utm.flightops.flight.api.FlightBriefSummary;
 import com.utm.flightops.flight.api.FlightWaypointInput;

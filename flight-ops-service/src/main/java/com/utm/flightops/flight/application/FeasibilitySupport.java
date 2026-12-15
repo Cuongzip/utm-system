@@ -1,8 +1,8 @@
 package com.utm.flightops.flight.application;
 
-import com.utm.commonlibrary.ai.LlmReasoningClient;
-import com.utm.commonlibrary.utils.LocaleUtils;
-import com.utm.commonlibrary.viewmodel.common.LocalizedMessageVm;
+import com.utm.starter.ai.LlmReasoningClient;
+import com.utm.starter.utils.LocaleUtils;
+import com.utm.contracts.viewmodel.common.LocalizedMessageVm;
 import com.utm.contracts.ais.WeatherGoNoGoSnapshot;
 import com.utm.flightops.flight.api.MissionLookupSummary;
 import com.utm.flightops.flight.api.viewmodel.feasibility.EnergyCalculationResultVm;

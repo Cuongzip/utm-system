@@ -1,6 +1,6 @@
 package com.utm.safety.conflict.api.controller;
 
-import com.utm.commonlibrary.utils.AuthenticationUtils;
+import com.utm.starter.utils.AuthenticationUtils;
 import com.utm.safety.conflict.api.viewmodel.conflict.ConflictPostVm;
 import com.utm.safety.conflict.api.viewmodel.conflict.ConflictResolutionAdviceVm;
 import com.utm.safety.conflict.api.viewmodel.conflict.ConflictResolvePostVm;

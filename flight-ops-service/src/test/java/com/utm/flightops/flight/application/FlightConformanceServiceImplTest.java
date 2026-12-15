@@ -1,6 +1,6 @@
 package com.utm.flightops.flight.application;
 
-import com.utm.commonlibrary.exception.NotFoundException;
+import com.utm.contracts.exception.NotFoundException;
 import com.utm.flightops.flight.infrastructure.kafka.FlightEventPublisher;
 import com.utm.flightops.flight.infrastructure.mapper.FlightConformanceMapper;
 import com.utm.flightops.flight.infrastructure.persistence.entity.Flight;

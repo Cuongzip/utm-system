@@ -1,8 +1,8 @@
 package com.utm.telemetrygw.connectivity.application;
 
-import com.utm.commonlibrary.constants.MessageCode;
-import com.utm.commonlibrary.exception.AccessDeniedException;
-import com.utm.commonlibrary.exception.NotFoundException;
+import com.utm.contracts.constants.MessageCode;
+import com.utm.contracts.exception.AccessDeniedException;
+import com.utm.contracts.exception.NotFoundException;
 import com.utm.telemetrygw.connectivity.api.viewmodel.integration.ManufacturerApiKeyCreatedVm;
 import com.utm.telemetrygw.connectivity.api.viewmodel.integration.ManufacturerApiKeyPostVm;
 import com.utm.telemetrygw.connectivity.api.viewmodel.integration.ManufacturerApiKeyVm;

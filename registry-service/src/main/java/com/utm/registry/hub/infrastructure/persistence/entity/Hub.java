@@ -1,6 +1,6 @@
 package com.utm.registry.hub.infrastructure.persistence.entity;
 
-import com.utm.commonlibrary.model.AbstractAuditEntity;
+import com.utm.starter.model.AbstractAuditEntity;
 import com.utm.registry.hub.domain.model.HubGeometrySpec;
 import com.utm.registry.hub.domain.model.HubStatus;
 import com.utm.registry.hub.domain.model.VertiportClass;

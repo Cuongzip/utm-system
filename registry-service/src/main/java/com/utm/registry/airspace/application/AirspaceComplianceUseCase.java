@@ -18,8 +18,8 @@ import com.utm.registry.airspace.infrastructure.cache.AirspaceZoneSnapshots.Cach
 import com.utm.registry.airspace.infrastructure.cache.AirspaceZoneSnapshots.ExternalZonesSnapshot;
 import com.utm.registry.airspace.infrastructure.cache.AirspaceZoneSnapshots.LocalZonesSnapshot;
 import com.utm.registry.airspace.infrastructure.persistence.entity.AirspaceZone;
-import com.utm.commonlibrary.constants.MessageCode;
-import com.utm.commonlibrary.exception.BadRequestException;
+import com.utm.contracts.constants.MessageCode;
+import com.utm.contracts.exception.BadRequestException;
 import org.springframework.stereotype.Service;
 
 import java.time.ZonedDateTime;

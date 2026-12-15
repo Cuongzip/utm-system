@@ -1,7 +1,7 @@
 package com.utm.flightops.flight.application;
 
-import com.utm.commonlibrary.constants.MessageCode;
-import com.utm.commonlibrary.exception.BadRequestException;
+import com.utm.contracts.constants.MessageCode;
+import com.utm.contracts.exception.BadRequestException;
 import com.utm.contracts.ais.WeatherGoNoGoSnapshot;
 import com.utm.contracts.common.DegradedData;
 import com.utm.flightops.flight.api.viewmodel.client.DroneBriefVm;

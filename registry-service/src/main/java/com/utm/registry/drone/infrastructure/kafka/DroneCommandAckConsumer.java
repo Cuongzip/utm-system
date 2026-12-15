@@ -2,9 +2,9 @@ package com.utm.registry.drone.infrastructure.kafka;
 
 import static com.utm.registry.drone.infrastructure.kafka.DroneCommandAckKafkaListenerConfig.DRONE_COMMAND_ACK_LISTENER_FACTORY;
 
-import com.utm.commonlibrary.kafka.cdc.BaseCdcConsumer;
-import com.utm.commonlibrary.kafka.cdc.RetrySupportDql;
-import com.utm.commonlibrary.kafka.event.DroneCommandAckEvent;
+import com.utm.starter.kafka.cdc.BaseCdcConsumer;
+import com.utm.starter.kafka.cdc.RetrySupportDql;
+import com.utm.contracts.kafka.event.DroneCommandAckEvent;
 import com.utm.registry.drone.application.DroneCommandAckHandler;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;

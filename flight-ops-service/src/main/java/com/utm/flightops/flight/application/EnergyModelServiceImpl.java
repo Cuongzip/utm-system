@@ -1,6 +1,6 @@
 package com.utm.flightops.flight.application;
 
-import com.utm.commonlibrary.viewmodel.common.LocalizedMessageVm;
+import com.utm.contracts.viewmodel.common.LocalizedMessageVm;
 import com.utm.flightops.flight.api.viewmodel.feasibility.DroneEnergySpecVm;
 import com.utm.flightops.flight.api.viewmodel.feasibility.EnergyCalculationResultVm;
 import com.utm.flightops.flight.api.viewmodel.feasibility.EnvConditionsVm;

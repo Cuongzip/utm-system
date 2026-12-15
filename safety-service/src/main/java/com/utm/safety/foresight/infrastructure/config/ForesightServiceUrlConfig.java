@@ -1,6 +1,6 @@
 package com.utm.safety.foresight.infrastructure.config;
 
-import com.utm.commonlibrary.utils.ClientUrlUtils;
+import com.utm.contracts.utils.ClientUrlUtils;
 import lombok.Getter;
 import lombok.Setter;
 import org.springframework.boot.context.properties.ConfigurationProperties;

@@ -1,8 +1,8 @@
 package com.utm.telemetrygw.connectivity.service;
 
-import com.utm.commonlibrary.exception.AccessDeniedException;
-import com.utm.commonlibrary.exception.NotFoundException;
-import com.utm.commonlibrary.kafka.event.DroneCommandEvent;
+import com.utm.contracts.exception.AccessDeniedException;
+import com.utm.contracts.exception.NotFoundException;
+import com.utm.contracts.kafka.event.DroneCommandEvent;
 import com.utm.telemetrygw.connectivity.api.viewmodel.certificate.CaCertificateVm;
 import com.utm.telemetrygw.connectivity.api.viewmodel.certificate.DeviceCertificateBundleVm;
 import com.utm.telemetrygw.connectivity.api.viewmodel.client.DroneBriefVm;

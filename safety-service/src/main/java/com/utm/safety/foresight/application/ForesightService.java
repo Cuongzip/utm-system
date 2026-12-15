@@ -1,6 +1,6 @@
 package com.utm.safety.foresight.application;
 
-import com.utm.commonlibrary.ai.LlmReasoningClient;
+import com.utm.starter.ai.LlmReasoningClient;
 import com.utm.safety.foresight.api.viewmodel.AutoResolutionEventVm;
 import com.utm.safety.foresight.api.viewmodel.DirectorAdviceVm;
 import com.utm.safety.foresight.api.viewmodel.ForesightApplyPostVm;

@@ -1,6 +1,6 @@
 package com.utm.safety.foresight.application;
 
-import com.utm.commonlibrary.utils.LocaleUtils;
+import com.utm.starter.utils.LocaleUtils;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;

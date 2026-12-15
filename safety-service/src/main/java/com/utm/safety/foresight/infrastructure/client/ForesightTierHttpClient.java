@@ -1,7 +1,7 @@
 package com.utm.safety.foresight.infrastructure.client;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.utm.commonlibrary.config.CommonJacksonConfig;
+import com.utm.starter.config.CommonJacksonConfig;
 import com.utm.contracts.common.DegradedData;
 import com.utm.safety.foresight.api.viewmodel.client.AirspaceCheckPathClientVm;
 import com.utm.safety.foresight.api.viewmodel.client.AirspaceZoneClientVm;

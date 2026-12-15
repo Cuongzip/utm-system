@@ -1,6 +1,6 @@
 package com.utm.flightops.flight.api.viewmodel.flight;
 
-import com.utm.commonlibrary.viewmodel.common.LocalizedMessageVm;
+import com.utm.contracts.viewmodel.common.LocalizedMessageVm;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 @Schema(description = "Result of a flight-orchestrated contingency maneuver (RTH, alternate-hub DIVERT, or immediate LAND)")

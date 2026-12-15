@@ -2,8 +2,8 @@ package com.utm.safety.conflict.infrastructure.kafka;
 
 import static com.utm.safety.conflict.infrastructure.kafka.ConflictTelemetryKafkaListenerConfig.TELEMETRY_LISTENER_CONTAINER_FACTORY;
 
-import com.utm.commonlibrary.kafka.cdc.BaseCdcConsumer;
-import com.utm.commonlibrary.kafka.cdc.RetrySupportDql;
+import com.utm.starter.kafka.cdc.BaseCdcConsumer;
+import com.utm.starter.kafka.cdc.RetrySupportDql;
 import com.utm.safety.conflict.api.viewmodel.client.TelemetryBriefVm;
 import com.utm.safety.conflict.application.ConflictDetectionService;
 import lombok.RequiredArgsConstructor;
