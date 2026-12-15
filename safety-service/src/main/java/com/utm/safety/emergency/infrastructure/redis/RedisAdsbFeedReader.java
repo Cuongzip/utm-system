@@ -2,7 +2,7 @@ package com.utm.safety.emergency.infrastructure.redis;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.utm.commonlibrary.config.CommonJacksonConfig;
+import com.utm.starter.config.CommonJacksonConfig;
 import com.utm.contracts.ais.AdsbLiveSnapshot;
 import com.utm.contracts.ais.AisRedisKeys;
 import com.utm.contracts.ais.AisSnapshotEnvelope;

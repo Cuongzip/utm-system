@@ -1,7 +1,7 @@
 package com.utm.safety.conflict;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.utm.commonlibrary.ai.LlmReasoningClient;
+import com.utm.starter.ai.LlmReasoningClient;
 import com.utm.contracts.trajectory.Trajectory4DEngine;
 import com.utm.safety.alert.api.AlertCommandPort;
 import com.utm.safety.conflict.application.ActiveFlightSnapshotProvider;

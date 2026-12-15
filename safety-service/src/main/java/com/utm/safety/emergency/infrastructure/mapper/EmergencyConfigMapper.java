@@ -2,7 +2,7 @@ package com.utm.safety.emergency.infrastructure.mapper;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.utm.commonlibrary.config.CommonJacksonConfig;
+import com.utm.starter.config.CommonJacksonConfig;
 import com.utm.safety.emergency.infrastructure.persistence.entity.EmergencyConfig;
 import com.utm.safety.emergency.api.viewmodel.config.ConfigValueVm;
 import com.utm.safety.emergency.api.viewmodel.config.EmergencyConfigVm;

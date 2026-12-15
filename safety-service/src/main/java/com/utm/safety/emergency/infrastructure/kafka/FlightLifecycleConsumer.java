@@ -2,10 +2,10 @@ package com.utm.safety.emergency.infrastructure.kafka;
 
 import static com.utm.safety.emergency.infrastructure.kafka.FlightKafkaListenerConfig.FLIGHT_LIFECYCLE_LISTENER_CONTAINER_FACTORY;
 
-import com.utm.commonlibrary.kafka.cdc.BaseCdcConsumer;
-import com.utm.commonlibrary.kafka.cdc.RetrySupportDql;
-import com.utm.commonlibrary.kafka.event.EmergencyStateEvent;
-import com.utm.commonlibrary.kafka.event.FlightLifecycleEvent;
+import com.utm.starter.kafka.cdc.BaseCdcConsumer;
+import com.utm.starter.kafka.cdc.RetrySupportDql;
+import com.utm.contracts.kafka.event.EmergencyStateEvent;
+import com.utm.contracts.kafka.event.FlightLifecycleEvent;
 import com.utm.safety.alert.api.AlertCommandPort;
 import com.utm.safety.emergency.api.viewmodel.incident.EmergencyIncidentVm;
 import com.utm.safety.emergency.application.DecisionEngineService;

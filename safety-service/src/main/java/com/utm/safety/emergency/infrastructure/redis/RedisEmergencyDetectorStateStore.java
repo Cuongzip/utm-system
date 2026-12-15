@@ -1,7 +1,7 @@
 package com.utm.safety.emergency.infrastructure.redis;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.utm.commonlibrary.config.CommonJacksonConfig;
+import com.utm.starter.config.CommonJacksonConfig;
 import com.utm.safety.emergency.application.port.EmergencyDetectorStateStore;
 import com.utm.safety.emergency.domain.model.EmergencyDomainModels.BatteryWindowSnapshot;
 import com.utm.safety.emergency.domain.model.EmergencyDomainModels.SensorPersistenceSnapshot;

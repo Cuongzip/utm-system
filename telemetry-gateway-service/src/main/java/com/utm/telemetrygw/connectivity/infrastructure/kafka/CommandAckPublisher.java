@@ -1,6 +1,6 @@
 package com.utm.telemetrygw.connectivity.infrastructure.kafka;
 
-import com.utm.commonlibrary.kafka.event.DroneCommandAckEvent;
+import com.utm.contracts.kafka.event.DroneCommandAckEvent;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.core.KafkaTemplate;

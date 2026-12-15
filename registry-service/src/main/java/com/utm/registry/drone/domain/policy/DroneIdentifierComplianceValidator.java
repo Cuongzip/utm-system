@@ -1,6 +1,6 @@
 package com.utm.registry.drone.domain.policy;
 
-import com.utm.commonlibrary.exception.BadRequestException;
+import com.utm.contracts.exception.BadRequestException;
 import com.utm.registry.drone.domain.model.DroneComplianceSpec;
 import com.utm.registry.drone.domain.model.MtowClass;
 import com.utm.registry.drone.domain.model.RegistrationAuthority;

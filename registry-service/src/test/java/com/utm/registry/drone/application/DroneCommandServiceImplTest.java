@@ -1,8 +1,8 @@
 package com.utm.registry.drone.application;
 
-import com.utm.commonlibrary.exception.BadRequestException;
-import com.utm.commonlibrary.exception.NotFoundException;
-import com.utm.commonlibrary.kafka.event.DroneCommandAckEvent;
+import com.utm.contracts.exception.BadRequestException;
+import com.utm.contracts.exception.NotFoundException;
+import com.utm.contracts.kafka.event.DroneCommandAckEvent;
 import com.utm.registry.drone.api.viewmodel.command.DroneCommandListVm;
 import com.utm.registry.drone.api.viewmodel.command.DroneCommandPostVm;
 import com.utm.registry.drone.api.viewmodel.command.DroneCommandVm;

@@ -2,7 +2,7 @@ package com.utm.telemetrygw.connectivity.infrastructure.kafka;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.utm.commonlibrary.config.CommonJacksonConfig;
+import com.utm.starter.config.CommonJacksonConfig;
 import com.utm.telemetrygw.connectivity.infrastructure.persistence.entity.ConnectivityActiveFlightProjection;
 import com.utm.telemetrygw.connectivity.infrastructure.persistence.repository.ConnectivityActiveFlightProjectionRepository;
 import com.utm.contracts.event.FlightLifecycleContractEvent;

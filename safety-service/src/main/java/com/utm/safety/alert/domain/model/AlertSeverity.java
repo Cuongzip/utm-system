@@ -2,8 +2,8 @@ package com.utm.safety.alert.domain.model;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonValue;
-import com.utm.commonlibrary.constants.MessageCode;
-import com.utm.commonlibrary.exception.BadRequestException;
+import com.utm.contracts.constants.MessageCode;
+import com.utm.contracts.exception.BadRequestException;
 
 public enum AlertSeverity {
     LOW("LOW"),

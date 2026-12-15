@@ -13,7 +13,7 @@ import com.utm.flightops.mission.domain.model.MissionWaypointNode;
 import com.utm.flightops.mission.domain.model.WaypointType;
 import com.utm.flightops.mission.infrastructure.persistence.entity.Mission;
 import com.utm.flightops.mission.infrastructure.persistence.entity.Waypoint;
-import com.utm.commonlibrary.viewmodel.common.LocalizedMessageVm;
+import com.utm.contracts.viewmodel.common.LocalizedMessageVm;
 
 import java.util.ArrayList;
 import java.util.HashMap;

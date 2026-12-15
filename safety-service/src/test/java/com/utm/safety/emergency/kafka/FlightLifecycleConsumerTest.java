@@ -1,7 +1,7 @@
 package com.utm.safety.emergency.kafka;
 
-import com.utm.commonlibrary.kafka.event.EmergencyStateEvent;
-import com.utm.commonlibrary.kafka.event.FlightLifecycleEvent;
+import com.utm.contracts.kafka.event.EmergencyStateEvent;
+import com.utm.contracts.kafka.event.FlightLifecycleEvent;
 import com.utm.safety.emergency.EmergencyTestAssembler;
 import com.utm.safety.emergency.infrastructure.kafka.FlightLifecycleConsumer;
 import com.utm.safety.emergency.infrastructure.mapper.EmergencyIncidentMapper;

@@ -2,8 +2,8 @@ package com.utm.safety.emergency.infrastructure.kafka;
 
 import static com.utm.safety.emergency.infrastructure.kafka.EmergencyTelemetryKafkaListenerConfig.TELEMETRY_LISTENER_CONTAINER_FACTORY;
 
-import com.utm.commonlibrary.kafka.cdc.BaseCdcConsumer;
-import com.utm.commonlibrary.kafka.cdc.RetrySupportDql;
+import com.utm.starter.kafka.cdc.BaseCdcConsumer;
+import com.utm.starter.kafka.cdc.RetrySupportDql;
 import com.utm.safety.emergency.api.viewmodel.client.TelemetryStreamVm;
 import com.utm.safety.emergency.application.TelemetryAnomalyDetectionUseCase;
 import org.springframework.kafka.annotation.KafkaListener;

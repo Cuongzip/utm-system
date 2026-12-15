@@ -1,9 +1,9 @@
 package com.utm.safety.alert.application;
 
-import com.utm.commonlibrary.constants.MessageCode;
-import com.utm.commonlibrary.exception.BadRequestException;
-import com.utm.commonlibrary.exception.NotFoundException;
-import com.utm.commonlibrary.utils.AuthenticationUtils;
+import com.utm.contracts.constants.MessageCode;
+import com.utm.contracts.exception.BadRequestException;
+import com.utm.contracts.exception.NotFoundException;
+import com.utm.starter.utils.AuthenticationUtils;
 import com.utm.safety.alert.api.viewmodel.alert.AlertAcknowledgePostVm;
 import com.utm.safety.alert.api.viewmodel.alert.AlertPostVm;
 import com.utm.safety.alert.api.viewmodel.alert.AlertResolvePostVm;

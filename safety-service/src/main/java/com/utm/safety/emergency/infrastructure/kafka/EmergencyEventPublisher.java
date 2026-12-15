@@ -1,9 +1,9 @@
 package com.utm.safety.emergency.infrastructure.kafka;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.utm.commonlibrary.config.CommonJacksonConfig;
-import com.utm.commonlibrary.kafka.event.DroneCommandEvent;
-import com.utm.commonlibrary.kafka.event.EmergencyStateEvent;
+import com.utm.starter.config.CommonJacksonConfig;
+import com.utm.contracts.kafka.event.DroneCommandEvent;
+import com.utm.contracts.kafka.event.EmergencyStateEvent;
 import com.utm.safety.emergency.domain.model.ResponseAction;
 import com.utm.safety.emergency.infrastructure.persistence.entity.EmergencyIncident;
 import com.utm.starter.outbox.OutboxEvent;

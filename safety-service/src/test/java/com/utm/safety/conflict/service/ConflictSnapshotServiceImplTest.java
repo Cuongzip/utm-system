@@ -1,6 +1,6 @@
 package com.utm.safety.conflict.service;
 
-import com.utm.commonlibrary.exception.NotFoundException;
+import com.utm.contracts.exception.NotFoundException;
 import com.utm.safety.conflict.api.viewmodel.client.LocationVm;
 import com.utm.safety.conflict.api.viewmodel.conflict.ConflictSnapshotVm;
 import com.utm.safety.conflict.application.ConflictSnapshotServiceImpl;

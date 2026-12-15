@@ -1,6 +1,6 @@
 package com.utm.registry.drone.infrastructure.persistence.entity;
 
-import com.utm.commonlibrary.model.AbstractAuditEntity;
+import com.utm.starter.model.AbstractAuditEntity;
 import com.utm.registry.drone.domain.model.CommunicationProtocol;
 import com.utm.registry.drone.domain.model.DroneComplianceSpec;
 import com.utm.registry.drone.domain.model.DroneStatus;

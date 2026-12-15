@@ -2,7 +2,7 @@ package com.utm.registry.airspace.infrastructure.redis;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.utm.registry.airspace.api.viewmodel.client.OpenaipFeedClientVm.OpenaipAirspaceItemVm;
-import com.utm.commonlibrary.config.CommonJacksonConfig;
+import com.utm.starter.config.CommonJacksonConfig;
 import com.utm.contracts.ais.AisRedisKeys;
 import com.utm.contracts.ais.AisSnapshotEnvelope;
 import com.utm.contracts.ais.OpenaipZonesSnapshot;

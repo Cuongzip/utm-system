@@ -1,8 +1,8 @@
 package com.utm.telemetrygw.connectivity.infrastructure.kafka;
 
-import com.utm.commonlibrary.kafka.cdc.config.BaseKafkaListenerConfig;
-import com.utm.commonlibrary.kafka.event.DroneCommandEvent;
-import com.utm.commonlibrary.kafka.event.EmergencyStateEvent;
+import com.utm.starter.kafka.cdc.config.BaseKafkaListenerConfig;
+import com.utm.contracts.kafka.event.DroneCommandEvent;
+import com.utm.contracts.kafka.event.EmergencyStateEvent;
 import com.utm.contracts.event.FlightLifecycleContractEvent;
 import org.springframework.boot.kafka.autoconfigure.KafkaProperties;
 import org.springframework.context.annotation.Bean;

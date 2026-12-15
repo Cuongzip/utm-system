@@ -1,6 +1,6 @@
 package com.utm.flightops.fleet.application;
 
-import com.utm.commonlibrary.kafka.event.FlightLifecycleEvent;
+import com.utm.contracts.kafka.event.FlightLifecycleEvent;
 import com.utm.flightops.fleet.api.viewmodel.assignment.AssignDronePostVm;
 import com.utm.flightops.fleet.api.viewmodel.assignment.AssignmentResultVm;
 import com.utm.flightops.fleet.api.viewmodel.assignment.FleetAssignmentVm;

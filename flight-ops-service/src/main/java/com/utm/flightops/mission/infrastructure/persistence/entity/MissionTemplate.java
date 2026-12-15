@@ -1,6 +1,6 @@
 package com.utm.flightops.mission.infrastructure.persistence.entity;
 
-import com.utm.commonlibrary.model.AbstractAuditEntity;
+import com.utm.starter.model.AbstractAuditEntity;
 import com.utm.flightops.mission.api.viewmodel.template.MissionBlueprintVm;
 import com.utm.flightops.mission.api.viewmodel.template.TemplateVariableVm;
 import jakarta.persistence.Column;

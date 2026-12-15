@@ -1,6 +1,6 @@
 package com.utm.safety.emergency.application;
 
-import com.utm.commonlibrary.kafka.event.EmergencyStateEvent;
+import com.utm.contracts.kafka.event.EmergencyStateEvent;
 import com.utm.safety.emergency.api.viewmodel.incident.EmergencyIncidentVm;
 import com.utm.safety.emergency.api.viewmodel.incident.EmergencyNotificationVm;
 import com.utm.safety.emergency.domain.model.EmergencySeverity;

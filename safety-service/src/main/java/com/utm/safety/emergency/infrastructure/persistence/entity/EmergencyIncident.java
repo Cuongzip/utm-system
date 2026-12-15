@@ -1,6 +1,6 @@
 package com.utm.safety.emergency.infrastructure.persistence.entity;
 
-import com.utm.commonlibrary.model.AbstractAuditEntity;
+import com.utm.starter.model.AbstractAuditEntity;
 import com.utm.safety.emergency.domain.model.EmergencySeverity;
 import com.utm.safety.emergency.domain.model.EmergencyType;
 import com.utm.safety.emergency.domain.model.IncidentStatus;

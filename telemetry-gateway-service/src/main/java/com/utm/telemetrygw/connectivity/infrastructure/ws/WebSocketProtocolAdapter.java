@@ -2,7 +2,7 @@ package com.utm.telemetrygw.connectivity.infrastructure.ws;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.utm.commonlibrary.config.CommonJacksonConfig;
+import com.utm.starter.config.CommonJacksonConfig;
 import com.utm.telemetrygw.connectivity.application.MessageNormalizerService;
 import com.utm.telemetrygw.connectivity.application.port.ProtocolAdapter;
 import com.utm.telemetrygw.connectivity.domain.model.ConnectedAdapterSession;

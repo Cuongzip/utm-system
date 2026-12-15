@@ -1,6 +1,6 @@
 package com.utm.flightops.mission.api.viewmodel.execution;
 
-import com.utm.commonlibrary.viewmodel.common.LocalizedMessageVm;
+import com.utm.contracts.viewmodel.common.LocalizedMessageVm;
 import com.utm.flightops.mission.domain.model.ExecutionMode;
 import io.swagger.v3.oas.annotations.media.Schema;
 

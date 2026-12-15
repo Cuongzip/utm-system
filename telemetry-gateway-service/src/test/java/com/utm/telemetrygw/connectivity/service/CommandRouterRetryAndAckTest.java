@@ -1,7 +1,7 @@
 package com.utm.telemetrygw.connectivity.service;
 
-import com.utm.commonlibrary.kafka.event.DroneCommandAckEvent;
-import com.utm.commonlibrary.kafka.event.DroneCommandEvent;
+import com.utm.contracts.kafka.event.DroneCommandAckEvent;
+import com.utm.contracts.kafka.event.DroneCommandEvent;
 import com.utm.telemetrygw.connectivity.api.viewmodel.stats.CommandStatsVm;
 import com.utm.telemetrygw.connectivity.application.AdaptiveRateService;
 import com.utm.telemetrygw.connectivity.application.CommandRouterServiceImpl;

@@ -1,7 +1,7 @@
 package com.utm.safety;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.utm.commonlibrary.config.CommonJacksonConfig;
+import com.utm.starter.config.CommonJacksonConfig;
 import com.utm.contracts.ais.AdsbLiveSnapshot;
 import com.utm.contracts.ais.AdsbLiveSnapshot.AdsbAircraftSnapshot;
 import com.utm.contracts.ais.AisRedisKeys;

@@ -1,8 +1,8 @@
 package com.utm.flightops.mission.application;
 
-import com.utm.commonlibrary.exception.BadRequestException;
-import com.utm.commonlibrary.exception.DuplicatedException;
-import com.utm.commonlibrary.exception.NotFoundException;
+import com.utm.contracts.exception.BadRequestException;
+import com.utm.contracts.exception.DuplicatedException;
+import com.utm.contracts.exception.NotFoundException;
 import com.utm.flightops.mission.infrastructure.mapper.MissionMapper;
 import com.utm.flightops.mission.infrastructure.mapper.WaypointMapper;
 import com.utm.flightops.mission.infrastructure.persistence.entity.Mission;

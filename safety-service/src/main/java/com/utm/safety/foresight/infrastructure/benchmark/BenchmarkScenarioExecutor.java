@@ -1,6 +1,6 @@
 package com.utm.safety.foresight.infrastructure.benchmark;
 
-import com.utm.commonlibrary.ai.LlmReasoningClient;
+import com.utm.starter.ai.LlmReasoningClient;
 import com.utm.safety.foresight.api.viewmodel.ForesightTimelineVm;
 import com.utm.safety.foresight.api.viewmodel.PredictedConflictVm;
 import com.utm.safety.foresight.application.ForesightService;

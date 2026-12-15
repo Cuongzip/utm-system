@@ -1,9 +1,9 @@
 package com.utm.safety.conflict.application;
 
-import com.utm.commonlibrary.constants.MessageCode;
-import com.utm.commonlibrary.exception.NotFoundException;
-import com.utm.commonlibrary.utils.LocaleUtils;
-import com.utm.commonlibrary.viewmodel.common.LocalizedMessageVm;
+import com.utm.contracts.constants.MessageCode;
+import com.utm.contracts.exception.NotFoundException;
+import com.utm.starter.utils.LocaleUtils;
+import com.utm.contracts.viewmodel.common.LocalizedMessageVm;
 import com.utm.safety.conflict.api.viewmodel.client.FlightBriefVm;
 import com.utm.safety.conflict.api.viewmodel.client.TelemetryBriefVm;
 import com.utm.safety.conflict.api.viewmodel.conflict.ConflictResolutionAdviceVm;

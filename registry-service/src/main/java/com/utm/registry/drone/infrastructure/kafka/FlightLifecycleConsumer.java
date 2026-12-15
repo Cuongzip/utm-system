@@ -2,9 +2,9 @@ package com.utm.registry.drone.infrastructure.kafka;
 
 import static com.utm.registry.drone.infrastructure.kafka.FlightKafkaListenerConfig.FLIGHT_LIFECYCLE_LISTENER_CONTAINER_FACTORY;
 
-import com.utm.commonlibrary.kafka.cdc.BaseCdcConsumer;
-import com.utm.commonlibrary.kafka.cdc.RetrySupportDql;
-import com.utm.commonlibrary.kafka.event.FlightLifecycleEvent;
+import com.utm.starter.kafka.cdc.BaseCdcConsumer;
+import com.utm.starter.kafka.cdc.RetrySupportDql;
+import com.utm.contracts.kafka.event.FlightLifecycleEvent;
 import com.utm.registry.drone.application.DroneFlightSyncHandler;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;

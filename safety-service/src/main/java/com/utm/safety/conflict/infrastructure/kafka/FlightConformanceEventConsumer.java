@@ -2,8 +2,8 @@ package com.utm.safety.conflict.infrastructure.kafka;
 
 import static com.utm.safety.conflict.infrastructure.kafka.ConflictFlightConformanceKafkaListenerConfig.FLIGHT_CONFORMANCE_LISTENER_CONTAINER_FACTORY;
 
-import com.utm.commonlibrary.kafka.cdc.BaseCdcConsumer;
-import com.utm.commonlibrary.kafka.cdc.RetrySupportDql;
+import com.utm.starter.kafka.cdc.BaseCdcConsumer;
+import com.utm.starter.kafka.cdc.RetrySupportDql;
 import com.utm.contracts.event.FlightConformanceBreachedEvent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;

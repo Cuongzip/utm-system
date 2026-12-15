@@ -1,6 +1,6 @@
 package com.utm.flightops.flight.application;
 
-import com.utm.commonlibrary.kafka.event.FlightLifecycleEvent;
+import com.utm.contracts.kafka.event.FlightLifecycleEvent;
 import com.utm.flightops.flight.api.viewmodel.client.HubBriefVm;
 import com.utm.flightops.flight.api.viewmodel.flight.FlightAbortVm;
 import com.utm.flightops.flight.application.ConformanceOutcomeModels.ConflictNotice;

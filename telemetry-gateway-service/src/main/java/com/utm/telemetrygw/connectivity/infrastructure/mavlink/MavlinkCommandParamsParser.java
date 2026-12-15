@@ -1,7 +1,7 @@
 package com.utm.telemetrygw.connectivity.infrastructure.mavlink;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.utm.commonlibrary.config.CommonJacksonConfig;
+import com.utm.starter.config.CommonJacksonConfig;
 
 import java.util.ArrayList;
 import java.util.List;

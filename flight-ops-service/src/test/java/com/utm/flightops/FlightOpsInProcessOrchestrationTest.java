@@ -1,7 +1,7 @@
 package com.utm.flightops;
 
-import com.utm.commonlibrary.config.CommonJacksonConfig;
-import com.utm.commonlibrary.kafka.event.FlightLifecycleEvent;
+import com.utm.starter.config.CommonJacksonConfig;
+import com.utm.contracts.kafka.event.FlightLifecycleEvent;
 import com.utm.flightops.fleet.application.DroneScoringPortAdapter;
 import com.utm.flightops.fleet.application.FleetAssignmentUseCase;
 import com.utm.flightops.fleet.application.FleetConfigUseCase;

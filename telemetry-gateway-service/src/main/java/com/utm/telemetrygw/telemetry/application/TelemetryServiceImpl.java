@@ -1,8 +1,8 @@
 package com.utm.telemetrygw.telemetry.application;
 
-import com.utm.commonlibrary.constants.MessageCode;
-import com.utm.commonlibrary.exception.BadRequestException;
-import com.utm.commonlibrary.exception.NotFoundException;
+import com.utm.contracts.constants.MessageCode;
+import com.utm.contracts.exception.BadRequestException;
+import com.utm.contracts.exception.NotFoundException;
 import com.utm.telemetrygw.telemetry.api.viewmodel.TelemetryIngestVm;
 import com.utm.telemetrygw.telemetry.api.viewmodel.TelemetryRecordVm;
 import com.utm.telemetrygw.telemetry.application.port.TelemetryLatestStore;

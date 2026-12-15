@@ -1,6 +1,6 @@
 package com.utm.safety.foresight.infrastructure.benchmark;
 
-import com.utm.commonlibrary.ai.LlmReasoningClient;
+import com.utm.starter.ai.LlmReasoningClient;
 
 import java.util.List;
 import java.util.Optional;

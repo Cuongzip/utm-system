@@ -1,12 +1,12 @@
 package com.utm.flightops.flight.application;
 
-import com.utm.commonlibrary.constants.MessageCode;
-import com.utm.commonlibrary.exception.BadRequestException;
-import com.utm.commonlibrary.exception.DuplicatedException;
-import com.utm.commonlibrary.exception.NotFoundException;
-import com.utm.commonlibrary.generator.BusinessCodeGenerator;
-import com.utm.commonlibrary.generator.CodePatternRule;
-import com.utm.commonlibrary.kafka.event.FlightLifecycleEvent;
+import com.utm.contracts.constants.MessageCode;
+import com.utm.contracts.exception.BadRequestException;
+import com.utm.contracts.exception.DuplicatedException;
+import com.utm.contracts.exception.NotFoundException;
+import com.utm.contracts.generator.BusinessCodeGenerator;
+import com.utm.contracts.generator.CodePatternRule;
+import com.utm.contracts.kafka.event.FlightLifecycleEvent;
 import com.utm.flightops.flight.api.viewmodel.client.DroneBriefVm;
 import com.utm.flightops.flight.api.viewmodel.client.HubBriefVm;
 import com.utm.flightops.flight.api.viewmodel.flight.FlightPostVm;

@@ -1,7 +1,7 @@
 package com.utm.safety.alert.application;
 
-import com.utm.commonlibrary.constants.MessageCode;
-import com.utm.commonlibrary.exception.NotFoundException;
+import com.utm.contracts.constants.MessageCode;
+import com.utm.contracts.exception.NotFoundException;
 import com.utm.safety.alert.api.viewmodel.alert.AlertListVm;
 import com.utm.safety.alert.api.viewmodel.alert.AlertVm;
 import com.utm.safety.alert.domain.model.AlertSeverity;

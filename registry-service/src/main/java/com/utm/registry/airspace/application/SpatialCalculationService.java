@@ -9,7 +9,7 @@ import com.utm.registry.airspace.domain.model.FlattenedRing;
 import com.utm.registry.airspace.domain.model.GeoCoordinate3D;
 import com.utm.registry.airspace.domain.model.ParametricInterval;
 import com.utm.registry.airspace.domain.model.SampledPathPoint;
-import com.utm.commonlibrary.exception.BadRequestException;
+import com.utm.contracts.exception.BadRequestException;
 import org.springframework.stereotype.Service;
 
 import java.util.List;

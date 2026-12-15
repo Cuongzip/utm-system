@@ -1,7 +1,7 @@
 package com.utm.registry;
 
-import com.utm.commonlibrary.kafka.event.DroneCommandAckEvent;
-import com.utm.commonlibrary.kafka.event.FlightLifecycleEvent;
+import com.utm.contracts.kafka.event.DroneCommandAckEvent;
+import com.utm.contracts.kafka.event.FlightLifecycleEvent;
 import com.utm.contracts.event.DeviceLinkContractEvent;
 import com.utm.contracts.event.FlightLifecycleContractEvent;
 import com.utm.registry.drone.application.DroneCommandAckHandler;

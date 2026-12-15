@@ -1,7 +1,7 @@
 package com.utm.telemetrygw.telemetry.infrastructure.cache;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.utm.commonlibrary.config.CommonJacksonConfig;
+import com.utm.starter.config.CommonJacksonConfig;
 import com.utm.telemetrygw.telemetry.api.viewmodel.TelemetryRecordVm;
 import com.utm.telemetrygw.telemetry.application.port.TelemetryLatestStore;
 import lombok.extern.slf4j.Slf4j;

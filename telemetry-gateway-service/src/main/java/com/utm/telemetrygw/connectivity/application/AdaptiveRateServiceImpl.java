@@ -1,6 +1,6 @@
 package com.utm.telemetrygw.connectivity.application;
 
-import com.utm.commonlibrary.kafka.event.FlightLifecycleEvent;
+import com.utm.contracts.kafka.event.FlightLifecycleEvent;
 import com.utm.telemetrygw.connectivity.api.viewmodel.telemetry.DeviceTelemetryModeVm;
 import com.utm.telemetrygw.connectivity.api.viewmodel.telemetry.TelemetryModeConfigVm;
 import com.utm.telemetrygw.connectivity.api.viewmodel.telemetry.TelemetryRateStatsVm;

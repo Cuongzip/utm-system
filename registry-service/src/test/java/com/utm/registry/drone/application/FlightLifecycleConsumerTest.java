@@ -1,6 +1,6 @@
 package com.utm.registry.drone.application;
 
-import com.utm.commonlibrary.kafka.event.FlightLifecycleEvent;
+import com.utm.contracts.kafka.event.FlightLifecycleEvent;
 import com.utm.registry.drone.domain.model.DroneStatus;
 import com.utm.registry.drone.infrastructure.kafka.FlightLifecycleConsumer;
 import com.utm.registry.drone.infrastructure.persistence.entity.Drone;

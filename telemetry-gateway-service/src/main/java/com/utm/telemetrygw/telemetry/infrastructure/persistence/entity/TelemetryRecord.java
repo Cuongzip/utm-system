@@ -1,6 +1,6 @@
 package com.utm.telemetrygw.telemetry.infrastructure.persistence.entity;
 
-import com.utm.commonlibrary.model.AbstractAuditEntity;
+import com.utm.starter.model.AbstractAuditEntity;
 import com.utm.telemetrygw.telemetry.domain.model.HeightReferenceType;
 import com.utm.telemetrygw.telemetry.domain.model.HorizontalAccuracy;
 import com.utm.telemetrygw.telemetry.domain.model.OperatorLocation;

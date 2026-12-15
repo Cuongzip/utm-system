@@ -1,6 +1,6 @@
 package com.utm.safety.conflict.infrastructure.config;
 
-import com.utm.commonlibrary.utils.ClientUrlUtils;
+import com.utm.contracts.utils.ClientUrlUtils;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 @ConfigurationProperties(prefix = "utm.services")

@@ -1,6 +1,6 @@
 package com.utm.flightops.flight.infrastructure.persistence.entity;
 
-import com.utm.commonlibrary.model.AbstractAuditEntity;
+import com.utm.starter.model.AbstractAuditEntity;
 import com.utm.flightops.flight.domain.model.AirRiskClass;
 import com.utm.flightops.flight.domain.model.FlightWaypoint;
 import com.utm.flightops.flight.domain.model.GeoJsonLineString;

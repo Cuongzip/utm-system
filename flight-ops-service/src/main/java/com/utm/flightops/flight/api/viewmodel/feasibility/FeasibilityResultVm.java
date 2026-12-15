@@ -1,6 +1,6 @@
 package com.utm.flightops.flight.api.viewmodel.feasibility;
 
-import com.utm.commonlibrary.viewmodel.common.LocalizedMessageVm;
+import com.utm.contracts.viewmodel.common.LocalizedMessageVm;
 import com.utm.flightops.flight.domain.model.Verdict;
 import io.swagger.v3.oas.annotations.media.Schema;
 

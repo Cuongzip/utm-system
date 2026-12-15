@@ -1,10 +1,10 @@
 package com.utm.registry.hub.application;
 
-import com.utm.commonlibrary.constants.MessageCode;
-import com.utm.commonlibrary.exception.BadRequestException;
-import com.utm.commonlibrary.exception.DuplicatedException;
-import com.utm.commonlibrary.exception.NotFoundException;
-import com.utm.commonlibrary.utils.MessagesUtils;
+import com.utm.contracts.constants.MessageCode;
+import com.utm.contracts.exception.BadRequestException;
+import com.utm.contracts.exception.DuplicatedException;
+import com.utm.contracts.exception.NotFoundException;
+import com.utm.contracts.utils.MessagesUtils;
 import com.utm.registry.hub.api.HubDeletionGuard;
 import com.utm.registry.hub.api.HubOccupancyProvider;
 import com.utm.registry.hub.api.viewmodel.HubListVm;

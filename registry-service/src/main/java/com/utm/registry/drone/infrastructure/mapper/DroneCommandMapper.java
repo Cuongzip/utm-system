@@ -2,7 +2,7 @@ package com.utm.registry.drone.infrastructure.mapper;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
-import com.utm.commonlibrary.config.CommonJacksonConfig;
+import com.utm.starter.config.CommonJacksonConfig;
 import com.utm.registry.drone.api.viewmodel.command.DroneCommandPostVm;
 import com.utm.registry.drone.api.viewmodel.command.DroneCommandVm;
 import com.utm.registry.drone.infrastructure.persistence.entity.DroneCommand;

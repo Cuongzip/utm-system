@@ -1,6 +1,6 @@
 package com.utm.flightops.fleet.infrastructure.config;
 
-import com.utm.commonlibrary.utils.ClientUrlUtils;
+import com.utm.contracts.utils.ClientUrlUtils;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.ConstructorBinding;
 

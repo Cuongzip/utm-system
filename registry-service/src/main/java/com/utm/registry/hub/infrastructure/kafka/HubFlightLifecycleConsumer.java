@@ -2,8 +2,8 @@ package com.utm.registry.hub.infrastructure.kafka;
 
 import static com.utm.registry.hub.infrastructure.kafka.HubFlightKafkaListenerConfig.HUB_FLIGHT_LISTENER_CONTAINER_FACTORY;
 
-import com.utm.commonlibrary.kafka.cdc.BaseCdcConsumer;
-import com.utm.commonlibrary.kafka.cdc.RetrySupportDql;
+import com.utm.starter.kafka.cdc.BaseCdcConsumer;
+import com.utm.starter.kafka.cdc.RetrySupportDql;
 import com.utm.contracts.event.FlightLifecycleContractEvent;
 import com.utm.registry.hub.application.HubFlightProjectionHandler;
 import lombok.RequiredArgsConstructor;

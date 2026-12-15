@@ -1,7 +1,7 @@
 package com.utm.flightops.fleet.api.viewmodel.assignment;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import com.utm.commonlibrary.viewmodel.common.LocalizedMessageVm;
+import com.utm.contracts.viewmodel.common.LocalizedMessageVm;
 
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record AlternativeDroneVm(

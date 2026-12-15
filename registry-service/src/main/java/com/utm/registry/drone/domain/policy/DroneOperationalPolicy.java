@@ -1,7 +1,7 @@
 package com.utm.registry.drone.domain.policy;
 
-import com.utm.commonlibrary.constants.MessageCode;
-import com.utm.commonlibrary.exception.BadRequestException;
+import com.utm.contracts.constants.MessageCode;
+import com.utm.contracts.exception.BadRequestException;
 import com.utm.registry.drone.domain.model.DroneStatus;
 
 public final class DroneOperationalPolicy {

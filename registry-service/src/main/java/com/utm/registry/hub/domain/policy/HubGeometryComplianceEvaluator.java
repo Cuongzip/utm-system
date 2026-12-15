@@ -1,6 +1,6 @@
 package com.utm.registry.hub.domain.policy;
 
-import com.utm.commonlibrary.exception.BadRequestException;
+import com.utm.contracts.exception.BadRequestException;
 import com.utm.registry.hub.domain.model.HubGeometrySpec;
 import com.utm.registry.hub.domain.model.VertiportClass;
 

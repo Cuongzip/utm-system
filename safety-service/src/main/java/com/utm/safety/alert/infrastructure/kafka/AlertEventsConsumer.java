@@ -2,8 +2,8 @@ package com.utm.safety.alert.infrastructure.kafka;
 
 import static com.utm.safety.alert.infrastructure.kafka.AlertEventsKafkaListenerConfig.ALERT_EVENTS_LISTENER_CONTAINER_FACTORY;
 
-import com.utm.commonlibrary.kafka.cdc.BaseCdcConsumer;
-import com.utm.commonlibrary.kafka.cdc.RetrySupportDql;
+import com.utm.starter.kafka.cdc.BaseCdcConsumer;
+import com.utm.starter.kafka.cdc.RetrySupportDql;
 import com.utm.safety.alert.api.AlertCommandPort;
 import com.utm.safety.alert.api.AlertTriggerCommand;
 import com.utm.safety.alert.api.viewmodel.alert.AlertPostVm;

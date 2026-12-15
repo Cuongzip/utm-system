@@ -1,10 +1,10 @@
 package com.utm.registry.drone.application;
 
-import com.utm.commonlibrary.constants.MessageCode;
-import com.utm.commonlibrary.exception.DuplicatedException;
-import com.utm.commonlibrary.exception.NotFoundException;
-import com.utm.commonlibrary.generator.BusinessCodeGenerator;
-import com.utm.commonlibrary.generator.CodePatternRule;
+import com.utm.contracts.constants.MessageCode;
+import com.utm.contracts.exception.DuplicatedException;
+import com.utm.contracts.exception.NotFoundException;
+import com.utm.contracts.generator.BusinessCodeGenerator;
+import com.utm.contracts.generator.CodePatternRule;
 import com.utm.registry.drone.api.viewmodel.drone.DeviceRegistrationBriefVm;
 import com.utm.registry.drone.api.viewmodel.drone.DroneListVm;
 import com.utm.registry.drone.api.viewmodel.drone.DronePostVm;

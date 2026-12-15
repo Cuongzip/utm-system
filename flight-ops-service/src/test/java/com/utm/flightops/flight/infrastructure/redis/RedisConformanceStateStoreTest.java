@@ -1,6 +1,6 @@
 package com.utm.flightops.flight.infrastructure.redis;
 
-import com.utm.commonlibrary.config.CommonJacksonConfig;
+import com.utm.starter.config.CommonJacksonConfig;
 import com.utm.flightops.flight.domain.model.ConformanceStateModels.AltitudeOverrideState;
 import com.utm.flightops.flight.domain.model.ConformanceStateModels.BreachHysteresisState;
 import com.utm.flightops.flight.domain.model.ConformanceStateModels.ConformanceFlightState;

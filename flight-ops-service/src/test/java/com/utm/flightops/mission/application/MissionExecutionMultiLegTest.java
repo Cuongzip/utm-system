@@ -1,8 +1,8 @@
 package com.utm.flightops.mission.application;
 
-import com.utm.commonlibrary.exception.BadRequestException;
-import com.utm.commonlibrary.kafka.event.FlightLifecycleEvent;
-import com.utm.commonlibrary.viewmodel.common.LocalizedMessageVm;
+import com.utm.contracts.exception.BadRequestException;
+import com.utm.contracts.kafka.event.FlightLifecycleEvent;
+import com.utm.contracts.viewmodel.common.LocalizedMessageVm;
 import com.utm.flightops.mission.infrastructure.mapper.MissionExecutionMapper;
 import com.utm.flightops.mission.infrastructure.persistence.entity.Mission;
 import com.utm.flightops.mission.infrastructure.persistence.entity.MissionExecution;
@@ -638,7 +638,7 @@ class MissionExecutionMultiLegTest {
         assertThatThrownBy(() -> service.executeMission("m-multi-01", postVm))
                 .isInstanceOf(BadRequestException.class)
                 .satisfies(ex -> assertThat(((BadRequestException) ex).getErrorCode())
-                        .isEqualTo(com.utm.commonlibrary.constants.MessageCode.DRONE_NOT_AVAILABLE));
+                        .isEqualTo(com.utm.contracts.constants.MessageCode.DRONE_NOT_AVAILABLE));
         verify(flightCommandPort, org.mockito.Mockito.never()).createFlight(any());
     }
 

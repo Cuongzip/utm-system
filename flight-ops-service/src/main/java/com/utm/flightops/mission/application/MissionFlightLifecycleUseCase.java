@@ -1,6 +1,6 @@
 package com.utm.flightops.mission.application;
 
-import com.utm.commonlibrary.kafka.event.FlightLifecycleEvent;
+import com.utm.contracts.kafka.event.FlightLifecycleEvent;
 import com.utm.flightops.mission.domain.model.ExecutionStatus;
 import com.utm.flightops.mission.domain.model.LegStatus;
 import com.utm.flightops.mission.domain.model.MissionScheduleType;

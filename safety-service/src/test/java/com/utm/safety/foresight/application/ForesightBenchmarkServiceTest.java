@@ -1,8 +1,8 @@
 package com.utm.safety.foresight.application;
 
-import com.utm.commonlibrary.constants.MessageCode;
-import com.utm.commonlibrary.exception.BadRequestException;
-import com.utm.commonlibrary.exception.NotFoundException;
+import com.utm.contracts.constants.MessageCode;
+import com.utm.contracts.exception.BadRequestException;
+import com.utm.contracts.exception.NotFoundException;
 import com.utm.safety.foresight.ForesightTestAssembler;
 import com.utm.safety.foresight.api.viewmodel.benchmark.BenchmarkJobStatus;
 import com.utm.safety.foresight.api.viewmodel.benchmark.BenchmarkJobVm;

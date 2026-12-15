@@ -1,8 +1,8 @@
 package com.utm.safety.conflict.application;
 
-import com.utm.commonlibrary.constants.MessageCode;
-import com.utm.commonlibrary.exception.BadRequestException;
-import com.utm.commonlibrary.exception.NotFoundException;
+import com.utm.contracts.constants.MessageCode;
+import com.utm.contracts.exception.BadRequestException;
+import com.utm.contracts.exception.NotFoundException;
 import com.utm.safety.conflict.api.viewmodel.conflict.ConflictResolvePostVm;
 import com.utm.safety.conflict.api.viewmodel.conflict.ConflictVm;
 import com.utm.safety.conflict.application.ConflictAutoResumeCoordinator.DispatchedCommandContext;

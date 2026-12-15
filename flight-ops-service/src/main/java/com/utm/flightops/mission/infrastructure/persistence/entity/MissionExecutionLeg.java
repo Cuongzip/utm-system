@@ -1,6 +1,6 @@
 package com.utm.flightops.mission.infrastructure.persistence.entity;
 
-import com.utm.commonlibrary.model.AbstractAuditEntity;
+import com.utm.starter.model.AbstractAuditEntity;
 import com.utm.flightops.mission.domain.model.LegStatus;
 import com.utm.flightops.mission.domain.model.StopoverType;
 import jakarta.persistence.Column;

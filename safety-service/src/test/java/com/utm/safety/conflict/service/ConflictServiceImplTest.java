@@ -1,9 +1,9 @@
 package com.utm.safety.conflict.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.utm.commonlibrary.ai.LlmReasoningClient;
-import com.utm.commonlibrary.exception.BadRequestException;
-import com.utm.commonlibrary.exception.NotFoundException;
+import com.utm.starter.ai.LlmReasoningClient;
+import com.utm.contracts.exception.BadRequestException;
+import com.utm.contracts.exception.NotFoundException;
 import com.utm.safety.conflict.ConflictTestAssembler;
 import com.utm.safety.conflict.api.viewmodel.client.AirspaceCheckResponseVm;
 import com.utm.safety.conflict.api.viewmodel.client.FlightBriefVm;

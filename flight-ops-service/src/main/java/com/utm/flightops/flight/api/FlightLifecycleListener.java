@@ -1,6 +1,6 @@
 package com.utm.flightops.flight.api;
 
-import com.utm.commonlibrary.kafka.event.FlightLifecycleEvent;
+import com.utm.contracts.kafka.event.FlightLifecycleEvent;
 
 public interface FlightLifecycleListener {
 

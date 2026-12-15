@@ -1,6 +1,6 @@
 package com.utm.telemetrygw.connectivity.infrastructure.persistence.entity;
 
-import com.utm.commonlibrary.model.AbstractAuditEntity;
+import com.utm.starter.model.AbstractAuditEntity;
 import com.utm.telemetrygw.connectivity.domain.model.DeviceConnectionStatus;
 import com.utm.telemetrygw.connectivity.domain.model.DeviceRegistrationStatus;
 import com.utm.telemetrygw.connectivity.domain.model.DeviceType;

@@ -1,6 +1,6 @@
 package com.utm.flightops.fleet.api.viewmodel.rebalancing;
 
-import com.utm.commonlibrary.viewmodel.common.LocalizedMessageVm;
+import com.utm.contracts.viewmodel.common.LocalizedMessageVm;
 import com.utm.flightops.fleet.api.viewmodel.client.DroneClientVm;
 import com.utm.flightops.fleet.api.viewmodel.overview.HubFleetStatusVm;
 

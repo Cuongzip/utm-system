@@ -1,10 +1,10 @@
 package com.utm.flightops.fleet.application;
 
-import com.utm.commonlibrary.constants.MessageCode;
-import com.utm.commonlibrary.exception.AccessDeniedException;
-import com.utm.commonlibrary.exception.BadRequestException;
-import com.utm.commonlibrary.exception.DuplicatedException;
-import com.utm.commonlibrary.exception.NotFoundException;
+import com.utm.contracts.constants.MessageCode;
+import com.utm.contracts.exception.AccessDeniedException;
+import com.utm.contracts.exception.BadRequestException;
+import com.utm.contracts.exception.DuplicatedException;
+import com.utm.contracts.exception.NotFoundException;
 import com.utm.flightops.fleet.api.viewmodel.config.FleetConfigPostVm;
 import com.utm.flightops.fleet.api.viewmodel.config.FleetConfigPutVm;
 import com.utm.flightops.fleet.api.viewmodel.config.FleetConfigurationVm;

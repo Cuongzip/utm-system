@@ -1,6 +1,6 @@
 package com.utm.safety.conflict.api.viewmodel.conflict;
 
-import com.utm.commonlibrary.viewmodel.common.LocalizedMessageVm;
+import com.utm.contracts.viewmodel.common.LocalizedMessageVm;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.util.Map;

@@ -1,8 +1,8 @@
 package com.utm.safety.foresight.application;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.utm.commonlibrary.ai.LlmReasoningClient;
-import com.utm.commonlibrary.config.CommonJacksonConfig;
+import com.utm.starter.ai.LlmReasoningClient;
+import com.utm.starter.config.CommonJacksonConfig;
 import com.utm.safety.foresight.ForesightTestAssembler;
 import com.utm.safety.foresight.api.viewmodel.AutoResolutionEventVm;
 import com.utm.safety.foresight.api.viewmodel.DirectorAdviceVm;

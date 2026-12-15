@@ -1,6 +1,6 @@
 package com.utm.flightops.mission.api.viewmodel.fleet;
 
-import com.utm.commonlibrary.viewmodel.common.LocalizedMessageVm;
+import com.utm.contracts.viewmodel.common.LocalizedMessageVm;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 @Schema(description = "Evaluation and score of a candidate drone for a mission")

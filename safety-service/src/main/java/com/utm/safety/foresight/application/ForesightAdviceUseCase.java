@@ -1,7 +1,7 @@
 package com.utm.safety.foresight.application;
 
-import com.utm.commonlibrary.utils.LocaleUtils;
-import com.utm.commonlibrary.viewmodel.common.LocalizedMessageVm;
+import com.utm.starter.utils.LocaleUtils;
+import com.utm.contracts.viewmodel.common.LocalizedMessageVm;
 import com.utm.safety.foresight.api.viewmodel.DirectorAdviceVm;
 import com.utm.safety.foresight.api.viewmodel.DirectorOptionVm;
 import com.utm.safety.foresight.api.viewmodel.PredictedConflictVm;

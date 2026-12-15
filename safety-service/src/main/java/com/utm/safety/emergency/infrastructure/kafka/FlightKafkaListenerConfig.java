@@ -1,7 +1,7 @@
 package com.utm.safety.emergency.infrastructure.kafka;
 
-import com.utm.commonlibrary.kafka.cdc.config.BaseKafkaListenerConfig;
-import com.utm.commonlibrary.kafka.event.FlightLifecycleEvent;
+import com.utm.starter.kafka.cdc.config.BaseKafkaListenerConfig;
+import com.utm.contracts.kafka.event.FlightLifecycleEvent;
 import org.springframework.boot.kafka.autoconfigure.KafkaProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;

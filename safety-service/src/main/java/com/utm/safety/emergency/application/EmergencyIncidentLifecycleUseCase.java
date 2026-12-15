@@ -1,11 +1,11 @@
 package com.utm.safety.emergency.application;
 
-import com.utm.commonlibrary.constants.MessageCode;
-import com.utm.commonlibrary.exception.BadRequestException;
-import com.utm.commonlibrary.exception.DuplicatedException;
-import com.utm.commonlibrary.exception.NotFoundException;
-import com.utm.commonlibrary.generator.BusinessCodeGenerator;
-import com.utm.commonlibrary.generator.CodePatternRule;
+import com.utm.contracts.constants.MessageCode;
+import com.utm.contracts.exception.BadRequestException;
+import com.utm.contracts.exception.DuplicatedException;
+import com.utm.contracts.exception.NotFoundException;
+import com.utm.contracts.generator.BusinessCodeGenerator;
+import com.utm.contracts.generator.CodePatternRule;
 import com.utm.safety.emergency.api.viewmodel.incident.EmergencyIncidentPostVm;
 import com.utm.safety.emergency.api.viewmodel.incident.EmergencyIncidentVm;
 import com.utm.safety.emergency.api.viewmodel.incident.IncidentPageVm;

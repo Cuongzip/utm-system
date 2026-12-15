@@ -1,6 +1,6 @@
 package com.utm.safety.emergency.application;
 
-import com.utm.commonlibrary.exception.NotFoundException;
+import com.utm.contracts.exception.NotFoundException;
 import com.utm.safety.emergency.EmergencyTestAssembler;
 import com.utm.safety.emergency.api.viewmodel.incident.EmergencyIncidentVm;
 import com.utm.safety.emergency.api.viewmodel.protocol.EmergencyProtocolVm;
