@@ -18,10 +18,16 @@ import org.springframework.data.redis.core.ValueOperations;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -105,5 +111,114 @@ class RedisWeatherFeedReaderTest {
                 .thenThrow(new RuntimeException("Redis connection refused"));
         DegradedData<WeatherGoNoGoSnapshot> error = reader.getWeatherGoNoGo("hub-1");
         assertThat(error.status()).isEqualTo(DegradedData.Status.UNAVAILABLE);
+        reader.shutdownRefreshExecutor();
+    }
+
+    @Test
+    @DisplayName("Caches hub weather for 5s, serves stale while revalidating once between 5s and 30s, and reloads synchronously after 30s")
+    void getWeatherGoNoGo_swrCache_coalescesReadsAndRefreshes() throws Exception {
+        Instant t0 = Instant.parse("2026-12-16T10:00:00Z");
+        AtomicReference<Instant> nowRef = new AtomicReference<>(t0);
+        Clock mutableClock = new Clock() {
+            @Override
+            public ZoneId getZone() {
+                return ZoneOffset.UTC;
+            }
+
+            @Override
+            public Clock withZone(ZoneId zone) {
+                return this;
+            }
+
+            @Override
+            public Instant instant() {
+                return nowRef.get();
+            }
+        };
+        WeatherGoNoGoSnapshot v1 = new WeatherGoNoGoSnapshot(
+                "hub-1", "Hub 1", "GO", 3.0, 4.0, 180, 10000.0, "VFR", "VVTS", "METAR", List.of());
+        WeatherGoNoGoSnapshot v2 = new WeatherGoNoGoSnapshot(
+                "hub-1", "Hub 1", "MARGINAL", 9.0, 12.0, 200, 8000.0, "VFR", "VVTS", "METAR", List.of("Wind"));
+        WeatherGoNoGoSnapshot v3 = new WeatherGoNoGoSnapshot(
+                "hub-1", "Hub 1", "NO_GO", 16.0, 20.0, 210, 3000.0, "IFR", "VVTS", "METAR", List.of("Storm"));
+        String key = AisRedisKeys.weatherHubKey("hub-1");
+        when(redisProvider.getIfAvailable()).thenReturn(redisTemplate);
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(key))
+                .thenReturn(objectMapper.writeValueAsString(AisSnapshotEnvelope.fresh(v1, t0, Duration.ofMinutes(10), "weather-ais-redis")))
+                .thenReturn(objectMapper.writeValueAsString(AisSnapshotEnvelope.fresh(v2, t0.plusSeconds(6), Duration.ofMinutes(10), "weather-ais-redis")))
+                .thenReturn(objectMapper.writeValueAsString(AisSnapshotEnvelope.fresh(v3, t0.plusSeconds(50), Duration.ofMinutes(10), "weather-ais-redis")));
+
+        RedisWeatherFeedReader reader = RedisWeatherFeedReader.createForTest(redisProvider, objectMapper, mutableClock);
+        AtomicReference<Runnable> pending = new AtomicReference<>();
+        AtomicInteger submitted = new AtomicInteger();
+        Executor capturing = task -> {
+            submitted.incrementAndGet();
+            pending.set(task);
+        };
+        try {
+            assertThat(reader.getWeatherGoNoGo("hub-1", capturing).data()).isEqualTo(v1);
+            nowRef.set(t0.plusSeconds(4));
+            assertThat(reader.getWeatherGoNoGo(" hub-1 ", capturing).data()).isEqualTo(v1);
+            verify(valueOperations, times(1)).get(key);
+            assertThat(submitted.get()).isZero();
+
+            nowRef.set(t0.plusSeconds(6));
+            assertThat(reader.getWeatherGoNoGo("hub-1", capturing).data()).isEqualTo(v1);
+            assertThat(reader.getWeatherGoNoGo("hub-1", capturing).data()).isEqualTo(v1);
+            assertThat(submitted.get()).isEqualTo(1);
+
+            pending.get().run();
+            assertThat(reader.getWeatherGoNoGo("hub-1", capturing).data()).isEqualTo(v2);
+            verify(valueOperations, times(2)).get(key);
+
+            nowRef.set(t0.plusSeconds(50));
+            assertThat(reader.getWeatherGoNoGo("hub-1", capturing).data()).isEqualTo(v3);
+            verify(valueOperations, times(3)).get(key);
+        } finally {
+            reader.shutdownRefreshExecutor();
+        }
+    }
+
+    @Test
+    @DisplayName("Evicts cached entry when background refresh finds missing Redis key")
+    void getWeatherGoNoGo_backgroundRefreshMissingKey_evictsCachedEntry() throws Exception {
+        Instant t0 = Instant.parse("2026-12-16T10:00:00Z");
+        AtomicReference<Instant> nowRef = new AtomicReference<>(t0);
+        Clock mutableClock = new Clock() {
+            @Override
+            public ZoneId getZone() {
+                return ZoneOffset.UTC;
+            }
+
+            @Override
+            public Clock withZone(ZoneId zone) {
+                return this;
+            }
+
+            @Override
+            public Instant instant() {
+                return nowRef.get();
+            }
+        };
+        WeatherGoNoGoSnapshot v1 = new WeatherGoNoGoSnapshot(
+                "hub-2", "Hub 2", "GO", 2.0, 3.0, 90, 10000.0, "VFR", "VVTS", "METAR", List.of());
+        String key = AisRedisKeys.weatherHubKey("hub-2");
+        when(redisProvider.getIfAvailable()).thenReturn(redisTemplate);
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(key))
+                .thenReturn(objectMapper.writeValueAsString(AisSnapshotEnvelope.fresh(v1, t0, Duration.ofMinutes(10), "weather-ais-redis")))
+                .thenReturn(null)
+                .thenReturn(null);
+
+        RedisWeatherFeedReader reader = RedisWeatherFeedReader.createForTest(redisProvider, objectMapper, mutableClock);
+        try {
+            assertThat(reader.getWeatherGoNoGo("hub-2", Runnable::run).isLive()).isTrue();
+            nowRef.set(t0.plusSeconds(6));
+            assertThat(reader.getWeatherGoNoGo("hub-2", Runnable::run).isLive()).isTrue();
+            assertThat(reader.getWeatherGoNoGo("hub-2", Runnable::run).status()).isEqualTo(DegradedData.Status.UNAVAILABLE);
+        } finally {
+            reader.shutdownRefreshExecutor();
+        }
     }
 }

@@ -138,19 +138,29 @@ public final class UnifiedMissionLegScoringEngine {
         }
 
         if (!reqCaps.isEmpty()) {
-            Set<String> droneCaps = drone.capabilities() != null
-                    ? drone.capabilities().stream()
-                            .filter(c -> c != null && !c.isBlank())
-                            .map(c -> c.trim().toLowerCase(Locale.ROOT))
-                            .collect(Collectors.toSet())
-                    : Set.of();
-            List<String> missingCaps = new ArrayList<>();
-            for (NormalizedCapability req : reqCaps) {
-                if (!droneCaps.contains(req.lowerKey())) {
+            List<String> rawDroneCaps = drone.capabilities();
+            Set<String> droneCapsSet = reqCaps.size() > 16
+                    ? (rawDroneCaps != null
+                            ? rawDroneCaps.stream()
+                                    .filter(c -> c != null && !c.isBlank())
+                                    .map(ScoringSupport::normalizeSingle)
+                                    .collect(Collectors.toSet())
+                            : Set.of())
+                    : null;
+            List<String> missingCaps = null;
+            for (int i = 0, n = reqCaps.size(); i < n; i++) {
+                NormalizedCapability req = reqCaps.get(i);
+                boolean present = droneCapsSet != null
+                        ? droneCapsSet.contains(req.lowerKey())
+                        : ScoringSupport.hasCapability(rawDroneCaps, req.lowerKey());
+                if (!present) {
+                    if (missingCaps == null) {
+                        missingCaps = new ArrayList<>(n - i);
+                    }
                     missingCaps.add(req.rawLabel());
                 }
             }
-            if (!missingCaps.isEmpty()) {
+            if (missingCaps != null) {
                 String joinedCaps = String.join(", ", missingCaps);
                 return new LegScoreResult(
                         drone.id(), drone.registrationNumber(), drone.manufacturer(), drone.model(),
