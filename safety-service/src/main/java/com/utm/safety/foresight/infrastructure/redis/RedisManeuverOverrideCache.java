@@ -44,50 +44,78 @@ final class RedisManeuverOverrideCache {
 
     void put(String objectId, ActiveManeuverOverride override) {
         if (objectId == null || override == null) return;
-        local.put(objectId, override);
-        codec.writeHashJson(hashKey, objectId, override, hashTtl);
+        syncLock.lock();
+        try {
+            local.put(objectId, override);
+            codec.writeHashJson(hashKey, objectId, override, hashTtl);
+        } finally {
+            syncLock.unlock();
+        }
     }
 
     void remove(String objectId) {
         if (objectId == null) return;
-        ActiveManeuverOverride prev = local.remove(objectId);
-        if (prev != null || !isFresh(clock.millis())) {
-            codec.deleteHashField(hashKey, objectId);
+        syncLock.lock();
+        try {
+            ActiveManeuverOverride prev = local.remove(objectId);
+            if (prev != null || !isFresh(clock.millis())) {
+                codec.deleteHashField(hashKey, objectId);
+            }
+        } finally {
+            syncLock.unlock();
         }
     }
 
     boolean remove(String objectId, ActiveManeuverOverride expected) {
         if (objectId == null || expected == null) return false;
-        boolean removed = local.remove(objectId, expected);
-        if (removed) {
-            codec.deleteHashField(hashKey, objectId);
+        syncLock.lock();
+        try {
+            syncIfStaleLocked();
+            boolean removed = local.remove(objectId, expected);
+            if (removed) {
+                codec.deleteHashField(hashKey, objectId);
+            }
+            return removed;
+        } finally {
+            syncLock.unlock();
         }
-        return removed;
     }
 
     boolean replace(String objectId, ActiveManeuverOverride expected, ActiveManeuverOverride replacement) {
         if (objectId == null || expected == null || replacement == null) return false;
-        boolean replaced = local.replace(objectId, expected, replacement);
-        if (replaced) {
-            codec.writeHashJson(hashKey, objectId, replacement, hashTtl);
+        syncLock.lock();
+        try {
+            syncIfStaleLocked();
+            boolean replaced = local.replace(objectId, expected, replacement);
+            if (replaced) {
+                codec.writeHashJson(hashKey, objectId, replacement, hashTtl);
+            }
+            return replaced;
+        } finally {
+            syncLock.unlock();
         }
-        return replaced;
     }
 
     void evictExpired(long nowMs) {
-        if (local.isEmpty()) return;
-        List<String> expired = null;
-        for (Map.Entry<String, ActiveManeuverOverride> entry : local.entrySet()) {
-            ActiveManeuverOverride val = entry.getValue();
-            if (val == null || val.expiresAtMs() < nowMs) {
-                if (local.remove(entry.getKey(), val)) {
-                    if (expired == null) expired = new ArrayList<>();
-                    expired.add(entry.getKey());
+        syncLock.lock();
+        try {
+            syncIfStaleLocked();
+            if (local.isEmpty()) return;
+            List<String> expired = null;
+            for (Map.Entry<String, ActiveManeuverOverride> entry : local.entrySet()) {
+                ActiveManeuverOverride val = entry.getValue();
+                if (val == null || val.expiresAtMs() < nowMs) {
+                    if (local.remove(entry.getKey(), val)) {
+                        if (expired == null) expired = new ArrayList<>();
+                        expired.add(entry.getKey());
+                    }
                 }
             }
-        }
-        if (expired != null && !expired.isEmpty()) {
-            codec.deleteHashFields(hashKey, expired);
+            if (expired != null && !expired.isEmpty()) {
+                codec.deleteHashFields(hashKey, expired);
+            }
+        } finally {
+            syncLock.unlock();
         }
     }
 
@@ -111,32 +139,52 @@ final class RedisManeuverOverrideCache {
         }
         syncLock.lock();
         try {
-            nowMs = clock.millis();
-            if (isFresh(nowMs)) {
-                return;
-            }
-            Map<String, String> remote = codec.readAllHashEntries(hashKey);
-            if (remote == null) {
-                return;
-            }
-            if (remote.isEmpty()) {
-                local.clear();
-            } else {
-                Set<String> remoteKeys = new HashSet<>(remote.size() * 2);
-                for (Map.Entry<String, String> entry : remote.entrySet()) {
-                    ActiveManeuverOverride decoded = codec.decodeJson(
-                            entry.getValue(), ActiveManeuverOverride.class, hashKey);
-                    if (decoded != null) {
-                        local.put(entry.getKey(), decoded);
-                        remoteKeys.add(entry.getKey());
-                    }
-                }
-                local.keySet().retainAll(remoteKeys);
-            }
-            syncedAtMs = nowMs;
+            syncIfStaleLocked();
         } finally {
             syncLock.unlock();
         }
+    }
+
+    private void syncIfStaleLocked() {
+        long nowMs = clock.millis();
+        if (isFresh(nowMs) || !codec.isAvailable()) {
+            return;
+        }
+        Map<String, String> remote = codec.readAllHashEntries(hashKey);
+        if (remote == null) {
+            return;
+        }
+        if (remote.isEmpty()) {
+            local.clear();
+        } else {
+            Set<String> validRemoteKeys = new HashSet<>(remote.size() * 2);
+            List<String> expiredRemoteKeys = null;
+            for (Map.Entry<String, String> entry : remote.entrySet()) {
+                ActiveManeuverOverride decoded = codec.decodeJson(
+                        entry.getValue(), ActiveManeuverOverride.class, hashKey);
+                if (decoded == null) {
+                    continue;
+                }
+                if (decoded.expiresAtMs() < nowMs) {
+                    if (expiredRemoteKeys == null) {
+                        expiredRemoteKeys = new ArrayList<>();
+                    }
+                    expiredRemoteKeys.add(entry.getKey());
+                } else {
+                    local.put(entry.getKey(), decoded);
+                    validRemoteKeys.add(entry.getKey());
+                }
+            }
+            if (validRemoteKeys.isEmpty()) {
+                local.clear();
+            } else {
+                local.keySet().retainAll(validRemoteKeys);
+            }
+            if (expiredRemoteKeys != null && !expiredRemoteKeys.isEmpty()) {
+                codec.deleteHashFields(hashKey, expiredRemoteKeys);
+            }
+        }
+        syncedAtMs = nowMs;
     }
 
     private boolean isFresh(long nowMs) {

@@ -103,8 +103,8 @@ public final class EmergencyDomainModels {
     public static final class MutableBatteryRing {
         private final long[] epochSec = new long[BatteryWindowSnapshot.RING_SLOTS];
         private final double[] soc = new double[BatteryWindowSnapshot.RING_SLOTS];
-        private long latestEpochSec = Long.MIN_VALUE;
-        private long version = 0L;
+        private volatile long latestEpochSec = Long.MIN_VALUE;
+        private volatile long version = 0L;
 
         public MutableBatteryRing() {
             Arrays.fill(this.epochSec, Long.MIN_VALUE);

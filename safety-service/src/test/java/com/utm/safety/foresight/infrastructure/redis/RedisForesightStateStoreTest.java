@@ -112,7 +112,7 @@ class RedisForesightStateStoreTest {
         RedisForesightStateStore writer = new RedisForesightStateStore(redis.provider(), null, clock);
         ActiveManeuverOverride ov = new ActiveManeuverOverride(
                 "altitude", 75.0, null, null, null, null, List.of(),
-                System.currentTimeMillis() + 60_000L, 110.0, System.currentTimeMillis());
+                clock.millis() + 60_000L, 110.0, clock.millis());
         writer.putManeuverOverride("flight:flt-7", ov);
         writer.markConflictCooldown("pc-a::b", 100_000L);
         CachedAiIntent intent = new CachedAiIntent(
@@ -150,10 +150,10 @@ class RedisForesightStateStoreTest {
         RedisForesightStateStore writer = new RedisForesightStateStore(redis.provider(), null, clock);
         ActiveManeuverOverride ov1 = new ActiveManeuverOverride(
                 "altitude", 75.0, null, null, null, null, List.of(),
-                System.currentTimeMillis() + 60_000L, 110.0, System.currentTimeMillis());
+                clock.millis() + 60_000L, 110.0, clock.millis());
         ActiveManeuverOverride ov2 = new ActiveManeuverOverride(
                 "speed", 8.0, null, null, null, null, List.of(),
-                System.currentTimeMillis() + 60_000L, 100.0, System.currentTimeMillis());
+                clock.millis() + 60_000L, 100.0, clock.millis());
         writer.putManeuverOverride("flight:flt-1", ov1);
         writer.putManeuverOverride("flight:flt-2", ov2);
         writer.incrementArmedClearPollCount("flight:flt-1");
@@ -210,7 +210,7 @@ class RedisForesightStateStoreTest {
 
         RedisForesightStateStore writer = new RedisForesightStateStore(redis.provider(), null, clock);
         ActiveManeuverOverride ov = new ActiveManeuverOverride(
-                "speed", 9.0, null, null, 9.0, null, List.of(), 999_999L, null, 100L);
+                "speed", 9.0, null, null, 9.0, null, List.of(), clock.millis() + 60_000L, null, clock.millis());
         writer.putManeuverOverride("flight:clean-5", ov);
         writer.setDemoStartedAtMs(123_456L);
 
@@ -223,6 +223,43 @@ class RedisForesightStateStoreTest {
         assertThat(reader.getDemoStartedAtMs()).isEqualTo(123_456L);
         verify(redis.hashOps(), times(2)).entries(RedisForesightStateStore.overrideHashKey());
         verify(redis.valueOps(), times(2)).get(RedisForesightStateStore.demoStartedAtKey());
+    }
+
+    @Test
+    @DisplayName("Prunes expired hash fields on cold sync and hydrates before conditional replace or remove")
+    void maneuverOverrides_prunesExpiredHashEntriesAndHydratesColdConditionalMutations() {
+        Map<String, String> values = new ConcurrentHashMap<>();
+        Map<String, Set<String>> sets = new ConcurrentHashMap<>();
+        Map<String, Map<String, String>> hashes = new ConcurrentHashMap<>();
+        MockRedis redis = createInMemoryRedis(values, sets, hashes);
+        MutableClock clock = new MutableClock(Instant.parse("2026-12-16T08:00:00Z"));
+
+        RedisForesightStateStore writer = new RedisForesightStateStore(redis.provider(), null, clock);
+        ActiveManeuverOverride expired = new ActiveManeuverOverride(
+                "speed", 6.0, null, null, 6.0, null, List.of(), clock.millis() - 1_000L, null, clock.millis() - 5_000L);
+        ActiveManeuverOverride active = new ActiveManeuverOverride(
+                "altitude", 80.0, null, null, null, null, List.of(), clock.millis() + 60_000L, 100.0, clock.millis());
+        writer.putManeuverOverride("flight:expired", expired);
+        writer.putManeuverOverride("flight:active", active);
+
+        RedisForesightStateStore coldEvictor = new RedisForesightStateStore(redis.provider(), null, clock);
+        coldEvictor.evictExpiredManeuverOverrides(clock.millis());
+
+        assertThat(coldEvictor.getManeuverOverride("flight:expired")).isNull();
+        assertThat(coldEvictor.getManeuverOverride("flight:active")).isEqualTo(active);
+        assertThat(hashes.get(RedisForesightStateStore.overrideHashKey()))
+                .doesNotContainKey("flight:expired")
+                .containsKey("flight:active");
+
+        ActiveManeuverOverride updated = new ActiveManeuverOverride(
+                "altitude", 85.0, null, null, null, null, List.of(), clock.millis() + 90_000L, 100.0, clock.millis());
+        RedisForesightStateStore coldReplacer = new RedisForesightStateStore(redis.provider(), null, clock);
+        assertThat(coldReplacer.replaceManeuverOverride("flight:active", active, updated)).isTrue();
+
+        RedisForesightStateStore coldRemover = new RedisForesightStateStore(redis.provider(), null, clock);
+        assertThat(coldRemover.removeManeuverOverride("flight:active", active)).isFalse();
+        assertThat(coldRemover.removeManeuverOverride("flight:active", updated)).isTrue();
+        assertThat(hashes.get(RedisForesightStateStore.overrideHashKey())).doesNotContainKey("flight:active");
     }
 
     @Test
