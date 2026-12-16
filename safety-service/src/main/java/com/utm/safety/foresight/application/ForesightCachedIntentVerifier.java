@@ -6,6 +6,7 @@ import com.utm.safety.foresight.application.port.ForesightStateStore;
 import com.utm.safety.foresight.domain.CandidateDeltaEvaluator;
 import com.utm.safety.foresight.domain.ForesightRiskScorer;
 import com.utm.safety.foresight.domain.LateralBypassPlanner;
+import com.utm.safety.foresight.domain.LateralBypassPlanner.AirspacePathSafetyChecker;
 import com.utm.safety.foresight.domain.TacticalDeconflictionSolver;
 import com.utm.safety.foresight.domain.model.BaselineTrajectoryCache;
 import com.utm.safety.foresight.domain.model.ForesightConstants;
@@ -61,6 +62,22 @@ public class ForesightCachedIntentVerifier {
             List<RestrictedZone> tickZones,
             Set<String> dispatchedInTick,
             long nowMs) {
+        return verify(conflict, primaryId, secondaryId, states, tickBaseline, tickWinds, tickZones,
+                dispatchedInTick, nowMs, safetyAdapter);
+    }
+
+    VerifiedCachedSelection verify(
+            PredictedConflictVm conflict,
+            String primaryId,
+            String secondaryId,
+            List<AgentState> states,
+            BaselineTrajectoryCache tickBaseline,
+            List<WindObservation> tickWinds,
+            List<RestrictedZone> tickZones,
+            Set<String> dispatchedInTick,
+            long nowMs,
+            AirspacePathSafetyChecker checkerOverride) {
+        AirspacePathSafetyChecker checker = checkerOverride != null ? checkerOverride : safetyAdapter;
         CachedAiIntent cached = conflict.id() != null ? stateStore.getCachedAiIntent(conflict.id()) : null;
         if (cached == null) {
             return null;
@@ -103,13 +120,13 @@ public class ForesightCachedIntentVerifier {
                     ? new GeoPoint(conflict.location().lat(), conflict.location().lon()) : null;
             bypass = bypassPlanner.chooseSafeLateralBypass(
                     optObjId, co.lat(), co.lon(), co.altitudeM(), co.headingDeg(), fwdM, offM,
-                    loc, states, wps, true, tickZones, null, null, safetyAdapter);
+                    loc, states, wps, true, tickZones, null, null, checker);
             precomputed = Map.of(optObjId, bypass);
         }
 
         Integer altCpa = "altitude".equalsIgnoreCase(opt.kind()) ? 0 : null;
         AgentState maneuvered = solver.applyInitialManeuver(
-                optState, List.of(req), states, fastHorizon, precomputed, altCpa, tickZones, safetyAdapter);
+                optState, List.of(req), states, fastHorizon, precomputed, altCpa, tickZones, checker);
         boolean cleared;
         if (bypass != null && !bypass.airspaceSafe()) {
             cleared = false;

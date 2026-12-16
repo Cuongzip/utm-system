@@ -62,9 +62,10 @@ public class ForesightLateralResolutionHelper {
         if (cpaHint == null && selfState != null) {
             cpaHint = ForesightGeoMath.findNearestTrafficMidpoint(selfState.object(), liveTrafficStates);
         }
+        ForesightAirspaceSafetyAdapter.ResolvedZones resolvedZones = safetyAdapter.resolveActiveZones(interopClient, null);
         return bypassPlanner.chooseSafeLateralBypass(
                 objectId, curLat, curLon, baseCruiseAlt, curHeading, forwardM, offsetMag, cpaHint,
                 liveTrafficStates, remainingWps, true,
-                ForesightVmMapper.toDomainZones(interopClient.getActiveAirspaceZones()), null, null, safetyAdapter);
+                resolvedZones.zones(), null, null, resolvedZones.checker());
     }
 }

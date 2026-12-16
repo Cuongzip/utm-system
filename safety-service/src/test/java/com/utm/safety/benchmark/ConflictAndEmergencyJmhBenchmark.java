@@ -10,6 +10,7 @@ import com.utm.safety.conflict.domain.policy.LiveSeparationEvaluator;
 import com.utm.safety.conflict.domain.policy.SeraPriorityPolicy;
 import com.utm.safety.emergency.domain.model.EmergencyDomainModels.AdsbAircraftPoint;
 import com.utm.safety.emergency.domain.model.EmergencyDomainModels.BatteryWindowSnapshot;
+import com.utm.safety.emergency.domain.model.EmergencyDomainModels.MutableBatteryRing;
 import com.utm.safety.emergency.domain.model.EmergencyDomainModels.SensorPersistenceSnapshot;
 import com.utm.safety.emergency.domain.policy.TelemetryAnomalyDetector;
 import com.utm.starter.config.CommonJacksonConfig;
@@ -73,6 +74,7 @@ public class ConflictAndEmergencyJmhBenchmark {
         public com.utm.safety.emergency.domain.model.EmergencyDomainModels.TelemetrySample sample;
         public SensorPersistenceSnapshot persistence;
         public BatteryWindowSnapshot batteryWindow;
+        public MutableBatteryRing batteryRing;
         public Map<Long, List<AdsbAircraftPoint>> adsbGrid;
 
         @Setup(Level.Trial)
@@ -88,6 +90,7 @@ public class ConflictAndEmergencyJmhBenchmark {
                 win = detector.evaluateBatteryDischarge(s, false, win).updatedWindow();
             }
             batteryWindow = win;
+            batteryRing = MutableBatteryRing.fromSnapshot(win);
             sample = new com.utm.safety.emergency.domain.model.EmergencyDomainModels.TelemetrySample(
                     "d-1", "f-1", 10.77, 106.70, 60.0, 60.0, 86.5, 82.0, 1.0, 14, 0.0,
                     "AUTONOMOUS", BASE_TIME.plusSeconds(61));
@@ -146,6 +149,13 @@ public class ConflictAndEmergencyJmhBenchmark {
     public void telemetryAnomalyDetectorSinglePacket(EmergencyState state, Blackhole bh) {
         bh.consume(state.detector.evaluateSensorThresholds(state.sample, "AUTONOMOUS", false, state.persistence));
         bh.consume(state.detector.evaluateBatteryDischarge(state.sample, false, state.batteryWindow));
+        bh.consume(state.detector.evaluateAdsbProximity(state.sample, state.adsbGrid));
+    }
+
+    @Benchmark
+    public void telemetryAnomalyDetectorSinglePacketInPlace(EmergencyState state, Blackhole bh) {
+        bh.consume(state.detector.evaluateSensorThresholds(state.sample, "AUTONOMOUS", false, state.persistence));
+        bh.consume(state.detector.evaluateBatteryDischargeInPlace(state.sample, false, state.batteryRing));
         bh.consume(state.detector.evaluateAdsbProximity(state.sample, state.adsbGrid));
     }
 

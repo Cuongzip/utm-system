@@ -2,56 +2,45 @@ package com.utm.safety.foresight.domain;
 
 import com.utm.safety.foresight.domain.AStarGeometryOps.EnuPoint;
 import com.utm.safety.foresight.domain.AStarGeometryOps.EnuPolygon;
-import com.utm.safety.foresight.domain.AStarGeometryOps.EnuRing;
 import com.utm.safety.foresight.domain.model.ForesightDomainModels.GeoPoint;
 import com.utm.safety.foresight.domain.model.ForesightDomainModels.RestrictedZone;
 
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Locale;
-import java.util.Set;
 
 public final class AStarGridBuilder {
 
-    private static final int MAX_GRID_DIM = 40;
+    static final int MAX_GRID_DIM = 40;
     private static final double MARGIN_M = 800.0;
-    private static final double ALTITUDE_TOLERANCE_M = 10.0;
-    private static final Set<String> RESTRICTED_TYPES = Set.of(
-            "no_fly_zone",
-            "prohibited",
-            "restricted",
-            "emergency_exclusion",
-            "temporary_restriction");
 
     private final double cellSizeM;
-    private final double nfzBufferM;
+    private final AStarZoneCache zoneCache;
 
     public AStarGridBuilder(double cellSizeM, double nfzBufferM) {
         this.cellSizeM = Math.max(25.0, cellSizeM);
-        this.nfzBufferM = Math.max(0.0, nfzBufferM);
+        this.zoneCache = new AStarZoneCache(Math.max(0.0, nfzBufferM));
     }
 
     public static final class SearchWorkspace {
-        final double refLat;
-        final double refLon;
-        final double cosRef;
-        final EnuPoint startEnu;
-        final EnuPoint goalEnu;
-        final double directDistM;
-        final double dirUx;
-        final double dirUy;
-        final EnuPoint cpaEnu;
-        final double searchMinX;
-        final double searchMinY;
-        final double stepM;
-        final int cols;
-        final int rows;
-        final int startCol;
-        final int startRow;
-        final int goalCol;
-        final int goalRow;
-        final List<EnuPolygon> relevantPolygons;
+        double refLat;
+        double refLon;
+        double cosRef;
+        EnuPoint startEnu;
+        EnuPoint goalEnu;
+        double directDistM;
+        double dirUx;
+        double dirUy;
+        EnuPoint cpaEnu;
+        double searchMinX;
+        double searchMinY;
+        double stepM;
+        int cols;
+        int rows;
+        int startCol;
+        int startRow;
+        int goalCol;
+        int goalRow;
+        List<EnuPolygon> relevantPolygons;
         final byte[] cellState;
         final double[] gScore;
         final int[] cameFrom;
@@ -60,12 +49,22 @@ public final class AStarGridBuilder {
         final AStarSearchKernel.IndexedMinHeap openHeap;
         int searchEpoch;
 
-        SearchWorkspace(
+        SearchWorkspace(int capacity) {
+            this.cellState = new byte[capacity];
+            this.gScore = new double[capacity];
+            this.cameFrom = new int[capacity];
+            this.gEpoch = new int[capacity];
+            this.closedEpoch = new int[capacity];
+            this.openHeap = new AStarSearchKernel.IndexedMinHeap(capacity);
+            this.searchEpoch = 0;
+        }
+
+        void configure(
                 double refLat, double refLon, double cosRef,
                 EnuPoint startEnu, EnuPoint goalEnu, double directDistM, EnuPoint cpaEnu,
                 double searchMinX, double searchMinY, double stepM,
                 int cols, int rows, int startCol, int startRow, int goalCol, int goalRow,
-                List<EnuPolygon> relevantPolygons) {
+                List<EnuPolygon> relevantPolygons, boolean clearCells) {
             this.refLat = refLat;
             this.refLon = refLon;
             this.cosRef = cosRef;
@@ -85,18 +84,28 @@ public final class AStarGridBuilder {
             this.goalCol = goalCol;
             this.goalRow = goalRow;
             this.relevantPolygons = relevantPolygons;
-            int total = cols * rows;
-            this.cellState = new byte[total];
-            this.gScore = new double[total];
-            this.cameFrom = new int[total];
-            this.gEpoch = new int[total];
-            this.closedEpoch = new int[total];
-            this.openHeap = new AStarSearchKernel.IndexedMinHeap(total);
-            this.searchEpoch = 0;
+            if (clearCells) {
+                Arrays.fill(this.cellState, 0, cols * rows, (byte) 0);
+            }
+            if (this.searchEpoch >= Integer.MAX_VALUE - 2) {
+                Arrays.fill(this.gEpoch, 0);
+                Arrays.fill(this.closedEpoch, 0);
+                this.searchEpoch = 0;
+            }
         }
     }
 
     public SearchWorkspace prepareWorkspace(
+            double startLat, double startLon,
+            double goalLat, double goalLon,
+            double altitudeM,
+            GeoPoint cpaPoint,
+            List<RestrictedZone> activeZones) {
+        return prepareWorkspaceInto(null, startLat, startLon, goalLat, goalLon, altitudeM, cpaPoint, activeZones);
+    }
+
+    SearchWorkspace prepareWorkspaceInto(
+            SearchWorkspace reusable,
             double startLat, double startLon,
             double goalLat, double goalLon,
             double altitudeM,
@@ -131,7 +140,7 @@ public final class AStarGridBuilder {
             searchMaxY = Math.max(searchMaxY, cpaEnu.y() + MARGIN_M);
         }
 
-        List<EnuPolygon> relevantPolygons = extractRelevantPolygons(
+        List<EnuPolygon> relevantPolygons = zoneCache.extractRelevant(
                 activeZones, altitudeM, refLat, refLon, cosRef,
                 searchMinX, searchMaxX, searchMinY, searchMaxY);
         if (relevantPolygons.isEmpty()) {
@@ -149,98 +158,13 @@ public final class AStarGridBuilder {
         int goalCol = clampIndex((int) Math.round((goalEnu.x() - searchMinX) / stepM), cols);
         int goalRow = clampIndex((int) Math.round((goalEnu.y() - searchMinY) / stepM), rows);
 
-        return new SearchWorkspace(
-                refLat, refLon, cosRef, startEnu, goalEnu, directDistM, cpaEnu,
+        int total = cols * rows;
+        boolean reused = reusable != null && reusable.cellState.length >= total;
+        SearchWorkspace ws = reused ? reusable : new SearchWorkspace(total);
+        ws.configure(refLat, refLon, cosRef, startEnu, goalEnu, directDistM, cpaEnu,
                 searchMinX, searchMinY, stepM, cols, rows, startCol, startRow, goalCol, goalRow,
-                relevantPolygons);
-    }
-
-    private List<EnuPolygon> extractRelevantPolygons(
-            List<RestrictedZone> activeZones,
-            double altitudeM, double refLat, double refLon, double cosRef,
-            double searchMinX, double searchMaxX, double searchMinY, double searchMaxY) {
-        List<EnuPolygon> result = new ArrayList<>();
-        for (RestrictedZone zone : activeZones) {
-            if (zone == null || zone.rings() == null || zone.rings().isEmpty()) {
-                continue;
-            }
-            if (zone.status() != null && !"active".equalsIgnoreCase(zone.status().trim())) {
-                continue;
-            }
-            String zoneType = zone.zoneType() != null ? zone.zoneType().trim().toLowerCase(Locale.ROOT) : "";
-            if (!RESTRICTED_TYPES.contains(zoneType)) {
-                continue;
-            }
-            double floor = zone.altitudeFloor() != null ? zone.altitudeFloor() : 0.0;
-            double ceiling = zone.altitudeCeiling() != null ? zone.altitudeCeiling() : Double.MAX_VALUE;
-            if (altitudeM < floor - ALTITUDE_TOLERANCE_M || altitudeM > ceiling + ALTITUDE_TOLERANCE_M) {
-                continue;
-            }
-
-            List<List<List<Double>>> rings = zone.rings();
-            EnuRing exterior = flattenEnuRing(rings.getFirst(), refLat, refLon, cosRef);
-            if (exterior == null) {
-                continue;
-            }
-            if (exterior.maxX() + nfzBufferM < searchMinX || exterior.minX() - nfzBufferM > searchMaxX
-                    || exterior.maxY() + nfzBufferM < searchMinY || exterior.minY() - nfzBufferM > searchMaxY) {
-                continue;
-            }
-            EnuRing[] holes;
-            if (rings.size() <= 1) {
-                holes = new EnuRing[0];
-            } else {
-                List<EnuRing> holeList = new ArrayList<>(rings.size() - 1);
-                for (int r = 1; r < rings.size(); r++) {
-                    EnuRing hole = flattenEnuRing(rings.get(r), refLat, refLon, cosRef);
-                    if (hole != null) {
-                        holeList.add(hole);
-                    }
-                }
-                holes = holeList.toArray(EnuRing[]::new);
-            }
-            result.add(new EnuPolygon(exterior, holes, exterior.minX(), exterior.maxX(), exterior.minY(), exterior.maxY()));
-        }
-        return result;
-    }
-
-    private static EnuRing flattenEnuRing(List<List<Double>> ring, double refLat, double refLon, double cosRef) {
-        if (ring == null || ring.size() < 3) {
-            return null;
-        }
-        double[] tmpX = new double[ring.size()];
-        double[] tmpY = new double[ring.size()];
-        int n = 0;
-        double minX = Double.POSITIVE_INFINITY;
-        double maxX = Double.NEGATIVE_INFINITY;
-        double minY = Double.POSITIVE_INFINITY;
-        double maxY = Double.NEGATIVE_INFINITY;
-        for (List<Double> coord : ring) {
-            if (coord == null || coord.size() < 2 || coord.get(0) == null || coord.get(1) == null) {
-                continue;
-            }
-            double x = (coord.get(0) - refLon) * 111320.0 * cosRef;
-            double y = (coord.get(1) - refLat) * 111320.0;
-            if (n > 0 && Math.abs(x - tmpX[n - 1]) <= 1e-6 && Math.abs(y - tmpY[n - 1]) <= 1e-6) {
-                continue;
-            }
-            tmpX[n] = x;
-            tmpY[n] = y;
-            if (x < minX) minX = x;
-            if (x > maxX) maxX = x;
-            if (y < minY) minY = y;
-            if (y > maxY) maxY = y;
-            n++;
-        }
-        if (n > 1 && Math.abs(tmpX[n - 1] - tmpX[0]) <= 1e-6 && Math.abs(tmpY[n - 1] - tmpY[0]) <= 1e-6) {
-            n--;
-        }
-        if (n < 3) {
-            return null;
-        }
-        double[] xs = n == tmpX.length ? tmpX : Arrays.copyOf(tmpX, n);
-        double[] ys = n == tmpY.length ? tmpY : Arrays.copyOf(tmpY, n);
-        return new EnuRing(xs, ys, minX, maxX, minY, maxY);
+                relevantPolygons, reused);
+        return ws;
     }
 
     public static EnuPoint toEnu(double lat, double lon, double refLat, double refLon, double cosRef) {

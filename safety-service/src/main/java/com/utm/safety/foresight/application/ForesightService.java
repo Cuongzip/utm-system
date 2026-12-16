@@ -78,7 +78,7 @@ public class ForesightService {
         TacticalDeconflictionSolver solver = new TacticalDeconflictionSolver(ce, cpaEstimator, deltaEvaluator, bypassPlanner);
         ForesightRiskScorer riskScorer = new ForesightRiskScorer(um, ce);
 
-        ForesightAirspaceSafetyAdapter safetyAdapter = new ForesightAirspaceSafetyAdapter(interopClient);
+        ForesightAirspaceSafetyAdapter safetyAdapter = new ForesightAirspaceSafetyAdapter(interopClient, effectiveClock);
         ForesightStateGatherer stateGatherer = new ForesightStateGatherer(
                 interopClient, stateStore, cpaEstimator, effectiveClock);
         ForesightLlmAdvisor llmAdvisor = new ForesightLlmAdvisor(llmReasoningClient);

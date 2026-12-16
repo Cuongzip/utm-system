@@ -17,12 +17,12 @@ class SafetyHotPathJmhBenchmarkTest {
     @Test
     void runConflictAndEmergencyBenchmarks() throws Exception {
         Collection<RunResult> results = JmhBenchmarkSupport.runAndPrint(ConflictAndEmergencyJmhBenchmark.class);
-        assertThat(results).hasSize(8);
+        assertThat(results).hasSize(9);
     }
 
     @Test
     void runForesightBenchmarks() throws Exception {
         Collection<RunResult> results = JmhBenchmarkSupport.runAndPrint(ForesightJmhBenchmark.class);
-        assertThat(results).hasSize(5);
+        assertThat(results).hasSize(7);
     }
 }

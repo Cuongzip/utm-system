@@ -23,10 +23,6 @@ public final class BaselineTrajectoryCache {
     public final Map<String, Integer> indexById;
     public final double[] segMinX;
     public final double[] segMaxX;
-    public final double[] segMinY;
-    public final double[] segMaxY;
-    public final double[] segMinZ;
-    public final double[] segMaxZ;
     public final int[] sortedIdx;
     public final double[] prefixMaxX;
 
@@ -47,10 +43,6 @@ public final class BaselineTrajectoryCache {
             Map<String, Integer> indexById,
             double[] segMinX,
             double[] segMaxX,
-            double[] segMinY,
-            double[] segMaxY,
-            double[] segMinZ,
-            double[] segMaxZ,
             int[] sortedIdx,
             double[] prefixMaxX) {
         this.states = states;
@@ -69,10 +61,6 @@ public final class BaselineTrajectoryCache {
         this.indexById = indexById;
         this.segMinX = segMinX;
         this.segMaxX = segMaxX;
-        this.segMinY = segMinY;
-        this.segMaxY = segMaxY;
-        this.segMinZ = segMinZ;
-        this.segMaxZ = segMaxZ;
         this.sortedIdx = sortedIdx;
         this.prefixMaxX = prefixMaxX;
     }
@@ -101,31 +89,32 @@ public final class BaselineTrajectoryCache {
             int b0 = i * n;
             int b1 = (i + 1) * n;
             double x0 = xs[b0 + idx], x1 = xs[b1 + idx];
-            double y0 = ys[b0 + idx], y1 = ys[b1 + idx];
-            double z0 = zs[b0 + idx], z1 = zs[b1 + idx];
-            segMinX[b0 + idx] = Math.min(x0, x1);
-            segMaxX[b0 + idx] = terminal[b0 + idx] ? Double.NEGATIVE_INFINITY : Math.max(x0, x1);
-            segMinY[b0 + idx] = Math.min(y0, y1);
-            segMaxY[b0 + idx] = Math.max(y0, y1);
-            segMinZ[b0 + idx] = Math.min(z0, z1);
-            segMaxZ[b0 + idx] = Math.max(z0, z1);
-            for (int p = 1; p < n; p++) {
-                int keyIdx = sortedIdx[b0 + p];
-                double keyVal = segMinX[b0 + keyIdx];
-                int q = p - 1;
-                while (q >= 0 && segMinX[b0 + sortedIdx[b0 + q]] > keyVal) {
-                    sortedIdx[b0 + q + 1] = sortedIdx[b0 + q];
-                    q--;
-                }
-                sortedIdx[b0 + q + 1] = keyIdx;
+            double newMinX = Math.min(x0, x1);
+            double newMaxX = terminal[b0 + idx] ? Double.NEGATIVE_INFINITY : Math.max(x0, x1);
+            segMinX[b0 + idx] = newMinX;
+            segMaxX[b0 + idx] = newMaxX;
+            int oldPos = 0;
+            while (oldPos < n && sortedIdx[b0 + oldPos] != idx) {
+                oldPos++;
             }
-            double runningMax = Double.NEGATIVE_INFINITY;
-            for (int p = 0; p < n; p++) {
-                double mx = segMaxX[b0 + sortedIdx[b0 + p]];
-                if (mx > runningMax) {
-                    runningMax = mx;
+            if (oldPos < n) {
+                int newPos = oldPos;
+                while (newPos > 0 && segMinX[b0 + sortedIdx[b0 + newPos - 1]] > newMinX) {
+                    sortedIdx[b0 + newPos] = sortedIdx[b0 + newPos - 1];
+                    newPos--;
                 }
-                prefixMaxX[b0 + p] = runningMax;
+                while (newPos + 1 < n && segMinX[b0 + sortedIdx[b0 + newPos + 1]] < newMinX) {
+                    sortedIdx[b0 + newPos] = sortedIdx[b0 + newPos + 1];
+                    newPos++;
+                }
+                sortedIdx[b0 + newPos] = idx;
+                int start = Math.min(oldPos, newPos);
+                double runningMax = start > 0 ? prefixMaxX[b0 + start - 1] : Double.NEGATIVE_INFINITY;
+                for (int p = start; p < n; p++) {
+                    double mx = segMaxX[b0 + sortedIdx[b0 + p]];
+                    if (mx > runningMax) runningMax = mx;
+                    prefixMaxX[b0 + p] = runningMax;
+                }
             }
         }
     }

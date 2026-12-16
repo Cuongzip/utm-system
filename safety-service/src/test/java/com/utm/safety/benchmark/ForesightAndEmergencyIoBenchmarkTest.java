@@ -1,5 +1,11 @@
 package com.utm.safety.benchmark;
 
+import com.utm.contracts.ais.AdsbLiveSnapshot;
+import com.utm.contracts.ais.AdsbLiveSnapshot.AdsbAircraftSnapshot;
+import com.utm.contracts.ais.AisRedisKeys;
+import com.utm.contracts.ais.AisSnapshotEnvelope;
+import com.utm.contracts.ais.MetarFeedSnapshot;
+import com.utm.contracts.ais.MetarFeedSnapshot.MetarStationSnapshot;
 import com.utm.safety.emergency.api.viewmodel.client.TelemetryStreamVm;
 import com.utm.safety.emergency.application.EmergencyIncidentService;
 import com.utm.safety.emergency.application.TelemetryAnomalyDetectionUseCase;
@@ -19,9 +25,11 @@ import com.utm.safety.foresight.domain.LocalAStarPathfinder;
 import com.utm.safety.foresight.domain.model.ForesightDomainModels.AgentState;
 import com.utm.safety.foresight.domain.model.ForesightDomainModels.GeoPoint;
 import com.utm.safety.foresight.domain.model.ForesightDomainModels.RestrictedZone;
+import com.utm.safety.foresight.infrastructure.redis.RedisForesightAisReader;
 import com.utm.safety.foresight.infrastructure.redis.RedisForesightStateStore;
 import com.utm.starter.benchmark.HttpCallCounter;
 import com.utm.starter.benchmark.RedisCommandCounter;
+import com.utm.starter.config.CommonJacksonConfig;
 import io.lettuce.core.AbstractRedisClient;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -37,13 +45,16 @@ import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.utility.DockerImageName;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -56,12 +67,38 @@ import static org.mockito.Mockito.when;
 class ForesightAndEmergencyIoBenchmarkTest {
 
     private static final Instant NOW = Instant.parse("2026-12-16T08:00:00Z");
-    private static final Clock CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);
 
     private static GenericContainer<?> redis;
     private static LettuceConnectionFactory connectionFactory;
     private static StringRedisTemplate redisTemplate;
     private static RedisCommandCounter redisCounter;
+
+    private static final class MutableClock extends Clock {
+        private final AtomicReference<Instant> current;
+
+        MutableClock(Instant initial) {
+            this.current = new AtomicReference<>(initial);
+        }
+
+        void advanceMillis(long millis) {
+            current.updateAndGet(t -> t.plusMillis(millis));
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return current.get();
+        }
+    }
 
     @BeforeAll
     static void startRedis() {
@@ -91,9 +128,10 @@ class ForesightAndEmergencyIoBenchmarkTest {
     }
 
     @Test
-    void measureForesightAndEmergencyIo() {
+    void measureForesightAndEmergencyIo() throws Exception {
         ObjectProvider<StringRedisTemplate> redisProvider = providerOf(StringRedisTemplate.class, redisTemplate);
         HttpCallCounter httpCounter = new HttpCallCounter();
+        MutableClock clock = new MutableClock(NOW);
 
         int n = 100;
         List<FlightClientVm> flights = new ArrayList<>(n);
@@ -126,25 +164,66 @@ class ForesightAndEmergencyIoBenchmarkTest {
             return Optional.of(new AirspaceCheckPathClientVm(false, List.of()));
         });
 
-        RedisForesightStateStore foresightStore = new RedisForesightStateStore(redisProvider, null);
+        RedisForesightStateStore foresightStore = new RedisForesightStateStore(redisProvider, null, clock);
         ForesightStateGatherer gatherer = new ForesightStateGatherer(
-                interop, foresightStore, new HorizontalCpaEstimator(DynamicUncertaintyModel.defaultModel()), CLOCK);
+                interop, foresightStore, new HorizontalCpaEstimator(DynamicUncertaintyModel.defaultModel()), clock);
 
         redisCounter.reset();
         httpCounter.reset();
         long t0 = System.nanoTime();
         List<AgentState> states = gatherer.gatherNowState();
-        double gatherMs = (System.nanoTime() - t0) / 1_000_000.0;
-        RedisCommandCounter.Snapshot gatherRedis = redisCounter.snapshot();
-        HttpCallCounter.Snapshot gatherHttp = httpCounter.snapshot();
+        double gatherColdMs = (System.nanoTime() - t0) / 1_000_000.0;
+        RedisCommandCounter.Snapshot gatherColdRedis = redisCounter.snapshot();
+        HttpCallCounter.Snapshot gatherColdHttp = httpCounter.snapshot();
 
         assertThat(states).hasSize(n);
+        assertThat(gatherColdRedis.totalCommands()).isLessThanOrEqualTo(5L);
+        assertThat(gatherColdRedis.countOf("GET")).isLessThanOrEqualTo(1L);
         System.out.printf(Locale.US,
-                "[IO-BENCH] safety-service ForesightStateGatherer(N=100) => %.3f ms, redis=%s, http=%s%n",
-                gatherMs, gatherRedis.formatSummary(), gatherHttp.formatSummary());
+                "[IO-BENCH] safety-service ForesightStateGatherer(N=100, cold) => %.3f ms, redis=%s, http=%s%n",
+                gatherColdMs, gatherColdRedis.formatSummary(), gatherColdHttp.formatSummary());
+
+        clock.advanceMillis(500L);
+        redisCounter.reset();
+        long t0Warm = System.nanoTime();
+        gatherer.gatherNowState();
+        double gatherWarmMs = (System.nanoTime() - t0Warm) / 1_000_000.0;
+        RedisCommandCounter.Snapshot gatherWarmRedis = redisCounter.snapshot();
+        assertThat(gatherWarmRedis.countOf("GET")).isZero();
+        assertThat(gatherWarmRedis.totalCommands()).isLessThanOrEqualTo(2L);
+        System.out.printf(Locale.US,
+                "[IO-BENCH] safety-service ForesightStateGatherer(N=100, warm) => %.3f ms, redis=%s%n",
+                gatherWarmMs, gatherWarmRedis.formatSummary());
+
+        AisSnapshotEnvelope<AdsbLiveSnapshot> adsbEnv = AisSnapshotEnvelope.fresh(
+                new AdsbLiveSnapshot(1, NOW, List.of(
+                        new AdsbAircraftSnapshot("ABC123", "VN100", 10.78, 106.71, 300.0, null, false))),
+                NOW, Duration.ofSeconds(60), "adsb-test");
+        AisSnapshotEnvelope<MetarFeedSnapshot> metarEnv = AisSnapshotEnvelope.fresh(
+                new MetarFeedSnapshot(1, NOW, List.of(
+                        new MetarStationSnapshot("VVTS", "Tan Son Nhat", 10.818, 106.652, 4.5, 6.0, 120, "VFR"))),
+                NOW, Duration.ofSeconds(60), "metar-test");
+        redisTemplate.opsForValue().set(AisRedisKeys.ADSB_LIVE, CommonJacksonConfig.SHARED_MAPPER.writeValueAsString(adsbEnv));
+        redisTemplate.opsForValue().set(AisRedisKeys.WEATHER_METAR, CommonJacksonConfig.SHARED_MAPPER.writeValueAsString(metarEnv));
+        RedisForesightAisReader aisReader = new RedisForesightAisReader(redisProvider, null, null, clock);
+
+        redisCounter.reset();
+        aisReader.fetchAdsbAircraft();
+        aisReader.fetchMetarReports();
+        RedisCommandCounter.Snapshot aisCold = redisCounter.snapshot();
+        clock.advanceMillis(500L);
+        redisCounter.reset();
+        aisReader.fetchAdsbAircraft();
+        aisReader.fetchMetarReports();
+        RedisCommandCounter.Snapshot aisWarm = redisCounter.snapshot();
+        assertThat(aisCold.countOf("GET")).isEqualTo(2L);
+        assertThat(aisWarm.totalCommands()).isZero();
+        System.out.printf(Locale.US,
+                "[IO-BENCH] safety-service RedisForesightAisReader(ADSB+METAR) => cold=%s, warm=%s%n",
+                aisCold.formatSummary(), aisWarm.formatSummary());
 
         LateralBypassPlanner planner = new LateralBypassPlanner(new LocalAStarPathfinder());
-        ForesightAirspaceSafetyAdapter safetyAdapter = new ForesightAirspaceSafetyAdapter(interop);
+        ForesightAirspaceSafetyAdapter safetyAdapter = new ForesightAirspaceSafetyAdapter(interop, clock);
         List<RestrictedZone> zones = List.of(new RestrictedZone("nfz-1", "NO_FLY_ZONE", 0.0, 200.0, "ACTIVE", List.of(List.of(
                 List.of(106.700, 10.773), List.of(106.706, 10.773),
                 List.of(106.706, 10.779), List.of(106.700, 10.779),
@@ -161,12 +240,15 @@ class ForesightAndEmergencyIoBenchmarkTest {
         }
         double bypassMs = (System.nanoTime() - t1) / 1_000_000.0;
         HttpCallCounter.Snapshot bypassHttp = httpCounter.snapshot();
-
+        assertThat(bypassHttp.countByPathPrefix("/api/v1/airspace/check-path")).isZero();
         System.out.printf(Locale.US,
-                "[IO-BENCH] safety-service LateralBypassPlanner(4 offsets, unsafe probe) => %.3f ms, http=%s (checkPath=%d)%n",
+                "[IO-BENCH] safety-service LateralBypassPlanner(4 offsets, local ED-269) => %.3f ms, http=%s (checkPath=%d)%n",
                 bypassMs, bypassHttp.formatSummary(), bypassHttp.countByPathPrefix("/api/v1/airspace/check-path"));
 
-        RedisEmergencyDetectorStateStore emergencyStore = new RedisEmergencyDetectorStateStore(redisProvider, null);
+        MutableClock emergencyClock = new MutableClock(NOW);
+        RedisEmergencyDetectorStateStore emergencyStore = new RedisEmergencyDetectorStateStore(
+                redisProvider, null, emergencyClock,
+                RedisEmergencyDetectorStateStore.DEFAULT_BATTERY_CHECKPOINT_INTERVAL_MS);
         TelemetryAnomalyDetectionUseCase anomalyUseCase = new TelemetryAnomalyDetectionUseCase(
                 mock(EmergencyIncidentService.class), null, emergencyStore, new TelemetryAnomalyDetector());
         ZonedDateTime base = NOW.atZone(ZoneOffset.UTC);
@@ -181,13 +263,27 @@ class ForesightAndEmergencyIoBenchmarkTest {
                     "drone-warm", "flight-warm", 10.77 + i * 0.0001, 106.70, 60.0, 14.0, 90.0,
                     90.0 - i * 0.01, base.plusSeconds(i), 85.0, 1.0, 14, 0.0, "AUTONOMOUS", 60.0, "airborne"));
         }
-        double emergencyMs = (System.nanoTime() - t2) / 1_000_000.0;
-        RedisCommandCounter.Snapshot emergencyRedis = redisCounter.snapshot();
-
+        double burstMs = (System.nanoTime() - t2) / 1_000_000.0;
+        RedisCommandCounter.Snapshot burstRedis = redisCounter.snapshot();
+        assertThat(burstRedis.countOf("SET")).isLessThanOrEqualTo(5L);
         System.out.printf(Locale.US,
-                "[IO-BENCH] safety-service TelemetryAnomalyDetectionUseCase(100 warm pkts) => %.3f ms, redis=%s%n",
-                emergencyMs, emergencyRedis.formatSummary());
-        assertThat(emergencyRedis.countOf("SET")).isGreaterThanOrEqualTo(200L);
+                "[IO-BENCH] safety-service TelemetryAnomalyDetectionUseCase(100 warm pkts, sub-second burst) => %.3f ms, redis=%s%n",
+                burstMs, burstRedis.formatSummary());
+
+        redisCounter.reset();
+        long t3 = System.nanoTime();
+        for (int i = 101; i <= 200; i++) {
+            emergencyClock.advanceMillis(100L);
+            anomalyUseCase.processTelemetry(new TelemetryStreamVm(
+                    "drone-warm", "flight-warm", 10.77 + i * 0.0001, 106.70, 60.0, 14.0, 90.0,
+                    89.0 - (i - 100) * 0.005, base.plusSeconds(i), 85.0, 1.0, 14, 0.0, "AUTONOMOUS", 60.0, "airborne"));
+        }
+        double tenHzMs = (System.nanoTime() - t3) / 1_000_000.0;
+        RedisCommandCounter.Snapshot tenHzRedis = redisCounter.snapshot();
+        assertThat(tenHzRedis.countOf("SET")).isLessThanOrEqualTo(5L);
+        System.out.printf(Locale.US,
+                "[IO-BENCH] safety-service TelemetryAnomalyDetectionUseCase(100 warm pkts, 10 Hz / 10 s) => %.3f ms, redis=%s%n",
+                tenHzMs, tenHzRedis.formatSummary());
     }
 
     private static <T> ObjectProvider<T> providerOf(Class<T> type, T instance) {

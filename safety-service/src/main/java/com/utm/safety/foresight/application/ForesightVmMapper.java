@@ -67,7 +67,9 @@ public final class ForesightVmMapper {
         return zones.stream()
                 .map(z -> new RestrictedZone(
                         z.id(), z.zoneType(), z.altitudeFloor(), z.altitudeCeiling(), z.status(),
-                        z.geometry() != null ? z.geometry().coordinates() : null))
+                        z.geometry() != null ? z.geometry().coordinates() : null,
+                        z.restriction(), z.reason(), z.verticalReference(),
+                        z.effectiveStart(), z.effectiveEnd(), z.rules(), z.schedule()))
                 .toList();
     }
 

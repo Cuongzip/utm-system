@@ -21,6 +21,7 @@ import org.springframework.web.client.RestClient;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -33,6 +34,8 @@ import java.util.Optional;
 public class ForesightTierHttpClient {
 
     private static final long AIRSPACE_ZONES_CACHE_TTL_MS = 30_000L;
+    private static final int AIRSPACE_ZONES_PAGE_SIZE = 500;
+    private static final int MAX_AIRSPACE_ZONE_PAGES = 20;
 
     private final RestClient restClient;
     private final ForesightServiceUrlConfig serviceUrlConfig;
@@ -166,9 +169,35 @@ public class ForesightTierHttpClient {
                     .uri(serviceUrlConfig.getAirspaceUrl() + "/api/v1/airspace/zones?status=active&limit=100")
                     .retrieve()
                     .body(AirspaceZoneListClientVm.class);
-            List<AirspaceZoneClientVm> items = res != null && res.items() != null
-                    ? List.copyOf(res.items())
+            List<AirspaceZoneClientVm> firstItems = res != null && res.items() != null
+                    ? res.items()
                     : Collections.emptyList();
+            List<AirspaceZoneClientVm> items;
+            if (res != null && res.total() > firstItems.size()) {
+                List<AirspaceZoneClientVm> all = new ArrayList<>((int) Math.min(res.total(),
+                        (long) AIRSPACE_ZONES_PAGE_SIZE * MAX_AIRSPACE_ZONE_PAGES));
+                int offset = 0;
+                for (int page = 0; page < MAX_AIRSPACE_ZONE_PAGES && all.size() < res.total(); page++) {
+                    AirspaceZoneListClientVm next = restClient.get()
+                            .uri(serviceUrlConfig.getAirspaceUrl()
+                                    + "/api/v1/airspace/zones?status=active&limit={limit}&offset={offset}",
+                                    AIRSPACE_ZONES_PAGE_SIZE, offset)
+                            .retrieve()
+                            .body(AirspaceZoneListClientVm.class);
+                    if (next == null || next.items() == null || next.items().isEmpty()) {
+                        break;
+                    }
+                    all.addAll(next.items());
+                    offset += next.items().size();
+                }
+                if (all.size() < res.total()) {
+                    throw new IllegalStateException("Incomplete active airspace zone snapshot: loaded "
+                            + all.size() + " of " + res.total());
+                }
+                items = List.copyOf(all);
+            } else {
+                items = firstItems.isEmpty() ? Collections.emptyList() : List.copyOf(firstItems);
+            }
             long fetchedAt = clock.millis();
             cachedAirspaceZones = new CachedList<>(items, fetchedAt);
             return DegradedData.live(items, Instant.ofEpochMilli(fetchedAt));

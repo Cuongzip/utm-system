@@ -1,8 +1,14 @@
 package com.utm.safety.emergency;
 
+import com.utm.safety.emergency.api.viewmodel.client.TelemetryStreamVm;
+import com.utm.safety.emergency.api.viewmodel.incident.EmergencyIncidentPostVm;
+import com.utm.safety.emergency.application.EmergencyIncidentService;
+import com.utm.safety.emergency.application.TelemetryAnomalyDetectionUseCase;
+import com.utm.safety.emergency.application.port.EmergencyDetectorStateStore;
 import com.utm.safety.emergency.domain.model.EmergencyDomainModels.AdsbAircraftPoint;
 import com.utm.safety.emergency.domain.model.EmergencyDomainModels.BatteryDischargeEvaluationResult;
 import com.utm.safety.emergency.domain.model.EmergencyDomainModels.BatteryWindowSnapshot;
+import com.utm.safety.emergency.domain.model.EmergencyDomainModels.MutableBatteryRing;
 import com.utm.safety.emergency.domain.model.EmergencyDomainModels.SensorEvaluationResult;
 import com.utm.safety.emergency.domain.model.EmergencyDomainModels.SensorPersistenceSnapshot;
 import com.utm.safety.emergency.domain.model.EmergencyDomainModels.TelemetryAnomalyCandidate;
@@ -10,17 +16,35 @@ import com.utm.safety.emergency.domain.model.EmergencyDomainModels.TelemetrySamp
 import com.utm.safety.emergency.domain.model.EmergencySeverity;
 import com.utm.safety.emergency.domain.model.EmergencyType;
 import com.utm.safety.emergency.domain.policy.TelemetryAnomalyDetector;
+import com.utm.safety.emergency.infrastructure.redis.RedisEmergencyDetectorStateStore;
 import com.utm.starter.math.GeoMath;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
 
+import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 @DisplayName("Standards Equivalence: Emergency Sensor Anomaly, 2-of-3 Persistence & OLS Battery Slope")
 class EmergencyStandardsEquivalenceTest {
@@ -163,5 +187,143 @@ class EmergencyStandardsEquivalenceTest {
                 assertThat(actual.severity()).isEqualTo(bestDist < 500.0 ? EmergencySeverity.EMERGENCY : EmergencySeverity.CRITICAL);
             }
         }
+    }
+
+    @Test
+    @DisplayName("Debounced Redis store and in-place battery ring match un-debounced reference across 10,000 multi-drone packets")
+    @SuppressWarnings("unchecked")
+    void debouncedStoreAndInPlaceRing_10000Packets_matchUndebouncedReference() {
+        Map<String, String> backing = new ConcurrentHashMap<>();
+        AtomicInteger redisSets = new AtomicInteger();
+        StringRedisTemplate template = mock(StringRedisTemplate.class);
+        ValueOperations<String, String> valueOps = mock(ValueOperations.class);
+        when(template.opsForValue()).thenReturn(valueOps);
+        when(valueOps.get(anyString())).thenAnswer(inv -> backing.get(inv.getArgument(0)));
+        doAnswer(inv -> {
+            backing.put(inv.getArgument(0), inv.getArgument(1));
+            redisSets.incrementAndGet();
+            return null;
+        }).when(valueOps).set(anyString(), anyString(), any(Duration.class));
+        when(template.delete(anyString())).thenAnswer(inv -> backing.remove(inv.getArgument(0)) != null);
+
+        AtomicReference<Instant> nowRef = new AtomicReference<>(BASE_TIME);
+        Clock clock = new Clock() {
+            @Override public ZoneId getZone() { return ZoneOffset.UTC; }
+            @Override public Clock withZone(ZoneId zone) { return this; }
+            @Override public Instant instant() { return nowRef.get(); }
+        };
+
+        RedisEmergencyDetectorStateStore debouncedStore = new RedisEmergencyDetectorStateStore(
+                EmergencyTestAssembler.providerOf(template), EmergencyTestAssembler.providerOf(null), clock, 2_000L);
+        EmergencyDetectorStateStore referenceStore = new EmergencyDetectorStateStore() {
+            private final Map<String, SensorPersistenceSnapshot> sensors = new ConcurrentHashMap<>();
+            private final Map<String, BatteryWindowSnapshot> batteries = new ConcurrentHashMap<>();
+            private final Map<String, Instant> cooldowns = new ConcurrentHashMap<>();
+
+            @Override
+            public SensorPersistenceSnapshot updateSensorPersistence(
+                    String droneId, Function<SensorPersistenceSnapshot, SensorPersistenceSnapshot> updater) {
+                return sensors.compute(droneId, (k, v) -> updater.apply(v));
+            }
+
+            @Override
+            public BatteryWindowSnapshot updateBatteryWindow(
+                    String droneId, Function<BatteryWindowSnapshot, BatteryWindowSnapshot> updater) {
+                return batteries.compute(droneId, (k, v) -> updater.apply(v));
+            }
+
+            @Override
+            public boolean isCooldownActive(String droneId, String key, Instant sampleTime, long cooldownSeconds) {
+                Instant last = cooldowns.get(key);
+                return last != null && Duration.between(last, sampleTime).getSeconds() < cooldownSeconds;
+            }
+
+            @Override
+            public void stampCooldown(String droneId, String key, Instant sampleTime, long cooldownSeconds) {
+                cooldowns.put(key, sampleTime);
+            }
+
+            @Override
+            public void evictStaleState(Instant now, long windowSeconds, long cooldownSeconds) {
+            }
+        };
+
+        List<String> debouncedEvents = new ArrayList<>();
+        List<String> referenceEvents = new ArrayList<>();
+        EmergencyIncidentService debouncedSvc = mock(EmergencyIncidentService.class);
+        EmergencyIncidentService referenceSvc = mock(EmergencyIncidentService.class);
+        when(debouncedSvc.createIncident(any(EmergencyIncidentPostVm.class), anyString())).thenAnswer(inv -> {
+            debouncedEvents.add(formatIncident(inv.getArgument(0)));
+            return null;
+        });
+        when(referenceSvc.createIncident(any(EmergencyIncidentPostVm.class), anyString())).thenAnswer(inv -> {
+            referenceEvents.add(formatIncident(inv.getArgument(0)));
+            return null;
+        });
+
+        TelemetryAnomalyDetectionUseCase debouncedUc = new TelemetryAnomalyDetectionUseCase(debouncedSvc, null, debouncedStore, detector);
+        TelemetryAnomalyDetectionUseCase referenceUc = new TelemetryAnomalyDetectionUseCase(referenceSvc, null, referenceStore, detector);
+
+        Random rng = new Random(20261216L + 55L);
+        int drones = 5;
+        double[] soc = {95.0, 95.0, 95.0, 95.0, 95.0};
+        long[] sampleSec = {0, 0, 0, 0, 0};
+        String[] modes = {"AUTONOMOUS", "AUTONOMOUS", "GUIDED", "RTL", "LANDING"};
+        int totalPackets = Math.max(10_000, SAMPLES);
+
+        for (int i = 0; i < totalPackets; i++) {
+            int d = i % drones;
+            nowRef.set(nowRef.get().plusMillis(d == 0 ? 150L : 50L));
+            long deltaSec = rng.nextInt(12) == 0 ? -rng.nextInt(4) : 1L + rng.nextInt(2);
+            sampleSec[d] = Math.max(0L, sampleSec[d] + deltaSec);
+            double drain = switch (d) {
+                case 0 -> 0.002;
+                case 1 -> 0.018;
+                case 2 -> (i % 400 < 80) ? 0.055 : 0.01;
+                case 3 -> (i % 300 < 35) ? 0.14 : 0.008;
+                default -> rng.nextDouble() * 0.09;
+            };
+            soc[d] = soc[d] - drain;
+            if (soc[d] < 2.0) soc[d] = 95.0;
+
+            double sig = (d == 4 && rng.nextInt(4) == 0) ? rng.nextDouble() * 65.0 : 85.0;
+            double hdop = (d == 4 && rng.nextInt(5) == 0) ? 1.5 + rng.nextDouble() * 5.0 : 1.0;
+            int sats = (d == 4 && rng.nextInt(5) == 0) ? 2 + rng.nextInt(8) : 14;
+            double vSpeed = (d == 3 && rng.nextInt(20) == 0) ? -6.5 : 0.0;
+            double alt = (d == 3 && rng.nextInt(20) == 0) ? 3.5 : 50.0;
+            String mode = modes[d == 4 ? rng.nextInt(modes.length) : 0];
+            ZonedDateTime ts = BASE_TIME.plusSeconds(sampleSec[d]).atZone(ZoneOffset.UTC);
+
+            TelemetryStreamVm vm = new TelemetryStreamVm(
+                    "drone-" + d, "flight-" + d, 10.77, 106.70, alt, alt, 90.0,
+                    soc[d], ts, sig, hdop, sats, vSpeed, mode, 60.0, "airborne");
+            debouncedUc.processTelemetry(vm);
+            referenceUc.processTelemetry(vm);
+        }
+
+        assertThat(debouncedEvents).isNotEmpty();
+        assertThat(debouncedEvents).isEqualTo(referenceEvents);
+        assertThat(redisSets.get()).isLessThan(totalPackets / 2);
+
+        MutableBatteryRing ring = new MutableBatteryRing();
+        BatteryWindowSnapshot win = BatteryWindowSnapshot.empty();
+        for (int i = 0; i < 2_000; i++) {
+            long sec = BASE_TIME.getEpochSecond() + i / 2 + (rng.nextInt(10) == 0 ? -3 : 0);
+            double batt = Math.max(1.0, 90.0 - (i % 200) * 0.12 + (rng.nextDouble() - 0.5) * 0.3);
+            TelemetrySample s = new TelemetrySample(
+                    "d-ring", "f-ring", 10.77, 106.70, 50.0, 50.0, batt, 85.0, 1.0, 14, 0.0,
+                    "AUTONOMOUS", Instant.ofEpochSecond(sec));
+            BatteryDischargeEvaluationResult refRes = detector.evaluateBatteryDischarge(s, i % 17 == 0, win);
+            win = refRes.updatedWindow();
+            TelemetryAnomalyCandidate inPlaceRes = detector.evaluateBatteryDischargeInPlace(s, i % 17 == 0, ring);
+            assertThat(inPlaceRes).as("in-place anomaly mismatch at step %d", i).isEqualTo(refRes.anomaly());
+            assertThat(Arrays.equals(ring.epochSec(), win.epochSec())).isTrue();
+            assertThat(Arrays.equals(ring.soc(), win.soc())).isTrue();
+            assertThat(ring.latestEpochSec()).isEqualTo(win.latestEpochSec());
+        }
+    }
+
+    private static String formatIncident(EmergencyIncidentPostVm vm) {
+        return vm.droneId() + "|" + vm.emergencyType() + "|" + vm.severity() + "|" + vm.message() + "|" + vm.detectionData();
     }
 }

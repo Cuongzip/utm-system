@@ -100,6 +100,83 @@ public final class EmergencyDomainModels {
         }
     }
 
+    public static final class MutableBatteryRing {
+        private final long[] epochSec = new long[BatteryWindowSnapshot.RING_SLOTS];
+        private final double[] soc = new double[BatteryWindowSnapshot.RING_SLOTS];
+        private long latestEpochSec = Long.MIN_VALUE;
+        private long version = 0L;
+
+        public MutableBatteryRing() {
+            Arrays.fill(this.epochSec, Long.MIN_VALUE);
+        }
+
+        public static MutableBatteryRing fromSnapshot(BatteryWindowSnapshot snapshot) {
+            MutableBatteryRing ring = new MutableBatteryRing();
+            if (snapshot != null && snapshot.epochSec() != null && snapshot.soc() != null) {
+                int len = Math.min(BatteryWindowSnapshot.RING_SLOTS,
+                        Math.min(snapshot.epochSec().length, snapshot.soc().length));
+                System.arraycopy(snapshot.epochSec(), 0, ring.epochSec, 0, len);
+                System.arraycopy(snapshot.soc(), 0, ring.soc, 0, len);
+                ring.latestEpochSec = snapshot.latestEpochSec();
+            }
+            return ring;
+        }
+
+        public long[] epochSec() { return epochSec; }
+        public double[] soc() { return soc; }
+        public long latestEpochSec() { return latestEpochSec; }
+        public long version() { return version; }
+
+        public boolean recordSample(long sec, double batteryPct, long windowSeconds) {
+            if (latestEpochSec != Long.MIN_VALUE && sec < latestEpochSec - windowSeconds) {
+                return false;
+            }
+            int slot = Math.floorMod(sec, BatteryWindowSnapshot.RING_SLOTS);
+            if (sec >= latestEpochSec) {
+                if (latestEpochSec == sec && epochSec[slot] == sec && Double.compare(soc[slot], batteryPct) == 0) {
+                    return false;
+                }
+                latestEpochSec = sec;
+                epochSec[slot] = sec;
+                soc[slot] = batteryPct;
+                version++;
+                return true;
+            }
+            if (epochSec[slot] <= sec) {
+                if (epochSec[slot] == sec && Double.compare(soc[slot], batteryPct) == 0) {
+                    return false;
+                }
+                epochSec[slot] = sec;
+                soc[slot] = batteryPct;
+                version++;
+                return true;
+            }
+            return false;
+        }
+
+        public void copyFrom(BatteryWindowSnapshot snapshot) {
+            Arrays.fill(this.epochSec, Long.MIN_VALUE);
+            Arrays.fill(this.soc, 0.0);
+            if (snapshot != null && snapshot.epochSec() != null && snapshot.soc() != null) {
+                int len = Math.min(BatteryWindowSnapshot.RING_SLOTS,
+                        Math.min(snapshot.epochSec().length, snapshot.soc().length));
+                System.arraycopy(snapshot.epochSec(), 0, this.epochSec, 0, len);
+                System.arraycopy(snapshot.soc(), 0, this.soc, 0, len);
+                this.latestEpochSec = snapshot.latestEpochSec();
+            } else {
+                this.latestEpochSec = Long.MIN_VALUE;
+            }
+            this.version++;
+        }
+
+        public BatteryWindowSnapshot toSnapshot() {
+            return new BatteryWindowSnapshot(
+                    Arrays.copyOf(epochSec, BatteryWindowSnapshot.RING_SLOTS),
+                    Arrays.copyOf(soc, BatteryWindowSnapshot.RING_SLOTS),
+                    latestEpochSec);
+        }
+    }
+
     public record SensorPersistenceSnapshot(
             long lastSeenEpochSec,
             int signalWeakMask,
@@ -108,6 +185,18 @@ public final class EmergencyDomainModels {
             boolean gpsDegradedLatched) {
         public static SensorPersistenceSnapshot empty() {
             return new SensorPersistenceSnapshot(Long.MIN_VALUE, 0, false, 0, false);
+        }
+
+        public boolean hasSamePersistenceState(SensorPersistenceSnapshot other) {
+            return other != null
+                    && signalWeakMask == other.signalWeakMask
+                    && signalWeakLatched == other.signalWeakLatched
+                    && gpsDegradedMask == other.gpsDegradedMask
+                    && gpsDegradedLatched == other.gpsDegradedLatched;
+        }
+
+        public boolean isClean() {
+            return signalWeakMask == 0 && !signalWeakLatched && gpsDegradedMask == 0 && !gpsDegradedLatched;
         }
     }
 

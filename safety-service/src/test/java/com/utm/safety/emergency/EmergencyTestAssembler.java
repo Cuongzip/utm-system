@@ -52,6 +52,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.lang.reflect.Proxy;
 import java.util.Comparator;
+import java.time.Clock;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -158,7 +159,8 @@ public final class EmergencyTestAssembler {
             EmergencyIncidentService incidentService,
             AdsbFeedReader adsbFeedReader) {
         RedisEmergencyDetectorStateStore stateStore = new RedisEmergencyDetectorStateStore(
-                providerOf(null), providerOf(null));
+                providerOf(null), providerOf(null), Clock.systemUTC(),
+                RedisEmergencyDetectorStateStore.DEFAULT_BATTERY_CHECKPOINT_INTERVAL_MS);
         TelemetryAnomalyDetectionUseCase useCase = new TelemetryAnomalyDetectionUseCase(
                 incidentService, providerOf(adsbFeedReader), stateStore, new TelemetryAnomalyDetector());
         return new TelemetryEmergencyDetectorConsumer(useCase);

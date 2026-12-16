@@ -12,6 +12,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -24,6 +25,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.ReentrantLock;
 
 @Component
 @Slf4j
@@ -31,17 +33,22 @@ public class RedisForesightStateStore implements ForesightStateStore {
 
     public static final String KEY_PREFIX = "utm:safety:foresight:";
     private static final Duration DEFAULT_STATE_TTL = Duration.ofMinutes(15);
+    private static final long DEMO_CACHE_SWR_TTL_MS = 2_000L;
     private static final TypeReference<List<String>> LIST_STRING_TYPE = new TypeReference<>() {
     };
     private static final TypeReference<Map<String, String>> MAP_STRING_TYPE = new TypeReference<>() {
     };
 
     private final RedisKeyValueCodec codec;
-    private final Object demoFlightsLock = new Object();
+    private final Clock clock;
+    private final ReentrantLock demoStartedLock = new ReentrantLock();
+    private final ReentrantLock demoFlightsLock = new ReentrantLock();
     private final AtomicReference<Long> demoStartedAtMs = new AtomicReference<>(null);
+    private volatile long demoStartedSyncedAtMs = Long.MIN_VALUE;
     private final List<String> activeDemoFlightIds = new CopyOnWriteArrayList<>();
+    private volatile long demoFlightsSyncedAtMs = Long.MIN_VALUE;
     private final Map<String, String> activeDemoDroneHubs = new ConcurrentHashMap<>();
-    private final Map<String, ActiveManeuverOverride> maneuverOverrides = new ConcurrentHashMap<>();
+    private final RedisManeuverOverrideCache maneuverOverrides;
     private final Map<String, Integer> armedClearPollCounts = new ConcurrentHashMap<>();
     private final Map<String, Long> conflictCooldowns = new ConcurrentHashMap<>();
     private final Map<String, CachedAiIntent> cachedAiIntents = new ConcurrentHashMap<>();
@@ -49,16 +56,19 @@ public class RedisForesightStateStore implements ForesightStateStore {
 
     public RedisForesightStateStore(
             ObjectProvider<StringRedisTemplate> redisTemplateProvider,
-            ObjectProvider<ObjectMapper> objectMapperProvider) {
+            ObjectProvider<ObjectMapper> objectMapperProvider,
+            Clock clock) {
         this.codec = new RedisKeyValueCodec(redisTemplateProvider, objectMapperProvider);
+        this.clock = clock != null ? clock : Clock.systemUTC();
+        this.maneuverOverrides = new RedisManeuverOverrideCache(
+                overrideHashKey(), DEFAULT_STATE_TTL, this.codec, this.clock);
     }
 
-    public static RedisForesightStateStore inMemory() { return new RedisForesightStateStore(null, null); }
+    public static RedisForesightStateStore inMemory() { return new RedisForesightStateStore(null, null, Clock.systemUTC()); }
     public static String demoStartedAtKey() { return KEY_PREFIX + "demo:started_at"; }
     public static String demoFlightsKey() { return KEY_PREFIX + "demo:flights"; }
     public static String demoDronesKey() { return KEY_PREFIX + "demo:drones"; }
-    public static String overrideKey(String objectId) { return KEY_PREFIX + "override:" + objectId; }
-    public static String overrideIndexKey() { return KEY_PREFIX + "override:index"; }
+    public static String overrideHashKey() { return KEY_PREFIX + "overrides"; }
     public static String armedClearKey(String objectId) { return KEY_PREFIX + "armed_clear:" + objectId; }
     public static String armedClearIndexKey() { return KEY_PREFIX + "armed_clear:index"; }
     public static String cooldownKey(String conflictId) { return KEY_PREFIX + "cooldown:" + conflictId; }
@@ -69,18 +79,23 @@ public class RedisForesightStateStore implements ForesightStateStore {
 
     @Override
     public Long getDemoStartedAtMs() {
-        Optional<String> fromRedis = codec.readOptionalValue(demoStartedAtKey());
-        if (fromRedis == null) return demoStartedAtMs.get();
-        String raw = fromRedis.orElse(null);
-        if (raw == null || raw.isBlank()) { demoStartedAtMs.set(null); return null; }
+        long nowMs = clock.millis();
+        if (isDemoCacheFresh(demoStartedSyncedAtMs, nowMs) || !codec.isAvailable()) return demoStartedAtMs.get();
+        demoStartedLock.lock();
         try {
-            Long parsed = Long.parseLong(raw.trim());
+            if (isDemoCacheFresh(demoStartedSyncedAtMs, nowMs = clock.millis())) return demoStartedAtMs.get();
+            Optional<String> fromRedis = codec.readOptionalValue(demoStartedAtKey());
+            if (fromRedis == null) return demoStartedAtMs.get();
+            String raw = fromRedis.orElse(null);
+            Long parsed = null;
+            if (raw != null && !raw.isBlank()) {
+                try { parsed = Long.parseLong(raw.trim()); }
+                catch (NumberFormatException ex) { log.warn("Ignoring malformed Redis demo started timestamp: {}", ex.getMessage()); }
+            }
             demoStartedAtMs.set(parsed);
+            demoStartedSyncedAtMs = nowMs;
             return parsed;
-        } catch (NumberFormatException ex) {
-            log.warn("Ignoring malformed Redis demo started timestamp: {}", ex.getMessage());
-            return null;
-        }
+        } finally { demoStartedLock.unlock(); }
     }
 
     @Override
@@ -88,13 +103,18 @@ public class RedisForesightStateStore implements ForesightStateStore {
         demoStartedAtMs.set(startedAtMs);
         if (startedAtMs == null) codec.deleteKey(demoStartedAtKey());
         else codec.writeValue(demoStartedAtKey(), Long.toString(startedAtMs), DEFAULT_STATE_TTL);
+        if (codec.isAvailable()) demoStartedSyncedAtMs = clock.millis();
     }
 
     @Override
     public List<String> getActiveDemoFlightIds() {
-        Optional<String> fromRedis = codec.readOptionalValue(demoFlightsKey());
-        if (fromRedis == null) return List.copyOf(activeDemoFlightIds);
-        synchronized (demoFlightsLock) {
+        long nowMs = clock.millis();
+        if (isDemoCacheFresh(demoFlightsSyncedAtMs, nowMs) || !codec.isAvailable()) return List.copyOf(activeDemoFlightIds);
+        demoFlightsLock.lock();
+        try {
+            if (isDemoCacheFresh(demoFlightsSyncedAtMs, nowMs = clock.millis())) return List.copyOf(activeDemoFlightIds);
+            Optional<String> fromRedis = codec.readOptionalValue(demoFlightsKey());
+            if (fromRedis == null) return List.copyOf(activeDemoFlightIds);
             activeDemoFlightIds.clear();
             List<String> loaded = codec.parseTypedJson(fromRedis.orElse(null), LIST_STRING_TYPE);
             if (loaded != null && !loaded.isEmpty()) {
@@ -102,26 +122,35 @@ public class RedisForesightStateStore implements ForesightStateStore {
                 for (String id : loaded) { if (id != null && !id.isBlank()) deduped.add(id); }
                 activeDemoFlightIds.addAll(deduped);
             }
+            demoFlightsSyncedAtMs = nowMs;
             return List.copyOf(activeDemoFlightIds);
-        }
+        } finally { demoFlightsLock.unlock(); }
     }
 
     @Override
     public void addActiveDemoFlightId(String flightId) {
         if (flightId == null || flightId.isBlank()) return;
-        synchronized (demoFlightsLock) {
+        demoFlightsLock.lock();
+        try {
             if (!activeDemoFlightIds.contains(flightId)) {
                 activeDemoFlightIds.add(flightId);
             }
             codec.writeJson(demoFlightsKey(), new ArrayList<>(activeDemoFlightIds), DEFAULT_STATE_TTL);
+            if (codec.isAvailable()) demoFlightsSyncedAtMs = clock.millis();
+        } finally {
+            demoFlightsLock.unlock();
         }
     }
 
     @Override
     public void clearActiveDemoFlightIds() {
-        synchronized (demoFlightsLock) {
+        demoFlightsLock.lock();
+        try {
             activeDemoFlightIds.clear();
             codec.deleteKey(demoFlightsKey());
+            if (codec.isAvailable()) demoFlightsSyncedAtMs = clock.millis();
+        } finally {
+            demoFlightsLock.unlock();
         }
     }
 
@@ -139,8 +168,19 @@ public class RedisForesightStateStore implements ForesightStateStore {
     @Override
     public void clearLocalDemoCache() {
         demoStartedAtMs.set(null);
-        synchronized (demoFlightsLock) { activeDemoFlightIds.clear(); }
+        demoStartedSyncedAtMs = Long.MIN_VALUE;
+        demoFlightsLock.lock();
+        try {
+            activeDemoFlightIds.clear();
+            demoFlightsSyncedAtMs = Long.MIN_VALUE;
+        } finally {
+            demoFlightsLock.unlock();
+        }
         activeDemoDroneHubs.clear();
+    }
+
+    private static boolean isDemoCacheFresh(long syncedAtMs, long nowMs) {
+        return syncedAtMs != Long.MIN_VALUE && nowMs >= syncedAtMs && (nowMs - syncedAtMs) < DEMO_CACHE_SWR_TTL_MS;
     }
 
     @Override
@@ -158,93 +198,43 @@ public class RedisForesightStateStore implements ForesightStateStore {
 
     @Override
     public ActiveManeuverOverride getManeuverOverride(String objectId) {
-        if (objectId == null) return null;
-        ActiveManeuverOverride local = maneuverOverrides.get(objectId);
-        if (local != null) return local;
-        ActiveManeuverOverride fromRedis = codec.readJson(overrideKey(objectId), ActiveManeuverOverride.class);
-        if (fromRedis != null) maneuverOverrides.put(objectId, fromRedis);
-        return fromRedis;
+        return maneuverOverrides.get(objectId);
     }
 
     @Override
     public Map<String, ActiveManeuverOverride> getAllManeuverOverrides() {
-        Set<String> indexed = codec.readSetMembers(overrideIndexKey());
-        if (indexed == null) return Map.copyOf(maneuverOverrides);
-        Map<String, ActiveManeuverOverride> hydrated = new LinkedHashMap<>();
-        for (String id : indexed) {
-            ActiveManeuverOverride fromRedis = codec.readJson(overrideKey(id), ActiveManeuverOverride.class);
-            if (fromRedis != null) {
-                hydrated.put(id, fromRedis);
-                maneuverOverrides.put(id, fromRedis);
-            } else {
-                maneuverOverrides.remove(id);
-                codec.removeSetMember(overrideIndexKey(), id);
-            }
-        }
-        maneuverOverrides.keySet().retainAll(hydrated.keySet());
-        return Map.copyOf(hydrated);
+        return maneuverOverrides.getAll();
     }
 
     @Override
     public void putManeuverOverride(String objectId, ActiveManeuverOverride override) {
-        if (objectId == null || override == null) return;
         maneuverOverrides.put(objectId, override);
-        long ttlMs = Math.max(5_000L, override.expiresAtMs() - System.currentTimeMillis());
-        codec.writeJson(overrideKey(objectId), override, Duration.ofMillis(Math.min(ttlMs, DEFAULT_STATE_TTL.toMillis())));
-        codec.addSetMember(overrideIndexKey(), objectId, DEFAULT_STATE_TTL);
     }
 
     @Override
     public void removeManeuverOverride(String objectId) {
-        if (objectId == null) return;
         maneuverOverrides.remove(objectId);
-        codec.deleteKey(overrideKey(objectId));
-        codec.removeSetMember(overrideIndexKey(), objectId);
     }
 
     @Override
     public boolean removeManeuverOverride(String objectId, ActiveManeuverOverride expected) {
-        if (objectId == null || expected == null) return false;
-        boolean removed = maneuverOverrides.remove(objectId, expected);
-        if (removed) {
-            codec.deleteKey(overrideKey(objectId));
-            codec.removeSetMember(overrideIndexKey(), objectId);
-        }
-        return removed;
+        return maneuverOverrides.remove(objectId, expected);
     }
 
     @Override
     public boolean replaceManeuverOverride(
             String objectId, ActiveManeuverOverride expected, ActiveManeuverOverride replacement) {
-        if (objectId == null || expected == null || replacement == null) return false;
-        boolean replaced = maneuverOverrides.replace(objectId, expected, replacement);
-        if (replaced) {
-            long ttlMs = Math.max(5_000L, replacement.expiresAtMs() - System.currentTimeMillis());
-            codec.writeJson(overrideKey(objectId), replacement, Duration.ofMillis(Math.min(ttlMs, DEFAULT_STATE_TTL.toMillis())));
-            codec.addSetMember(overrideIndexKey(), objectId, DEFAULT_STATE_TTL);
-        }
-        return replaced;
+        return maneuverOverrides.replace(objectId, expected, replacement);
     }
 
     @Override
     public void evictExpiredManeuverOverrides(long nowMs) {
-        List<String> expired = new ArrayList<>();
-        maneuverOverrides.entrySet().removeIf(e -> {
-            boolean drop = e.getValue() == null || e.getValue().expiresAtMs() < nowMs;
-            if (drop) expired.add(e.getKey());
-            return drop;
-        });
-        for (String id : expired) {
-            codec.deleteKey(overrideKey(id));
-            codec.removeSetMember(overrideIndexKey(), id);
-        }
+        maneuverOverrides.evictExpired(nowMs);
     }
 
     @Override
     public void clearManeuverOverrides() {
-        Set<String> localKeys = Set.copyOf(maneuverOverrides.keySet());
         maneuverOverrides.clear();
-        codec.deleteIndexedGroup(overrideIndexKey(), localKeys, RedisForesightStateStore::overrideKey);
     }
 
     @Override
