@@ -379,6 +379,31 @@ class ConformanceAndStrategic4dIoBenchmarkTest {
         System.out.printf(Locale.US,
                 "[IO-BENCH] flight-ops-service LocalTrajectory4DChecker(+1 NULL bbox conflict) => evaluated=%d, clear=%s, sql=%s%n",
                 nullRes.get().evaluatedFlightsCount(), nullRes.get().clear(), sqlCounter.snapshot().formatSummary());
+        flightRepo.deleteById(savedNull.getId());
+
+        Flight earlyActiveFlight = Flight.builder()
+                .flightNumber("FL-ACT-EARLY-DEP")
+                .droneId("drone-act-early")
+                .departureHubId("hub-1")
+                .arrivalHubId("hub-2")
+                .scheduledDeparture(now.plusHours(3))
+                .scheduledArrival(now.plusHours(3).plusMinutes(30))
+                .actualDeparture(now.plusMinutes(55))
+                .cruisingAltitudeM(90.0)
+                .plannedRoute(GeoJsonLineString.of(List.of(
+                        List.of(106.50, 10.60, 90.0), List.of(106.52, 10.62, 90.0))))
+                .actualRoute(GeoJsonLineString.empty())
+                .status(FlightStatus.ACTIVE)
+                .authorizationStatus(FlightAuthorizationStatus.APPROVED)
+                .conformanceStatus(ConformanceStatus.CONFORMANT)
+                .operationalIntentState(OperationalIntentState.ACTIVATED)
+                .build();
+        flightRepo.save(earlyActiveFlight);
+        sqlCounter.reset();
+        Optional<TrajectoryDeconflictionResult> earlyActiveRes = trajectoryChecker.checkTrajectory4D(candidate);
+        assertThat(earlyActiveRes).isPresent();
+        assertThat(earlyActiveRes.get().clear()).isFalse();
+        assertThat(earlyActiveRes.get().evaluatedFlightsCount()).isEqualTo(1);
     }
 
     @Configuration
