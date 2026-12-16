@@ -35,6 +35,7 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("Unit Tests: RedisEmergencyDetectorStateStore")
+@SuppressWarnings("unchecked")
 class RedisEmergencyDetectorStateStoreTest {
 
     @Mock
