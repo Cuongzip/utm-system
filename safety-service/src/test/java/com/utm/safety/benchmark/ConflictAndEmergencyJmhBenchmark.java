@@ -5,6 +5,7 @@ import com.utm.contracts.trajectory.Trajectory4DEngine;
 import com.utm.safety.conflict.domain.model.PairSeparationAssessment;
 import com.utm.safety.conflict.domain.model.SeparationThresholds;
 import com.utm.safety.conflict.domain.model.TelemetrySample;
+import com.utm.safety.conflict.domain.policy.ConflictSpatialPairIndex;
 import com.utm.safety.conflict.domain.policy.LiveSeparationEvaluator;
 import com.utm.safety.conflict.domain.policy.SeraPriorityPolicy;
 import com.utm.safety.emergency.domain.model.EmergencyDomainModels.AdsbAircraftPoint;
@@ -117,6 +118,28 @@ public class ConflictAndEmergencyJmhBenchmark {
             }
         }
         bh.consume(breaches);
+    }
+
+    @Benchmark
+    public void liveSeparationSpatialIndexed(FleetState state, Blackhole bh) {
+        TelemetrySample[] arr = state.samples;
+        int n = arr.length;
+        double[] lats = new double[n];
+        double[] lons = new double[n];
+        for (int i = 0; i < n; i++) {
+            lats[i] = arr[i].latitude();
+            lons[i] = arr[i].longitude();
+        }
+        double maxRangeM = ConflictSpatialPairIndex.maxPairRangeMeters(state.thresholds);
+        int[] breaches = new int[1];
+        ConflictSpatialPairIndex.forEachCandidatePair(
+                lats, lons, null, n, maxRangeM, state.evaluator, (i, j) -> {
+                    PairSeparationAssessment res = state.evaluator.assessPair(arr[i], arr[j], state.thresholds);
+                    if (res.separationLoss() || res.imminentAcasRa()) {
+                        breaches[0]++;
+                    }
+                });
+        bh.consume(breaches[0]);
     }
 
     @Benchmark

@@ -1,5 +1,9 @@
 package com.utm.safety.conflict.infrastructure.client;
 
+import com.utm.contracts.client.RegistryClient.AirspaceCheckBatchRequest;
+import com.utm.contracts.client.RegistryClient.AirspaceCheckBatchResponse;
+import com.utm.contracts.client.RegistryClient.AirspaceCheckPointRequest;
+import com.utm.contracts.client.RegistryClient.AirspaceCheckPointResponse;
 import com.utm.safety.conflict.api.viewmodel.client.AirspaceCheckPostVm;
 import com.utm.safety.conflict.api.viewmodel.client.AirspaceCheckResponseVm;
 import com.utm.safety.conflict.infrastructure.config.ConflictServiceUrlConfig;
@@ -9,12 +13,16 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
 @Component
 public class ConflictAirspaceClientImpl implements ConflictAirspaceClient {
+
+    private static final int MAX_BATCH_SIZE = 500;
 
     private final RestClient restClient;
     private final ConflictServiceUrlConfig serviceUrlConfig;
@@ -55,6 +63,59 @@ public class ConflictAirspaceClientImpl implements ConflictAirspaceClient {
     public AirspaceCheckResponseVm checkPoint(double lat, double lon, Double alt) {
         DegradedData<Optional<AirspaceCheckResponseVm>> res = fetchCheckPoint(lat, lon, alt);
         return res.isAvailable() ? res.data().orElse(null) : null;
+    }
+
+    @Override
+    public List<AirspaceCheckResponseVm> checkPointsBatch(List<AirspaceCheckPostVm> points) {
+        if (points == null || points.isEmpty()) {
+            return List.of();
+        }
+        List<AirspaceCheckResponseVm> results = new ArrayList<>(points.size());
+        String url = serviceUrlConfig.getAirspaceUrl() + "/api/v1/airspace/check-batch";
+        for (int start = 0; start < points.size(); start += MAX_BATCH_SIZE) {
+            List<AirspaceCheckPostVm> chunk = points.subList(start, Math.min(points.size(), start + MAX_BATCH_SIZE));
+            results.addAll(postBatchChunk(url, chunk));
+        }
+        return results;
+    }
+
+    private List<AirspaceCheckResponseVm> postBatchChunk(String url, List<AirspaceCheckPostVm> chunk) {
+        List<AirspaceCheckPointRequest> payload = new ArrayList<>(chunk.size());
+        for (AirspaceCheckPostVm point : chunk) {
+            payload.add(new AirspaceCheckPointRequest(point.lat(), point.lon(), point.alt()));
+        }
+        try {
+            AirspaceCheckBatchResponse body = restClient.post()
+                    .uri(url)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(new AirspaceCheckBatchRequest(payload))
+                    .retrieve()
+                    .body(AirspaceCheckBatchResponse.class);
+            if (body == null || body.results() == null || body.results().size() != chunk.size()) {
+                return Collections.nCopies(chunk.size(), null);
+            }
+            List<AirspaceCheckResponseVm> mapped = new ArrayList<>(chunk.size());
+            for (AirspaceCheckPointResponse item : body.results()) {
+                mapped.add(item != null ? new AirspaceCheckResponseVm(item.safe(), item.violations()) : null);
+            }
+            return mapped;
+        } catch (HttpClientErrorException.NotFound ex) {
+            return fallbackCheckPoints(chunk);
+        } catch (Exception ex) {
+            if (ConflictUpstreamDegradationTracker.isNotFound(ex)) {
+                return fallbackCheckPoints(chunk);
+            }
+            degradationTracker.recordFailure("airspace", "checkPointsBatch", ex);
+            return Collections.nCopies(chunk.size(), null);
+        }
+    }
+
+    private List<AirspaceCheckResponseVm> fallbackCheckPoints(List<AirspaceCheckPostVm> chunk) {
+        List<AirspaceCheckResponseVm> fallback = new ArrayList<>(chunk.size());
+        for (AirspaceCheckPostVm point : chunk) {
+            fallback.add(checkPoint(point.lat(), point.lon(), point.alt()));
+        }
+        return fallback;
     }
 
     @Override

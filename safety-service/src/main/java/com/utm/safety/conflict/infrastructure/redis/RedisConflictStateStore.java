@@ -8,7 +8,6 @@ import com.utm.safety.conflict.application.port.ConflictStateStore;
 import com.utm.safety.conflict.domain.model.ConflictSeverity;
 import com.utm.safety.conflict.domain.model.SeparationThresholds;
 import com.utm.safety.conflict.domain.policy.PairPersistencePolicy.PersistenceWindowSnapshot;
-import com.utm.starter.math.GeoMath;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
@@ -17,6 +16,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -31,13 +31,10 @@ public class RedisConflictStateStore implements ConflictStateStore {
     private static final String AIRSPACE_BREACH_SET_KEY = KEY_PREFIX + "airspace:open-breaches";
     private static final String ACTIVE_PAIR_SET_KEY = KEY_PREFIX + "pair:active-flights";
     private static final Duration ACTIVE_FLAG_SET_TTL = Duration.ofHours(1);
-
+    private static final long SET_MIRROR_SYNC_TTL_MS = 2_000L;
+    private static final int MAX_PAIR_LAST_CONFLICT_ENTRIES = 512;
     private static final int MAX_CACHED_TELEMETRY_FLIGHTS = 500;
     private static final long TELEMETRY_CACHE_TTL_SECONDS = 30L;
-    private static final double AIRSPACE_CACHE_MAX_HORIZ_DELTA_M = 15.0;
-    private static final double AIRSPACE_CACHE_MAX_VERT_DELTA_M = 3.0;
-    private static final long AIRSPACE_CACHE_TTL_MS = 2_000L;
-    private static final int MAX_AIRSPACE_CACHE_ENTRIES = 1_000;
     private static final long SNAPSHOT_MIN_INTERVAL_MS = 2_000L;
     private static final long SNAPSHOT_CACHE_TTL_MS = 300_000L;
     private static final int MAX_SNAPSHOT_CACHE_ENTRIES = 2_000;
@@ -48,12 +45,12 @@ public class RedisConflictStateStore implements ConflictStateStore {
     private final ConflictSpatialIndex spatialIndex = new ConflictSpatialIndex();
     private final Map<String, CachedTelemetry> latestTelemetryCache = new ConcurrentHashMap<>();
     private final Map<String, Instant> pairResolutionCooldownUntil = new ConcurrentHashMap<>();
-    private final Map<String, PersistenceWindowSnapshot> pairPersistenceWindows = new ConcurrentHashMap<>();
+    private final RedisPairPersistenceCache pairPersistence;
     private final Map<String, Instant> pairLastConflictAt = new ConcurrentHashMap<>();
-    private final Set<String> flightsWithOpenAirspaceBreach = ConcurrentHashMap.newKeySet();
-    private final Set<String> flightsWithActivePairConflicts = ConcurrentHashMap.newKeySet();
+    private final RedisSetMirror flightsWithOpenAirspaceBreach;
+    private final RedisSetMirror flightsWithActivePairConflicts;
     private final AtomicBoolean pairConflictCacheInitialized = new AtomicBoolean(false);
-    private final Map<String, CachedAirspaceCheck> airspaceCheckCache = new ConcurrentHashMap<>();
+    private final ConflictLocalMemoCaches localCaches;
     private final Map<String, SnapshotThrottleState> lastSnapshotByConflict = new ConcurrentHashMap<>();
 
     public RedisConflictStateStore(
@@ -62,6 +59,12 @@ public class RedisConflictStateStore implements ConflictStateStore {
             Clock clock) {
         this.redis = new RedisKeyValueCodec(redisTemplateProvider, objectMapperProvider);
         this.clock = clock != null ? clock : Clock.systemUTC();
+        this.pairPersistence = new RedisPairPersistenceCache(this.redis, this.clock);
+        this.localCaches = new ConflictLocalMemoCaches(this.clock);
+        this.flightsWithOpenAirspaceBreach = new RedisSetMirror(
+                AIRSPACE_BREACH_SET_KEY, ACTIVE_FLAG_SET_TTL, SET_MIRROR_SYNC_TTL_MS, this.redis, this.clock);
+        this.flightsWithActivePairConflicts = new RedisSetMirror(
+                ACTIVE_PAIR_SET_KEY, ACTIVE_FLAG_SET_TTL, SET_MIRROR_SYNC_TTL_MS, this.redis, this.clock);
     }
 
     public static String pairKeyPrefix(String canonicalPairKey) { return KEY_PREFIX + "pair:" + canonicalPairKey.replace("::", ":"); }
@@ -69,7 +72,31 @@ public class RedisConflictStateStore implements ConflictStateStore {
     @Override
     public void cacheLatestTelemetry(String flightId, TelemetryBriefVm telemetry, SeparationThresholds thresholds) {
         if (flightId == null || telemetry == null) return;
+        CachedTelemetry entry = putLocalTelemetry(flightId, telemetry, thresholds, clock.instant());
+        redis.writeJson(KEY_PREFIX + "telemetry:" + flightId, entry, Duration.ofSeconds(TELEMETRY_CACHE_TTL_SECONDS));
+    }
+
+    @Override
+    public void cacheLatestTelemetryBatch(Map<String, TelemetryBriefVm> entries, SeparationThresholds thresholds) {
+        if (entries == null || entries.isEmpty()) return;
         Instant now = clock.instant();
+        Map<String, CachedTelemetry> redisBatch = redis.isAvailable() ? new LinkedHashMap<>(entries.size() * 2) : null;
+        for (Map.Entry<String, TelemetryBriefVm> item : entries.entrySet()) {
+            String flightId = item.getKey();
+            TelemetryBriefVm telemetry = item.getValue();
+            if (flightId == null || telemetry == null) continue;
+            CachedTelemetry cached = putLocalTelemetry(flightId, telemetry, thresholds, now);
+            if (redisBatch != null) {
+                redisBatch.put(KEY_PREFIX + "telemetry:" + flightId, cached);
+            }
+        }
+        if (redisBatch != null && !redisBatch.isEmpty()) {
+            redis.writeJsonBatch(redisBatch, Duration.ofSeconds(TELEMETRY_CACHE_TTL_SECONDS));
+        }
+    }
+
+    private CachedTelemetry putLocalTelemetry(
+            String flightId, TelemetryBriefVm telemetry, SeparationThresholds thresholds, Instant now) {
         if (latestTelemetryCache.size() >= MAX_CACHED_TELEMETRY_FLIGHTS && !latestTelemetryCache.containsKey(flightId)) {
             evictTelemetryCapacity(now);
         }
@@ -80,7 +107,7 @@ public class RedisConflictStateStore implements ConflictStateStore {
         } else {
             spatialIndex.remove(flightId);
         }
-        redis.writeJson(KEY_PREFIX + "telemetry:" + flightId, entry, Duration.ofSeconds(TELEMETRY_CACHE_TTL_SECONDS));
+        return entry;
     }
 
     @Override
@@ -101,17 +128,28 @@ public class RedisConflictStateStore implements ConflictStateStore {
 
     @Override
     public void retainActiveTelemetryEntries(Set<String> activeFlightIds) {
+        List<String> staleRedisKeys = null;
         for (String key : new ArrayList<>(latestTelemetryCache.keySet())) {
             if (!activeFlightIds.contains(key)) {
                 latestTelemetryCache.remove(key);
                 spatialIndex.remove(key);
-                redis.deleteKey(KEY_PREFIX + "telemetry:" + key);
+                if (redis.isAvailable()) {
+                    if (staleRedisKeys == null) staleRedisKeys = new ArrayList<>();
+                    staleRedisKeys.add(KEY_PREFIX + "telemetry:" + key);
+                }
             }
+        }
+        if (staleRedisKeys != null) {
+            redis.deleteKeys(staleRedisKeys);
         }
     }
 
     @Override
-    public void clearTelemetryAndSpatialState() { latestTelemetryCache.clear(); spatialIndex.clear(); }
+    public void clearTelemetryAndSpatialState() {
+        latestTelemetryCache.clear();
+        spatialIndex.clear();
+        localCaches.clearActivePairPartners();
+    }
 
     @Override
     public int cachedTelemetrySize() { return latestTelemetryCache.size(); }
@@ -124,7 +162,17 @@ public class RedisConflictStateStore implements ConflictStateStore {
             double lat, double lon, String selfFlightId,
             Set<String> activePartnerFlightIds, List<FlightBriefVm> activeFlights,
             SeparationThresholds thresholds) {
-        return spatialIndex.collectCandidates(lat, lon, selfFlightId, activePartnerFlightIds, activeFlights, thresholds);
+        Set<String> candidates = spatialIndex.collectCandidates(
+                lat, lon, selfFlightId, activePartnerFlightIds, activeFlights, thresholds);
+        Set<String> trackedPartners = pairPersistence.trackedPartnersFor(selfFlightId);
+        if (!trackedPartners.isEmpty()) {
+            for (String partnerId : trackedPartners) {
+                if (partnerId != null && !partnerId.equals(selfFlightId)) {
+                    candidates.add(partnerId);
+                }
+            }
+        }
+        return candidates;
     }
 
     @Override
@@ -162,29 +210,18 @@ public class RedisConflictStateStore implements ConflictStateStore {
 
     @Override
     public PersistenceWindowSnapshot getPairPersistence(String pairKey) {
-        if (pairKey == null) return null;
-        PersistenceWindowSnapshot local = pairPersistenceWindows.get(pairKey);
-        if (local != null) return local;
-        PersistenceWindowSnapshot remote = redis.readJson(
-                pairKeyPrefix(pairKey) + ":persistence", PersistenceWindowSnapshot.class);
-        if (remote != null) {
-            pairPersistenceWindows.put(pairKey, remote);
-        }
-        return remote;
+        return pairPersistence.get(pairKey);
+    }
+
+    @Override
+    public Set<String> trackedPairPersistenceKeys() {
+        return pairPersistence.trackedKeys();
     }
 
     @Override
     public PersistenceWindowSnapshot updatePairPersistence(
             String pairKey, Function<PersistenceWindowSnapshot, PersistenceWindowSnapshot> updater) {
-        PersistenceWindowSnapshot updated = pairPersistenceWindows.compute(pairKey, (k, existing) -> {
-            PersistenceWindowSnapshot base = existing != null ? existing
-                    : redis.readJson(pairKeyPrefix(k) + ":persistence", PersistenceWindowSnapshot.class);
-            return updater.apply(base);
-        });
-        if (updated != null) {
-            redis.writeJson(pairKeyPrefix(pairKey) + ":persistence", updated, Duration.ofSeconds(60));
-        }
-        return updated;
+        return pairPersistence.update(pairKey, updater);
     }
 
     @Override
@@ -207,58 +244,46 @@ public class RedisConflictStateStore implements ConflictStateStore {
     }
 
     @Override
-    public void markOpenAirspaceBreach(String flightId) {
-        if (flightId == null || flightId.isBlank()) return;
-        flightsWithOpenAirspaceBreach.add(flightId);
-        redis.addSetMember(AIRSPACE_BREACH_SET_KEY, flightId, ACTIVE_FLAG_SET_TTL);
-    }
+    public void markOpenAirspaceBreach(String flightId) { flightsWithOpenAirspaceBreach.add(flightId); }
 
     @Override
-    public void clearOpenAirspaceBreach(String flightId) {
-        if (flightId == null) return;
-        flightsWithOpenAirspaceBreach.remove(flightId);
-        redis.removeSetMember(AIRSPACE_BREACH_SET_KEY, flightId);
-    }
+    public void clearOpenAirspaceBreach(String flightId) { flightsWithOpenAirspaceBreach.remove(flightId); }
 
     @Override
-    public boolean hasOpenAirspaceBreach(String flightId) {
-        return flightId != null && (flightsWithOpenAirspaceBreach.contains(flightId)
-                || redis.isSetMember(AIRSPACE_BREACH_SET_KEY, flightId));
-    }
+    public boolean hasOpenAirspaceBreach(String flightId) { return flightsWithOpenAirspaceBreach.contains(flightId); }
 
     @Override
-    public void retainOpenAirspaceBreaches(Set<String> activeFlightIds) {
-        Set<String> safeActive = activeFlightIds != null ? activeFlightIds : Set.of();
-        flightsWithOpenAirspaceBreach.retainAll(safeActive);
-        redis.retainSetMembers(AIRSPACE_BREACH_SET_KEY, safeActive, ACTIVE_FLAG_SET_TTL);
-    }
+    public void retainOpenAirspaceBreaches(Set<String> activeFlightIds) { flightsWithOpenAirspaceBreach.retainAll(activeFlightIds); }
 
     @Override
     public void markActivePairFlight(String flightId) {
-        if (flightId == null || flightId.isBlank()) return;
         flightsWithActivePairConflicts.add(flightId);
-        redis.addSetMember(ACTIVE_PAIR_SET_KEY, flightId, ACTIVE_FLAG_SET_TTL);
+        localCaches.invalidateActivePairPartners(flightId);
     }
 
     @Override
     public void clearActivePairFlight(String flightId) {
-        if (flightId == null) return;
         flightsWithActivePairConflicts.remove(flightId);
-        redis.removeSetMember(ACTIVE_PAIR_SET_KEY, flightId);
+        localCaches.invalidateActivePairPartners(flightId);
     }
 
     @Override
-    public boolean hasActivePairFlight(String flightId) {
-        return flightId != null && (flightsWithActivePairConflicts.contains(flightId)
-                || redis.isSetMember(ACTIVE_PAIR_SET_KEY, flightId));
-    }
+    public boolean hasActivePairFlight(String flightId) { return flightsWithActivePairConflicts.contains(flightId); }
 
     @Override
     public void retainActivePairFlights(Set<String> activeFlightIds) {
-        Set<String> safeActive = activeFlightIds != null ? activeFlightIds : Set.of();
-        flightsWithActivePairConflicts.retainAll(safeActive);
-        redis.retainSetMembers(ACTIVE_PAIR_SET_KEY, safeActive, ACTIVE_FLAG_SET_TTL);
+        flightsWithActivePairConflicts.retainAll(activeFlightIds);
+        localCaches.retainActivePairPartners(activeFlightIds);
     }
+
+    @Override
+    public ActivePairPartners getCachedActivePairPartners(String flightId) { return localCaches.getActivePairPartners(flightId); }
+
+    @Override
+    public void cacheActivePairPartners(String flightId, ActivePairPartners partners) { localCaches.putActivePairPartners(flightId, partners); }
+
+    @Override
+    public void invalidateActivePairPartners(String flightId) { localCaches.invalidateActivePairPartners(flightId); }
 
     @Override
     public boolean isPairConflictCacheInitialized() { return pairConflictCacheInitialized.get(); }
@@ -268,32 +293,12 @@ public class RedisConflictStateStore implements ConflictStateStore {
 
     @Override
     public AirspaceCheckResponseVm getCachedSafeAirspaceCheck(String flightId, double lat, double lon, double alt) {
-        if (flightId == null || flightId.isBlank()) return null;
-        CachedAirspaceCheck cached = airspaceCheckCache.get(flightId);
-        if (cached == null) {
-            cached = redis.readJson(KEY_PREFIX + "airspace:check:" + flightId, CachedAirspaceCheck.class);
-        }
-        long nowMs = clock.millis();
-        if (cached != null && cached.response() != null && cached.response().safe()
-                && (nowMs - cached.checkedAtMs()) < AIRSPACE_CACHE_TTL_MS
-                && Math.abs(alt - cached.alt()) < AIRSPACE_CACHE_MAX_VERT_DELTA_M
-                && GeoMath.haversineMeters(cached.lat(), cached.lon(), lat, lon) < AIRSPACE_CACHE_MAX_HORIZ_DELTA_M) {
-            return cached.response();
-        }
-        return null;
+        return localCaches.getSafeAirspaceCheck(flightId, lat, lon, alt);
     }
 
     @Override
     public void cacheAirspaceCheck(String flightId, double lat, double lon, double alt, AirspaceCheckResponseVm response) {
-        if (flightId == null || flightId.isBlank() || response == null) return;
-        if (response.safe()) {
-            CachedAirspaceCheck entry = new CachedAirspaceCheck(lat, lon, alt, clock.millis(), response);
-            airspaceCheckCache.put(flightId, entry);
-            redis.writeJson(KEY_PREFIX + "airspace:check:" + flightId, entry, Duration.ofMillis(AIRSPACE_CACHE_TTL_MS));
-        } else {
-            airspaceCheckCache.remove(flightId);
-            redis.deleteKey(KEY_PREFIX + "airspace:check:" + flightId);
-        }
+        localCaches.putAirspaceCheck(flightId, lat, lon, alt, response);
     }
 
     @Override
@@ -330,14 +335,11 @@ public class RedisConflictStateStore implements ConflictStateStore {
         long nowMs = clock.millis();
         pairResolutionCooldownUntil.entrySet().removeIf(entry -> now.isAfter(entry.getValue()));
         Instant sampleCutoff = now.minusMillis((long) (Math.max(t.daaPersistenceTimeSec() * 2.0, 15.0) * 1000.0));
-        pairPersistenceWindows.entrySet().removeIf(entry -> !isPairKeyActive(entry.getKey(), activeFlightIds)
-                && (entry.getValue() == null || entry.getValue().samples().isEmpty()
-                        || entry.getValue().lastWallUpdatedAt() == null
-                        || entry.getValue().lastWallUpdatedAt().isBefore(sampleCutoff)));
+        pairPersistence.prune(sampleCutoff, pairKey -> isPairKeyActive(pairKey, activeFlightIds));
         Instant lastCutoff = now.minusMillis((long) (Math.max(t.daaHysteresisTimeSec() * 4.0, 60.0) * 1000.0));
         pairLastConflictAt.entrySet().removeIf(
                 entry -> !isPairKeyActive(entry.getKey(), activeFlightIds) && entry.getValue().isBefore(lastCutoff));
-        airspaceCheckCache.entrySet().removeIf(entry -> (nowMs - entry.getValue().checkedAtMs()) >= AIRSPACE_CACHE_TTL_MS);
+        localCaches.prune(nowMs);
         lastSnapshotByConflict.entrySet().removeIf(entry -> (nowMs - entry.getValue().recordedAtMs()) >= SNAPSHOT_CACHE_TTL_MS);
         Instant telemetryCutoff = now.minusSeconds(TELEMETRY_CACHE_TTL_SECONDS);
         for (Map.Entry<String, CachedTelemetry> entry : new ArrayList<>(latestTelemetryCache.entrySet())) {
@@ -346,14 +348,15 @@ public class RedisConflictStateStore implements ConflictStateStore {
                 spatialIndex.remove(entry.getKey());
             }
         }
-        spatialIndex.trackedFlightIds().stream()
-                .filter(id -> !latestTelemetryCache.containsKey(id))
-                .forEach(spatialIndex::remove);
-        if (pairPersistenceWindows.size() > 512) pairPersistenceWindows.clear();
-        if (pairLastConflictAt.size() > 512) pairLastConflictAt.clear();
-        if (airspaceCheckCache.size() > MAX_AIRSPACE_CACHE_ENTRIES) airspaceCheckCache.clear();
-        if (lastSnapshotByConflict.size() > MAX_SNAPSHOT_CACHE_ENTRIES) lastSnapshotByConflict.clear();
+        for (String id : spatialIndex.trackedFlightIds()) {
+            if (!latestTelemetryCache.containsKey(id)) spatialIndex.remove(id);
+        }
+        ConflictLocalMemoCaches.evictOldestAbove(pairLastConflictAt, MAX_PAIR_LAST_CONFLICT_ENTRIES,
+                v -> v != null ? v.toEpochMilli() : Long.MIN_VALUE);
+        ConflictLocalMemoCaches.evictOldestAbove(lastSnapshotByConflict, MAX_SNAPSHOT_CACHE_ENTRIES, SnapshotThrottleState::recordedAtMs);
     }
+
+    int trackedPairPersistenceSize() { return pairPersistence.size(); }
 
     private void evictTelemetryCapacity(Instant now) {
         Instant cutoff = now.minusSeconds(TELEMETRY_CACHE_TTL_SECONDS);
@@ -385,6 +388,5 @@ public class RedisConflictStateStore implements ConflictStateStore {
     }
 
     private record CachedTelemetry(TelemetryBriefVm telemetry, Instant cachedAt) {}
-    private record CachedAirspaceCheck(double lat, double lon, double alt, long checkedAtMs, AirspaceCheckResponseVm response) {}
     record SnapshotThrottleState(long recordedAtMs, ConflictSeverity severity) {}
 }

@@ -1,5 +1,6 @@
 package com.utm.safety.conflict.application;
 
+import com.utm.safety.conflict.api.viewmodel.client.AirspaceCheckPostVm;
 import com.utm.safety.conflict.api.viewmodel.client.AirspaceCheckResponseVm;
 import com.utm.safety.conflict.api.viewmodel.client.FlightBriefVm;
 import com.utm.safety.conflict.api.viewmodel.client.TelemetryBriefVm;
@@ -17,22 +18,15 @@ import com.utm.safety.conflict.infrastructure.persistence.entity.Conflict;
 import com.utm.safety.conflict.infrastructure.persistence.repository.ConflictRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.context.i18n.LocaleContext;
-import org.springframework.context.i18n.LocaleContextHolder;
-import org.springframework.security.core.context.SecurityContext;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 import java.util.function.Supplier;
 
 @Component
@@ -60,15 +54,10 @@ public class AirspaceBreachUseCase {
     private final ObjectProvider<TransactionTemplate> transactionTemplateProvider;
 
     public AirspaceBreachUseCase(
-            ConflictRepository conflictRepository,
-            ConflictSnapshotService conflictSnapshotService,
-            ConflictDetectionMapper conflictDetectionMapper,
-            ConflictAirspaceClient airspaceClient,
-            AlertCommandPort alertPort,
-            ConflictStateStore stateStore,
-            ConflictDomainAdapter domainAdapter,
-            AirspaceBreachClassifier breachClassifier,
-            ResolutionRuleAdvisor resolutionRuleAdvisor,
+            ConflictRepository conflictRepository, ConflictSnapshotService conflictSnapshotService,
+            ConflictDetectionMapper conflictDetectionMapper, ConflictAirspaceClient airspaceClient,
+            AlertCommandPort alertPort, ConflictStateStore stateStore, ConflictDomainAdapter domainAdapter,
+            AirspaceBreachClassifier breachClassifier, ResolutionRuleAdvisor resolutionRuleAdvisor,
             ObjectProvider<TransactionTemplate> transactionTemplateProvider) {
         this.conflictRepository = conflictRepository;
         this.conflictSnapshotService = conflictSnapshotService;
@@ -213,7 +202,9 @@ public class AirspaceBreachUseCase {
                     }
                 }
                 openAirspaceByFlight.remove(ft.flight().id());
-                stateStore.clearOpenAirspaceBreach(ft.flight().id());
+                if (!openForFlight.isEmpty() || stateStore.hasOpenAirspaceBreach(ft.flight().id())) {
+                    stateStore.clearOpenAirspaceBreach(ft.flight().id());
+                }
             }
         }
         return new ScanAirspaceOutcome(newConflicts, resolvedConflicts);
@@ -239,43 +230,49 @@ public class AirspaceBreachUseCase {
     }
 
     private List<AirspaceCheckResponseVm> checkComplianceBatch(List<FlightTelemetryPair> flightDataList) {
-        if (flightDataList.size() <= 1) {
-            List<AirspaceCheckResponseVm> single = new ArrayList<>(flightDataList.size());
-            for (FlightTelemetryPair ft : flightDataList) {
-                single.add(checkCompliance(ft.flight().id(), ft.telemetry()));
-            }
-            return single;
+        if (flightDataList == null || flightDataList.isEmpty()) return List.of();
+        int size = flightDataList.size();
+        if (size == 1) {
+            FlightTelemetryPair only = flightDataList.getFirst();
+            return Collections.singletonList(checkCompliance(only.flight().id(), only.telemetry()));
         }
-        SecurityContext sc = SecurityContextHolder.getContext();
-        LocaleContext lc = LocaleContextHolder.getLocaleContext();
-        List<Future<AirspaceCheckResponseVm>> futures = new ArrayList<>(flightDataList.size());
-        List<AirspaceCheckResponseVm> results = new ArrayList<>(flightDataList.size());
-        try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
-            for (FlightTelemetryPair ft : flightDataList) {
-                futures.add(executor.submit(() -> {
-                    SecurityContextHolder.setContext(sc);
-                    LocaleContextHolder.setLocaleContext(lc);
-                    try {
-                        return checkCompliance(ft.flight().id(), ft.telemetry());
-                    } finally {
-                        SecurityContextHolder.clearContext();
-                        LocaleContextHolder.resetLocaleContext();
-                    }
-                }));
-            }
-            for (Future<AirspaceCheckResponseVm> future : futures) {
-                try {
-                    results.add(future.get());
-                } catch (InterruptedException ie) {
-                    Thread.currentThread().interrupt();
-                    results.add(null);
-                } catch (ExecutionException ee) {
-                    log.debug("Parallel airspace check failed: {}", ee.getCause() != null ? ee.getCause().getMessage() : ee.getMessage());
-                    results.add(null);
+        AirspaceCheckResponseVm[] results = new AirspaceCheckResponseVm[size];
+        List<Integer> missingIndices = new ArrayList<>();
+        List<AirspaceCheckPostVm> missingRequests = new ArrayList<>();
+        for (int i = 0; i < size; i++) {
+            FlightTelemetryPair ft = flightDataList.get(i);
+            TelemetryBriefVm tel = ft.telemetry();
+            if (tel == null || tel.latitude() == null || tel.longitude() == null) continue;
+            Double effAlt = tel.effectiveAltitudeM();
+            String flightId = ft.flight().id();
+            if (flightId != null && !flightId.isBlank() && effAlt != null) {
+                AirspaceCheckResponseVm cached = stateStore.getCachedSafeAirspaceCheck(flightId, tel.latitude(), tel.longitude(), effAlt);
+                if (cached != null) {
+                    results[i] = cached;
+                    continue;
                 }
             }
+            missingIndices.add(i);
+            missingRequests.add(new AirspaceCheckPostVm(tel.latitude(), tel.longitude(), effAlt));
         }
-        return results;
+        if (missingRequests.isEmpty()) return Arrays.asList(results);
+        List<AirspaceCheckResponseVm> fetched = missingRequests.size() == 1
+                ? Collections.singletonList(airspaceClient.checkPoint(
+                        missingRequests.getFirst().lat(), missingRequests.getFirst().lon(), missingRequests.getFirst().alt()))
+                : airspaceClient.checkPointsBatch(missingRequests);
+        int returned = fetched != null ? Math.min(fetched.size(), missingIndices.size()) : 0;
+        for (int k = 0; k < returned; k++) {
+            AirspaceCheckResponseVm response = fetched.get(k);
+            int idx = missingIndices.get(k);
+            results[idx] = response;
+            FlightTelemetryPair ft = flightDataList.get(idx);
+            String flightId = ft.flight().id();
+            Double effAlt = ft.telemetry().effectiveAltitudeM();
+            if (flightId != null && !flightId.isBlank() && response != null && effAlt != null) {
+                stateStore.cacheAirspaceCheck(flightId, ft.telemetry().latitude(), ft.telemetry().longitude(), effAlt, response);
+            }
+        }
+        return Arrays.asList(results);
     }
 
     private EffectiveAirspaceBreach classifyBreach(

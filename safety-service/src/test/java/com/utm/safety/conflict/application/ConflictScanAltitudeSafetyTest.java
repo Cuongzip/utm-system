@@ -122,8 +122,8 @@ class ConflictScanAltitudeSafetyTest {
         when(flightClient.fetchActiveFlights()).thenReturn(DegradedData.live(List.of(f1, f2)));
         when(telemetryClient.getActiveTelemetryByFlight()).thenReturn(Map.of("fl-agl-1", t1, "fl-agl-2", t2));
         when(conflictRepository.findByStatusInOrderByDetectedAtDesc(any())).thenReturn(List.of());
-        when(airspaceClient.checkPoint(anyDouble(), anyDouble(), anyDouble())).thenReturn(
-                new AirspaceCheckResponseVm(false, List.of("Restricted Zone A")));
+        AirspaceCheckResponseVm restricted = new AirspaceCheckResponseVm(false, List.of("Restricted Zone A"));
+        when(airspaceClient.checkPointsBatch(any())).thenReturn(List.of(restricted, restricted));
         when(conflictRepository.save(any(Conflict.class))).thenAnswer(inv -> {
             Conflict saved = inv.getArgument(0);
             if (saved.getId() == null) {

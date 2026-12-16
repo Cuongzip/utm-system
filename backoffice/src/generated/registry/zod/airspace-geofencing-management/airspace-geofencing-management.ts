@@ -71,6 +71,93 @@ export const checkPointResponse = zod
     .describe("Result of 3D point airspace compliance check");
 
 /**
+ * Evaluate up to 500 3D/4D coordinate points against active restricted and prohibited airspace zones in a single request, returning results in input order.
+ * @summary Check a batch of 3D points for airspace compliance
+ */
+export const checkPointsBatchBodyPointsItemAltDefault = 0;
+export const checkPointsBatchBodyPointsItemLatMin = -90;
+export const checkPointsBatchBodyPointsItemLatMax = 90;
+export const checkPointsBatchBodyPointsItemLonMin = -180;
+export const checkPointsBatchBodyPointsItemLonMax = 180;
+export const checkPointsBatchBodyPointsMin = 0;
+export const checkPointsBatchBodyPointsMax = 500;
+
+export const checkPointsBatchBody = zod
+    .object({
+        points: zod
+            .array(
+                zod
+                    .object({
+                        alt: zod
+                            .number()
+                            .optional()
+                            .describe("Altitude in meters above ground/sea level (m)"),
+                        checkTime: zod.iso
+                            .datetime({})
+                            .optional()
+                            .describe(
+                                "Optional timestamp for 4D effective-window check (defaults to now if omitted)"
+                            ),
+                        lat: zod
+                            .number()
+                            .min(checkPointsBatchBodyPointsItemLatMin)
+                            .max(checkPointsBatchBodyPointsItemLatMax)
+                            .describe("Latitude coordinate (WGS84)"),
+                        lon: zod
+                            .number()
+                            .min(checkPointsBatchBodyPointsItemLonMin)
+                            .max(checkPointsBatchBodyPointsItemLonMax)
+                            .describe("Longitude coordinate (WGS84)"),
+                    })
+                    .describe("Payload for 3D/4D point airspace compliance check")
+            )
+            .min(checkPointsBatchBodyPointsMin)
+            .max(checkPointsBatchBodyPointsMax)
+            .describe("Ordered list of 3D/4D point compliance check requests (max 500)"),
+    })
+    .describe("Payload for batch 3D/4D point airspace compliance checks");
+
+export const checkPointsBatchResponse = zod
+    .object({
+        results: zod
+            .array(
+                zod
+                    .object({
+                        safe: zod
+                            .boolean()
+                            .optional()
+                            .describe(
+                                "True if coordinate point is safe and does not violate restricted or no-fly zones"
+                            ),
+                        violations: zod
+                            .array(
+                                zod
+                                    .object({
+                                        altitudeCeiling: zod.number().optional(),
+                                        altitudeFloor: zod.number().optional(),
+                                        name: zod.string().optional(),
+                                        reason: zod.string().optional(),
+                                        restriction: zod.string().optional(),
+                                        severity: zod.string().optional(),
+                                        source: zod.string().optional(),
+                                        verticalReference: zod.string().optional(),
+                                        zoneId: zod.string().optional(),
+                                        zoneReason: zod.string().optional(),
+                                        zoneType: zod.string().optional(),
+                                    })
+                                    .describe("Airspace zone violation details")
+                            )
+                            .optional()
+                            .describe("List of airspace violations detected"),
+                    })
+                    .describe("Result of 3D point airspace compliance check")
+            )
+            .optional()
+            .describe("Compliance results matching the exact order of input points"),
+    })
+    .describe("Ordered results of a batch 3D/4D point airspace compliance check");
+
+/**
  * Validate a multi-waypoint flight path by sampling points along the trajectory at specified intervals to detect intersecting no-fly zones.
  * @summary Check flight route polyline for airspace conflicts
  */

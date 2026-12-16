@@ -2,7 +2,7 @@ package com.utm.safety.conflict.infrastructure.redis;
 
 import com.utm.safety.conflict.api.viewmodel.client.FlightBriefVm;
 import com.utm.safety.conflict.domain.model.SeparationThresholds;
-import com.utm.safety.conflict.domain.policy.LiveSeparationEvaluator;
+import com.utm.safety.conflict.domain.policy.ConflictSpatialPairIndex;
 
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -52,7 +52,8 @@ final class ConflictSpatialIndex {
             Set<String> activePartnerFlightIds, List<FlightBriefVm> activeFlights,
             SeparationThresholds thresholds) {
         Set<String> candidates = new LinkedHashSet<>();
-        if (Math.abs(lat) > 85.0 || Math.abs(lon) > 179.0) {
+        double maxRangeM = ConflictSpatialPairIndex.conservativeGridRangeMeters(thresholds);
+        if (ConflictSpatialPairIndex.requiresGlobalFallback(lat, lon, maxRangeM)) {
             for (FlightBriefVm flight : activeFlights) {
                 if (flight != null && flight.id() != null && !flight.id().equals(selfFlightId)) {
                     candidates.add(flight.id());
@@ -60,16 +61,17 @@ final class ConflictSpatialIndex {
             }
             return candidates;
         }
-        double cellDegLat = resolveSpatialCellDegLat(thresholds);
+        double cellDegLat = ConflictSpatialPairIndex.conservativeCellDegLat(maxRangeM);
         double cellDegLon = 2.0 * cellDegLat;
-        int baseGy = (int) Math.floor(lat / cellDegLat);
-        int baseGx = (int) Math.floor(lon / cellDegLon);
-        int lonSpan = Math.abs(lat) <= 60.0
-                ? 1
-                : (int) Math.ceil(1.0 / Math.max(0.05, 2.0 * Math.cos(Math.toRadians(Math.abs(lat)))));
-        for (int dx = -lonSpan; dx <= lonSpan; dx++) {
-            for (int dy = -1; dy <= 1; dy++) {
-                Set<String> bucket = telemetrySpatialGrid.get(packCellKey(baseGx + dx, baseGy + dy));
+        double latPadDeg = ConflictSpatialPairIndex.conservativeLatPadDeg(maxRangeM);
+        double lonPadDeg = ConflictSpatialPairIndex.conservativeLonPadDeg(lat, maxRangeM);
+        int minGy = (int) Math.floor((lat - latPadDeg) / cellDegLat);
+        int maxGy = (int) Math.floor((lat + latPadDeg) / cellDegLat);
+        int minGx = (int) Math.floor((lon - lonPadDeg) / cellDegLon);
+        int maxGx = (int) Math.floor((lon + lonPadDeg) / cellDegLon);
+        for (int gx = minGx; gx <= maxGx; gx++) {
+            for (int gy = minGy; gy <= maxGy; gy++) {
+                Set<String> bucket = telemetrySpatialGrid.get(ConflictSpatialPairIndex.packCellKey(gx, gy));
                 if (bucket != null) {
                     for (String id : bucket) {
                         if (!selfFlightId.equals(id)) {
@@ -96,20 +98,11 @@ final class ConflictSpatialIndex {
         });
     }
 
-    private static double resolveSpatialCellDegLat(SeparationThresholds t) {
-        double cellSizeM = Math.max(
-                Math.max(1000.0, t.predictedMaxDistanceM()),
-                Math.max(t.horizontalThresholdM() + LiveSeparationEvaluator.MAX_SUM_HORIZ_PADDING_M, t.acasRaMaxDistanceM()));
-        return cellSizeM / LiveSeparationEvaluator.METERS_PER_DEGREE_CONSERVATIVE;
-    }
-
-    private static long packCellKey(int gx, int gy) {
-        return (((long) gx) << 32) | (gy & 0xFFFFFFFFL);
-    }
-
     private static long spatialCellKey(double lat, double lon, SeparationThresholds t) {
-        double cellDegLat = resolveSpatialCellDegLat(t);
+        double cellDegLat = ConflictSpatialPairIndex.conservativeCellDegLat(
+                ConflictSpatialPairIndex.conservativeGridRangeMeters(t));
         double cellDegLon = 2.0 * cellDegLat;
-        return packCellKey((int) Math.floor(lon / cellDegLon), (int) Math.floor(lat / cellDegLat));
+        return ConflictSpatialPairIndex.packCellKey(
+                (int) Math.floor(lon / cellDegLon), (int) Math.floor(lat / cellDegLat));
     }
 }

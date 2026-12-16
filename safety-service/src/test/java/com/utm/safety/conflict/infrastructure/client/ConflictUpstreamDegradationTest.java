@@ -1,6 +1,9 @@
 package com.utm.safety.conflict.infrastructure.client;
 
+import com.utm.contracts.client.RegistryClient.AirspaceCheckBatchResponse;
+import com.utm.contracts.client.RegistryClient.AirspaceCheckPointResponse;
 import com.utm.safety.conflict.ConflictTestAssembler;
+import com.utm.safety.conflict.api.viewmodel.client.AirspaceCheckPostVm;
 import com.utm.safety.conflict.api.viewmodel.client.AirspaceCheckResponseVm;
 import com.utm.safety.conflict.api.viewmodel.client.FlightBriefVm;
 import com.utm.safety.conflict.api.viewmodel.client.FlightListBriefVm;
@@ -57,6 +60,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -233,5 +237,58 @@ class ConflictUpstreamDegradationTest {
         assertThat(result.degraded()).isTrue();
         assertThat(result.degradedSources()).containsExactly("flight");
         assertThat(result.recommendation()).containsIgnoringCase("degraded");
+    }
+
+    @Test
+    @DisplayName("ConflictAirspaceClientImpl checkPointsBatch uses single POST, falls back on 404, and degrades on 5xx")
+    void checkPointsBatch_handlesBatchSuccess404FallbackAnd5xxDegradation() {
+        RestClient restClient = mock(RestClient.class);
+        RestClient.RequestBodyUriSpec postUri = mock(RestClient.RequestBodyUriSpec.class);
+        RestClient.RequestBodySpec postBody = mock(RestClient.RequestBodySpec.class);
+        RestClient.ResponseSpec postResp = mock(RestClient.ResponseSpec.class);
+        doReturn(postUri).when(restClient).post();
+        doReturn(postBody).when(postUri).uri(anyString());
+        doReturn(postBody).when(postBody).contentType(MediaType.APPLICATION_JSON);
+        doReturn(postBody).when(postBody).body(any(Object.class));
+        doReturn(postResp).when(postBody).retrieve();
+
+        SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
+        ConflictUpstreamDegradationTracker tracker = ConflictUpstreamDegradationTracker.forRegistry(meterRegistry);
+        ConflictServiceUrlConfig urls = new ConflictServiceUrlConfig(
+                "http://flight-ops-service:8086", "http://telemetry-gateway-service:8089",
+                "http://registry-service:8083", "http://registry-service:8083");
+        ConflictAirspaceClientImpl client = new ConflictAirspaceClientImpl(restClient, urls, tracker);
+        List<AirspaceCheckPostVm> req = List.of(
+                new AirspaceCheckPostVm(10.77, 106.70, 50.0),
+                new AirspaceCheckPostVm(10.78, 106.71, 60.0));
+
+        assertThat(client.checkPointsBatch(List.of())).isEmpty();
+
+        when(postResp.body(AirspaceCheckBatchResponse.class)).thenReturn(new AirspaceCheckBatchResponse(List.of(
+                new AirspaceCheckPointResponse(true, List.of()),
+                new AirspaceCheckPointResponse(false, List.of("NFZ-1")))));
+        List<AirspaceCheckResponseVm> ok = client.checkPointsBatch(req);
+        assertThat(ok).hasSize(2);
+        assertThat(ok.get(0).safe()).isTrue();
+        assertThat(ok.get(1).safe()).isFalse();
+        assertThat(ok.get(1).violations()).containsExactly("NFZ-1");
+
+        HttpClientErrorException notFound = HttpClientErrorException.create(
+                HttpStatus.NOT_FOUND, "Not Found", HttpHeaders.EMPTY, new byte[0], StandardCharsets.UTF_8);
+        doThrow(notFound).when(postResp).body(AirspaceCheckBatchResponse.class);
+        doReturn(new AirspaceCheckResponseVm(true, List.of()), new AirspaceCheckResponseVm(false, List.of("NFZ-2")))
+                .when(postResp).body(AirspaceCheckResponseVm.class);
+        List<AirspaceCheckResponseVm> fallback = client.checkPointsBatch(req);
+        assertThat(fallback).hasSize(2);
+        assertThat(fallback.get(0).safe()).isTrue();
+        assertThat(fallback.get(1).safe()).isFalse();
+
+        HttpServerErrorException serverErr = HttpServerErrorException.create(
+                HttpStatus.SERVICE_UNAVAILABLE, "Unavailable", HttpHeaders.EMPTY, new byte[0], StandardCharsets.UTF_8);
+        doThrow(serverErr).when(postResp).body(AirspaceCheckBatchResponse.class);
+        List<AirspaceCheckResponseVm> degraded = client.checkPointsBatch(req);
+        assertThat(degraded).containsExactly(null, null);
+        assertThat(meterRegistry.find(ConflictUpstreamDegradationTracker.METRIC_NAME)
+                .tag("upstream", "airspace").tag("operation", "checkPointsBatch").counter().count()).isEqualTo(1.0);
     }
 }

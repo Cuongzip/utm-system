@@ -177,3 +177,38 @@ All Redis and PostgreSQL measurements ran against real ephemeral Testcontainers 
    - `TelemetryRecordVm` Jackson serialization scales strictly linearly: `3,393.4 B/op` (1×) vs `20,353.5 B/op` (6×, `6.00×`).
    - `SpatialGrid` point queries jump `5.0×` (`2.62` → `13.09 µs/op`) when 20 large overflow polygons are added.
    - `RouteGeometryCompiler` cross-track evaluation is `22.0×` slower on cursor miss (`0.38` → `8.31 µs/op`).
+
+---
+
+## Wave 1 Before -> After Measured Results (`safety-service`, `registry-service`, `utm-contracts`)
+
+Recorded on `2026-12-16` on branch `perf/wave1-conflict-spatial-redis-batch` (same host, JDK `25.0.2+10-LTS --release 21`, Maven `3.9.15`, JMH `1.37`, Testcontainers `2.0.3`, `redis:7-alpine`).
+
+### Changes Included
+- **Lossless spatial pair scan (`ConflictSpatialPairIndex` + `ConflictSpatialIndex` + `ConflictScanUseCase`)**: Primitive open-addressing hash grid with `O(N)` `TelemetrySample` pre-construction, conservative latitude/longitude/high-latitude `cos(lat)` bounds, global polar/antimeridian fallback, and exact union with active open conflicts and tracked persistence windows (`SpatialIndexNeighbors ∪ TrackedOrActivePairs`) sorted deterministically in `(i, j)` order.
+- **Authoritative Redis caches & batched writes (`RedisConflictStateStore`, `RedisSetMirror`, `RedisPairPersistenceCache`, `RedisKeyValueCodec`, `ConflictLocalMemoCaches`)**: Atomic Lua `EVALSHA` batch `SET ... EX` for scan telemetry snapshots (chunk size 250), authoritative Redis-hash-backed persistence cache (`HGETALL` SWR 2 s, `HSET` on hit, `HDEL` on 0-hit clear, bounded eviction replacing blind `.clear()`), authoritative `SMEMBERS` SWR 2 s set mirrors for `open-breaches` and `active-flights` (`0` `SISMEMBER` wire calls), local 2 s safe airspace memoization, and 1 s write-through-invalidated active partner cache in `LiveConflictEvaluationUseCase`.
+- **Batch airspace compliance endpoint (`registry-service`, `utm-contracts`, `safety-service`)**: Additive `POST /api/v1/airspace/check-batch` (`@PreAuthorize("isAuthenticated()")`, `@Size(max = 500)`, single snapshot load per batch), matching `RegistryClient.checkAirspaceBatch` `@PostExchange` contract, and batched `AirspaceBreachUseCase` calls via `ConflictAirspaceClientImpl` with `404` fallback and explicit `5xx` degradation tracking.
+
+### JMH Comparison (`ConflictAndEmergencyJmhBenchmark` — Dense `0.004°` ≈ `440 m` `FleetState`)
+
+| Benchmark | `flightCount` | Wave 0 All-Pairs (µs/op) | Same-Run All-Pairs (µs/op) | Wave 1 Spatial-Indexed (µs/op) | Speedup (vs W0 / Same-Run) | All-Pairs Alloc (B/op) | Spatial-Indexed Alloc (B/op) | Alloc Reduction |
+| :--- | ---: | ---: | ---: | ---: | :--- | ---: | ---: | ---: |
+| `liveSeparationAllPairs` vs `liveSeparationSpatialIndexed` | `50` | 1,029.099 | 194.768 ± 323.419 | 57.710 ± 89.459 | `17.83×` / `3.37×` | 303,804.6 | 83,017.4 | `3.66×` |
+| `liveSeparationAllPairs` vs `liveSeparationSpatialIndexed` | `100` | 3,194.872 | 790.622 ± 1,102.587 | 173.822 ± 102.055 | `18.38×` / `4.55×` | 1,227,618.4 | 223,196.1 | `5.50×` |
+| `liveSeparationAllPairs` vs `liveSeparationSpatialIndexed` | `250` | 15,172.581 | 4,565.318 ± 4,368.136 | 542.374 ± 494.412 | `27.97×` / `8.42×` | 7,719,106.2 | 642,196.7 | **`12.02×`** |
+
+> **Note on `FleetState` density:** The benchmark keeps Wave 0's exact dense `16×16` grid (`0.004°` ≈ `440 m` spacing) so results are strictly apples-to-apples; at `N=250`, ~`2,589` of `31,125` pairs remain inside the `1,000 m` horizontal AABB and evaluate `assessPair` identically. `AirspaceSpatialJmhBenchmark` was also re-run with zero regressions (`queryPoint10x100Local`: `0.384 µs/op`, `896.0 B/op`; `queryPoint10x120WithOverflow`: `2.956 µs/op`, `1,408.1 B/op`; `clipSegment20x120`: `30.068 µs/op`, `56,128.7 B/op`).
+
+### Wire I/O Comparison (`ConflictScanIoBenchmarkTest` — Real Testcontainers `redis:7-alpine`)
+
+| Scenario | Wave 0 Wall Time | Wave 0 Wire I/O | Wave 1 Wall Time | Wave 1 Wire I/O | Reduction |
+| :--- | ---: | :--- | ---: | :--- | :--- |
+| `ConflictScanUseCase` (`N=100` clean, cold 1st call) | 5,745.271 ms | `5,052` Redis (`GET=4950`, `SET=100`, `SMEMBERS=2`) | 973.004 ms (cold JVM/script init) | **`5` Redis** (`EVALSHA=1`, `EVAL=1`, `SMEMBERS=2`, `HGETALL=1`, **`GET=0`**) | **`1,010.4×` cmds** |
+| `ConflictScanUseCase` (`N=100` clean, warm median / mean, `n=20`) | 5,745.271 ms | `5,052` Redis (`GET=4950`, `SET=100`, `SMEMBERS=2`) | 48.257 / 49.315 ms* | **`1` Redis** (`EVALSHA=1`, **`GET=0`**) | **`5,052×` cmds** / `119.1×` time |
+| `LiveConflictEvaluationUseCase` (1 clean pkt, median / mean, `n=20`) | 5.155 ms | `3` Redis (`SISMEMBER=2`, `SET=1`) | 2.033 / 2.064 ms | **`1` Redis** (`SET=1`, **`SISMEMBER=0`**) | **`3.0×` cmds** / `2.54×` time |
+| `AirspaceBreachUseCase` (`N=100` clean, batch median / mean, `n=20`) | — (`100` HTTP calls) | `100` HTTP `POST /api/v1/airspace/check` | 11.350 / 12.569 ms | **`1` HTTP** (`POST /api/v1/airspace/check-batch=1`, `/check=0`), `1` Redis (`SMEMBERS=1` cold mirror) | **`100×` HTTP** |
+
+> **\*Windows Docker Desktop TCP bridge floor:** On this Windows 11 host, 100 serialized telemetry entries total `39,510 B`. A direct diagnostic breakdown measured `json=0.871 ms`, `PING=2.075 ms`, and 1-key `EVALSHA=1.908 ms`, whereas every `39.5 KB` write across the Windows host ↔ WSL2 Docker Desktop localhost port-forward hit a `~45 ms` floor (`SET=45.121 ms`, `MSET=44.943 ms`, pipelined `SETEX=45.451 ms`, `EVALSHA=46.516 ms`). Inside the Linux `redis:7-alpine` container (`redis-benchmark -t set -d 39510 -n 200 -c 1 -q`), a `39,510 B` `SET` completes at **`p50=0.143 ms`** (`6,666.67 req/s`). Thus, on Linux container networking (`safety-service` → `redis:6379`), the scan sits at `~1–2 ms`; `ConflictScanIoBenchmarkTest` asserts the deterministic wire-command gates (`total <= 5`, `GET == 0`, `SISMEMBER == 0`, `POST /check-batch == 1`, `POST /check == 0`) rather than a host-proxy-dependent millisecond ceiling.
+
+### Differential Equivalence Verification
+- `ConflictStandardsEquivalenceTest` passed at `-Dequivalence.samples=10000` (`0` failures): `10,000` randomized `N=2..150` snapshots (clustered/distributed, high-latitude `±60°..±89.5°`, antimeridian `±180°`, varying `hAcc`/`vAcc` SUM padding, altitude/ground phases) plus `1,000` multi-tick trajectories × `14` ticks (`14,000` full `ConflictScanUseCase` ticks covering `0.25–2.0 s` steps, `>5 km` separation jumps, re-entry, `2/4` persistence decay, and `5.0 s` hysteresis) matched the brute-force `O(N²)` oracle identically.

@@ -1,5 +1,7 @@
 package com.utm.registry.airspace.application;
 
+import com.utm.registry.airspace.api.viewmodel.check.AirspaceCheckBatchResultVm;
+import com.utm.registry.airspace.api.viewmodel.check.AirspaceCheckBatchVm;
 import com.utm.registry.airspace.api.viewmodel.check.AirspaceCheckPathResultVm;
 import com.utm.registry.airspace.api.viewmodel.check.AirspaceCheckPathVm;
 import com.utm.registry.airspace.api.viewmodel.check.AirspaceCheckResultVm;
@@ -53,10 +55,45 @@ public class AirspaceComplianceUseCase {
     public AirspaceCheckResultVm checkPoint(AirspaceCheckVm checkVm) {
         LocalZonesSnapshot localSnapshot = polygonCache.getActiveLocalZonesSnapshot(
                 spatialCalculationService::flattenPolygon, spatialCalculationService::computeBoundingBox);
+        ExternalZonesSnapshot externalSnapshot = polygonCache.getExternalAirspacesSnapshot(
+                spatialCalculationService::flattenPolygon, spatialCalculationService::computeBoundingBox);
+        return evaluatePoint(checkVm, localSnapshot, externalSnapshot,
+                checkVm.checkTime() != null ? checkVm.checkTime() : ZonedDateTime.now());
+    }
+
+    public AirspaceCheckBatchResultVm checkPointsBatch(AirspaceCheckBatchVm batchVm) {
+        if (batchVm == null || batchVm.points() == null || batchVm.points().isEmpty()) {
+            return new AirspaceCheckBatchResultVm(List.of());
+        }
+        LocalZonesSnapshot localSnapshot = polygonCache.getActiveLocalZonesSnapshot(
+                spatialCalculationService::flattenPolygon, spatialCalculationService::computeBoundingBox);
+        ExternalZonesSnapshot externalSnapshot = polygonCache.getExternalAirspacesSnapshot(
+                spatialCalculationService::flattenPolygon, spatialCalculationService::computeBoundingBox);
+        List<AirspaceCheckVm> points = batchVm.points();
+        List<AirspaceCheckResultVm> results = new ArrayList<>(points.size());
+        if (localSnapshot.zones().isEmpty() && externalSnapshot.zones().isEmpty()) {
+            AirspaceCheckResultVm clear = new AirspaceCheckResultVm(true, List.of());
+            for (int i = 0; i < points.size(); i++) {
+                results.add(clear);
+            }
+            return new AirspaceCheckBatchResultVm(results);
+        }
+        ZonedDateTime defaultCheckTime = ZonedDateTime.now();
+        for (AirspaceCheckVm point : points) {
+            ZonedDateTime checkTime = point.checkTime() != null ? point.checkTime() : defaultCheckTime;
+            results.add(evaluatePoint(point, localSnapshot, externalSnapshot, checkTime));
+        }
+        return new AirspaceCheckBatchResultVm(results);
+    }
+
+    private AirspaceCheckResultVm evaluatePoint(
+            AirspaceCheckVm checkVm,
+            LocalZonesSnapshot localSnapshot,
+            ExternalZonesSnapshot externalSnapshot,
+            ZonedDateTime checkTime) {
         List<AirspaceViolationVm> violations = new ArrayList<>();
         boolean safe = true;
 
-        ZonedDateTime checkTime = checkVm.checkTime() != null ? checkVm.checkTime() : ZonedDateTime.now();
         double lat = checkVm.lat();
         double lon = checkVm.lon();
         Double alt = checkVm.alt();
@@ -102,8 +139,6 @@ public class AirspaceComplianceUseCase {
             }
         }
 
-        ExternalZonesSnapshot externalSnapshot = polygonCache.getExternalAirspacesSnapshot(
-                spatialCalculationService::flattenPolygon, spatialCalculationService::computeBoundingBox);
         double effectiveAlt = alt != null ? alt : 0.0;
         for (CachedExternalZone ce : externalSnapshot.grid().queryPoint(lat, lon, CachedExternalZone::orderIndex)) {
             if (effectiveAlt < ce.floor() || effectiveAlt > ce.ceiling()) {

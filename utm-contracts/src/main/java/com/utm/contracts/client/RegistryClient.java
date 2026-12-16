@@ -31,6 +31,9 @@ public interface RegistryClient {
     @PostExchange("/api/v1/airspace/check")
     AirspaceCheckSummary checkAirspace(@RequestBody Map<String, Object> request);
 
+    @PostExchange("/api/v1/airspace/check-batch")
+    AirspaceCheckBatchResponse checkAirspaceBatch(@RequestBody AirspaceCheckBatchRequest request);
+
     record OrganizationSummary(String id, String code, String name, String status) {
     }
 
@@ -59,6 +62,18 @@ public interface RegistryClient {
     }
 
     record AirspaceCheckSummary(boolean compliant, List<String> violations) {
+    }
+
+    record AirspaceCheckPointRequest(Double lat, Double lon, Double alt) {
+    }
+
+    record AirspaceCheckBatchRequest(List<AirspaceCheckPointRequest> points) {
+    }
+
+    record AirspaceCheckPointResponse(boolean safe, List<Object> violations) {
+    }
+
+    record AirspaceCheckBatchResponse(List<AirspaceCheckPointResponse> results) {
     }
 
     record PagedItems<T>(List<T> items, long total) {

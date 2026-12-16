@@ -9,12 +9,23 @@ import com.utm.safety.conflict.domain.policy.PairPersistencePolicy.PersistenceWi
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 
 public interface ConflictStateStore {
 
+    record ActivePairPartners(Set<String> activePartnerFlightIds, Set<String> nonAcasPartnerFlightIds) {
+    }
+
     void cacheLatestTelemetry(String flightId, TelemetryBriefVm telemetry, SeparationThresholds thresholds);
+
+    default void cacheLatestTelemetryBatch(Map<String, TelemetryBriefVm> entries, SeparationThresholds thresholds) {
+        if (entries == null || entries.isEmpty()) {
+            return;
+        }
+        entries.forEach((flightId, telemetry) -> cacheLatestTelemetry(flightId, telemetry, thresholds));
+    }
 
     TelemetryBriefVm getCachedTelemetry(String flightId);
 
@@ -36,6 +47,10 @@ public interface ConflictStateStore {
     boolean isInResolutionGraceWindow(String pairKey);
 
     PersistenceWindowSnapshot getPairPersistence(String pairKey);
+
+    default Set<String> trackedPairPersistenceKeys() {
+        return Set.of();
+    }
 
     PersistenceWindowSnapshot updatePairPersistence(
             String pairKey,
@@ -60,6 +75,16 @@ public interface ConflictStateStore {
     boolean hasActivePairFlight(String flightId);
 
     void retainActivePairFlights(Set<String> activeFlightIds);
+
+    default ActivePairPartners getCachedActivePairPartners(String flightId) {
+        return null;
+    }
+
+    default void cacheActivePairPartners(String flightId, ActivePairPartners partners) {
+    }
+
+    default void invalidateActivePairPartners(String flightId) {
+    }
 
     boolean isPairConflictCacheInitialized();
 
