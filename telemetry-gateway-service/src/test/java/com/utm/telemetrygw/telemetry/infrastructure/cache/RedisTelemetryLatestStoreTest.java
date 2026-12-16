@@ -4,18 +4,20 @@ import com.utm.starter.config.CommonJacksonConfig;
 import com.utm.telemetrygw.telemetry.api.viewmodel.TelemetryRecordVm;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
+import org.springframework.data.redis.core.script.RedisScript;
 
-import java.time.Duration;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -25,7 +27,7 @@ import static org.mockito.Mockito.when;
 class RedisTelemetryLatestStoreTest {
 
     @Test
-    @DisplayName("Writes latest drone and flight telemetry to Redis with 30-minute TTL and reads on local cache miss")
+    @DisplayName("Writes latest drone and flight telemetry to Redis in one atomic Lua batch with 30-minute TTL and reads on local cache miss")
     @SuppressWarnings("unchecked")
     void cacheAndRead_withRedis_writesKeysAndReadsOnLocalMiss() throws Exception {
         StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
@@ -41,10 +43,27 @@ class RedisTelemetryLatestStoreTest {
         RedisTelemetryLatestStore writer = new RedisTelemetryLatestStore(redisProvider, null);
         writer.cacheLatestIfNewer(vm);
 
-        verify(valueOps).set(eq("utm:telemetry:latest:drone:drn-1"), anyString(), eq(Duration.ofMinutes(30)));
-        verify(valueOps).set(eq("utm:telemetry:latest:flight:flt-1"), anyString(), eq(Duration.ofMinutes(30)));
+        ArgumentCaptor<List<String>> keysCaptor = ArgumentCaptor.forClass(List.class);
+        ArgumentCaptor<String> payloadCaptor = ArgumentCaptor.forClass(String.class);
+        String expectedEpochSec = Long.toString(vm.timestamp().toInstant().getEpochSecond());
+        verify(redisTemplate).execute(
+                any(RedisScript.class),
+                keysCaptor.capture(),
+                eq("1800"),
+                eq("1"),
+                payloadCaptor.capture(),
+                eq("1"),
+                eq(expectedEpochSec),
+                eq("0"),
+                eq("1"),
+                eq(expectedEpochSec),
+                eq("0"));
+        assertThat(keysCaptor.getValue())
+                .containsExactly("utm:telemetry:latest:drone:drn-1", "utm:telemetry:latest:flight:flt-1");
+        String serialized = payloadCaptor.getValue();
+        assertThat(CommonJacksonConfig.SHARED_MAPPER.readTree(serialized))
+                .isEqualTo(CommonJacksonConfig.SHARED_MAPPER.valueToTree(vm));
 
-        String serialized = CommonJacksonConfig.SHARED_MAPPER.writeValueAsString(vm);
         when(valueOps.get("utm:telemetry:latest:drone:drn-1")).thenReturn(serialized);
         when(valueOps.get("utm:telemetry:latest:flight:flt-1")).thenReturn(serialized);
 
@@ -65,6 +84,8 @@ class RedisTelemetryLatestStoreTest {
     @SuppressWarnings("unchecked")
     void cacheAndRead_withoutRedisOrOnRedisError_usesInMemoryFallback() {
         StringRedisTemplate brokenRedis = mock(StringRedisTemplate.class);
+        when(brokenRedis.execute(any(RedisScript.class), anyList(), any(Object[].class)))
+                .thenThrow(new RuntimeException("Redis down"));
         when(brokenRedis.opsForValue()).thenThrow(new RuntimeException("Redis down"));
         ObjectProvider<StringRedisTemplate> redisProvider = mock(ObjectProvider.class);
         when(redisProvider.getIfAvailable()).thenReturn(brokenRedis);

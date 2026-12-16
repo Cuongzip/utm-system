@@ -1,9 +1,13 @@
 package com.utm.telemetrygw.telemetry.infrastructure.cache;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectWriter;
 import com.utm.starter.config.CommonJacksonConfig;
 import com.utm.telemetrygw.telemetry.api.viewmodel.TelemetryRecordVm;
+import com.utm.telemetrygw.telemetry.application.port.EncodedTelemetry;
+import com.utm.telemetrygw.telemetry.application.port.PreEncodedJson;
 import com.utm.telemetrygw.telemetry.application.port.TelemetryLatestStore;
+import com.utm.telemetrygw.telemetry.infrastructure.cache.TelemetryLatestRedisScripts.KeyWrite;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -11,7 +15,9 @@ import org.springframework.stereotype.Component;
 
 import java.time.Duration;
 import java.time.ZonedDateTime;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -33,6 +39,7 @@ public class RedisTelemetryLatestStore implements TelemetryLatestStore {
 
     private final ObjectProvider<StringRedisTemplate> redisTemplateProvider;
     private final ObjectMapper objectMapper;
+    private final ObjectWriter telemetryWriter;
 
     private final Map<String, TelemetryRecordVm> latestByDroneCache = new ConcurrentHashMap<>();
     private final Map<String, TelemetryRecordVm> latestByFlightCache = new ConcurrentHashMap<>();
@@ -45,6 +52,7 @@ public class RedisTelemetryLatestStore implements TelemetryLatestStore {
         this.redisTemplateProvider = redisTemplateProvider;
         ObjectMapper resolved = objectMapperProvider != null ? objectMapperProvider.getIfAvailable() : null;
         this.objectMapper = resolved != null ? resolved : CommonJacksonConfig.SHARED_MAPPER;
+        this.telemetryWriter = this.objectMapper.writerFor(TelemetryRecordVm.class);
     }
 
     public static String droneRedisKey(String droneId) {
@@ -56,26 +64,79 @@ public class RedisTelemetryLatestStore implements TelemetryLatestStore {
     }
 
     @Override
+    public EncodedTelemetry encode(TelemetryRecordVm vm) {
+        if (vm == null) {
+            return null;
+        }
+        try {
+            return new EncodedTelemetry(vm, PreEncodedJson.ofUtf8(telemetryWriter.writeValueAsBytes(vm)));
+        } catch (Exception ex) {
+            log.debug("Failed to encode telemetry record for drone {}: {}", vm.droneId(), ex.getMessage());
+            return EncodedTelemetry.unencoded(vm);
+        }
+    }
+
+    @Override
     public void cacheLatestIfNewer(TelemetryRecordVm vm) {
         if (vm == null) {
             return;
         }
-        ZonedDateTime staleCutoff = ZonedDateTime.now().minusMinutes(CACHE_STALE_MINUTES);
-        if (vm.droneId() != null && !vm.droneId().isBlank()) {
-            pruneCacheIfOversized(latestByDroneCache, staleCutoff);
-            TelemetryRecordVm winner = latestByDroneCache.merge(
-                    vm.droneId(), vm, RedisTelemetryLatestStore::pickNewerRecord);
-            if (winner == vm) {
-                writeToRedis(droneRedisKey(vm.droneId()), vm);
+        cacheLatestBatchIfNewer(List.of(EncodedTelemetry.unencoded(vm)));
+    }
+
+    @Override
+    public void cacheLatestBatchIfNewer(List<EncodedTelemetry> records) {
+        if (records == null || records.isEmpty()) {
+            return;
+        }
+        Map<String, EncodedTelemetry> droneWinners = new LinkedHashMap<>(records.size());
+        Map<String, EncodedTelemetry> flightWinners = new LinkedHashMap<>(records.size());
+        for (EncodedTelemetry candidate : records) {
+            if (candidate == null) {
+                continue;
+            }
+            TelemetryRecordVm vm = candidate.record();
+            if (vm.droneId() != null && !vm.droneId().isBlank()) {
+                droneWinners.merge(vm.droneId(), candidate, RedisTelemetryLatestStore::pickNewerEncoded);
+            }
+            if (vm.flightId() != null && !vm.flightId().isBlank()) {
+                flightWinners.merge(vm.flightId(), candidate, RedisTelemetryLatestStore::pickNewerEncoded);
             }
         }
-        if (vm.flightId() != null && !vm.flightId().isBlank()) {
-            pruneCacheIfOversized(latestByFlightCache, staleCutoff);
-            TelemetryRecordVm winner = latestByFlightCache.merge(
-                    vm.flightId(), vm, RedisTelemetryLatestStore::pickNewerRecord);
-            if (winner == vm) {
-                writeToRedis(flightRedisKey(vm.flightId()), vm);
+        if (droneWinners.isEmpty() && flightWinners.isEmpty()) {
+            return;
+        }
+        ZonedDateTime staleCutoff = ZonedDateTime.now().minusMinutes(CACHE_STALE_MINUTES);
+        StringRedisTemplate redisTemplate = resolveRedisTemplate();
+        List<KeyWrite> pendingWrites = redisTemplate != null
+                ? new ArrayList<>(droneWinners.size() + flightWinners.size())
+                : null;
+        Map<TelemetryRecordVm, PreEncodedJson> lazilyEncoded = null;
+
+        if (!droneWinners.isEmpty()) {
+            pruneCacheIfOversized(latestByDroneCache, staleCutoff);
+            for (Map.Entry<String, EncodedTelemetry> entry : droneWinners.entrySet()) {
+                EncodedTelemetry candidate = entry.getValue();
+                TelemetryRecordVm vm = candidate.record();
+                if (latestByDroneCache.merge(entry.getKey(), vm, RedisTelemetryLatestStore::pickNewerRecord) == vm
+                        && pendingWrites != null) {
+                    lazilyEncoded = appendKeyWrite(pendingWrites, droneRedisKey(entry.getKey()), candidate, lazilyEncoded);
+                }
             }
+        }
+        if (!flightWinners.isEmpty()) {
+            pruneCacheIfOversized(latestByFlightCache, staleCutoff);
+            for (Map.Entry<String, EncodedTelemetry> entry : flightWinners.entrySet()) {
+                EncodedTelemetry candidate = entry.getValue();
+                TelemetryRecordVm vm = candidate.record();
+                if (latestByFlightCache.merge(entry.getKey(), vm, RedisTelemetryLatestStore::pickNewerRecord) == vm
+                        && pendingWrites != null) {
+                    lazilyEncoded = appendKeyWrite(pendingWrites, flightRedisKey(entry.getKey()), candidate, lazilyEncoded);
+                }
+            }
+        }
+        if (pendingWrites != null && !pendingWrites.isEmpty()) {
+            TelemetryLatestRedisScripts.writeBatchIfNewer(redisTemplate, pendingWrites, REDIS_TTL);
         }
     }
 
@@ -119,10 +180,14 @@ public class RedisTelemetryLatestStore implements TelemetryLatestStore {
         try {
             if (!activeCacheHydrated.get()) {
                 List<TelemetryRecordVm> hydrated = coldHydrationLoader.get();
-                if (hydrated != null) {
+                if (hydrated != null && !hydrated.isEmpty()) {
+                    List<EncodedTelemetry> batch = new ArrayList<>(hydrated.size());
                     for (TelemetryRecordVm vm : hydrated) {
-                        cacheLatestIfNewer(vm);
+                        if (vm != null) {
+                            batch.add(EncodedTelemetry.unencoded(vm));
+                        }
                     }
+                    cacheLatestBatchIfNewer(batch);
                 }
                 activeCacheHydrated.set(true);
             }
@@ -141,17 +206,32 @@ public class RedisTelemetryLatestStore implements TelemetryLatestStore {
                 .toList();
     }
 
-    private void writeToRedis(String key, TelemetryRecordVm vm) {
-        StringRedisTemplate redisTemplate = resolveRedisTemplate();
-        if (redisTemplate == null) {
-            return;
+    private Map<TelemetryRecordVm, PreEncodedJson> appendKeyWrite(
+            List<KeyWrite> pendingWrites,
+            String key,
+            EncodedTelemetry candidate,
+            Map<TelemetryRecordVm, PreEncodedJson> lazilyEncoded) {
+        PreEncodedJson payload = candidate.payload();
+        Map<TelemetryRecordVm, PreEncodedJson> cache = lazilyEncoded;
+        if (payload == null) {
+            if (cache != null) {
+                payload = cache.get(candidate.record());
+            }
+            if (payload == null) {
+                EncodedTelemetry encoded = encode(candidate.record());
+                payload = encoded != null ? encoded.payload() : null;
+                if (payload != null) {
+                    if (cache == null) {
+                        cache = new java.util.IdentityHashMap<>();
+                    }
+                    cache.put(candidate.record(), payload);
+                }
+            }
         }
-        try {
-            String json = objectMapper.writeValueAsString(vm);
-            redisTemplate.opsForValue().set(key, json, REDIS_TTL);
-        } catch (Exception ex) {
-            log.debug("Failed to write telemetry cache key {} to Redis: {}", key, ex.getMessage());
+        if (payload != null) {
+            pendingWrites.add(new KeyWrite(key, candidate.record(), payload));
         }
+        return cache;
     }
 
     private Optional<TelemetryRecordVm> readFromRedis(String key) {
@@ -173,6 +253,10 @@ public class RedisTelemetryLatestStore implements TelemetryLatestStore {
 
     private StringRedisTemplate resolveRedisTemplate() {
         return redisTemplateProvider != null ? redisTemplateProvider.getIfAvailable() : null;
+    }
+
+    private static EncodedTelemetry pickNewerEncoded(EncodedTelemetry existing, EncodedTelemetry candidate) {
+        return pickNewerRecord(existing.record(), candidate.record()) == candidate.record() ? candidate : existing;
     }
 
     private static TelemetryRecordVm pickNewerRecord(TelemetryRecordVm existing, TelemetryRecordVm candidate) {

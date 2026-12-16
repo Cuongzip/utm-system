@@ -17,6 +17,6 @@ class TelemetryHotPathJmhBenchmarkTest {
     @Test
     void runTelemetryBenchmarks() throws Exception {
         Collection<RunResult> results = JmhBenchmarkSupport.runAndPrint(TelemetryHotPathJmhBenchmark.class);
-        assertThat(results).hasSize(3);
+        assertThat(results).hasSize(4);
     }
 }
