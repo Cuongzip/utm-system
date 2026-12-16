@@ -77,6 +77,12 @@ public class DroneServiceImpl implements DroneService {
         return loadDroneById(id, enrich);
     }
 
+    @Override @Transactional(readOnly = true)
+    public DroneListVm getDronesByIds(List<String> ids) {
+        List<DroneVm> items = DroneService.loadOrderedBatch(ids, droneRepository::findAllById, Drone::getId, droneMapper::toVmList);
+        return DroneListVm.of(items, items.size());
+    }
+
     @Override
     @Transactional
     public DroneVm createDrone(DronePostVm dronePostVm) {

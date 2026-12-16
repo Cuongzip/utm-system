@@ -22,6 +22,7 @@ import type {
 } from "@tanstack/react-query";
 
 import type {
+    DroneBatchLookupVm,
     DroneListVm,
     DronePostVm,
     DronePutVm,
@@ -239,6 +240,90 @@ export const useCreateDrone = <TError = void | void | void | void | void, TConte
     TContext
 > => {
     const mutationOptions = getCreateDroneMutationOptions(options);
+
+    return useMutation(mutationOptions, queryClient);
+};
+/**
+ * Retrieve up to 200 base drone profiles (unenriched) by UUID in a single request, preserving requested order and omitting unknown IDs.
+ * @summary Batch lookup Drones by IDs
+ */
+export const getGetDronesByIdsUrl = () => {
+    return `/api/v1/drones/batch`;
+};
+
+export const getDronesByIds = async (
+    droneBatchLookupVm: DroneBatchLookupVm,
+    options?: RequestInit
+): Promise<DroneListVm> => {
+    return apiClient<DroneListVm>(getGetDronesByIdsUrl(), {
+        ...options,
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...options?.headers },
+        body: JSON.stringify(droneBatchLookupVm),
+    });
+};
+
+export const getGetDronesByIdsMutationOptions = <
+    TError = void | void,
+    TContext = unknown,
+>(options?: {
+    mutation?: UseMutationOptions<
+        Awaited<ReturnType<typeof getDronesByIds>>,
+        TError,
+        { data: DroneBatchLookupVm },
+        TContext
+    >;
+    request?: SecondParameter<typeof apiClient>;
+}): UseMutationOptions<
+    Awaited<ReturnType<typeof getDronesByIds>>,
+    TError,
+    { data: DroneBatchLookupVm },
+    TContext
+> => {
+    const mutationKey = ["getDronesByIds"];
+    const { mutation: mutationOptions, request: requestOptions } = options
+        ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+            ? options
+            : { ...options, mutation: { ...options.mutation, mutationKey } }
+        : { mutation: { mutationKey }, request: undefined };
+
+    const mutationFn: MutationFunction<
+        Awaited<ReturnType<typeof getDronesByIds>>,
+        { data: DroneBatchLookupVm }
+    > = (props) => {
+        const { data } = props ?? {};
+
+        return getDronesByIds(data, requestOptions);
+    };
+
+    return { mutationFn, ...mutationOptions };
+};
+
+export type GetDronesByIdsMutationResult = NonNullable<Awaited<ReturnType<typeof getDronesByIds>>>;
+export type GetDronesByIdsMutationBody = DroneBatchLookupVm;
+export type GetDronesByIdsMutationError = void | void;
+
+/**
+ * @summary Batch lookup Drones by IDs
+ */
+export const useGetDronesByIds = <TError = void | void, TContext = unknown>(
+    options?: {
+        mutation?: UseMutationOptions<
+            Awaited<ReturnType<typeof getDronesByIds>>,
+            TError,
+            { data: DroneBatchLookupVm },
+            TContext
+        >;
+        request?: SecondParameter<typeof apiClient>;
+    },
+    queryClient?: QueryClient
+): UseMutationResult<
+    Awaited<ReturnType<typeof getDronesByIds>>,
+    TError,
+    { data: DroneBatchLookupVm },
+    TContext
+> => {
+    const mutationOptions = getGetDronesByIdsMutationOptions(options);
 
     return useMutation(mutationOptions, queryClient);
 };

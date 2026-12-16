@@ -23,6 +23,7 @@ import type {
 
 import type {
     GetHubsParams,
+    HubBatchLookupVm,
     HubListVm,
     HubOperationalStatusVm,
     HubPostVm,
@@ -231,6 +232,87 @@ export const useCreateHub = <TError = void | void | void | void, TContext = unkn
     TContext
 > => {
     const mutationOptions = getCreateHubMutationOptions(options);
+
+    return useMutation(mutationOptions, queryClient);
+};
+/**
+ * Retrieve up to 200 hubs by UUID in a single request, preserving requested order and omitting unknown IDs.
+ * @summary Batch lookup Hubs by IDs
+ */
+export const getGetHubsByIdsUrl = () => {
+    return `/api/v1/hubs/batch`;
+};
+
+export const getHubsByIds = async (
+    hubBatchLookupVm: HubBatchLookupVm,
+    options?: RequestInit
+): Promise<HubListVm> => {
+    return apiClient<HubListVm>(getGetHubsByIdsUrl(), {
+        ...options,
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...options?.headers },
+        body: JSON.stringify(hubBatchLookupVm),
+    });
+};
+
+export const getGetHubsByIdsMutationOptions = <TError = void | void, TContext = unknown>(options?: {
+    mutation?: UseMutationOptions<
+        Awaited<ReturnType<typeof getHubsByIds>>,
+        TError,
+        { data: HubBatchLookupVm },
+        TContext
+    >;
+    request?: SecondParameter<typeof apiClient>;
+}): UseMutationOptions<
+    Awaited<ReturnType<typeof getHubsByIds>>,
+    TError,
+    { data: HubBatchLookupVm },
+    TContext
+> => {
+    const mutationKey = ["getHubsByIds"];
+    const { mutation: mutationOptions, request: requestOptions } = options
+        ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+            ? options
+            : { ...options, mutation: { ...options.mutation, mutationKey } }
+        : { mutation: { mutationKey }, request: undefined };
+
+    const mutationFn: MutationFunction<
+        Awaited<ReturnType<typeof getHubsByIds>>,
+        { data: HubBatchLookupVm }
+    > = (props) => {
+        const { data } = props ?? {};
+
+        return getHubsByIds(data, requestOptions);
+    };
+
+    return { mutationFn, ...mutationOptions };
+};
+
+export type GetHubsByIdsMutationResult = NonNullable<Awaited<ReturnType<typeof getHubsByIds>>>;
+export type GetHubsByIdsMutationBody = HubBatchLookupVm;
+export type GetHubsByIdsMutationError = void | void;
+
+/**
+ * @summary Batch lookup Hubs by IDs
+ */
+export const useGetHubsByIds = <TError = void | void, TContext = unknown>(
+    options?: {
+        mutation?: UseMutationOptions<
+            Awaited<ReturnType<typeof getHubsByIds>>,
+            TError,
+            { data: HubBatchLookupVm },
+            TContext
+        >;
+        request?: SecondParameter<typeof apiClient>;
+    },
+    queryClient?: QueryClient
+): UseMutationResult<
+    Awaited<ReturnType<typeof getHubsByIds>>,
+    TError,
+    { data: HubBatchLookupVm },
+    TContext
+> => {
+    const mutationOptions = getGetHubsByIdsMutationOptions(options);
 
     return useMutation(mutationOptions, queryClient);
 };

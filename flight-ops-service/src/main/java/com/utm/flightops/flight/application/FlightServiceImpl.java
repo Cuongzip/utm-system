@@ -77,6 +77,11 @@ public class FlightServiceImpl implements FlightService {
     }
 
     @Override
+    public FlightListVm getFlightsByIds(List<String> ids) {
+        return queryUseCase.getFlightsByIds(ids);
+    }
+
+    @Override
     public FlightVm createFlight(FlightPostVm flightPostVm) {
         return crudUseCase.createFlight(flightPostVm);
     }

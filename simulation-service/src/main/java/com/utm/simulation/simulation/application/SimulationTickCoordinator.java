@@ -101,8 +101,8 @@ public class SimulationTickCoordinator {
             return false;
         }
         runtime.lastExternalCheckMs = nowMs;
-        if (!externalTakeoverDetector.isExternalHardwareActive(
-                runtime.droneId, runtime.flightId, runtimeRegistry.getTickExecutor())) {
+        if (!externalTakeoverDetector.isExternalHardwareActiveForSweep(
+                runtime.droneId, runtime.flightId, externalTakeoverCheckIntervalMs, runtimeRegistry.getTickExecutor())) {
             return false;
         }
         RuntimeSnapshot takeoverSnapshot = null;

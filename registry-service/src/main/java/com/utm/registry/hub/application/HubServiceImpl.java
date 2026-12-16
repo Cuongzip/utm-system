@@ -35,7 +35,10 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
@@ -82,6 +85,39 @@ public class HubServiceImpl implements HubService {
         Hub hub = hubRepository.findById(id)
                 .orElseThrow(() -> new NotFoundException(MessageCode.HUB_NOT_FOUND, "id", id));
         return hubMapper.toVm(hub);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public HubListVm getHubsByIds(List<String> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return HubListVm.of(List.of(), 0);
+        }
+        LinkedHashSet<String> distinct = new LinkedHashSet<>(ids.size());
+        for (String raw : ids) {
+            if (raw != null && !raw.isBlank()) {
+                distinct.add(raw.trim());
+            }
+        }
+        if (distinct.isEmpty()) {
+            return HubListVm.of(List.of(), 0);
+        }
+        List<Hub> found = hubRepository.findAllById(distinct);
+        Map<String, Hub> byId = HashMap.newHashMap(found.size());
+        for (Hub hub : found) {
+            if (hub != null && hub.getId() != null) {
+                byId.put(hub.getId(), hub);
+            }
+        }
+        List<Hub> ordered = new ArrayList<>(byId.size());
+        for (String id : distinct) {
+            Hub match = byId.get(id);
+            if (match != null) {
+                ordered.add(match);
+            }
+        }
+        List<HubVm> items = hubMapper.toVmList(ordered);
+        return HubListVm.of(items, items.size());
     }
 
     @Override

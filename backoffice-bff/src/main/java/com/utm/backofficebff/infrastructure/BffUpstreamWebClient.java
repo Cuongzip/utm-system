@@ -104,21 +104,55 @@ public class BffUpstreamWebClient {
                         treat404AsEmpty));
     }
 
+    public Mono<UpstreamResult<List<Map<String, Object>>>> postOptionalList(
+            String baseUrl,
+            String path,
+            Object requestBody,
+            String bearerToken,
+            String acceptLanguage,
+            String upstreamSource,
+            String operation) {
+        WebClient.RequestBodySpec spec = webClient.post()
+                .uri(resolveUri(baseUrl, path))
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + bearerToken)
+                .accept(MediaType.APPLICATION_JSON)
+                .contentType(MediaType.APPLICATION_JSON);
+        if (acceptLanguage != null && !acceptLanguage.isBlank()) {
+            spec = spec.header(HttpHeaders.ACCEPT_LANGUAGE, acceptLanguage);
+        }
+        return spec.bodyValue(requestBody)
+                .retrieve()
+                .bodyToMono(OBJECT_TYPE)
+                .timeout(timeout)
+                .map(body -> UpstreamResult.live(extractMapList(body)))
+                .defaultIfEmpty(UpstreamResult.live(List.of()))
+                .onErrorResume(ex -> handleOptionalError(
+                        ex,
+                        List.of(),
+                        upstreamSource,
+                        operation,
+                        false));
+    }
+
     private WebClient.RequestHeadersSpec<?> buildGetRequest(
             String baseUrl,
             String path,
             String bearerToken,
             String acceptLanguage) {
-        String normalizedBase = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
-        String normalizedPath = path.startsWith("/") ? path : "/" + path;
         WebClient.RequestHeadersSpec<?> spec = webClient.get()
-                .uri(normalizedBase + normalizedPath)
+                .uri(resolveUri(baseUrl, path))
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + bearerToken)
                 .accept(MediaType.APPLICATION_JSON);
         if (acceptLanguage != null && !acceptLanguage.isBlank()) {
             spec = spec.header(HttpHeaders.ACCEPT_LANGUAGE, acceptLanguage);
         }
         return spec;
+    }
+
+    private static String resolveUri(String baseUrl, String path) {
+        String normalizedBase = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
+        String normalizedPath = path.startsWith("/") ? path : "/" + path;
+        return normalizedBase + normalizedPath;
     }
 
     private <T> Mono<UpstreamResult<T>> handleOptionalError(

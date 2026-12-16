@@ -31,6 +31,8 @@ public class BriefingRiskJmhBenchmark {
     private List<BriefingPoint> route;
     private List<TrafficContact> traffic;
     private List<NotamNotice> notams;
+    private List<TrafficContact> regionalTraffic;
+    private List<NotamNotice> regionalNotams;
     private WeatherSnapshot weather;
     private AirspacePathCheck airspace;
 
@@ -61,6 +63,20 @@ public class BriefingRiskJmhBenchmark {
                     106.58 + rng.nextDouble() * 0.30,
                     0.5 + rng.nextDouble() * 2.5));
         }
+        regionalTraffic = new ArrayList<>(100);
+        for (int i = 0; i < 100; i++) {
+            double lat = (i < 5) ? 10.75 + rng.nextDouble() * 0.08 : 9.80 + rng.nextDouble() * 2.0;
+            double lon = (i < 5) ? 106.66 + rng.nextDouble() * 0.05 : 105.70 + rng.nextDouble() * 2.0;
+            regionalTraffic.add(new TrafficContact("RHEX" + i, "RCS" + i, lat, lon, rng.nextDouble() * 4500.0, i % 15 == 0));
+        }
+        regionalNotams = new ArrayList<>(50);
+        for (int i = 0; i < 50; i++) {
+            double lat = (i < 3) ? 10.76 + rng.nextDouble() * 0.06 : 9.50 + rng.nextDouble() * 2.5;
+            double lon = (i < 3) ? 106.67 + rng.nextDouble() * 0.04 : 105.50 + rng.nextDouble() * 2.5;
+            regionalNotams.add(new NotamNotice(
+                    "RN" + i, "Subj", sigs[i % 3], "W", "Text", "2026-12-17T00:00:00Z", false,
+                    rng.nextInt(1500), lat, lon, 0.5 + rng.nextDouble() * 2.0));
+        }
         weather = new WeatherSnapshot("GO", "VFR", 5.0, "VVTS", List.of());
         airspace = new AirspacePathCheck(true, List.of());
     }
@@ -68,6 +84,12 @@ public class BriefingRiskJmhBenchmark {
     @Benchmark
     public void evaluate20x100x50(Blackhole bh) {
         BriefingEvaluation res = evaluator.evaluate(route, 80.0, weather, airspace, traffic, notams);
+        bh.consume(res);
+    }
+
+    @Benchmark
+    public void evaluate20x100x50Regional(Blackhole bh) {
+        BriefingEvaluation res = evaluator.evaluate(route, 80.0, weather, airspace, regionalTraffic, regionalNotams);
         bh.consume(res);
     }
 }

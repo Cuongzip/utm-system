@@ -47,7 +47,7 @@ final class SimulationServiceTestAssembler {
                 connectivityClientService, telemetryClientService, clock);
         SimulationRuntimeRegistry runtimeRegistry = new SimulationRuntimeRegistry(batchFlusher);
         SimulationStatePersistenceService persistenceService = new SimulationStatePersistenceService(
-                sessionRepository, eventRepository, simulationMapper, runtimeRegistry, null, null);
+                sessionRepository, eventRepository, simulationMapper, runtimeRegistry, null, null, 1_000L);
         SimulationWaypointResolver waypointResolver = new SimulationWaypointResolver();
         SimulationCommandParser commandParser = new SimulationCommandParser(objectMapper);
 

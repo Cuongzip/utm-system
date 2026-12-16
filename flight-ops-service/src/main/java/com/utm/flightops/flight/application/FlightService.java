@@ -39,6 +39,10 @@ public interface FlightService {
 
     FlightVm getFlightById(String id);
 
+    default FlightListVm getFlightsByIds(List<String> ids) {
+        return FlightListVm.of(List.of(), 0);
+    }
+
     FlightVm createFlight(FlightPostVm flightPostVm);
 
     FlightVm updateFlight(String id, FlightPutVm flightPutVm);

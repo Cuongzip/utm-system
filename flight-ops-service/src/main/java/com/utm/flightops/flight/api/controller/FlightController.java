@@ -2,6 +2,7 @@ package com.utm.flightops.flight.api.controller;
 
 import com.utm.flightops.flight.application.FlightService;
 import com.utm.flightops.flight.api.viewmodel.flight.FlightAbortVm;
+import com.utm.flightops.flight.api.viewmodel.flight.FlightBatchLookupVm;
 import com.utm.flightops.flight.api.viewmodel.flight.FlightContingencyActionVm;
 import com.utm.flightops.flight.api.viewmodel.flight.FlightDivertPostVm;
 import com.utm.flightops.flight.api.viewmodel.flight.FlightListVm;
@@ -104,6 +105,18 @@ public class FlightController {
     })
     public ResponseEntity<FlightVm> createFlight(@Valid @RequestBody FlightPostVm flightPostVm) {
         return ResponseEntity.status(HttpStatus.CREATED).body(flightService.createFlight(flightPostVm));
+    }
+
+    @PostMapping(value = "/batch", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("isAuthenticated()")
+    @Operation(summary = "Batch lookup flights by IDs", description = "Retrieve up to 200 flight plans by UUID in a single request, preserving requested order and omitting unknown IDs")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "Flights retrieved successfully", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = FlightListVm.class))),
+            @ApiResponse(responseCode = "400", description = "Invalid request payload or batch exceeds 200 IDs", content = @Content),
+            @ApiResponse(responseCode = "401", description = "Unauthorized - JWT authentication required", content = @Content)
+    })
+    public ResponseEntity<FlightListVm> getFlightsByIds(@Valid @RequestBody FlightBatchLookupVm request) {
+        return ResponseEntity.ok(flightService.getFlightsByIds(request.ids()));
     }
 
     @GetMapping("/{id}")

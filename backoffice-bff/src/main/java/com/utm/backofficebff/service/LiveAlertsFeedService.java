@@ -1,37 +1,38 @@
 package com.utm.backofficebff.service;
 
+import com.utm.backofficebff.infrastructure.BffReactiveCache;
 import com.utm.backofficebff.infrastructure.BffUpstreamWebClient;
 import com.utm.backofficebff.infrastructure.BffUpstreamWebClient.UpstreamResult;
 import com.utm.backofficebff.viewmodel.EntityCodeEntryVm;
 import com.utm.backofficebff.viewmodel.LiveAlertsFeedVm;
 import com.utm.contracts.config.UtmServiceUrlsProperties;
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
+import java.util.function.BiFunction;
 import org.springframework.stereotype.Service;
-import org.springframework.web.util.UriUtils;
-import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 @Service
 public class LiveAlertsFeedService {
 
     private static final int MAX_ENTITY_LOOKUPS = 50;
-    private static final int LOOKUP_CONCURRENCY = 8;
 
     private final BffUpstreamWebClient upstreamClient;
     private final UtmServiceUrlsProperties serviceUrls;
+    private final BffReactiveCache cache;
 
     public LiveAlertsFeedService(
             BffUpstreamWebClient upstreamClient,
-            UtmServiceUrlsProperties serviceUrls) {
+            UtmServiceUrlsProperties serviceUrls,
+            BffReactiveCache cache) {
         this.upstreamClient = upstreamClient;
         this.serviceUrls = serviceUrls;
+        this.cache = cache;
     }
 
     public Mono<LiveAlertsFeedVm> getLiveFeed(String bearerToken, String acceptLanguage) {
@@ -85,21 +86,15 @@ public class LiveAlertsFeedService {
 
     private Mono<UpstreamResult<Map<String, EntityCodeEntryVm>>> resolveFlights(
             Set<String> flightIds, String bearerToken, String acceptLanguage) {
-        if (flightIds.isEmpty()) {
-            return Mono.just(UpstreamResult.live(Map.of()));
-        }
-        String baseUrl = serviceUrls.normalizedFlightOpsUrl();
         return resolveByIds(
+                "flight-summary",
                 flightIds,
+                serviceUrls.normalizedFlightOpsUrl(),
+                "/api/v1/flights/batch",
+                bearerToken,
+                acceptLanguage,
                 "flight-ops",
-                id -> upstreamClient.getOptionalMap(
-                        baseUrl,
-                        "/api/v1/flights/" + encodeSegment(id),
-                        bearerToken,
-                        acceptLanguage,
-                        "flight-ops",
-                        "getFlightById",
-                        true),
+                "getFlightsByIds",
                 (id, body) -> {
                     String flightNumber = textField(body, "flightNumber");
                     String status = textField(body, "status");
@@ -109,21 +104,15 @@ public class LiveAlertsFeedService {
 
     private Mono<UpstreamResult<Map<String, EntityCodeEntryVm>>> resolveDrones(
             Set<String> droneIds, String bearerToken, String acceptLanguage) {
-        if (droneIds.isEmpty()) {
-            return Mono.just(UpstreamResult.live(Map.of()));
-        }
-        String baseUrl = serviceUrls.normalizedRegistryUrl();
         return resolveByIds(
+                "drone-summary",
                 droneIds,
+                serviceUrls.normalizedRegistryUrl(),
+                "/api/v1/drones/batch",
+                bearerToken,
+                acceptLanguage,
                 "registry-drones",
-                id -> upstreamClient.getOptionalMap(
-                        baseUrl,
-                        "/api/v1/drones/" + encodeSegment(id) + "?enrich=false",
-                        bearerToken,
-                        acceptLanguage,
-                        "registry-drones",
-                        "getDroneById",
-                        true),
+                "getDronesByIds",
                 (id, body) -> {
                     String registration = textField(body, "registrationNumber");
                     String model = textField(body, "model");
@@ -134,21 +123,15 @@ public class LiveAlertsFeedService {
 
     private Mono<UpstreamResult<Map<String, EntityCodeEntryVm>>> resolveHubs(
             Set<String> hubIds, String bearerToken, String acceptLanguage) {
-        if (hubIds.isEmpty()) {
-            return Mono.just(UpstreamResult.live(Map.of()));
-        }
-        String baseUrl = serviceUrls.normalizedRegistryUrl();
         return resolveByIds(
+                "hub-summary",
                 hubIds,
+                serviceUrls.normalizedRegistryUrl(),
+                "/api/v1/hubs/batch",
+                bearerToken,
+                acceptLanguage,
                 "registry-hubs",
-                id -> upstreamClient.getOptionalMap(
-                        baseUrl,
-                        "/api/v1/hubs/" + encodeSegment(id),
-                        bearerToken,
-                        acceptLanguage,
-                        "registry-hubs",
-                        "getHubById",
-                        true),
+                "getHubsByIds",
                 (id, body) -> {
                     String code = textField(body, "code");
                     String name = textField(body, "name");
@@ -158,28 +141,47 @@ public class LiveAlertsFeedService {
     }
 
     private Mono<UpstreamResult<Map<String, EntityCodeEntryVm>>> resolveByIds(
+            String cacheNamespace,
             Set<String> ids,
+            String baseUrl,
+            String batchPath,
+            String bearerToken,
+            String acceptLanguage,
             String source,
-            java.util.function.Function<String, Mono<UpstreamResult<Optional<Map<String, Object>>>>> fetcher,
-            java.util.function.BiFunction<String, Map<String, Object>, EntityCodeEntryVm> mapper) {
-        record ResolvedItem(String id, UpstreamResult<Optional<Map<String, Object>>> result) {}
-        return Flux.fromIterable(ids)
-                .take(MAX_ENTITY_LOOKUPS)
-                .flatMap(id -> fetcher.apply(id).map(res -> new ResolvedItem(id, res)), LOOKUP_CONCURRENCY)
-                .collectList()
-                .map(items -> {
-                    Map<String, EntityCodeEntryVm> resolved = new LinkedHashMap<>();
-                    boolean anyDegraded = false;
-                    for (ResolvedItem item : items) {
-                        if (item.result().degraded()) {
-                            anyDegraded = true;
-                        }
-                        item.result().value().ifPresent(body -> resolved.put(item.id(), mapper.apply(item.id(), body)));
-                    }
-                    return anyDegraded
-                            ? UpstreamResult.degraded(resolved, source)
-                            : UpstreamResult.live(resolved);
-                });
+            String operation,
+            BiFunction<String, Map<String, Object>, EntityCodeEntryVm> mapper) {
+        if (ids.isEmpty()) {
+            return Mono.just(UpstreamResult.live(Map.of()));
+        }
+        List<String> limited = new ArrayList<>(Math.min(ids.size(), MAX_ENTITY_LOOKUPS));
+        for (String id : ids) {
+            if (limited.size() >= MAX_ENTITY_LOOKUPS) {
+                break;
+            }
+            limited.add(id);
+        }
+        return cache.getOrLoadEntities(cacheNamespace, limited, missingIds ->
+                upstreamClient.postOptionalList(
+                                baseUrl,
+                                batchPath,
+                                Map.of("ids", missingIds),
+                                bearerToken,
+                                acceptLanguage,
+                                source,
+                                operation)
+                        .map(res -> {
+                            if (res.degraded()) {
+                                return UpstreamResult.degraded(Map.of(), source);
+                            }
+                            Map<String, EntityCodeEntryVm> resolved = new LinkedHashMap<>(res.value().size());
+                            for (Map<String, Object> body : res.value()) {
+                                String id = textField(body, "id");
+                                if (id != null) {
+                                    resolved.put(id, mapper.apply(id, body));
+                                }
+                            }
+                            return UpstreamResult.live(resolved);
+                        }));
     }
 
     private void collectEntityIds(
@@ -263,9 +265,5 @@ public class LiveAlertsFeedService {
                 degraded.add(res.source());
             }
         }
-    }
-
-    private static String encodeSegment(String id) {
-        return UriUtils.encodePathSegment(id, StandardCharsets.UTF_8);
     }
 }

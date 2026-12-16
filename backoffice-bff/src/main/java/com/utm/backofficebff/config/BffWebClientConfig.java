@@ -2,6 +2,7 @@ package com.utm.backofficebff.config;
 
 import com.utm.contracts.config.UtmServiceUrlsProperties;
 import io.netty.channel.ChannelOption;
+import java.time.Clock;
 import java.time.Duration;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -38,6 +39,12 @@ public class BffWebClientConfig {
                 .clientConnector(new ReactorClientHttpConnector(httpClient))
                 .exchangeStrategies(strategies)
                 .build();
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(Clock.class)
+    public Clock bffClock() {
+        return Clock.systemUTC();
     }
 
     @Bean

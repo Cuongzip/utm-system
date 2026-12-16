@@ -1,5 +1,6 @@
 package com.utm.externalais.ai.domain;
 
+import com.utm.contracts.trajectory.TrajectoryAabbBounds;
 import com.utm.externalais.ai.domain.BriefingDomainModels.AirspacePathCheck;
 import com.utm.externalais.ai.domain.BriefingDomainModels.BriefingEvaluation;
 import com.utm.externalais.ai.domain.BriefingDomainModels.BriefingPoint;
@@ -19,6 +20,10 @@ import java.util.Map;
 public final class BriefingRiskEvaluator {
 
     private static final double METERS_PER_NM = 1852.0;
+    private static final double TRAFFIC_WARN_NM = 1.5;
+    private static final double TRAFFIC_CAUTION_NM = 3.0;
+    private static final double TRAFFIC_CAUTION_M = TRAFFIC_CAUTION_NM * METERS_PER_NM;
+    private static final double NOTAM_BUFFER_NM = 3.0;
 
     public List<BriefingPoint> extractRoutePoints(
             List<List<Double>> plannedCoordinates,
@@ -55,10 +60,11 @@ public final class BriefingRiskEvaluator {
             List<TrafficContact> trafficContacts,
             List<NotamNotice> notams) {
         int[] verdictRank = new int[] { 0 };
+        BriefingRouteAabb routeAabb = routePoints.isEmpty() ? null : BriefingRouteAabb.from(routePoints);
         Map<String, Object> weatherSection = buildWeatherSection(weather, verdictRank);
         Map<String, Object> airspaceSection = buildAirspaceSection(airspace, verdictRank);
-        Map<String, Object> trafficSection = buildTrafficSection(routePoints, trafficContacts, verdictRank);
-        Map<String, Object> notamSection = buildNotamSection(routePoints, altM, notams, verdictRank);
+        Map<String, Object> trafficSection = buildTrafficSection(routePoints, routeAabb, trafficContacts, verdictRank);
+        Map<String, Object> notamSection = buildNotamSection(routePoints, routeAabb, altM, notams, verdictRank);
         String verdict = verdictRank[0] == 2 ? "RED" : (verdictRank[0] == 1 ? "AMBER" : "GREEN");
         return new BriefingEvaluation(verdict, weatherSection, airspaceSection, trafficSection, notamSection);
     }
@@ -198,39 +204,62 @@ public final class BriefingRiskEvaluator {
     }
 
     private Map<String, Object> buildTrafficSection(
-            List<BriefingPoint> routePoints, List<TrafficContact> aircraft, int[] rank) {
+            List<BriefingPoint> routePoints, BriefingRouteAabb routeAabb, List<TrafficContact> aircraft, int[] rank) {
         int warningCount = 0;
         int cautionCount = 0;
-        Map<String, Object> nearest = null;
+        TrafficContact nearestContact = null;
         double nearestNm = Double.MAX_VALUE;
 
-        for (TrafficContact ac : aircraft) {
-            if (Boolean.TRUE.equals(ac.onGround()) || ac.lat() == null || ac.lon() == null) {
-                continue;
+        if (routeAabb != null && !aircraft.isEmpty()) {
+            double trafficLatPad = TrajectoryAabbBounds.latPadDeg(TRAFFIC_CAUTION_M);
+            int routeSize = routePoints.size();
+            for (int i = 0, n = aircraft.size(); i < n; i++) {
+                TrafficContact ac = aircraft.get(i);
+                if (Boolean.TRUE.equals(ac.onGround()) || ac.lat() == null || ac.lon() == null) {
+                    continue;
+                }
+                if (ac.altitudeFt() != null && ac.altitudeFt() > 5000.0) {
+                    continue;
+                }
+                double acLat = ac.lat();
+                double acLon = ac.lon();
+                double lonPad = routeAabb.evaluateCandidate(acLat, acLon, TRAFFIC_CAUTION_M, trafficLatPad);
+                if (lonPad < 0.0) {
+                    continue;
+                }
+                boolean checkLat = routeAabb.canCheckLat(acLat);
+                boolean checkLon = Double.isFinite(lonPad);
+                double minNm = Double.MAX_VALUE;
+                for (int r = 0; r < routeSize; r++) {
+                    BriefingPoint p = routePoints.get(r);
+                    if ((checkLat && Math.abs(acLat - p.lat()) > trafficLatPad)
+                            || (checkLon && Math.abs(acLon - p.lon()) > lonPad)) {
+                        continue;
+                    }
+                    double dNm = haversineNm(p.lat(), p.lon(), acLat, acLon);
+                    if (dNm < minNm) minNm = dNm;
+                }
+                if (minNm <= TRAFFIC_WARN_NM) {
+                    warningCount++;
+                } else if (minNm <= TRAFFIC_CAUTION_NM) {
+                    cautionCount++;
+                } else {
+                    continue;
+                }
+                if (minNm < nearestNm) {
+                    nearestNm = minNm;
+                    nearestContact = ac;
+                }
             }
-            if (ac.altitudeFt() != null && ac.altitudeFt() > 5000.0) {
-                continue;
-            }
-            double minNm = Double.MAX_VALUE;
-            for (BriefingPoint p : routePoints) {
-                minNm = Math.min(minNm, haversineNm(p.lat(), p.lon(), ac.lat(), ac.lon()));
-            }
-            if (minNm <= 1.5) {
-                warningCount++;
-            } else if (minNm <= 3.0) {
-                cautionCount++;
-            } else {
-                continue;
-            }
-            if (minNm < nearestNm) {
-                nearestNm = minNm;
-                Map<String, Object> nearMap = new LinkedHashMap<>();
-                nearMap.put("callsign", ac.callsign());
-                nearMap.put("hex", ac.hex());
-                nearMap.put("distanceNm", Math.round(minNm * 100.0) / 100.0);
-                nearMap.put("altFt", ac.altitudeFt());
-                nearest = nearMap;
-            }
+        }
+
+        Map<String, Object> nearest = null;
+        if (nearestContact != null) {
+            nearest = LinkedHashMap.newLinkedHashMap(4);
+            nearest.put("callsign", nearestContact.callsign());
+            nearest.put("hex", nearestContact.hex());
+            nearest.put("distanceNm", Math.round(nearestNm * 100.0) / 100.0);
+            nearest.put("altFt", nearestContact.altitudeFt());
         }
 
         if (warningCount > 0) {
@@ -239,7 +268,7 @@ public final class BriefingRiskEvaluator {
             raise(rank, 1);
         }
 
-        Map<String, Object> section = new LinkedHashMap<>();
+        Map<String, Object> section = LinkedHashMap.newLinkedHashMap(5);
         section.put("status", "ok");
         section.put("nearbyCount", warningCount + cautionCount);
         section.put("cautionCount", cautionCount);
@@ -249,63 +278,99 @@ public final class BriefingRiskEvaluator {
     }
 
     private Map<String, Object> buildNotamSection(
-            List<BriefingPoint> routePoints, double altM, List<NotamNotice> notams, int[] rank) {
+            List<BriefingPoint> routePoints, BriefingRouteAabb routeAabb, double altM, List<NotamNotice> notams, int[] rank) {
         double ceilingFt = altM * 3.28084 + 500.0;
-        double bufferNm = 3.0;
+        int routeSize = routePoints.size();
+        int notamCount = notams.size();
+        int relevantCount = 0;
+        long criticalCount = 0;
+        long warningCount = 0;
+        List<Map<String, Object>> items = new ArrayList<>(Math.min(8, notamCount));
 
-        List<NotamNotice> relevant = notams.stream().filter(n -> {
+        for (int i = 0; i < notamCount; i++) {
+            NotamNotice n = notams.get(i);
             Integer lowerFt = n.effectiveLowerFt();
             if (lowerFt != null && lowerFt > ceilingFt) {
-                return false;
+                continue;
             }
-            if (n.latitude() == null || n.longitude() == null || n.radiusNm() == null || routePoints.isEmpty()) {
-                return true;
+            if (!isNotamWithinRoute(n, routePoints, routeSize, routeAabb)) {
+                continue;
             }
-            double reach = n.radiusNm() + bufferNm;
-            return routePoints.stream()
-                    .anyMatch(p -> haversineNm(p.lat(), p.lon(), n.latitude(), n.longitude()) <= reach);
-        }).toList();
+            relevantCount++;
+            String sig = n.significance();
+            if ("critical".equalsIgnoreCase(sig)) criticalCount++;
+            if ("warning".equalsIgnoreCase(sig)) warningCount++;
+            if (items.size() < 8) {
+                Map<String, Object> m = LinkedHashMap.newLinkedHashMap(7);
+                m.put("ref", n.id());
+                m.put("subject", n.subject());
+                m.put("significance", sig);
+                m.put("scope", n.scope());
+                m.put("text", n.text());
+                m.put("end", n.effectiveEnd());
+                m.put("permanent", n.permanent());
+                items.add(m);
+            }
+        }
 
-        long criticalCount = relevant.stream().filter(n -> "critical".equalsIgnoreCase(n.significance())).count();
-        long warningCount = relevant.stream().filter(n -> "warning".equalsIgnoreCase(n.significance())).count();
         if (criticalCount > 0) {
             raise(rank, 1);
         }
 
-        List<Map<String, Object>> items = relevant.stream().limit(8).map(n -> {
-            Map<String, Object> m = new LinkedHashMap<>();
-            m.put("ref", n.id());
-            m.put("subject", n.subject());
-            m.put("significance", n.significance());
-            m.put("scope", n.scope());
-            m.put("text", n.text());
-            m.put("end", n.effectiveEnd());
-            m.put("permanent", n.permanent());
-            return m;
-        }).toList();
-
-        Map<String, Object> section = new LinkedHashMap<>();
+        Map<String, Object> section = LinkedHashMap.newLinkedHashMap(9);
         section.put("status", "ok");
-        section.put("total", notams.size());
-        section.put("relevantCount", relevant.size());
+        section.put("total", notamCount);
+        section.put("relevantCount", relevantCount);
         section.put("criticalCount", criticalCount);
         section.put("warningCount", warningCount);
         section.put("items", items);
-        if (relevant.isEmpty()) {
+        if (relevantCount == 0) {
             section.put("message", "No active NOTAMs affecting this route");
             section.put("messageKey", "BRIEFING_NOTAM_NONE");
             section.put("messageParams", Map.of());
         } else if (criticalCount > 0) {
-            section.put("message", relevant.size() + " active NOTAM(s) on route, "
+            section.put("message", relevantCount + " active NOTAM(s) on route, "
                     + criticalCount + " restricted/danger area");
             section.put("messageKey", "BRIEFING_NOTAM_ACTIVE_CRITICAL");
-            section.put("messageParams", Map.of("count", relevant.size(), "criticalCount", criticalCount));
+            section.put("messageParams", Map.of("count", relevantCount, "criticalCount", criticalCount));
         } else {
-            section.put("message", relevant.size() + " active NOTAM(s) on route");
+            section.put("message", relevantCount + " active NOTAM(s) on route");
             section.put("messageKey", "BRIEFING_NOTAM_ACTIVE");
-            section.put("messageParams", Map.of("count", relevant.size()));
+            section.put("messageParams", Map.of("count", relevantCount));
         }
         return section;
+    }
+
+    private static boolean isNotamWithinRoute(
+            NotamNotice n, List<BriefingPoint> routePoints, int routeSize, BriefingRouteAabb routeAabb) {
+        if (n.latitude() == null || n.longitude() == null || n.radiusNm() == null || routeAabb == null) {
+            return true;
+        }
+        double reach = n.radiusNm() + NOTAM_BUFFER_NM;
+        if (reach < 0.0 || Double.isNaN(reach)) {
+            return false;
+        }
+        double nLat = n.latitude();
+        double nLon = n.longitude();
+        boolean checkLat = false, checkLon = false;
+        double latPad = Double.POSITIVE_INFINITY, lonPad = Double.POSITIVE_INFINITY;
+        if (Double.isFinite(reach)) {
+            double reachM = reach * METERS_PER_NM;
+            latPad = TrajectoryAabbBounds.latPadDeg(reachM);
+            lonPad = routeAabb.evaluateCandidate(nLat, nLon, reachM, latPad);
+            if (lonPad < 0.0) return false;
+            checkLat = routeAabb.canCheckLat(nLat);
+            checkLon = Double.isFinite(lonPad);
+        }
+        for (int r = 0; r < routeSize; r++) {
+            BriefingPoint p = routePoints.get(r);
+            if ((checkLat && Math.abs(nLat - p.lat()) > latPad)
+                    || (checkLon && Math.abs(nLon - p.lon()) > lonPad)) {
+                continue;
+            }
+            if (haversineNm(p.lat(), p.lon(), nLat, nLon) <= reach) return true;
+        }
+        return false;
     }
 
     private static void raise(int[] current, int target) {

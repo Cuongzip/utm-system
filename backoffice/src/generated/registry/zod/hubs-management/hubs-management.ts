@@ -169,6 +169,102 @@ export const createHubBody = zod
     .describe("Request payload for registering a new Hub / Vertiport");
 
 /**
+ * Retrieve up to 200 hubs by UUID in a single request, preserving requested order and omitting unknown IDs.
+ * @summary Batch lookup Hubs by IDs
+ */
+export const getHubsByIdsBodyIdsMin = 0;
+export const getHubsByIdsBodyIdsMax = 200;
+
+export const getHubsByIdsBody = zod
+    .object({
+        ids: zod
+            .array(zod.string().min(1))
+            .min(getHubsByIdsBodyIdsMin)
+            .max(getHubsByIdsBodyIdsMax)
+            .describe("List of hub UUIDs to fetch (max 200)"),
+    })
+    .describe("Request payload for batch hub lookup by IDs");
+
+export const getHubsByIdsResponseItemsItemLocationLatitudeMin = -90;
+export const getHubsByIdsResponseItemsItemLocationLatitudeMax = 90;
+export const getHubsByIdsResponseItemsItemLocationLongitudeMin = -180;
+export const getHubsByIdsResponseItemsItemLocationLongitudeMax = 180;
+
+export const getHubsByIdsResponse = zod
+    .object({
+        items: zod
+            .array(
+                zod
+                    .object({
+                        airspaceCeiling: zod.number().optional(),
+                        airspaceFloor: zod.number().optional(),
+                        airspaceRadius: zod.number().optional(),
+                        altitudeMsl: zod.number().optional(),
+                        approachBearingDeg: zod.number().optional(),
+                        capabilities: zod.record(zod.string(), zod.any()).optional(),
+                        code: zod.string().optional(),
+                        contactInfo: zod.record(zod.string(), zod.any()).optional(),
+                        controllingDimensionDM: zod.number().optional(),
+                        createdBy: zod.string().optional(),
+                        createdOn: zod.iso.datetime({}).optional(),
+                        dcaRadiusM: zod.number().optional(),
+                        departureBearingDeg: zod.number().optional(),
+                        emiHazardPresent: zod.boolean().optional(),
+                        fatoDiameterM: zod.number().optional(),
+                        geometryCompliant: zod.boolean().optional(),
+                        geometryViolations: zod.array(zod.string()).optional(),
+                        id: zod.string().optional(),
+                        lastModifiedBy: zod.string().optional(),
+                        lastModifiedOn: zod.iso.datetime({}).optional(),
+                        location: zod
+                            .object({
+                                latitude: zod
+                                    .number()
+                                    .min(getHubsByIdsResponseItemsItemLocationLatitudeMin)
+                                    .max(getHubsByIdsResponseItemsItemLocationLatitudeMax)
+                                    .describe("Latitude (-90 to 90)"),
+                                longitude: zod
+                                    .number()
+                                    .min(getHubsByIdsResponseItemsItemLocationLongitudeMin)
+                                    .max(getHubsByIdsResponseItemsItemLocationLongitudeMax)
+                                    .describe("Longitude (-180 to 180)"),
+                            })
+                            .optional()
+                            .describe("WGS84 Geographical coordinates"),
+                        maxSimultaneousDrones: zod.number().optional(),
+                        name: zod.string().optional(),
+                        organizationId: zod.string().optional(),
+                        propulsionDimensionRdM: zod.number().optional(),
+                        safetyAreaWidthM: zod.number().optional(),
+                        status: zod
+                            .enum(["active", "inactive", "maintenance", "offline"])
+                            .optional(),
+                        surfaceSlopePct: zod.number().optional(),
+                        timezone: zod.string().optional(),
+                        tlofDiameterM: zod.number().optional(),
+                        turbulenceHazardNotes: zod.string().optional(),
+                        vertiportClass: zod
+                            .enum([
+                                "GENERAL_AVIATION",
+                                "TRANSPORT",
+                                "HOSPITAL",
+                                "EVTOL_VERTIPORT",
+                                "CARGO_UAS",
+                            ])
+                            .optional(),
+                        windConeInstalled: zod.boolean().optional(),
+                    })
+                    .describe(
+                        "Detailed profile and specifications of a Takeoff/Landing Hub or Vertiport"
+                    )
+            )
+            .optional()
+            .describe("List of hub items"),
+        total: zod.number().optional().describe("Total number of hubs matching criteria"),
+    })
+    .describe("Paginated list response of hubs / vertiports");
+
+/**
  * Deactivate a Hub by switching its status to inactive. Requires admin role.
  * @summary Deactivate Hub
  */

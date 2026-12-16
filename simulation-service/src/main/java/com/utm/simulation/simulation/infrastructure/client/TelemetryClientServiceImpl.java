@@ -5,6 +5,7 @@ import com.utm.simulation.simulation.api.viewmodel.client.TelemetryLatestVm;
 import com.utm.simulation.simulation.api.viewmodel.client.TelemetryPushVm;
 import com.utm.simulation.simulation.infrastructure.config.ServiceUrlConfig;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
@@ -15,6 +16,9 @@ import java.util.Optional;
 @Service
 @Slf4j
 public class TelemetryClientServiceImpl implements TelemetryClientService {
+
+    private static final ParameterizedTypeReference<List<TelemetryLatestVm>> TELEMETRY_LIST_TYPE =
+            new ParameterizedTypeReference<>() {};
 
     private final RestClient restClient;
     private final ServiceUrlConfig serviceUrlConfig;
@@ -107,6 +111,26 @@ public class TelemetryClientServiceImpl implements TelemetryClientService {
             return Optional.ofNullable(latest);
         } catch (Exception ex) {
             log.debug("No existing telemetry found for drone '{}': {}", droneId, ex.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    @Override
+    public boolean supportsBulkActiveTelemetry() {
+        return true;
+    }
+
+    @Override
+    public Optional<List<TelemetryLatestVm>> getActiveTelemetry() {
+        String endpoint = buildBaseUrl() + "/api/v1/telemetry/active";
+        try {
+            List<TelemetryLatestVm> active = restClient.get()
+                    .uri(endpoint)
+                    .retrieve()
+                    .body(TELEMETRY_LIST_TYPE);
+            return Optional.of(active != null ? active : List.of());
+        } catch (Exception ex) {
+            log.debug("Failed to fetch active telemetry snapshot: {}", ex.getMessage());
             return Optional.empty();
         }
     }

@@ -1,5 +1,6 @@
 package com.utm.registry.hub.api.controller;
 
+import com.utm.registry.hub.api.viewmodel.HubBatchLookupVm;
 import com.utm.registry.hub.api.viewmodel.HubListVm;
 import com.utm.registry.hub.api.viewmodel.HubOperationalStatusVm;
 import com.utm.registry.hub.api.viewmodel.HubPostVm;
@@ -52,6 +53,18 @@ public class HubController {
             @Parameter(description = "Page size limit (default: 20, 0 or negative for unpaged)") @RequestParam(defaultValue = "20") int limit,
             @Parameter(description = "Offset index (default: 0)") @RequestParam(defaultValue = "0") int offset) {
         return ResponseEntity.ok(hubService.getHubs(search, status, limit, offset));
+    }
+
+    @PostMapping(value = "/batch", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("isAuthenticated()")
+    @Operation(summary = "Batch lookup Hubs by IDs", description = "Retrieve up to 200 hubs by UUID in a single request, preserving requested order and omitting unknown IDs.")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "Hubs retrieved successfully", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = HubListVm.class))),
+            @ApiResponse(responseCode = "400", description = "Invalid request payload or batch exceeds 200 IDs", content = @Content),
+            @ApiResponse(responseCode = "401", description = "Unauthorized - JWT authentication required", content = @Content)
+    })
+    public ResponseEntity<HubListVm> getHubsByIds(@Valid @RequestBody HubBatchLookupVm request) {
+        return ResponseEntity.ok(hubService.getHubsByIds(request.ids()));
     }
 
     @GetMapping("/{id}")

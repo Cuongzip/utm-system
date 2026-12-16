@@ -31,4 +31,12 @@ public interface TelemetryClientService {
     default Optional<TelemetryLatestVm> getLatestDroneTelemetry(String droneId) {
         return Optional.empty();
     }
+
+    default boolean supportsBulkActiveTelemetry() {
+        return false;
+    }
+
+    default Optional<List<TelemetryLatestVm>> getActiveTelemetry() {
+        return Optional.empty();
+    }
 }

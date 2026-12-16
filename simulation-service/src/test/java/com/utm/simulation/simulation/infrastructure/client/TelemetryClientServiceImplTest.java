@@ -1,6 +1,7 @@
 package com.utm.simulation.simulation.infrastructure.client;
 
 import com.utm.simulation.simulation.infrastructure.config.ServiceUrlConfig;
+import com.utm.simulation.simulation.api.viewmodel.client.TelemetryLatestVm;
 import com.utm.simulation.simulation.api.viewmodel.client.TelemetryPushVm;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -9,8 +10,14 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.client.RestClient;
+
+import java.time.ZonedDateTime;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -35,6 +42,12 @@ class TelemetryClientServiceImplTest {
 
     @Mock
     private RestClient.RequestBodySpec requestBodySpec;
+
+    @Mock
+    private RestClient.RequestHeadersUriSpec<?> requestHeadersUriSpec;
+
+    @Mock
+    private RestClient.RequestHeadersSpec<?> requestHeadersSpec;
 
     @Mock
     private RestClient.ResponseSpec responseSpec;
@@ -94,6 +107,25 @@ class TelemetryClientServiceImplTest {
             telemetryClientService.pushTelemetry(telemetry, null);
 
             verify(responseSpec).toBodilessEntity();
+        }
+
+        @Test
+        @DisplayName("getActiveTelemetry returns active snapshot list and empty optional on failure")
+        @SuppressWarnings("unchecked")
+        void getActiveTelemetry_returnsListOrEmptyOnError() {
+            assertThat(telemetryClientService.supportsBulkActiveTelemetry()).isTrue();
+            TelemetryLatestVm item = new TelemetryLatestVm(
+                    "drone-01", "flight-01", 10.77, 106.70, 50.0, 15.0, 45.0, 99.0, ZonedDateTime.now(), "simulation");
+            when(serviceUrlConfig.telemetry()).thenReturn(new ServiceUrlConfig.TelemetryUrlConfig("http://localhost:8088"));
+            doReturn(requestHeadersUriSpec).when(restClient).get();
+            doReturn(requestHeadersSpec).when(requestHeadersUriSpec).uri(eq("http://localhost:8088/api/v1/telemetry/active"));
+            doReturn(responseSpec).when(requestHeadersSpec).retrieve();
+            when(responseSpec.body(any(ParameterizedTypeReference.class)))
+                    .thenReturn(List.of(item))
+                    .thenThrow(new RuntimeException("down"));
+
+            assertThat(telemetryClientService.getActiveTelemetry()).contains(List.of(item));
+            assertThat(telemetryClientService.getActiveTelemetry()).isEmpty();
         }
     }
 }
