@@ -1,0 +1,179 @@
+# Business Logic Performance Baseline (Wave 0)
+
+This document records the immutable **Wave 0 (`Before`)** performance baseline and verification commands for the UTM reactor prior to Waves 1–6 optimizations. Wave 0 adds zero production runtime dependencies and makes zero edits under `src/main/**`, `contracts/openapi/**`, or Liquibase changelogs; the reactor retains its exact 9 service/library modules.
+
+## Environment & Provenance
+
+| Field | Value |
+| :--- | :--- |
+| Date recorded | `2026-12-16` |
+| Branch | `test/perf-wave0-jmh-io-equivalence-harness` |
+| Base commit (`origin/main`) | `ae0cc32cfaeb74e99fb2b202bf0794371c5bd29c` |
+| CPU | 12th Gen Intel(R) Core(TM) i7-12650H (10C/16T) |
+| RAM | 15.7 GB |
+| OS | Microsoft Windows 11 Home Single Language |
+| JDK | OpenJDK 25.0.2+10-LTS (`--release 21`) |
+| Maven | Apache Maven 3.9.15 |
+| Spring Boot | 4.0.2 |
+| JMH | 1.37 (`<scope>test</scope>`, `GCProfiler` enabled) |
+| Testcontainers | 2.0.3 (`<scope>test</scope>`, `redis:7-alpine`, `postgres:16-alpine`) |
+| Docker Engine | 28.5.1 |
+
+> **Measurement note on JMH error margins:** The baseline below used the default fast `-Dbenchmark.run=true` profile (`forks=1`, `warmupIterations=2`, `warmupTimeMs=300`, `measurementIterations=3`, `measurementTimeMs=300`, `jvmArgs=-Xms128m -Xmx512m`). With 3 measured iterations (`df=2`), JMH's 99.9% Student-t confidence interval multiplier is large (`31.6`), whereas `gc.alloc.rate.norm` (`B/op`) is highly deterministic. For tight before/after latency comparisons in Waves 1–6, override the JMH flags as shown below.
+
+## Reproduction Commands
+
+> **Shell note:** On Windows PowerShell, quote `-Dkey=value` flags (for example, `"-Dbenchmark.run=true"`). When targeting a single service module that consumes the `utm-common-starter` `test-jar` (`safety-service`, `flight-ops-service`, `telemetry-gateway-service`, `backoffice-bff`), pass `-am` or install `utm-common-starter` into the local Maven repository first.
+
+### 1. Default CI Test Suite (Always-On Equivalence & Wire-Counter Unit Tests, No Docker)
+
+Pre-compile sequentially before parallel test execution to avoid MapStruct parallel annotation-processor contention:
+
+```bash
+mvn test-compile -B
+mvn -T 1C test -B
+```
+
+### 2. Scaled Standards Equivalence Fuzz Suite (`-Dequivalence.samples=10000`)
+
+Default `mvn test` runs `1,000` seeded samples (`Random(20261216L)`). Scale up without modifying code:
+
+```bash
+mvn -T 4 test -Dtest=*StandardsEquivalenceTest -Dsurefire.failIfNoSpecifiedTests=false -Dequivalence.samples=10000 -B
+```
+
+### 3. Opt-In JMH Hot-Path Microbenchmarks
+
+Run sequentially (no `-T`) to avoid cross-JVM CPU contention:
+
+```bash
+# Default fast profile (forks=1, warmup=2x300ms, measure=3x300ms, GCProfiler on)
+mvn -fae test -Dtest=*JmhBenchmarkTest -Dsurefire.failIfNoSpecifiedTests=false -Dbenchmark.run=true -B
+
+# High-precision profile for Wave 1-6 A/B comparisons
+mvn -pl safety-service -am test \
+  -Dtest=SafetyHotPathJmhBenchmarkTest \
+  -Dsurefire.failIfNoSpecifiedTests=false \
+  -Dbenchmark.run=true \
+  -Djmh.forks=3 \
+  -Djmh.warmupIterations=5 \
+  -Djmh.warmupTimeMs=500 \
+  -Djmh.measurementIterations=5 \
+  -Djmh.measurementTimeMs=1000 \
+  -Djmh.gc=true -B
+```
+
+### 4. Opt-In Testcontainers & Mock-Upstream Wire I/O-Counter Benchmarks
+
+Requires a local Docker daemon for ephemeral `redis:7-alpine` and `postgres:16-alpine` containers on random host ports (existing containers are never touched):
+
+```bash
+mvn -fae test -Dtest=*IoBenchmarkTest -Dsurefire.failIfNoSpecifiedTests=false -Dbenchmark.run=true -B
+```
+
+### 5. Existing Foresight Monte Carlo Ablation Runner
+
+```bash
+mvn -pl safety-service -am test \
+  -Dtest=ForesightMonteCarloBenchmarkRunner \
+  -Dsurefire.failIfNoSpecifiedTests=false \
+  -Dbenchmark.run=true \
+  -Dbenchmark.seeds=50 -B
+```
+
+## Reusable Test Instrumentation (`<scope>test</scope>`)
+
+Packaged via `utm-common-starter`'s `test-jar` classifier under `com.utm.starter.benchmark` (never bundled into Spring Boot runtime jars):
+
+- `RedisCommandCounter`: Lettuce `CommandListener` (attached to `AbstractRedisClient` prior to opening the connection) recording exact wire command totals and per-command counts (`GET`, `SET`, `HGET`, `HSET`, `PEXPIRE`, `HDEL`, `DEL`, `SISMEMBER`, `SMEMBERS`, etc.).
+- `SqlStatementCounter`: JDK dynamic-proxy `DataSource` / `Connection` / `Statement` / `PreparedStatement` wrapper counting total round-trips, `SELECT`, `SELECT ... FOR UPDATE`, `INSERT`, `UPDATE`, `DELETE`, and JDBC batch executions.
+- `HttpCallCounter`: Thread-safe counter (with `ClientHttpRequestInterceptor` helper and manual recording for WebFlux `ExchangeFunction`) tracking calls by HTTP method, path, and full target URI.
+- `ThreadAllocationMeter`: `com.sun.management.ThreadMXBean#getCurrentThreadAllocatedBytes` helper for in-process allocation checks.
+- `JmhBenchmarkSupport`: Shared JMH `OptionsBuilder` (`jmh.*` system properties, strict class-name regex isolation, `GCProfiler`) and structured `[JMH]` output formatter.
+- `WireIoCountersTest`: Always-on unit tests verifying all four helpers (4 tests, including real H2 JDBC batch/select/update verification).
+
+Modules that intentionally do not import `utm-common-starter:test-jar` (`utm-contracts`, `registry-service`, `simulation-service`, `external-ais-ai-service` — preserving `external-ais-ai-service`'s zero-JPA/Liquibase/Hikari classpath guard) keep minimal self-contained JMH runners.
+
+## Always-On Standards Equivalence Suites
+
+All 9 suites (27 test methods) execute automatically during default `mvn test` with zero external Docker dependency, and were additionally verified at `-Dequivalence.samples=5000` (53.7 s total wall clock, 0 failures).
+
+| Module | Test Suite | Tests | Scope / Normative Oracle |
+| :--- | :--- | ---: | :--- |
+| `utm-contracts` | `Trajectory4DEngineStandardsEquivalenceTest` | 4 | Independent O(S1*S2) brute-force 4D oracle (`15m`/`10m` buffers, `hypot(dH, 5*dV)` tie-break, ENU CPA + Haversine refinement, boundary touches, same-hour disjoint fleets) |
+| `registry-service` | `Ed269AirspaceStandardsEquivalenceTest` | 3 | Full-zone scan oracle vs `SpatialGrid` + `PolygonSpatialEngine` (holed & `>0.6°` overflow zones, analytical `clipSegmentToPolygon`, ED-269 two-axis policy) |
+| `safety-service` | `ConflictStandardsEquivalenceTest` | 5 | DO-365B SUM (`150/30m`, `50/15m`, `z=1.5/0.75` caps `60/20m`, `+50/+10m` clear margin, `90s/1000m` CPA, `18s/500m` ACAS RA, 2-of-4 M-of-N persistence) |
+| `safety-service` | `ForesightStandardsEquivalenceTest` | 2 | SERA.3210 right-of-way (`<70°` overtaking cone, head-on, converging right-hand priority) & deterministic `LocalAStarPathfinder` with safety-preserving cap |
+| `safety-service` | `EmergencyStandardsEquivalenceTest` | 3 | 2-of-3 sensor persistence (battery, signal, HDOP, sats, motor failure), 60s/15s OLS battery slope, ADS-B spatial grid vs brute-force Haversine |
+| `flight-ops-service` | `FlightStandardsEquivalenceTest` | 4 | ASTM F3548-21 brute-force all-segments cross-track vs cursor-accelerated evaluator, hysteresis (`0.85`, `10s`, `18/hr`, `60s`, `10s/25s`), Annex IV 32-subset check, unconditional airspace/4D checks under `feasibilityOverride` |
+| `flight-ops-service` | `FlightSoraEnergyFleetStandardsEquivalenceTest` | 3 | JARUS SORA v2.5 (7×5 IGRC, AEC 7/8/9 VLL reduction, SAIL, adjacent area, GRB, TMPR), Law `49/2024/QH15` MTOW classes, `EnergyMath` wind triangle, `UnifiedDroneScoringEngine` `(0.25, 0.20, 0.25, 0.15, 0.15)` |
+| `telemetry-gateway-service` | `AstmRemoteIdStandardsEquivalenceTest` | 2 | ASTM F3411-22a sentinels (`-1000`, `255`, `±63`, `361`, `360->0`), range rejections, `EMERGENCY` status precedence |
+| `external-ais-ai-service` | `BriefingRiskStandardsEquivalenceTest` | 1 | Brute-force Haversine oracle vs `BriefingRiskEvaluator` across randomized routes, ADS-B traffic, and NOTAMs |
+
+## Measured Wave 0 JMH Hot-Path Baselines (32 Cases)
+
+| Module | Benchmark | Params | Score (µs/op) | ±99.9% CI (µs/op) | Throughput (ops/s) | Alloc (B/op) |
+| :--- | :--- | :--- | ---: | ---: | ---: | ---: |
+| `utm-common-starter` | `MathHotPathJmhBenchmark.haversineMeters1000` | `batch=1000` | 148.848 | 320.293 | 6,718.2 | 3.5 |
+| `utm-common-starter` | `MathHotPathJmhBenchmark.energyWindAndCruiseWh1000` | `batch=1000` | 73.822 | 369.529 | 13,546.1 | 1.7 |
+| `utm-contracts` | `Trajectory4DJmhBenchmark.evaluateAgainstManyOverlap` | `peerCount=100` | 130.347 | 464.652 | 7,671.8 | 7,731.0 |
+| `utm-contracts` | `Trajectory4DJmhBenchmark.evaluateAgainstManyOverlap` | `peerCount=500` | 1,162.228 | 9,493.860 | 860.4 | 56,458.8 |
+| `utm-contracts` | `Trajectory4DJmhBenchmark.evaluateAgainstManyOverlap` | `peerCount=1000` | 1,593.614 | 11,959.300 | 627.5 | 146,100.9 |
+| `utm-contracts` | `Trajectory4DJmhBenchmark.evaluateAgainstManySameHourDisjoint500` | `N=500, 90% disjoint` | 6,028.492 | 55,632.336 | 165.9 | 322,930.3 |
+| `registry-service` | `AirspaceSpatialJmhBenchmark.queryPoint10x100Local` | `10 pts × 100 local` | 2.624 | 21.804 | 381,053.2 | 896.1 |
+| `registry-service` | `AirspaceSpatialJmhBenchmark.queryPoint10x120WithOverflow` | `10 pts × 100 + 20 ovf` | 13.093 | 163.879 | 76,375.6 | 1,408.3 |
+| `registry-service` | `AirspaceSpatialJmhBenchmark.clipSegment20x120` | `20 segs × 120` | 94.397 | 664.151 | 10,593.6 | 56,130.2 |
+| `safety-service` | `ConflictAndEmergencyJmhBenchmark.liveSeparationAllPairs` | `flightCount=50` | 1,029.099 | 6,189.376 | 971.7 | 303,824.0 |
+| `safety-service` | `ConflictAndEmergencyJmhBenchmark.liveSeparationAllPairs` | `flightCount=100` | 3,194.872 | 26,372.457 | 313.0 | 1,227,673.5 |
+| `safety-service` | `ConflictAndEmergencyJmhBenchmark.liveSeparationAllPairs` | `flightCount=250` | 15,172.581 | 38,565.648 | 65.9 | 7,719,341.9 |
+| `safety-service` | `ConflictAndEmergencyJmhBenchmark.telemetryAnomalyDetectorSinglePacket` | `1 pkt + 100 ADS-B` | 2.009 | 17.975 | 497,880.3 | 1,608.0 |
+| `safety-service` | `ConflictAndEmergencyJmhBenchmark.batteryWindowSnapshotJacksonRoundTrip` | `ser + deser` | 28.736 | 191.637 | 34,799.9 | 16,680.5 |
+| `safety-service` | `ForesightJmhBenchmark.projectTrajectory4D` | `agentCount=50, step=10s` | 402.087 | 3,804.774 | 2,487.0 | 114,927.6 |
+| `safety-service` | `ForesightJmhBenchmark.projectTrajectory4D` | `agentCount=100, step=10s` | 1,563.535 | 21,454.647 | 639.6 | 264,917.3 |
+| `safety-service` | `ForesightJmhBenchmark.buildBaselineTrajectoryCache100` | `N=100, step=5s` | 1,938.772 | 9,411.283 | 515.8 | 1,050,159.7 |
+| `safety-service` | `ForesightJmhBenchmark.updateBaselineTrajectoryCacheAgent100` | `N=100, step=5s` | 119.142 | 563.223 | 8,393.4 | 210.8 |
+| `safety-service` | `ForesightJmhBenchmark.localAStarPathfinder50Nfz` | `50 NFZs` | 483.552 | 2,065.705 | 2,068.0 | 102,074.4 |
+| `flight-ops-service` | `FlightOpsHotPathJmhBenchmark.compileRoute100` | `W=100` | 8.705 | 11.429 | 114,877.0 | 22,672.2 |
+| `flight-ops-service` | `FlightOpsHotPathJmhBenchmark.crossTrackCursorHit100` | `W=100` | 0.377 | 0.903 | 2,649,562.4 | 328.0 |
+| `flight-ops-service` | `FlightOpsHotPathJmhBenchmark.crossTrackCursorMiss100` | `W=100` | 8.306 | 73.897 | 120,391.8 | 2,848.2 |
+| `flight-ops-service` | `FlightOpsHotPathJmhBenchmark.soraAssess` | `1 assessment` | 1.721 | 8.036 | 580,983.6 | 864.0 |
+| `flight-ops-service` | `FlightOpsHotPathJmhBenchmark.flightEnergyEvaluate20Wp` | `20 wp, vector wind` | 15.821 | 66.757 | 63,207.3 | 6,880.4 |
+| `flight-ops-service` | `FlightOpsHotPathJmhBenchmark.unifiedDroneScoring` | `droneCount=100, 20 hubs` | 179.120 | 1,362.911 | 5,582.9 | 81,135.3 |
+| `flight-ops-service` | `FlightOpsHotPathJmhBenchmark.unifiedDroneScoring` | `droneCount=500, 20 hubs` | 540.022 | 598.414 | 1,851.8 | 397,197.1 |
+| `telemetry-gateway-service` | `TelemetryHotPathJmhBenchmark.normalizeAstm1000Packets` | `batch=1000` | 100.248 | 953.941 | 9,975.3 | 48,002.4 |
+| `telemetry-gateway-service` | `TelemetryHotPathJmhBenchmark.serializeTelemetryRecordVm1x` | `1× JSON` | 20.404 | 408.687 | 49,009.9 | 3,393.4 |
+| `telemetry-gateway-service` | `TelemetryHotPathJmhBenchmark.serializeTelemetryRecordVm6x` | `6× JSON` | 60.400 | 38.621 | 16,556.2 | 20,353.5 |
+| `simulation-service` | `KinematicsJmhBenchmark.tickFleet` | `uavCount=100` | 92.869 | 1,140.150 | 10,767.8 | 36,002.2 |
+| `simulation-service` | `KinematicsJmhBenchmark.tickFleet` | `uavCount=500` | 333.840 | 681.117 | 2,995.4 | 180,007.8 |
+| `external-ais-ai-service` | `BriefingRiskJmhBenchmark.evaluate20x100x50` | `20 pts × 100 ADS-B × 50 NOTAM` | 733.479 | 4,083.791 | 1,363.4 | 10,016.9 |
+
+## Measured Wave 0 Wire I/O-Counter Baselines (11 Scenarios)
+
+All Redis and PostgreSQL measurements ran against real ephemeral Testcontainers (`redis:7-alpine` / `postgres:16-alpine` with production Liquibase schemas applied for `flight-ops-service` and `telemetry-gateway-service`).
+
+| Module | Scenario | Test Class | Wall Time (ms) | Redis Commands | SQL Statements | Outbound HTTP Calls |
+| :--- | :--- | :--- | ---: | :--- | :--- | :--- |
+| `safety-service` | `ConflictScanUseCase` (`N=100` clean flights) | `ConflictScanIoBenchmarkTest` | 5,745.271 | `5,052` (`GET=4950`, `SET=100`, `SMEMBERS=2`) | — (mocked repo) | — |
+| `safety-service` | `LiveConflictEvaluationUseCase` (1 clean packet) | `ConflictScanIoBenchmarkTest` | 5.155 | `3` (`SISMEMBER=2`, `SET=1`) | — | — |
+| `safety-service` | `ForesightStateGatherer` (`N=100` active flights) | `ForesightAndEmergencyIoBenchmarkTest` | 272.942 | `103` (`GET=102`, `SMEMBERS=1`) | — | `3` (`GET=3`) |
+| `safety-service` | `LateralBypassPlanner` (4 offsets, unsafe probe) | `ForesightAndEmergencyIoBenchmarkTest` | 26.624 | — | — | `16` (`POST=16` `/api/v1/airspace/check-path`) |
+| `safety-service` | `TelemetryAnomalyDetectionUseCase` (100 warm pkts) | `ForesightAndEmergencyIoBenchmarkTest` | 402.717 | `200` (`SET=200`) | — | — |
+| `flight-ops-service` | `ConformanceWatchdog` (`N=50` active flights) | `ConformanceAndStrategic4dIoBenchmarkTest` | 1,647.355 | `550` (`HGET=250`, `HSET=100`, `PEXPIRE=100`, `HDEL=50`, `DEL=50`) | `151` (`SELECT=101`, `FOR_UPDATE=50`, `UPDATE=50`) | — |
+| `flight-ops-service` | `LocalTrajectory4DChecker` (200 seeded, 10 overlapping) | `ConformanceAndStrategic4dIoBenchmarkTest` | 111.868 | — | `1` (`SELECT=1`, `evaluated=200`) | — |
+| `telemetry-gateway-service` | `TelemetryServiceImpl.ingestTelemetryBatch` (100 pkts) | `TelemetryIngestIoBenchmarkTest` | 713.999 | `200` (`SET=200`) | `2` (`INSERT=2`, `BATCH=2`, batch size 50) | — |
+| `utm-common-starter` | `OutboxPublisher.relayPendingBatch` (100 pending rows) | `OutboxRelayIoBenchmarkTest` | 1,849.466 | — | `101` (`SELECT=1`, `UPDATE=100`) | — |
+| `backoffice-bff` | `LiveAlertsFeedService` (50 distinct alerts) | `BffFanOutIoBenchmarkTest` | 162.476 | — | — | `153` (`GET=153`: 50 flights, 50 drones, 50 hubs + 3 feeds) |
+| `backoffice-bff` | `DashboardSnapshotService` (cold snapshot) | `BffFanOutIoBenchmarkTest` | 9.340 | — | — | `8` (`GET=8`, `limit=0` calls = `4`) |
+
+## Key Baseline Observations for Waves 1–6
+
+1. **Conflict scan O(N²) Redis `GET` storm (`safety-service`):** At `N=100` clean flights, `ConflictScanUseCase` issues exactly `4,950` `GET`s (`N*(N-1)/2`) checking absent pair persistence keys plus `100` `SET`s and `2` `SMEMBERS` (`5,052` total, `5.75 s`).
+2. **Per-flight Redis hash/TTL & row-lock amplification (`flight-ops-service`):** At `N=50` active flights, one conformance watchdog tick executes `550` Redis commands (`11` per flight) and `151` SQL statements including `50` `SELECT ... FOR UPDATE` and `50` `UPDATE` statements (`1.65 s`). `LocalTrajectory4DChecker` fetches and evaluates all `200` seeded rows when only `10` overlap in time.
+3. **Unpipelined Redis `SET`s & unbatched outbox updates:** `ingestTelemetryBatch(100)` batches PostgreSQL inserts cleanly (`2` batch `INSERT`s via `batch_size=50` + `reWriteBatchedInserts=true`) but emits `200` individual Redis `SET`s (`714 ms`). `OutboxPublisher.relayPendingBatch(100)` executes `1 + 100 = 101` SQL round-trips (`1.85 s`). `TelemetryAnomalyDetectionUseCase` emits `200` individual Redis `SET`s per 100 warm packets (`403 ms`).
+4. **BFF N+1 enrichment & unbounded snapshots (`backoffice-bff`):** `LiveAlertsFeedService` triggers `153` upstream HTTP `GET`s for 50 distinct alerts (`3` list calls + `150` single-entity lookups). `DashboardSnapshotService` issues `4` unbounded `limit=0` upstream queries.
+5. **CPU / allocation hotspots confirmed by JMH:**
+   - `Trajectory4DEngine.evaluateAgainstMany` spends `6,028.5 µs/op` (`322.9 KB/op`) on 500 same-hour 90% spatially disjoint peers vs `1,162.2 µs/op` (`56.5 KB/op`) when 85% are temporally disjoint, confirming the pre-AABB `precomputeRoute` cost.
+   - `LiveSeparationEvaluator` all-pairs scan allocates `7.72 MB/op` at `N=250` (`15.17 ms/op`).
+   - `TelemetryRecordVm` Jackson serialization scales strictly linearly: `3,393.4 B/op` (1×) vs `20,353.5 B/op` (6×, `6.00×`).
+   - `SpatialGrid` point queries jump `5.0×` (`2.62` → `13.09 µs/op`) when 20 large overflow polygons are added.
+   - `RouteGeometryCompiler` cross-track evaluation is `22.0×` slower on cursor miss (`0.38` → `8.31 µs/op`).
