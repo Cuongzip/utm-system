@@ -41,6 +41,7 @@ import org.mapstruct.factory.Mappers;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.messaging.Message;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.web.socket.config.annotation.ServletWebSocketHandlerRegistry;
 import org.springframework.web.socket.config.annotation.WebSocketHandlerRegistration;
@@ -167,7 +168,7 @@ class TelemetryGatewayInProcessIngestTest {
             verify(kafkaTemplate, timeout(3000).atLeastOnce())
                     .send(eq("utm.telemetry.ingest"), eq("drn-px4-loopback"), any());
             verify(messagingTemplate, timeout(3000).atLeastOnce())
-                    .convertAndSend(eq("/topic/telemetry/live"), any(Object.class));
+                    .send(eq("/topic/telemetry/live"), any(Message.class));
             assertThat(latestStore.getLatestByDroneId("drn-px4-loopback")).isPresent();
             assertThat(latestStore.getLatestByFlightId("flt-px4-loopback")).isPresent();
         } finally {

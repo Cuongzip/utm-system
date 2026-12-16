@@ -11,6 +11,7 @@ public class UtmOutboxProperties {
     private long sendTimeoutMs = 10_000L;
     private long pollIntervalMs = 5_000L;
     private boolean pollerEnabled = true;
+    private int maxRetries = 10;
 
     public boolean isEnabled() {
         return enabled;
@@ -58,5 +59,13 @@ public class UtmOutboxProperties {
 
     public void setPollerEnabled(boolean pollerEnabled) {
         this.pollerEnabled = pollerEnabled;
+    }
+
+    public int getMaxRetries() {
+        return maxRetries;
+    }
+
+    public void setMaxRetries(int maxRetries) {
+        this.maxRetries = maxRetries > 0 ? maxRetries : 10;
     }
 }

@@ -3,9 +3,11 @@ package com.utm.telemetrygw.telemetry.application;
 import com.utm.contracts.constants.MessageCode;
 import com.utm.contracts.exception.BadRequestException;
 import com.utm.contracts.exception.NotFoundException;
+import com.utm.starter.config.CommonJacksonConfig;
 import com.utm.telemetrygw.telemetry.api.viewmodel.OperatorLocationVm;
 import com.utm.telemetrygw.telemetry.api.viewmodel.TelemetryIngestVm;
 import com.utm.telemetrygw.telemetry.api.viewmodel.TelemetryRecordVm;
+import com.utm.telemetrygw.telemetry.application.port.PreEncodedJson;
 import com.utm.telemetrygw.telemetry.domain.model.HeightReferenceType;
 import com.utm.telemetrygw.telemetry.domain.model.HorizontalAccuracy;
 import com.utm.telemetrygw.telemetry.domain.model.OperatorLocation;
@@ -25,11 +27,15 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.messaging.Message;
+import org.springframework.messaging.MessageHeaders;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.util.MimeTypeUtils;
 
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
@@ -213,10 +219,10 @@ class TelemetryServiceImplTest {
             assertThat(result.warnings()).containsExactly("HIGH_WIND_GUST");
 
             verify(telemetryRecordRepository).save(testRecord);
-            verify(messagingTemplate, timeout(1000)).convertAndSend("/topic/telemetry/live", testRecordVm);
-            verify(messagingTemplate, timeout(1000)).convertAndSend("/topic/telemetry/drone/" + DRONE_ID, testRecordVm);
-            verify(messagingTemplate, timeout(1000)).convertAndSend("/topic/telemetry/flight/" + FLIGHT_ID, testRecordVm);
-            verify(kafkaTemplate).send(any(), eq(DRONE_ID), any());
+            assertStompPayload("/topic/telemetry/live", testRecordVm);
+            assertStompPayload("/topic/telemetry/drone/" + DRONE_ID, testRecordVm);
+            assertStompPayload("/topic/telemetry/flight/" + FLIGHT_ID, testRecordVm);
+            verify(kafkaTemplate).send(any(), eq(DRONE_ID), any(PreEncodedJson.class));
         }
 
         @Test
@@ -270,9 +276,9 @@ class TelemetryServiceImplTest {
             assertThat(result).isNotNull();
             assertThat(result.flightId()).isNull();
 
-            verify(messagingTemplate, timeout(1000)).convertAndSend("/topic/telemetry/live", vmWithoutFlight);
-            verify(messagingTemplate, timeout(1000)).convertAndSend("/topic/telemetry/drone/" + DRONE_ID, vmWithoutFlight);
-            verify(messagingTemplate, never()).convertAndSend(eq("/topic/telemetry/flight/null"), any(Object.class));
+            assertStompPayload("/topic/telemetry/live", vmWithoutFlight);
+            assertStompPayload("/topic/telemetry/drone/" + DRONE_ID, vmWithoutFlight);
+            verify(messagingTemplate, never()).send(eq("/topic/telemetry/flight/null"), any(Message.class));
         }
 
         @Test
@@ -296,14 +302,14 @@ class TelemetryServiceImplTest {
             when(telemetryRecordRepository.save(testRecord)).thenReturn(testRecord);
             when(telemetryMapper.toVm(testRecord)).thenReturn(testRecordVm);
             doThrow(new RuntimeException("WebSocket broker down"))
-                    .when(messagingTemplate).convertAndSend(anyString(), any(Object.class));
+                    .when(messagingTemplate).send(anyString(), any(Message.class));
 
             TelemetryRecordVm result = telemetryService.ingestTelemetry(ingestVm);
 
             assertThat(result).isNotNull();
             assertThat(result.id()).isEqualTo(RECORD_ID);
             verify(telemetryRecordRepository).save(testRecord);
-            verify(messagingTemplate, timeout(1000)).convertAndSend("/topic/telemetry/live", testRecordVm);
+            verify(messagingTemplate, timeout(1000)).send(eq("/topic/telemetry/live"), any(Message.class));
         }
     }
 
@@ -345,10 +351,14 @@ class TelemetryServiceImplTest {
             assertThat(results.get(0).droneId()).isEqualTo(DRONE_ID);
             assertThat(results.get(1).droneId()).isEqualTo(DRONE_ID_2);
             verify(telemetryRecordRepository).saveAll(List.of(testRecord, record2));
-            verify(messagingTemplate, timeout(1000)).convertAndSend("/topic/telemetry/drone/" + DRONE_ID, testRecordVm);
-            verify(messagingTemplate, timeout(1000)).convertAndSend("/topic/telemetry/drone/" + DRONE_ID_2, vm2);
-            verify(kafkaTemplate).send(any(), eq(DRONE_ID), eq(testRecordVm));
-            verify(kafkaTemplate).send(any(), eq(DRONE_ID_2), eq(vm2));
+            assertStompPayload("/topic/telemetry/drone/" + DRONE_ID, testRecordVm);
+            assertStompPayload("/topic/telemetry/drone/" + DRONE_ID_2, vm2);
+            ArgumentCaptor<Object> kafkaCaptor1 = ArgumentCaptor.forClass(Object.class);
+            verify(kafkaTemplate).send(any(), eq(DRONE_ID), kafkaCaptor1.capture());
+            assertKafkaPayload(kafkaCaptor1.getValue(), testRecordVm);
+            ArgumentCaptor<Object> kafkaCaptor2 = ArgumentCaptor.forClass(Object.class);
+            verify(kafkaTemplate).send(any(), eq(DRONE_ID_2), kafkaCaptor2.capture());
+            assertKafkaPayload(kafkaCaptor2.getValue(), vm2);
         }
 
         @Test
@@ -856,6 +866,30 @@ class TelemetryServiceImplTest {
             assertThat(HorizontalAccuracy.fromValue("  ")).isNull();
             assertThatThrownBy(() -> HorizontalAccuracy.fromValue("HA999km"))
                     .isInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private void assertStompPayload(String destination, TelemetryRecordVm expected) {
+        ArgumentCaptor<Message<byte[]>> captor = ArgumentCaptor.forClass(Message.class);
+        verify(messagingTemplate, timeout(1000)).send(eq(destination), captor.capture());
+        Message<byte[]> message = captor.getValue();
+        assertThat(message.getHeaders().get(MessageHeaders.CONTENT_TYPE)).isEqualTo(MimeTypeUtils.APPLICATION_JSON);
+        try {
+            assertThat(CommonJacksonConfig.SHARED_MAPPER.readTree(message.getPayload()))
+                    .isEqualTo(CommonJacksonConfig.SHARED_MAPPER.valueToTree(expected));
+        } catch (Exception ex) {
+            throw new AssertionError("Failed to decode STOMP JSON payload for " + destination, ex);
+        }
+    }
+
+    private void assertKafkaPayload(Object payload, TelemetryRecordVm expected) {
+        assertThat(payload).isInstanceOf(PreEncodedJson.class);
+        try {
+            assertThat(CommonJacksonConfig.SHARED_MAPPER.readTree(((PreEncodedJson) payload).utf8Bytes()))
+                    .isEqualTo(CommonJacksonConfig.SHARED_MAPPER.valueToTree(expected));
+        } catch (Exception ex) {
+            throw new AssertionError("Failed to decode Kafka JSON payload", ex);
         }
     }
 }

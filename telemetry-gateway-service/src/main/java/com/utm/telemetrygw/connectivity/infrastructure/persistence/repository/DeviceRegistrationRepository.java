@@ -57,6 +57,17 @@ public interface DeviceRegistrationRepository extends JpaRepository<DeviceRegist
 
     @Transactional
     @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("UPDATE DeviceRegistration d SET d.connectionStatus = :status, d.lastSeenAt = :lastSeenAt "
+            + "WHERE d.id IN :ids "
+            + "AND d.registrationStatus <> com.utm.telemetrygw.connectivity.domain.model.DeviceRegistrationStatus.REVOKED "
+            + "AND d.connectionStatus = com.utm.telemetrygw.connectivity.domain.model.DeviceConnectionStatus.ONLINE")
+    int touchPresenceBatch(
+            @Param("ids") Collection<String> ids,
+            @Param("status") DeviceConnectionStatus status,
+            @Param("lastSeenAt") ZonedDateTime lastSeenAt);
+
+    @Transactional
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("UPDATE DeviceRegistration d SET d.telemetryMode = :mode, d.telemetryModeReason = :reason "
             + "WHERE d.id = :id AND d.registrationStatus <> com.utm.telemetrygw.connectivity.domain.model.DeviceRegistrationStatus.REVOKED")
     int updateTelemetryMode(

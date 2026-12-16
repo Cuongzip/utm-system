@@ -5,6 +5,7 @@ import com.utm.contracts.exception.BadRequestException;
 import com.utm.contracts.exception.NotFoundException;
 import com.utm.telemetrygw.telemetry.api.viewmodel.TelemetryIngestVm;
 import com.utm.telemetrygw.telemetry.api.viewmodel.TelemetryRecordVm;
+import com.utm.telemetrygw.telemetry.application.port.EncodedTelemetry;
 import com.utm.telemetrygw.telemetry.application.port.TelemetryLatestStore;
 import com.utm.telemetrygw.telemetry.application.port.TelemetrySideEffectPublisher;
 import com.utm.telemetrygw.telemetry.domain.model.HeightReferenceType;
@@ -227,11 +228,20 @@ public class TelemetryServiceImpl implements TelemetryService {
         }
         List<TelemetryRecordVm> snapshot = new ArrayList<>(vms);
         Runnable emitSideEffects = () -> {
+            List<EncodedTelemetry> encoded = new ArrayList<>(snapshot.size());
             for (TelemetryRecordVm vm : snapshot) {
-                latestStore.cacheLatestIfNewer(vm);
-                sideEffectPublisher.publishToKafka(vm);
+                if (vm == null) {
+                    continue;
+                }
+                EncodedTelemetry item = latestStore.encode(vm);
+                encoded.add(item != null ? item : EncodedTelemetry.unencoded(vm));
             }
-            sideEffectPublisher.broadcastAsync(snapshot);
+            if (encoded.isEmpty()) {
+                return;
+            }
+            latestStore.cacheLatestBatchIfNewer(encoded);
+            sideEffectPublisher.publishBatchToKafka(encoded);
+            sideEffectPublisher.broadcastEncodedAsync(encoded);
         };
 
         if (TransactionSynchronizationManager.isSynchronizationActive()) {

@@ -3,12 +3,18 @@ package com.utm.telemetrygw.telemetry;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.utm.starter.config.CommonJacksonConfig;
 import com.utm.telemetrygw.telemetry.api.viewmodel.TelemetryRecordVm;
+import com.utm.telemetrygw.telemetry.application.port.EncodedTelemetry;
 import com.utm.telemetrygw.telemetry.domain.model.HeightReferenceType;
 import com.utm.telemetrygw.telemetry.domain.model.HorizontalAccuracy;
 import com.utm.telemetrygw.telemetry.domain.model.RidOperationalStatus;
 import com.utm.telemetrygw.telemetry.domain.model.SpeedAccuracy;
 import com.utm.telemetrygw.telemetry.domain.model.VerticalAccuracy;
 import com.utm.telemetrygw.telemetry.domain.policy.AstmTelemetryNormalizationPolicy;
+import com.utm.telemetrygw.telemetry.infrastructure.cache.RedisTelemetryLatestStore;
+import com.utm.telemetrygw.telemetry.infrastructure.messaging.PreEncodedJsonKafkaSerializer;
+import org.springframework.messaging.MessageHeaders;
+import org.springframework.messaging.support.MessageBuilder;
+import org.springframework.util.MimeTypeUtils;
 import org.openjdk.jmh.annotations.Benchmark;
 import org.openjdk.jmh.annotations.BenchmarkMode;
 import org.openjdk.jmh.annotations.Level;
@@ -32,8 +38,13 @@ public class TelemetryHotPathJmhBenchmark {
 
     private static final int BATCH = 1000;
 
+    private static final MessageHeaders JSON_HEADERS = new MessageHeaders(
+            java.util.Map.of(MessageHeaders.CONTENT_TYPE, MimeTypeUtils.APPLICATION_JSON));
+
     private AstmTelemetryNormalizationPolicy policy;
     private ObjectMapper mapper;
+    private RedisTelemetryLatestStore latestStore;
+    private PreEncodedJsonKafkaSerializer kafkaSerializer;
     private double[] heights;
     private double[] speeds;
     private double[] vSpeeds;
@@ -44,6 +55,9 @@ public class TelemetryHotPathJmhBenchmark {
     public void setUp() {
         policy = new AstmTelemetryNormalizationPolicy();
         mapper = CommonJacksonConfig.SHARED_MAPPER;
+        latestStore = new RedisTelemetryLatestStore(null, null);
+        kafkaSerializer = new PreEncodedJsonKafkaSerializer();
+        kafkaSerializer.setAddTypeInfo(false);
         Random rng = new Random(42L);
         heights = new double[BATCH];
         speeds = new double[BATCH];
@@ -90,5 +104,17 @@ public class TelemetryHotPathJmhBenchmark {
         for (int i = 0; i < 6; i++) {
             bh.consume(mapper.writeValueAsString(sampleVm));
         }
+    }
+
+    @Benchmark
+    public void encodeTelemetryRecordVmSinglePass6Sinks(Blackhole bh) {
+        EncodedTelemetry encoded = latestStore.encode(sampleVm);
+        bh.consume(encoded.payload().json());
+        bh.consume(encoded.payload().json());
+        bh.consume(kafkaSerializer.serialize("utm.telemetry.ingest", encoded.payload()));
+        var msg = MessageBuilder.createMessage(encoded.payload().utf8Bytes(), JSON_HEADERS);
+        bh.consume(msg);
+        bh.consume(msg);
+        bh.consume(msg);
     }
 }
