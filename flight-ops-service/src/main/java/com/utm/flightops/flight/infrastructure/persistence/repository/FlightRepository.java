@@ -50,7 +50,11 @@ public interface FlightRepository extends JpaRepository<Flight, String>, JpaSpec
         Specification<Flight> spec = (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
             predicates.add(root.get("status").in(statuses));
-            predicates.add(cb.lessThan(root.get("scheduledDeparture"), windowEnd));
+            predicates.add(cb.or(
+                    cb.lessThan(root.get("scheduledDeparture"), windowEnd),
+                    cb.and(root.get("status").in(List.of(FlightStatus.ACTIVE, FlightStatus.DIVERTED)),
+                            cb.isNotNull(root.get("actualDeparture")),
+                            cb.lessThan(root.get("actualDeparture"), windowEnd))));
             predicates.add(cb.or(
                     cb.greaterThan(root.get("scheduledArrival"), windowStart),
                     cb.lessThanOrEqualTo(root.get("scheduledArrival"), root.get("scheduledDeparture")),
