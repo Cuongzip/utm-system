@@ -739,6 +739,25 @@
         },
         "type" : "object"
       },
+      "DroneBatchLookupVm" : {
+        "description" : "Request payload for batch drone lookup by IDs",
+        "properties" : {
+          "ids" : {
+            "description" : "List of drone UUIDs to fetch (max 200)",
+            "items" : {
+              "minLength" : 1,
+              "type" : "string"
+            },
+            "maxItems" : 200,
+            "minItems" : 0,
+            "type" : "array"
+          }
+        },
+        "required" : [
+          "ids"
+        ],
+        "type" : "object"
+      },
       "DroneCommandListVm" : {
         "description" : "Paginated list response containing Drone Commands",
         "properties" : {
@@ -1549,6 +1568,25 @@
         "required" : [
           "coordinates",
           "type"
+        ],
+        "type" : "object"
+      },
+      "HubBatchLookupVm" : {
+        "description" : "Request payload for batch hub lookup by IDs",
+        "properties" : {
+          "ids" : {
+            "description" : "List of hub UUIDs to fetch (max 200)",
+            "items" : {
+              "minLength" : 1,
+              "type" : "string"
+            },
+            "maxItems" : 200,
+            "minItems" : 0,
+            "type" : "array"
+          }
+        },
+        "required" : [
+          "ids"
         ],
         "type" : "object"
       },
@@ -2856,6 +2894,44 @@
         ]
       }
     },
+    "/api/v1/drones/batch" : {
+      "post" : {
+        "description" : "Retrieve up to 200 base drone profiles (unenriched) by UUID in a single request, preserving requested order and omitting unknown IDs.",
+        "operationId" : "getDronesByIds",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/DroneBatchLookupVm"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DroneListVm"
+                }
+              }
+            },
+            "description" : "Drones retrieved successfully"
+          },
+          "400" : {
+            "description" : "Invalid request payload or batch exceeds 200 IDs"
+          },
+          "401" : {
+            "description" : "Unauthorized - JWT authentication required"
+          }
+        },
+        "summary" : "Batch lookup Drones by IDs",
+        "tags" : [
+          "Drones / UAS Management"
+        ]
+      }
+    },
     "/api/v1/drones/{droneId}/commands" : {
       "get" : {
         "description" : "Retrieve paginated command execution history for the given drone",
@@ -3538,6 +3614,44 @@
           }
         },
         "summary" : "Create a new Hub",
+        "tags" : [
+          "Hubs Management"
+        ]
+      }
+    },
+    "/api/v1/hubs/batch" : {
+      "post" : {
+        "description" : "Retrieve up to 200 hubs by UUID in a single request, preserving requested order and omitting unknown IDs.",
+        "operationId" : "getHubsByIds",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/HubBatchLookupVm"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HubListVm"
+                }
+              }
+            },
+            "description" : "Hubs retrieved successfully"
+          },
+          "400" : {
+            "description" : "Invalid request payload or batch exceeds 200 IDs"
+          },
+          "401" : {
+            "description" : "Unauthorized - JWT authentication required"
+          }
+        },
+        "summary" : "Batch lookup Hubs by IDs",
         "tags" : [
           "Hubs Management"
         ]

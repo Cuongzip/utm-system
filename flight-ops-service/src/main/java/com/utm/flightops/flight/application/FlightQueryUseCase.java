@@ -22,7 +22,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
@@ -70,6 +73,38 @@ public class FlightQueryUseCase {
         Flight flight = flightRepository.findById(id)
                 .orElseThrow(() -> new NotFoundException(MessageCode.FLIGHT_NOT_FOUND, "id", id));
         return flightMapper.toVm(flight);
+    }
+
+    @Transactional(readOnly = true)
+    public FlightListVm getFlightsByIds(List<String> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return FlightListVm.of(List.of(), 0);
+        }
+        LinkedHashSet<String> distinct = new LinkedHashSet<>(ids.size());
+        for (String raw : ids) {
+            if (raw != null && !raw.isBlank()) {
+                distinct.add(raw.trim());
+            }
+        }
+        if (distinct.isEmpty()) {
+            return FlightListVm.of(List.of(), 0);
+        }
+        List<Flight> found = flightRepository.findAllById(distinct);
+        Map<String, Flight> byId = HashMap.newHashMap(found.size());
+        for (Flight flight : found) {
+            if (flight != null && flight.getId() != null) {
+                byId.put(flight.getId(), flight);
+            }
+        }
+        List<Flight> ordered = new ArrayList<>(byId.size());
+        for (String id : distinct) {
+            Flight match = byId.get(id);
+            if (match != null) {
+                ordered.add(match);
+            }
+        }
+        List<FlightVm> items = flightMapper.toVmList(ordered);
+        return FlightListVm.of(items, items.size());
     }
 
     private Specification<Flight> buildSpecification(

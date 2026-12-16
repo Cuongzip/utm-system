@@ -57,7 +57,11 @@ public class SimulationTickSideEffectPublisher {
             }
         }
         if (effects.snapshotToPersist != null) {
-            persistenceService.persistRuntimeState(effects.snapshotToPersist);
+            if (synchronousTelemetry) {
+                persistenceService.persistRuntimeState(effects.snapshotToPersist);
+            } else {
+                persistenceService.enqueueOrPersistRuntimeState(effects.snapshotToPersist);
+            }
         }
         recordPendingEvent(effects.failsafeEvent);
         if (effects.scenarioClearedEvent != null) {

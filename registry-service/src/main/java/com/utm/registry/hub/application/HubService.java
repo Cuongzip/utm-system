@@ -7,11 +7,17 @@ import com.utm.registry.hub.api.viewmodel.HubPutVm;
 import com.utm.registry.hub.api.viewmodel.HubVm;
 import com.utm.registry.hub.domain.model.HubStatus;
 
+import java.util.List;
+
 public interface HubService {
 
     HubListVm getHubs(String search, HubStatus status, int limit, int offset);
 
     HubVm getHubById(String id);
+
+    default HubListVm getHubsByIds(List<String> ids) {
+        return HubListVm.of(List.of(), 0);
+    }
 
     HubOperationalStatusVm getHubOperationalStatus(String id);
 

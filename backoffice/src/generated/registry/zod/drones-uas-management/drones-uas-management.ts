@@ -273,6 +273,170 @@ export const createDroneBody = zod
     .describe("Request payload for registering a new Drone / UAS");
 
 /**
+ * Retrieve up to 200 base drone profiles (unenriched) by UUID in a single request, preserving requested order and omitting unknown IDs.
+ * @summary Batch lookup Drones by IDs
+ */
+export const getDronesByIdsBodyIdsMin = 0;
+export const getDronesByIdsBodyIdsMax = 200;
+
+export const getDronesByIdsBody = zod
+    .object({
+        ids: zod
+            .array(zod.string().min(1))
+            .min(getDronesByIdsBodyIdsMin)
+            .max(getDronesByIdsBodyIdsMax)
+            .describe("List of drone UUIDs to fetch (max 200)"),
+    })
+    .describe("Request payload for batch drone lookup by IDs");
+
+export const getDronesByIdsResponse = zod
+    .object({
+        items: zod
+            .array(
+                zod
+                    .object({
+                        batteryCapacityWh: zod.number().optional(),
+                        batteryHealthPct: zod.number().optional(),
+                        capabilities: zod.array(zod.string()).optional(),
+                        communicationProtocol: zod
+                            .enum(["mavlink", "dji_sdk", "custom_api", "rest_api", "websocket"])
+                            .optional(),
+                        createdBy: zod.string().optional(),
+                        createdOn: zod.iso.datetime({}).optional(),
+                        cruisePowerW: zod.number().optional(),
+                        cruiseSpeedMs: zod.number().optional(),
+                        cta2063Compliant: zod.boolean().optional(),
+                        cta2063SerialNumber: zod.string().optional(),
+                        currentBatteryPct: zod.number().optional(),
+                        currentHubId: zod.string().optional(),
+                        deviceRegistration: zod
+                            .object({
+                                connectionStatus: zod
+                                    .string()
+                                    .optional()
+                                    .describe("Connection status (online, offline, connecting)"),
+                                deviceIdentifier: zod
+                                    .string()
+                                    .optional()
+                                    .describe("Unique hardware device identifier (MAC/IMEI)"),
+                                id: zod
+                                    .string()
+                                    .optional()
+                                    .describe("Device registration record ID"),
+                                lastSeenAt: zod.iso
+                                    .datetime({})
+                                    .optional()
+                                    .describe("Timestamp of the last received heartbeat"),
+                            })
+                            .optional()
+                            .describe(
+                                "Brief summary of hardware device registration and connectivity status"
+                            ),
+                        homeHub: zod
+                            .object({
+                                code: zod
+                                    .string()
+                                    .optional()
+                                    .describe("Hub callsign / identification code"),
+                                id: zod.string().optional().describe("Hub UUID identifier"),
+                                name: zod.string().optional().describe("Hub display name"),
+                                status: zod.string().optional().describe("Hub operational status"),
+                            })
+                            .optional()
+                            .describe("Brief summary of base hub / vertiport station"),
+                        homeHubId: zod.string().optional(),
+                        hoverPowerW: zod.number().optional(),
+                        id: zod.string().optional(),
+                        lastMaintenance: zod.iso.datetime({}).optional(),
+                        lastModifiedBy: zod.string().optional(),
+                        lastModifiedOn: zod.iso.datetime({}).optional(),
+                        manufacturer: zod.string().optional(),
+                        maxAltitude: zod.number().optional(),
+                        maxFlightTimeMin: zod.number().optional(),
+                        maxPayload: zod.number().optional(),
+                        maxRangeM: zod.number().optional(),
+                        maxSpeed: zod.number().optional(),
+                        model: zod.string().optional(),
+                        mtowClass: zod
+                            .enum([
+                                "MICRO_UNDER_250G",
+                                "LIGHT_250G_2KG",
+                                "MEDIUM_2KG_25KG",
+                                "HEAVY_25KG_150KG",
+                                "LARGE_OVER_150KG",
+                            ])
+                            .optional(),
+                        mtowKg: zod.number().optional(),
+                        nextMaintenance: zod.iso.datetime({}).optional(),
+                        owner: zod
+                            .object({
+                                id: zod
+                                    .string()
+                                    .optional()
+                                    .describe("Organization UUID identifier"),
+                                name: zod.string().optional().describe("Organization name"),
+                                registrationNumber: zod
+                                    .string()
+                                    .optional()
+                                    .describe("Business registration number"),
+                                status: zod.string().optional().describe("Operational status"),
+                                type: zod
+                                    .string()
+                                    .optional()
+                                    .describe("Organization classification type"),
+                            })
+                            .optional()
+                            .describe("Brief summary of owner organization"),
+                        ownerId: zod.string().optional(),
+                        propulsionType: zod.string().optional(),
+                        radioFrequencyMhz: zod.number().optional(),
+                        registrationAuthority: zod
+                            .enum([
+                                "CUC_A05",
+                                "PROVINCIAL_POLICE",
+                                "COMMUNE_POLICE",
+                                "MND_EXEMPT",
+                                "MPS_EXEMPT",
+                                "FOREIGN_CAA",
+                            ])
+                            .optional(),
+                        registrationExpiry: zod.iso.datetime({}).optional(),
+                        registrationNumber: zod.string().optional(),
+                        remoteId: zod.string().optional(),
+                        serialNumber: zod.string().optional(),
+                        specifications: zod.record(zod.string(), zod.any()).optional(),
+                        status: zod
+                            .enum([
+                                "available",
+                                "standby",
+                                "in_flight",
+                                "maintenance",
+                                "charging",
+                                "emergency",
+                                "offline",
+                                "retired",
+                            ])
+                            .optional(),
+                        telemetryConfig: zod.record(zod.string(), zod.any()).optional(),
+                        totalFlightHours: zod.number().optional(),
+                        totalFlights: zod.number().optional(),
+                        trackingDeviceId: zod.string().optional(),
+                        vnRegistrationCompliant: zod.boolean().optional(),
+                        vnRegistrationId: zod.string().optional(),
+                        windToleranceMs: zod.number().optional(),
+                    })
+                    .describe("Detailed profile and specifications of a Drone / UAS")
+            )
+            .optional()
+            .describe("List of drone entities for the requested page"),
+        total: zod
+            .number()
+            .optional()
+            .describe("Total count of drone records matching the filter criteria"),
+    })
+    .describe("Paginated list response containing Drone / UAS entities and total count");
+
+/**
  * Safely deactivate an unmanned aircraft from operational service. In-flight drones cannot be removed.
  * @summary Deactivate / Remove Drone
  */

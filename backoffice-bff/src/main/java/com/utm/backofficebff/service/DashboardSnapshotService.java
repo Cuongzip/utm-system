@@ -1,5 +1,6 @@
 package com.utm.backofficebff.service;
 
+import com.utm.backofficebff.infrastructure.BffReactiveCache;
 import com.utm.backofficebff.infrastructure.BffUpstreamWebClient;
 import com.utm.backofficebff.infrastructure.BffUpstreamWebClient.UpstreamResult;
 import com.utm.backofficebff.viewmodel.DashboardSnapshotVm;
@@ -22,12 +23,15 @@ public class DashboardSnapshotService {
 
     private final BffUpstreamWebClient upstreamClient;
     private final UtmServiceUrlsProperties serviceUrls;
+    private final BffReactiveCache cache;
 
     public DashboardSnapshotService(
             BffUpstreamWebClient upstreamClient,
-            UtmServiceUrlsProperties serviceUrls) {
+            UtmServiceUrlsProperties serviceUrls,
+            BffReactiveCache cache) {
         this.upstreamClient = upstreamClient;
         this.serviceUrls = serviceUrls;
+        this.cache = cache;
     }
 
     public Mono<DashboardSnapshotVm> getSnapshot(String bearerToken, String acceptLanguage) {
@@ -36,18 +40,26 @@ public class DashboardSnapshotService {
         String safetyUrl = serviceUrls.normalizedSafetyUrl();
         String externalAisUrl = serviceUrls.normalizedExternalAisAiUrl();
 
-        Mono<UpstreamResult<List<Map<String, Object>>>> flightsMono = upstreamClient.getOptionalList(
-                flightOpsUrl, "/api/v1/flights?limit=0", bearerToken, acceptLanguage,
-                "flight-ops", "getAllFlights", false);
-        Mono<UpstreamResult<List<Map<String, Object>>>> hubsMono = upstreamClient.getOptionalList(
-                registryUrl, "/api/v1/hubs?limit=0", bearerToken, acceptLanguage,
-                "registry-hubs", "getAllHubs", false);
-        Mono<UpstreamResult<List<Map<String, Object>>>> dronesMono = upstreamClient.getOptionalList(
-                registryUrl, "/api/v1/drones?limit=0", bearerToken, acceptLanguage,
-                "registry-drones", "getAllDrones", false);
-        Mono<UpstreamResult<List<Map<String, Object>>>> airspaceMono = upstreamClient.getOptionalList(
-                registryUrl, "/api/v1/airspace/zones?limit=0", bearerToken, acceptLanguage,
-                "registry-airspace", "getAllAirspaceZones", false);
+        Mono<UpstreamResult<List<Map<String, Object>>>> flightsMono = cache.getCatalogList(
+                "catalog:flights",
+                () -> upstreamClient.getOptionalList(
+                        flightOpsUrl, "/api/v1/flights?limit=0", bearerToken, acceptLanguage,
+                        "flight-ops", "getAllFlights", false));
+        Mono<UpstreamResult<List<Map<String, Object>>>> hubsMono = cache.getCatalogList(
+                "catalog:hubs",
+                () -> upstreamClient.getOptionalList(
+                        registryUrl, "/api/v1/hubs?limit=0", bearerToken, acceptLanguage,
+                        "registry-hubs", "getAllHubs", false));
+        Mono<UpstreamResult<List<Map<String, Object>>>> dronesMono = cache.getCatalogList(
+                "catalog:drones",
+                () -> upstreamClient.getOptionalList(
+                        registryUrl, "/api/v1/drones?limit=0", bearerToken, acceptLanguage,
+                        "registry-drones", "getAllDrones", false));
+        Mono<UpstreamResult<List<Map<String, Object>>>> airspaceMono = cache.getCatalogList(
+                "catalog:airspace",
+                () -> upstreamClient.getOptionalList(
+                        registryUrl, "/api/v1/airspace/zones?limit=0", bearerToken, acceptLanguage,
+                        "registry-airspace", "getAllAirspaceZones", false));
         Mono<UpstreamResult<List<Map<String, Object>>>> conflictsMono = upstreamClient.getOptionalList(
                 safetyUrl, "/api/v1/conflicts/active", bearerToken, acceptLanguage,
                 "safety-conflicts", "getActiveConflicts", false);

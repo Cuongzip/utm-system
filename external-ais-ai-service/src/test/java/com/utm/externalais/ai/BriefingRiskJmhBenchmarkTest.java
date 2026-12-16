@@ -50,6 +50,6 @@ class BriefingRiskJmhBenchmarkTest {
                     rr.getParams().getBenchmark(), scoreUs, primary.getScoreError(),
                     primary.getScoreUnit(), scoreUs > 0.0 ? 1_000_000.0 / scoreUs : 0.0, alloc);
         }
-        assertThat(results).hasSize(1);
+        assertThat(results).hasSize(2);
     }
 }

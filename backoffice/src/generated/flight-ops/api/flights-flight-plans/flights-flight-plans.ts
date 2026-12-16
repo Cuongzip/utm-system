@@ -24,6 +24,7 @@ import type {
 import type {
     CompleteFlightParams,
     FlightAbortVm,
+    FlightBatchLookupVm,
     FlightContingencyActionVm,
     FlightDivertPostVm,
     FlightListVm,
@@ -245,6 +246,92 @@ export const useCreateFlight = <TError = void | void | void, TContext = unknown>
     TContext
 > => {
     const mutationOptions = getCreateFlightMutationOptions(options);
+
+    return useMutation(mutationOptions, queryClient);
+};
+/**
+ * Retrieve up to 200 flight plans by UUID in a single request, preserving requested order and omitting unknown IDs
+ * @summary Batch lookup flights by IDs
+ */
+export const getGetFlightsByIdsUrl = () => {
+    return `/api/v1/flights/batch`;
+};
+
+export const getFlightsByIds = async (
+    flightBatchLookupVm: FlightBatchLookupVm,
+    options?: RequestInit
+): Promise<FlightListVm> => {
+    return apiClient<FlightListVm>(getGetFlightsByIdsUrl(), {
+        ...options,
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...options?.headers },
+        body: JSON.stringify(flightBatchLookupVm),
+    });
+};
+
+export const getGetFlightsByIdsMutationOptions = <
+    TError = void | void,
+    TContext = unknown,
+>(options?: {
+    mutation?: UseMutationOptions<
+        Awaited<ReturnType<typeof getFlightsByIds>>,
+        TError,
+        { data: FlightBatchLookupVm },
+        TContext
+    >;
+    request?: SecondParameter<typeof apiClient>;
+}): UseMutationOptions<
+    Awaited<ReturnType<typeof getFlightsByIds>>,
+    TError,
+    { data: FlightBatchLookupVm },
+    TContext
+> => {
+    const mutationKey = ["getFlightsByIds"];
+    const { mutation: mutationOptions, request: requestOptions } = options
+        ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+            ? options
+            : { ...options, mutation: { ...options.mutation, mutationKey } }
+        : { mutation: { mutationKey }, request: undefined };
+
+    const mutationFn: MutationFunction<
+        Awaited<ReturnType<typeof getFlightsByIds>>,
+        { data: FlightBatchLookupVm }
+    > = (props) => {
+        const { data } = props ?? {};
+
+        return getFlightsByIds(data, requestOptions);
+    };
+
+    return { mutationFn, ...mutationOptions };
+};
+
+export type GetFlightsByIdsMutationResult = NonNullable<
+    Awaited<ReturnType<typeof getFlightsByIds>>
+>;
+export type GetFlightsByIdsMutationBody = FlightBatchLookupVm;
+export type GetFlightsByIdsMutationError = void | void;
+
+/**
+ * @summary Batch lookup flights by IDs
+ */
+export const useGetFlightsByIds = <TError = void | void, TContext = unknown>(
+    options?: {
+        mutation?: UseMutationOptions<
+            Awaited<ReturnType<typeof getFlightsByIds>>,
+            TError,
+            { data: FlightBatchLookupVm },
+            TContext
+        >;
+        request?: SecondParameter<typeof apiClient>;
+    },
+    queryClient?: QueryClient
+): UseMutationResult<
+    Awaited<ReturnType<typeof getFlightsByIds>>,
+    TError,
+    { data: FlightBatchLookupVm },
+    TContext
+> => {
+    const mutationOptions = getGetFlightsByIdsMutationOptions(options);
 
     return useMutation(mutationOptions, queryClient);
 };

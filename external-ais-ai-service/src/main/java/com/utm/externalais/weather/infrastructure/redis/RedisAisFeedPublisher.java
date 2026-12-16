@@ -22,13 +22,16 @@ import com.utm.externalais.weather.application.WeatherService;
 import com.utm.externalais.weather.infrastructure.client.HubClientService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
@@ -117,10 +120,41 @@ public class RedisAisFeedPublisher {
         if (hubs == null || hubs.isEmpty()) {
             return;
         }
+        List<PendingWeatherWrite> writes = new ArrayList<>(hubs.size());
         for (HubBriefVm hub : hubs) {
             if (hub != null && hub.id() != null && !hub.id().isBlank()) {
-                publishHubWeather(hub.id().trim(), redisTemplate);
+                PendingWeatherWrite write = prepareHubWeatherWrite(hub.id().trim());
+                if (write != null) {
+                    writes.add(write);
+                }
             }
+        }
+        if (writes.isEmpty()) {
+            return;
+        }
+        if (writes.size() == 1) {
+            PendingWeatherWrite single = writes.getFirst();
+            try {
+                redisTemplate.opsForValue().set(single.key(), single.json(), AisRedisKeys.WEATHER_HUB_TTL);
+            } catch (Exception ex) {
+                log.warn("Failed to publish weather snapshot for key {} to Redis: {}", single.key(), ex.getMessage());
+            }
+            return;
+        }
+        long ttlSeconds = Math.max(1L, AisRedisKeys.WEATHER_HUB_TTL.toSeconds());
+        try {
+            redisTemplate.executePipelined((RedisCallback<Object>) connection -> {
+                var stringCommands = connection.stringCommands();
+                for (PendingWeatherWrite write : writes) {
+                    stringCommands.setEx(
+                            write.key().getBytes(StandardCharsets.UTF_8),
+                            ttlSeconds,
+                            write.json().getBytes(StandardCharsets.UTF_8));
+                }
+                return null;
+            });
+        } catch (Exception ex) {
+            log.warn("Failed to pipeline {} hub weather snapshots to Redis: {}", writes.size(), ex.getMessage());
         }
     }
 
@@ -133,10 +167,22 @@ public class RedisAisFeedPublisher {
     }
 
     private void publishHubWeather(String hubId, StringRedisTemplate redisTemplate) {
+        PendingWeatherWrite write = prepareHubWeatherWrite(hubId);
+        if (write == null) {
+            return;
+        }
+        try {
+            redisTemplate.opsForValue().set(write.key(), write.json(), AisRedisKeys.WEATHER_HUB_TTL);
+        } catch (Exception ex) {
+            log.warn("Failed to publish weather snapshot for hub {} to Redis: {}", hubId, ex.getMessage());
+        }
+    }
+
+    private PendingWeatherWrite prepareHubWeatherWrite(String hubId) {
         try {
             WeatherGoNoGoVm goNoGo = weatherService.getGoNoGo(hubId);
             if (goNoGo == null) {
-                return;
+                return null;
             }
             Instant now = clock.instant();
             Instant evaluatedAt = goNoGo.evaluatedAt() != null ? goNoGo.evaluatedAt().toInstant() : now;
@@ -158,10 +204,12 @@ public class RedisAisFeedPublisher {
                     goNoGo.precipitationType(),
                     goNoGo.windVariable(),
                     evaluatedAt);
-            writeEnvelope(redisTemplate, AisRedisKeys.weatherHubKey(hubId), snapshot,
-                    now, AisRedisKeys.WEATHER_HUB_FRESHNESS, AisRedisKeys.WEATHER_HUB_TTL, WEATHER_SOURCE);
+            AisSnapshotEnvelope<WeatherGoNoGoSnapshot> envelope = AisSnapshotEnvelope.fresh(
+                    snapshot, now, AisRedisKeys.WEATHER_HUB_FRESHNESS, WEATHER_SOURCE);
+            return new PendingWeatherWrite(AisRedisKeys.weatherHubKey(hubId), objectMapper.writeValueAsString(envelope));
         } catch (Exception ex) {
             log.warn("Failed to publish weather snapshot for hub {} to Redis: {}", hubId, ex.getMessage());
+            return null;
         }
     }
 
@@ -255,5 +303,8 @@ public class RedisAisFeedPublisher {
         AisSnapshotEnvelope<T> envelope = AisSnapshotEnvelope.fresh(payload, fetchedAt, freshnessWindow, source);
         String json = objectMapper.writeValueAsString(envelope);
         redisTemplate.opsForValue().set(key, json, ttl);
+    }
+
+    private record PendingWeatherWrite(String key, String json) {
     }
 }

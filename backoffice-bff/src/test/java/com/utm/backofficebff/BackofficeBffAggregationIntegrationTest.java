@@ -2,6 +2,7 @@ package com.utm.backofficebff;
 
 import com.utm.backofficebff.BffTestSupport.CapturedRequest;
 import com.utm.backofficebff.BffTestSupport.MockUpstreamServer;
+import com.utm.backofficebff.infrastructure.BffReactiveCache;
 import com.utm.backofficebff.infrastructure.BffUpstreamDegradationTracker;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -10,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -58,7 +60,7 @@ class BackofficeBffAggregationIntegrationTest {
     static final class StubUpstreamServer implements AutoCloseable {
         private final String serviceName;
         private final CopyOnWriteArrayList<CapturedRequest> requests = new CopyOnWriteArrayList<>();
-        private final Map<String, Function<String, StubResponse>> routes = new ConcurrentHashMap<>();
+        private final Map<String, BiFunction<String, String, StubResponse>> routes = new ConcurrentHashMap<>();
         private final DisposableServer server;
 
         StubUpstreamServer(String serviceName) {
@@ -66,31 +68,38 @@ class BackofficeBffAggregationIntegrationTest {
             this.server = HttpServer.create()
                     .host("127.0.0.1")
                     .port(0)
-                    .handle((req, res) -> {
-                        String uri = req.uri();
-                        requests.add(new CapturedRequest(
-                                serviceName,
-                                req.method().name(),
-                                uri,
-                                req.requestHeaders().get("Authorization"),
-                                req.requestHeaders().get("Cookie"),
-                                null,
-                                false));
-                        Function<String, StubResponse> handler = routes.get(uri);
-                        if (handler == null) {
-                            String pathOnly = uri.contains("?") ? uri.substring(0, uri.indexOf('?')) : uri;
-                            handler = routes.get(pathOnly);
-                        }
-                        StubResponse stub = handler != null ? handler.apply(uri) : StubResponse.status(404);
-                        return res.status(stub.status())
-                                .header("Content-Type", MediaType.APPLICATION_JSON_VALUE)
-                                .sendString(Mono.just(stub.body()));
-                    })
+                    .handle((req, res) -> req.receive().aggregate().asString()
+                            .defaultIfEmpty("")
+                            .flatMap(body -> {
+                                String uri = req.uri();
+                                requests.add(new CapturedRequest(
+                                        serviceName,
+                                        req.method().name(),
+                                        uri,
+                                        req.requestHeaders().get("Authorization"),
+                                        req.requestHeaders().get("Cookie"),
+                                        null,
+                                        false));
+                                BiFunction<String, String, StubResponse> handler = routes.get(uri);
+                                if (handler == null) {
+                                    String pathOnly = uri.contains("?") ? uri.substring(0, uri.indexOf('?')) : uri;
+                                    handler = routes.get(pathOnly);
+                                }
+                                StubResponse stub = handler != null ? handler.apply(uri, body) : StubResponse.status(404);
+                                return res.status(stub.status())
+                                        .header("Content-Type", MediaType.APPLICATION_JSON_VALUE)
+                                        .sendString(Mono.just(stub.body()))
+                                        .then();
+                            }))
                     .bindNow();
         }
 
         void stub(String path, StubResponse response) {
-            routes.put(path, uri -> response);
+            routes.put(path, (uri, body) -> response);
+        }
+
+        void stubWithBody(String path, Function<String, StubResponse> handler) {
+            routes.put(path, (uri, body) -> handler.apply(body));
         }
 
         void reset() {
@@ -134,6 +143,9 @@ class BackofficeBffAggregationIntegrationTest {
     @Autowired
     private MeterRegistry meterRegistry;
 
+    @Autowired
+    private BffReactiveCache bffReactiveCache;
+
     private WebTestClient webTestClient;
     private String adminSessionId;
 
@@ -169,6 +181,7 @@ class BackofficeBffAggregationIntegrationTest {
         List.of(registryServer, telemetryGatewayServer, flightOpsServer, safetyServer, externalAisAiServer)
                 .forEach(StubUpstreamServer::reset);
         nextjsUiServer.clear();
+        bffReactiveCache.clear();
         webTestClient = WebTestClient.bindToServer()
                 .baseUrl("http://127.0.0.1:" + port)
                 .responseTimeout(Duration.ofSeconds(10))
@@ -200,17 +213,17 @@ class BackofficeBffAggregationIntegrationTest {
                 [{"incidentId":"inc-1","incident":{"id":"inc-1","flightId":"flight-1","droneId":"drone-2"},
                   "timeoutAt":"2026-12-16T06:00:00Z"}]
                 """));
-        flightOpsServer.stub("/api/v1/flights/flight-1", StubResponse.ok("""
-                {"id":"flight-1","flightNumber":"FLT-2026-001","status":"active"}
+        flightOpsServer.stub("/api/v1/flights/batch", StubResponse.ok("""
+                {"items":[{"id":"flight-1","flightNumber":"FLT-2026-001","status":"active"}],"total":1}
                 """));
-        registryServer.stub("/api/v1/drones/drone-1?enrich=false", StubResponse.ok("""
-                {"id":"drone-1","registrationNumber":"VN-UAV-001","model":"Matrice 350","status":"in_flight"}
+        registryServer.stub("/api/v1/drones/batch", StubResponse.ok("""
+                {"items":[
+                  {"id":"drone-1","registrationNumber":"VN-UAV-001","model":"Matrice 350","status":"in_flight"},
+                  {"id":"drone-2","registrationNumber":"VN-UAV-002","model":"Matrice 30","status":"in_flight"}
+                ],"total":2}
                 """));
-        registryServer.stub("/api/v1/drones/drone-2?enrich=false", StubResponse.ok("""
-                {"id":"drone-2","registrationNumber":"VN-UAV-002","model":"Matrice 30","status":"in_flight"}
-                """));
-        registryServer.stub("/api/v1/hubs/hub-1", StubResponse.ok("""
-                {"id":"hub-1","code":"HUB-SGN-01","name":"Saigon Central Hub","status":"active"}
+        registryServer.stub("/api/v1/hubs/batch", StubResponse.ok("""
+                {"items":[{"id":"hub-1","code":"HUB-SGN-01","name":"Saigon Central Hub","status":"active"}],"total":1}
                 """));
 
         webTestClient.get()
@@ -231,15 +244,29 @@ class BackofficeBffAggregationIntegrationTest {
                 .jsonPath("$.asOf").isNotEmpty();
 
         assertThat(flightOpsServer.requests())
+                .hasSize(1)
                 .allSatisfy(req -> {
-                    assertThat(req.uri()).isEqualTo("/api/v1/flights/flight-1");
+                    assertThat(req.method()).isEqualTo("POST");
+                    assertThat(req.uri()).isEqualTo("/api/v1/flights/batch");
                     assertThat(req.authorization()).isEqualTo("Bearer " + BffTestSupport.TEST_ACCESS_TOKEN);
                     assertThat(req.cookie()).isNull();
                 });
         assertThat(registryServer.requests())
                 .extracting(CapturedRequest::uri)
+                .containsExactlyInAnyOrder("/api/v1/drones/batch", "/api/v1/hubs/batch")
                 .noneMatch(uri -> uri.contains("limit=0"));
         assertThat(nextjsUiServer.requests()).isEmpty();
+
+        webTestClient.get()
+                .uri("/api/v1/bff/alerts/live-feed")
+                .cookie("SESSION", adminSessionId)
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.flights['flight-1'].code").isEqualTo("FLT-2026-001")
+                .jsonPath("$.drones['drone-2'].code").isEqualTo("VN-UAV-002");
+        assertThat(flightOpsServer.requests()).hasSize(1);
+        assertThat(registryServer.requests()).hasSize(2);
     }
 
     @Test
@@ -278,7 +305,7 @@ class BackofficeBffAggregationIntegrationTest {
                 """));
         safetyServer.stub("/api/v1/emergency/incidents/active", StubResponse.ok("[]"));
         safetyServer.stub("/api/v1/emergency/incidents/pending", StubResponse.status(503));
-        flightOpsServer.stub("/api/v1/flights/flight-err", StubResponse.status(500));
+        flightOpsServer.stub("/api/v1/flights/batch", StubResponse.status(500));
 
         webTestClient.get()
                 .uri("/api/v1/bff/alerts/live-feed")
@@ -322,15 +349,17 @@ class BackofficeBffAggregationIntegrationTest {
         registryServer.stub("/api/v1/drones/drone-42", StubResponse.ok("""
                 {"id":"drone-42","registrationNumber":"VN-UAV-042","model":"Matrice 350"}
                 """));
-        registryServer.stub("/api/v1/hubs/hub-dep", StubResponse.ok("""
-                {"id":"hub-dep","code":"HUB-DEP","name":"Departure Hub"}
-                """));
-        registryServer.stub("/api/v1/hubs/hub-arr", StubResponse.ok("""
-                {"id":"hub-arr","code":"HUB-ARR","name":"Arrival Hub"}
-                """));
-        registryServer.stub("/api/v1/hubs/hub-divert", StubResponse.ok("""
-                {"id":"hub-divert","code":"HUB-ALT","name":"Alternate Hub"}
-                """));
+        registryServer.stubWithBody("/api/v1/hubs/batch", reqBody -> {
+            if (reqBody.contains("hub-divert")) {
+                return StubResponse.ok("{\"items\":[{\"id\":\"hub-divert\",\"code\":\"HUB-ALT\",\"name\":\"Alternate Hub\"}],\"total\":1}");
+            }
+            return StubResponse.ok("""
+                    {"items":[
+                      {"id":"hub-dep","code":"HUB-DEP","name":"Departure Hub"},
+                      {"id":"hub-arr","code":"HUB-ARR","name":"Arrival Hub"}
+                    ],"total":2}
+                    """);
+        });
         safetyServer.stub("/api/v1/conflicts?flightId=flight-42", StubResponse.ok("""
                 [{"id":"cnf-1","primaryFlightId":"flight-42","severity":"high"},
                  {"id":"cnf-other","primaryFlightId":"flight-99","severity":"low"}]
@@ -478,6 +507,21 @@ class BackofficeBffAggregationIntegrationTest {
 
         assertThat(degradedCount("external-ais-ai")).isGreaterThan(beforeWeather);
         assertThat(nextjsUiServer.requests()).isEmpty();
+
+        int flightCallsBeforeWarm = flightOpsServer.requests().size();
+        int registryCallsBeforeWarm = registryServer.requests().size();
+        int weatherCallsBeforeWarm = externalAisAiServer.requests().size();
+        webTestClient.get()
+                .uri("/api/v1/bff/dashboard/snapshot")
+                .cookie("SESSION", adminSessionId)
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.hubs.length()").isEqualTo(2)
+                .jsonPath("$.degradedSources[0]").isEqualTo("external-ais-ai");
+        assertThat(flightOpsServer.requests()).hasSize(flightCallsBeforeWarm);
+        assertThat(registryServer.requests()).hasSize(registryCallsBeforeWarm);
+        assertThat(externalAisAiServer.requests()).hasSize(weatherCallsBeforeWarm + 1);
     }
 
     @Test

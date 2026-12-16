@@ -1,6 +1,7 @@
 package com.utm.backofficebff.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.utm.backofficebff.infrastructure.BffReactiveCache;
 import com.utm.backofficebff.infrastructure.BffUpstreamWebClient;
 import com.utm.backofficebff.infrastructure.BffUpstreamWebClient.UpstreamResult;
 import com.utm.backofficebff.viewmodel.FlightReplayDossierVm;
@@ -17,22 +18,22 @@ import java.util.Optional;
 import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.web.util.UriUtils;
-import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 @Service
 public class FlightReplayDossierService {
 
-    private static final int HUB_LOOKUP_CONCURRENCY = 4;
-
     private final BffUpstreamWebClient upstreamClient;
     private final UtmServiceUrlsProperties serviceUrls;
+    private final BffReactiveCache cache;
 
     public FlightReplayDossierService(
             BffUpstreamWebClient upstreamClient,
-            UtmServiceUrlsProperties serviceUrls) {
+            UtmServiceUrlsProperties serviceUrls,
+            BffReactiveCache cache) {
         this.upstreamClient = upstreamClient;
         this.serviceUrls = serviceUrls;
+        this.cache = cache;
     }
 
     public Mono<FlightReplayDossierVm> getReplayDossier(
@@ -91,14 +92,16 @@ public class FlightReplayDossierService {
                 "getCommandsByFlightId",
                 true);
 
-        Mono<UpstreamResult<List<Map<String, Object>>>> airspaceMono = upstreamClient.getOptionalList(
-                registryUrl,
-                "/api/v1/airspace/zones?status=active&limit=0",
-                bearerToken,
-                acceptLanguage,
-                "registry-airspace",
-                "getActiveAirspaceZones",
-                false);
+        Mono<UpstreamResult<List<Map<String, Object>>>> airspaceMono = cache.getCatalogList(
+                "catalog:airspace:active",
+                () -> upstreamClient.getOptionalList(
+                        registryUrl,
+                        "/api/v1/airspace/zones?status=active&limit=0",
+                        bearerToken,
+                        acceptLanguage,
+                        "registry-airspace",
+                        "getActiveAirspaceZones",
+                        false));
 
         Mono<UpstreamResult<List<Map<String, Object>>>> conflictsMono = upstreamClient.getOptionalList(
                 safetyUrl,
@@ -201,31 +204,28 @@ public class FlightReplayDossierService {
         if (hubIds.isEmpty()) {
             return Mono.just(UpstreamResult.live(Map.of()));
         }
-        record HubItem(String id, UpstreamResult<Optional<Map<String, Object>>> res) {}
-        return Flux.fromIterable(hubIds)
-                .flatMap(id -> upstreamClient.getOptionalMap(
+        return cache.getOrLoadEntities("hub-full", hubIds, missingIds ->
+                upstreamClient.postOptionalList(
                                 registryUrl,
-                                "/api/v1/hubs/" + encodeSegment(id),
+                                "/api/v1/hubs/batch",
+                                Map.of("ids", missingIds),
                                 bearerToken,
                                 acceptLanguage,
                                 "registry-hubs",
-                                "getHubById",
-                                true)
-                        .map(res -> new HubItem(id, res)), HUB_LOOKUP_CONCURRENCY)
-                .collectList()
-                .map(items -> {
-                    Map<String, Map<String, Object>> hubs = new LinkedHashMap<>();
-                    boolean anyDegraded = false;
-                    for (HubItem item : items) {
-                        if (item.res().degraded()) {
-                            anyDegraded = true;
-                        }
-                        item.res().value().ifPresent(hub -> hubs.put(item.id(), hub));
-                    }
-                    return anyDegraded
-                            ? UpstreamResult.degraded(hubs, "registry-hubs")
-                            : UpstreamResult.live(hubs);
-                });
+                                "getHubsByIds")
+                        .map(res -> {
+                            if (res.degraded()) {
+                                return UpstreamResult.degraded(Map.of(), "registry-hubs");
+                            }
+                            Map<String, Map<String, Object>> hubs = new LinkedHashMap<>(res.value().size());
+                            for (Map<String, Object> hub : res.value()) {
+                                String id = textField(hub, "id");
+                                if (id != null) {
+                                    hubs.put(id, hub);
+                                }
+                            }
+                            return UpstreamResult.live(hubs);
+                        }));
     }
 
     private static Set<String> collectFlightHubIds(Map<String, Object> flight) {

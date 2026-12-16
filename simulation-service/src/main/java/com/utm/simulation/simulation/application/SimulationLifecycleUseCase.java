@@ -91,6 +91,7 @@ public class SimulationLifecycleUseCase {
         if (runtime != null) {
             runtime.cancelFutures(true);
         }
+        persistenceService.discardPendingSnapshot(id);
 
         persistenceService.runInTransactionResult(() -> {
             List<SimulationEvent> events = eventRepository.findBySessionIdOrderByCreatedOnAsc(id);
@@ -111,6 +112,7 @@ public class SimulationLifecycleUseCase {
         SimulationSession session = requireSession(id);
         assertAllowed(stateMachine.canPause(session.getStatus()));
         updateRuntimeStatus(id, SimulationStatus.PAUSED);
+        persistenceService.discardPendingSnapshot(id);
         session.setStatus(SimulationStatus.PAUSED);
         SimulationSession saved = sessionRepository.save(session);
         persistenceService.recordEvent(id, "SESSION_PAUSED", null, "Simulation session temporarily paused", "LOW", null);
@@ -170,6 +172,7 @@ public class SimulationLifecycleUseCase {
             }
             runtime.cancelFutures(true);
         }
+        persistenceService.discardPendingSnapshot(id);
         SimulationSession saved = persistenceService.runInTransactionResult(() -> {
             session.setStatus(SimulationStatus.STOPPED);
             SimulationSession persisted = sessionRepository.save(session);
@@ -212,6 +215,7 @@ public class SimulationLifecycleUseCase {
                 indexed.lock.unlock();
             }
             indexed.cancelFutures(false);
+            persistenceService.discardPendingSnapshot(indexed.sessionId);
             persistenceService.runInTransactionResult(() -> {
                 sessionRepository.findById(indexed.sessionId).ifPresent(session -> {
                     session.setStatus(targetStatus);

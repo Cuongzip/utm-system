@@ -9,6 +9,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.client.HttpClientErrorException;
@@ -16,6 +17,7 @@ import org.springframework.web.client.RestClient;
 
 import java.nio.charset.StandardCharsets;
 import java.time.ZonedDateTime;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.eq;
@@ -183,6 +185,27 @@ class ConnectivityClientServiceImplTest {
 
             assertThat(connectivityClientService.hasActiveExternalConnection(DRONE_ID)).isFalse();
             verify(responseSpec).body(ConnectivityDeviceBriefVm.class);
+        }
+
+        @Test
+        @DisplayName("getOnlineDevices returns parsed list on 200 and empty optional on failure")
+        @SuppressWarnings("unchecked")
+        void getOnlineDevices_returnsListOrEmptyOnError() {
+            assertThat(connectivityClientService.supportsBulkOnlineDevices()).isTrue();
+            ConnectivityDeviceBriefVm device = new ConnectivityDeviceBriefVm(
+                    "dev-1", DRONE_ID, "PX4-1", "ACTIVE", "ONLINE", "ws-1", ZonedDateTime.now());
+            when(serviceUrlConfig.connectivity())
+                    .thenReturn(new ServiceUrlConfig.ConnectivityUrlConfig(CONNECTIVITY_URL));
+            doReturn(requestHeadersUriSpec).when(restClient).get();
+            doReturn(requestHeadersSpec).when(requestHeadersUriSpec)
+                    .uri(eq(CONNECTIVITY_URL + "/api/v1/connectivity/devices/online"));
+            doReturn(responseSpec).when(requestHeadersSpec).retrieve();
+            when(responseSpec.body(org.mockito.ArgumentMatchers.any(ParameterizedTypeReference.class)))
+                    .thenReturn(List.of(device))
+                    .thenThrow(new RuntimeException("down"));
+
+            assertThat(connectivityClientService.getOnlineDevices()).contains(List.of(device));
+            assertThat(connectivityClientService.getOnlineDevices()).isEmpty();
         }
     }
 }

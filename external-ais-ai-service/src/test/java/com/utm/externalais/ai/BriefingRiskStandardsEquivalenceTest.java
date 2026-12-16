@@ -130,6 +130,142 @@ class BriefingRiskStandardsEquivalenceTest {
         }
     }
 
+    @Test
+    @DisplayName("High-latitude, polar, antimeridian, variable-radius, boundary, empty-route, and non-finite cases match oracle")
+    @SuppressWarnings("unchecked")
+    void evaluate_extremeGeometriesAndBoundaries_matchesBruteForceOracle() {
+        Random rng = new Random(90012026L);
+        String[] sigs = {"info", "warning", "critical"};
+        double[] radii = {-5.0, -3.0, 0.0, 0.25, 1.5, 3.0, 25.0, 250.0, 2000.0, 5000.0, Double.POSITIVE_INFINITY};
+
+        for (int i = 0; i < SAMPLES; i++) {
+            int mode = i % 5;
+            double baseLat;
+            double baseLon;
+            if (mode == 0) {
+                baseLat = (rng.nextBoolean() ? 1.0 : -1.0) * (60.0 + rng.nextDouble() * 29.8);
+                baseLon = -180.0 + rng.nextDouble() * 360.0;
+            } else if (mode == 1) {
+                baseLat = -30.0 + rng.nextDouble() * 60.0;
+                baseLon = rng.nextBoolean() ? 179.92 + rng.nextDouble() * 0.08 : -179.99 + rng.nextDouble() * 0.08;
+            } else if (mode == 2) {
+                baseLat = -70.0 + rng.nextDouble() * 140.0;
+                baseLon = -180.0 + rng.nextDouble() * 360.0;
+            } else if (mode == 3) {
+                baseLat = 10.75;
+                baseLon = 106.70;
+            } else {
+                baseLat = (rng.nextBoolean() ? 88.9 : -88.9) + rng.nextDouble() * 1.05;
+                baseLon = 179.85;
+            }
+            List<BriefingPoint> route = new ArrayList<>();
+            int routeLen = (i % 19 == 0) ? 0 : (1 + rng.nextInt(8));
+            for (int r = 0; r < routeLen; r++) {
+                double lat = Math.max(-90.0, Math.min(90.0, baseLat + (rng.nextDouble() - 0.5) * 0.15));
+                double lon = baseLon + (rng.nextDouble() - 0.5) * 0.25;
+                if (mode == 1 && lon > 180.0) lon -= 360.0;
+                if (mode == 1 && lon < -180.0) lon += 360.0;
+                route.add(new BriefingPoint(lat, lon, 100.0));
+            }
+            List<TrafficContact> traffic = new ArrayList<>();
+            for (int t = 0; t < 16; t++) {
+                if (t == 0 && i % 7 == 0) {
+                    traffic.add(new TrafficContact("NAN", "CSNAN", Double.NaN, baseLon, 500.0, false));
+                    continue;
+                }
+                double spread = (t % 3 == 0) ? 4.0 : 0.20;
+                double tLat = Math.max(-90.0, Math.min(90.0, baseLat + (rng.nextDouble() - 0.5) * spread));
+                double tLon = baseLon + (rng.nextDouble() - 0.5) * spread;
+                if (mode == 1 && t % 2 == 0) tLon = -tLon;
+                if (mode == 3 && t == 1 && !route.isEmpty()) {
+                    BriefingPoint anchor = route.getFirst();
+                    tLat = anchor.lat() + (1.5 * METERS_PER_NM) / (EARTH_RADIUS_M * Math.PI / 180.0);
+                    tLon = anchor.lon();
+                } else if (mode == 3 && t == 2 && !route.isEmpty()) {
+                    BriefingPoint anchor = route.getFirst();
+                    tLat = anchor.lat() + (3.0 * METERS_PER_NM) / (EARTH_RADIUS_M * Math.PI / 180.0);
+                    tLon = anchor.lon();
+                }
+                traffic.add(new TrafficContact("H" + t, "C" + t, tLat, tLon, rng.nextDouble() * 5500.0, t % 9 == 0));
+            }
+            List<NotamNotice> notams = new ArrayList<>();
+            for (int n = 0; n < 12; n++) {
+                boolean nullGeo = (n == 0 && i % 11 == 0);
+                double rad = radii[rng.nextInt(radii.length)];
+                double nLat = Math.max(-90.0, Math.min(90.0, baseLat + (rng.nextDouble() - 0.5) * 6.0));
+                double nLon = baseLon + (rng.nextDouble() - 0.5) * 6.0;
+                if (mode == 1 && n % 2 == 0) nLon = -nLon;
+                notams.add(new NotamNotice(
+                        "X" + n, "S", sigs[rng.nextInt(sigs.length)], "W", "T", null, false,
+                        rng.nextBoolean() ? rng.nextInt(2000) : null,
+                        nullGeo ? null : nLat, nullGeo ? null : nLon, nullGeo ? null : rad));
+            }
+            BriefingEvaluation actual = evaluator.evaluate(
+                    route, 100.0, new WeatherSnapshot("GO", "VFR", 4.0, "VVTS", List.of()),
+                    new AirspacePathCheck(true, List.of()), traffic, notams);
+
+            int warn = 0, caut = 0;
+            double bestNm = Double.MAX_VALUE;
+            String bestCallsign = null;
+            for (TrafficContact ac : traffic) {
+                if (Boolean.TRUE.equals(ac.onGround()) || ac.lat() == null || ac.lon() == null) continue;
+                if (ac.altitudeFt() != null && ac.altitudeFt() > 5000.0) continue;
+                double minNm = Double.MAX_VALUE;
+                for (BriefingPoint p : route) {
+                    minNm = Math.min(minNm, haversineNm(p.lat(), p.lon(), ac.lat(), ac.lon()));
+                }
+                if (minNm <= 1.5) warn++;
+                else if (minNm <= 3.0) caut++;
+                else continue;
+                if (minNm < bestNm) {
+                    bestNm = minNm;
+                    bestCallsign = ac.callsign();
+                }
+            }
+            double ceilingFt = 100.0 * 3.28084 + 500.0;
+            int rel = 0;
+            long crit = 0, nWarn = 0;
+            List<String> expectedRefs = new ArrayList<>();
+            for (NotamNotice n : notams) {
+                if (n.effectiveLowerFt() != null && n.effectiveLowerFt() > ceilingFt) continue;
+                boolean hit = (n.latitude() == null || n.longitude() == null || n.radiusNm() == null || route.isEmpty());
+                if (!hit) {
+                    double reach = n.radiusNm() + 3.0;
+                    for (BriefingPoint p : route) {
+                        if (haversineNm(p.lat(), p.lon(), n.latitude(), n.longitude()) <= reach) {
+                            hit = true;
+                            break;
+                        }
+                    }
+                }
+                if (hit) {
+                    rel++;
+                    if ("critical".equalsIgnoreCase(n.significance())) crit++;
+                    if ("warning".equalsIgnoreCase(n.significance())) nWarn++;
+                    if (expectedRefs.size() < 8) expectedRefs.add(n.id());
+                }
+            }
+            int rank = (warn > 0) ? 2 : ((caut > 0 || crit > 0) ? 1 : 0);
+            String expectedVerdict = rank == 2 ? "RED" : (rank == 1 ? "AMBER" : "GREEN");
+
+            assertThat(actual.verdict()).as("extreme case %d (mode=%d)", i, mode).isEqualTo(expectedVerdict);
+            assertThat(actual.trafficSection().get("warningCount")).as("case %d warn", i).isEqualTo(warn);
+            assertThat(actual.trafficSection().get("cautionCount")).as("case %d caut", i).isEqualTo(caut);
+            Map<String, Object> nearest = (Map<String, Object>) actual.trafficSection().get("nearest");
+            if (bestCallsign == null) {
+                assertThat(nearest).as("case %d nearest", i).isNull();
+            } else {
+                assertThat(nearest.get("callsign")).as("case %d nearest cs", i).isEqualTo(bestCallsign);
+                assertThat(nearest.get("distanceNm")).isEqualTo(Math.round(bestNm * 100.0) / 100.0);
+            }
+            assertThat(actual.notamSection().get("relevantCount")).as("case %d rel", i).isEqualTo(rel);
+            assertThat(actual.notamSection().get("criticalCount")).isEqualTo(crit);
+            assertThat(actual.notamSection().get("warningCount")).isEqualTo(nWarn);
+            List<Map<String, Object>> items = (List<Map<String, Object>>) actual.notamSection().get("items");
+            assertThat(items).extracting(m -> (String) m.get("ref")).containsExactlyElementsOf(expectedRefs);
+        }
+    }
+
     private static double haversineNm(double lat1, double lon1, double lat2, double lon2) {
         double dLat = Math.toRadians(lat2 - lat1);
         double dLon = Math.toRadians(lon2 - lon1);

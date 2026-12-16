@@ -187,7 +187,7 @@ services:
       JAVA_TOOL_OPTIONS: "-XX:+UseG1GC -XX:MaxGCPauseMillis=50 -Xms32m -Xmx112m -XX:MaxMetaspaceSize=192m -Xss512k -XX:ReservedCodeCacheSize=40m"
       SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "6"
       SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE: "1"
-      DB_URL: jdbc:postgresql://postgres:5432/utm_simulation
+      DB_URL: jdbc:postgresql://postgres:5432/utm_simulation?reWriteBatchedInserts=true
       POSTGRES_DB: utm_simulation
     depends_on: { <<: *core-deps, registry-service: { condition: service_started }, telemetry-gateway-service: { condition: service_started }, flight-ops-service: { condition: service_started }, safety-service: { condition: service_started } }
 

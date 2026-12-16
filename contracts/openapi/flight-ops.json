@@ -822,6 +822,25 @@
         },
         "type" : "object"
       },
+      "FlightBatchLookupVm" : {
+        "description" : "Request payload for batch flight lookup by IDs",
+        "properties" : {
+          "ids" : {
+            "description" : "List of flight UUIDs to fetch (max 200)",
+            "items" : {
+              "minLength" : 1,
+              "type" : "string"
+            },
+            "maxItems" : 200,
+            "minItems" : 0,
+            "type" : "array"
+          }
+        },
+        "required" : [
+          "ids"
+        ],
+        "type" : "object"
+      },
       "FlightBriefVm" : {
         "description" : "Brief profile of created flight plan",
         "properties" : {
@@ -5563,6 +5582,44 @@
           }
         },
         "summary" : "Create a new flight plan",
+        "tags" : [
+          "Flights & Flight Plans"
+        ]
+      }
+    },
+    "/api/v1/flights/batch" : {
+      "post" : {
+        "description" : "Retrieve up to 200 flight plans by UUID in a single request, preserving requested order and omitting unknown IDs",
+        "operationId" : "getFlightsByIds",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/FlightBatchLookupVm"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/FlightListVm"
+                }
+              }
+            },
+            "description" : "Flights retrieved successfully"
+          },
+          "400" : {
+            "description" : "Invalid request payload or batch exceeds 200 IDs"
+          },
+          "401" : {
+            "description" : "Unauthorized - JWT authentication required"
+          }
+        },
+        "summary" : "Batch lookup flights by IDs",
         "tags" : [
           "Flights & Flight Plans"
         ]

@@ -37,6 +37,7 @@ export * from "./fleetConfigurationVm";
 export * from "./fleetOverviewVm";
 export * from "./fleetThresholdsVm";
 export * from "./flightAbortVm";
+export * from "./flightBatchLookupVm";
 export * from "./flightBriefVm";
 export * from "./flightConformanceVm";
 export * from "./flightContingencyActionVm";

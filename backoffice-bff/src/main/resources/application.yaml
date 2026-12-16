@@ -155,6 +155,11 @@ bff:
     timeout-ms: ${BFF_UPSTREAM_TIMEOUT_MS:5000}
     connect-timeout-ms: ${BFF_UPSTREAM_CONNECT_TIMEOUT_MS:2000}
     max-in-memory-bytes: ${BFF_UPSTREAM_MAX_IN_MEMORY_BYTES:8388608}
+  cache:
+    catalog-ttl-ms: ${BFF_CACHE_CATALOG_TTL_MS:5000}
+    catalog-stale-ms: ${BFF_CACHE_CATALOG_STALE_MS:15000}
+    entity-ttl-ms: ${BFF_CACHE_ENTITY_TTL_MS:15000}
+    max-entities-per-namespace: ${BFF_CACHE_MAX_ENTITIES_PER_NAMESPACE:2048}
 
 springdoc:
   packages-to-scan: com.utm.backofficebff.controller
