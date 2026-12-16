@@ -1,5 +1,3 @@
-"use client";
-
 import { useCallback, useEffect, useRef, type MutableRefObject } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { QUERY_KEYS, useStomp, useStompSubscription } from "@/hooks";

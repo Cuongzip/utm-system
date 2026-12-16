@@ -1,5 +1,3 @@
-"use client";
-
 import { useTranslations } from "next-intl";
 import { PieChart } from "lucide-react";
 import { ChamferCard, EmptyState } from "@/components/ui";

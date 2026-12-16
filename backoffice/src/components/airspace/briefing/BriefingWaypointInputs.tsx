@@ -1,5 +1,3 @@
-"use client";
-
 import { useState } from "react";
 import { FormInput } from "@/components/ui";
 import type { PathPoint } from "@/types";

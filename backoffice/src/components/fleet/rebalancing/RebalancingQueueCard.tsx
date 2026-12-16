@@ -1,5 +1,3 @@
-"use client";
-
 import { useMemo } from "react";
 import { useTranslations } from "next-intl";
 import { Check, Play, XCircle, CheckCircle2 } from "lucide-react";

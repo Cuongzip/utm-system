@@ -1,5 +1,3 @@
-"use client";
-
 import { useTranslations } from "next-intl";
 import { ChevronDown, CheckCircle2, Loader2, Terminal, ShieldAlert } from "lucide-react";
 import { ChamferButton, TacticalCallout } from "@/components/ui";

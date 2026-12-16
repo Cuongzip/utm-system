@@ -17,6 +17,7 @@ export * from "./Tooltip";
 export * from "./CustomSelect";
 export * from "./Toaster";
 export * from "./Table";
+export * from "./DataTable";
 export * from "./Popover";
 export * from "./FormInput";
 export * from "./CollapsibleFormSection";

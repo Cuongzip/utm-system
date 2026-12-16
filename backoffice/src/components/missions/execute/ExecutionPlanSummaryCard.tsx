@@ -1,5 +1,3 @@
-"use client";
-
 import { useTranslations } from "next-intl";
 import { AlertTriangle } from "lucide-react";
 import { Skeleton, StatusBadge } from "@/components/ui";

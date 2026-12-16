@@ -1,5 +1,3 @@
-"use client";
-
 import { useTranslations } from "next-intl";
 import { Bell, BellRing, Siren } from "lucide-react";
 import { useLiveAlerts } from "@/hooks";

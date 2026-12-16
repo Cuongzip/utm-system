@@ -1,5 +1,3 @@
-"use client";
-
 import { useTranslations } from "next-intl";
 import { Check, Pencil } from "lucide-react";
 import { ChamferCard, ChamferButton, Skeleton } from "@/components/ui";

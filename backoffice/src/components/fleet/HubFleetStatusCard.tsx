@@ -1,5 +1,3 @@
-"use client";
-
 import { useTranslations } from "next-intl";
 import { ChamferCard, StatusBadge } from "@/components/ui";
 import type { HubFleetStatus } from "@/types";

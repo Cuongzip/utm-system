@@ -1,5 +1,3 @@
-"use client";
-
 import { useTranslations } from "next-intl";
 import { FormInput } from "@/components/ui";
 import { parseOptionalNumber, type WaypointItem } from "../types";

@@ -1,5 +1,3 @@
-"use client";
-
 import { memo } from "react";
 import { useTranslations } from "next-intl";
 import { Plane, Building2, Drone, AlertTriangle } from "lucide-react";

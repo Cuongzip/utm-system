@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { PageEditorSkeleton } from "@/components/ui";
+import { PageEditorSkeleton } from "@/components/ui/Skeleton";
 import { EditAirspaceClient } from "./EditAirspaceClient";
 
 export const metadata: Metadata = {

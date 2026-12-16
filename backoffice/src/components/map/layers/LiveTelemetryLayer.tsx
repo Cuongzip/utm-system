@@ -1,5 +1,3 @@
-"use client";
-
 import { memo, useEffect, useRef } from "react";
 import type { CustomDataSource, PolylineCollection } from "cesium";
 import type { Flight, TelemetryRecord } from "@/types";

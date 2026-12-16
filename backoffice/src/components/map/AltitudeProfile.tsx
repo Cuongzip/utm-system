@@ -1,5 +1,3 @@
-"use client";
-
 import { memo, useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { useTranslations } from "next-intl";
 import type { AirspaceZone, Hub, ProfilePoint } from "@/types";

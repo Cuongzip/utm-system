@@ -1,5 +1,3 @@
-"use client";
-
 import { memo, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import type { Viewer } from "cesium";

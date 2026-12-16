@@ -1,5 +1,3 @@
-"use client";
-
 import { useTranslations } from "next-intl";
 import { Play, Pause, RotateCcw, Loader2, X } from "lucide-react";
 import { ChamferCard, Tooltip } from "@/components/ui";

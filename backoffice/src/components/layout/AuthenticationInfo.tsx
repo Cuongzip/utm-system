@@ -1,5 +1,3 @@
-"use client";
-
 import { useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { LogOut, Loader2 } from "lucide-react";

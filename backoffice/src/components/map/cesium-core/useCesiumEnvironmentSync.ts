@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useRef } from "react";
 import type { Cesium3DTileset, Viewer } from "cesium";
 import { applyConfiguredImageryLayers, createImageryLayersForType } from "../basemapProviders";

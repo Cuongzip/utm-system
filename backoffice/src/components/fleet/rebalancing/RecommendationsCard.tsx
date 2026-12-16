@@ -1,5 +1,3 @@
-"use client";
-
 import { useTranslations } from "next-intl";
 import { ChamferCard, ChamferButton } from "@/components/ui";
 import { useAppLocale } from "@/i18n";

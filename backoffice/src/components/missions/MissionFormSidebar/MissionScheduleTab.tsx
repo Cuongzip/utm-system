@@ -1,5 +1,3 @@
-"use client";
-
 import { useTranslations } from "next-intl";
 import { Clock, Play } from "lucide-react";
 import { DateTimePicker } from "@/components/ui/DateTimePicker";

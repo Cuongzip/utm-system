@@ -1,5 +1,3 @@
-"use client";
-
 import { RouteWaypointInteractionController } from "@/components/waypoints/RouteWaypointInteractionController";
 import type { Waypoint } from "@/types";
 

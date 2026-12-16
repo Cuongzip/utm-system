@@ -1,5 +1,3 @@
-"use client";
-
 import { useQuery } from "@tanstack/react-query";
 import { getActiveAlerts } from "@/generated/safety/api/alerts-monitoring/alerts-monitoring";
 import {

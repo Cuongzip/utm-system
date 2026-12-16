@@ -40,6 +40,25 @@ const eslintConfig = defineConfig([
             ],
         },
     },
+    {
+        files: ["src/**/*.{ts,tsx}"],
+        ignores: [
+            "src/generated/**",
+            "src/i18n/messages/**",
+            "**/__tests__/**",
+            "**/*.test.{ts,tsx}",
+            "**/*.spec.{ts,tsx}",
+        ],
+        rules: {
+            "max-lines": ["error", { max: 400, skipBlankLines: false, skipComments: false }],
+        },
+    },
+    {
+        files: ["**/createDroneEntities.ts", "**/computeAirspaceCrossings.ts"],
+        rules: {
+            "max-lines": ["error", { max: 500, skipBlankLines: false, skipComments: false }],
+        },
+    },
     globalIgnores([
         ".next/**",
         "out/**",
