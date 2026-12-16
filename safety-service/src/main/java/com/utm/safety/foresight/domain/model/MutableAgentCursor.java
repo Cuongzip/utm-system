@@ -165,7 +165,7 @@ public final class MutableAgentCursor {
         while (remDist > 0.01 && wpIdx < wpCount) {
             double dx = wpX[wpIdx] - x;
             double dy = wpY[wpIdx] - y;
-            double distToTarget = Math.hypot(dx, dy);
+            double distToTarget = Math.sqrt(dx * dx + dy * dy);
             if (distToTarget <= remDist) {
                 x = wpX[wpIdx];
                 y = wpY[wpIdx];

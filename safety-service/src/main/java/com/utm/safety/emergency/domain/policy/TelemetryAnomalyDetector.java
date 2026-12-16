@@ -4,6 +4,7 @@ import com.utm.safety.emergency.domain.model.EmergencyDomainModels.AdsbAircraftP
 import com.utm.safety.emergency.domain.model.EmergencyDomainModels.BatteryDischargeEvaluationResult;
 import com.utm.safety.emergency.domain.model.EmergencyDomainModels.BatterySlopeResult;
 import com.utm.safety.emergency.domain.model.EmergencyDomainModels.BatteryWindowSnapshot;
+import com.utm.safety.emergency.domain.model.EmergencyDomainModels.MutableBatteryRing;
 import com.utm.safety.emergency.domain.model.EmergencyDomainModels.SensorEvaluationResult;
 import com.utm.safety.emergency.domain.model.EmergencyDomainModels.SensorPersistenceSnapshot;
 import com.utm.safety.emergency.domain.model.EmergencyDomainModels.TelemetryAnomalyCandidate;
@@ -66,21 +67,21 @@ public class TelemetryAnomalyDetector {
             String normalizedMode,
             boolean activeEmergencyManeuver,
             SensorPersistenceSnapshot previousPersistence) {
-        List<TelemetryAnomalyCandidate> anomalies = new ArrayList<>();
+        List<TelemetryAnomalyCandidate> anomalies = null;
         String droneId = sample.droneId();
         Double batt = sample.batteryPercentage();
         if (batt != null) {
             double pct = Math.round(batt * 10.0) / 10.0;
             if (batt <= 5.0) {
-                anomalies.add(anomaly(droneId + ":BATTERY_EMERGENCY", EmergencyType.BATTERY_CRITICAL, EmergencySeverity.EMERGENCY,
+                anomalies = addAnomaly(anomalies, anomaly(droneId + ":BATTERY_EMERGENCY", EmergencyType.BATTERY_CRITICAL, EmergencySeverity.EMERGENCY,
                         String.format("Emergency battery exhaustion imminent: %.1f%% remaining", batt),
                         Map.of("batteryPercentage", batt), "EMERGENCY_BATTERY_EXHAUSTION", Map.of("pct", pct)));
             } else if (batt <= 10.0) {
-                anomalies.add(anomaly(droneId + ":BATTERY_CRITICAL", EmergencyType.BATTERY_CRITICAL, EmergencySeverity.CRITICAL,
+                anomalies = addAnomaly(anomalies, anomaly(droneId + ":BATTERY_CRITICAL", EmergencyType.BATTERY_CRITICAL, EmergencySeverity.CRITICAL,
                         String.format("Critical low battery threshold breached: %.1f%% remaining", batt),
                         Map.of("batteryPercentage", batt), "EMERGENCY_BATTERY_CRITICAL", Map.of("pct", pct)));
             } else if (!activeEmergencyManeuver && batt <= 20.0) {
-                anomalies.add(anomaly(droneId + ":BATTERY_LOW", EmergencyType.BATTERY_LOW, EmergencySeverity.WARNING,
+                anomalies = addAnomaly(anomalies, anomaly(droneId + ":BATTERY_LOW", EmergencyType.BATTERY_LOW, EmergencySeverity.WARNING,
                         String.format("Low battery warning: %.1f%% remaining", batt),
                         Map.of("batteryPercentage", batt), "EMERGENCY_BATTERY_LOW", Map.of("pct", pct)));
             }
@@ -94,19 +95,20 @@ public class TelemetryAnomalyDetector {
 
         Double signal = sample.signalStrength();
         if (signal != null) {
-            double roundedSig = Math.round(signal * 10.0) / 10.0;
             if (signal < 20.0) {
                 sigMask = 0; sigLatched = false;
-                anomalies.add(anomaly(droneId + ":SIGNAL_LOST", EmergencyType.SIGNAL_LOST, EmergencySeverity.CRITICAL,
+                anomalies = addAnomaly(anomalies, anomaly(droneId + ":SIGNAL_LOST", EmergencyType.SIGNAL_LOST, EmergencySeverity.CRITICAL,
                         String.format("C2 link critically degraded / lost: signal %.1f%%", signal),
-                        buildSensorData(sample, "signalStrength", signal), "EMERGENCY_SIGNAL_LOST", Map.of("signal", roundedSig)));
+                        buildSensorData(sample, "signalStrength", signal), "EMERGENCY_SIGNAL_LOST",
+                        Map.of("signal", Math.round(signal * 10.0) / 10.0)));
             } else if (signal < 50.0) {
                 sigMask = nextMask(sigMask, true);
                 if (sigLatched || Integer.bitCount(sigMask) >= WARNING_PERSISTENCE_M) {
                     sigLatched = true;
-                    anomalies.add(anomaly(droneId + ":SIGNAL_WEAK", EmergencyType.SIGNAL_WEAK, EmergencySeverity.WARNING,
+                    anomalies = addAnomaly(anomalies, anomaly(droneId + ":SIGNAL_WEAK", EmergencyType.SIGNAL_WEAK, EmergencySeverity.WARNING,
                             String.format("Weak C2 signal quality detected: %.1f%%", signal),
-                            buildSensorData(sample, "signalStrength", signal), "EMERGENCY_SIGNAL_WEAK", Map.of("signal", roundedSig)));
+                            buildSensorData(sample, "signalStrength", signal), "EMERGENCY_SIGNAL_WEAK",
+                            Map.of("signal", Math.round(signal * 10.0) / 10.0)));
                 }
             } else if (signal >= SIGNAL_WEAK_CLEAR_PCT) { sigMask = 0; sigLatched = false; }
             else { sigMask = nextMask(sigMask, false); }
@@ -117,24 +119,26 @@ public class TelemetryAnomalyDetector {
         if (hdop != null || sats != null) {
             boolean lost = (hdop != null && hdop > 5.0) || (sats != null && sats < 4);
             boolean degraded = !lost && ((hdop != null && hdop > 2.0) || (sats != null && sats < 6));
-            boolean clear = !lost && !degraded && (hdop == null || hdop <= GPS_DEGRADED_CLEAR_HDOP)
-                    && (sats == null || sats >= GPS_DEGRADED_CLEAR_SATS);
-            Map<String, Object> gpsParams = Map.of("hdop", String.valueOf(hdop), "satellites", String.valueOf(sats));
             if (lost) {
                 gpsMask = 0; gpsLatched = false;
-                anomalies.add(anomaly(droneId + ":GPS_LOST", EmergencyType.GPS_LOST, EmergencySeverity.CRITICAL,
+                anomalies = addAnomaly(anomalies, anomaly(droneId + ":GPS_LOST", EmergencyType.GPS_LOST, EmergencySeverity.CRITICAL,
                         String.format("GPS fix lost (HDOP=%s, satellites=%s)", hdop, sats),
-                        buildSensorData(sample, "gpsHdop", hdop), "EMERGENCY_GPS_LOST", gpsParams));
+                        buildSensorData(sample, "gpsHdop", hdop), "EMERGENCY_GPS_LOST",
+                        Map.of("hdop", String.valueOf(hdop), "satellites", String.valueOf(sats))));
             } else if (degraded) {
                 gpsMask = nextMask(gpsMask, true);
                 if (gpsLatched || Integer.bitCount(gpsMask) >= WARNING_PERSISTENCE_M) {
                     gpsLatched = true;
-                    anomalies.add(anomaly(droneId + ":GPS_DEGRADED", EmergencyType.GPS_DEGRADED, EmergencySeverity.WARNING,
+                    anomalies = addAnomaly(anomalies, anomaly(droneId + ":GPS_DEGRADED", EmergencyType.GPS_DEGRADED, EmergencySeverity.WARNING,
                             String.format("GPS precision degraded (HDOP=%s, satellites=%s)", hdop, sats),
-                            buildSensorData(sample, "gpsHdop", hdop), "EMERGENCY_GPS_DEGRADED", gpsParams));
+                            buildSensorData(sample, "gpsHdop", hdop), "EMERGENCY_GPS_DEGRADED",
+                            Map.of("hdop", String.valueOf(hdop), "satellites", String.valueOf(sats))));
                 }
-            } else if (clear) { gpsMask = 0; gpsLatched = false; }
-            else { gpsMask = nextMask(gpsMask, false); }
+            } else if ((hdop == null || hdop <= GPS_DEGRADED_CLEAR_HDOP) && (sats == null || sats >= GPS_DEGRADED_CLEAR_SATS)) {
+                gpsMask = 0; gpsLatched = false;
+            } else {
+                gpsMask = nextMask(gpsMask, false);
+            }
         }
 
         Double vertSpeed = sample.verticalSpeed();
@@ -143,19 +147,21 @@ public class TelemetryAnomalyDetector {
                 && vertSpeed != null && vertSpeed <= MOTOR_FAILURE_DESCENT_MPS
                 && (alt == null || alt > 5.0)) {
             Map<String, Object> motorData = buildSensorData(sample, "verticalSpeed", vertSpeed);
-            if (alt != null) {
-                motorData.put("altitude", alt);
-            }
-            anomalies.add(new TelemetryAnomalyCandidate(
+            if (alt != null) motorData.put("altitude", alt);
+            anomalies = addAnomaly(anomalies, new TelemetryAnomalyCandidate(
                     droneId + ":MOTOR_FAILURE", EmergencyType.MOTOR_FAILURE, EmergencySeverity.CRITICAL,
                     String.format("Rapid uncontrolled descent detected (%.1f m/s): suspected motor failure", vertSpeed),
                     motorData, "EMERGENCY_MOTOR_FAILURE_DESCENT",
                     Map.of("vertSpeed", Math.round(vertSpeed * 10.0) / 10.0)));
         }
 
-        SensorPersistenceSnapshot updated = new SensorPersistenceSnapshot(
-                sample.sampleTime().getEpochSecond(), sigMask, sigLatched, gpsMask, gpsLatched);
-        return new SensorEvaluationResult(updated, anomalies);
+        long epochSec = sample.sampleTime().getEpochSecond();
+        SensorPersistenceSnapshot updated = (previousPersistence != null && p.lastSeenEpochSec() == epochSec
+                && sigMask == p.signalWeakMask() && sigLatched == p.signalWeakLatched()
+                && gpsMask == p.gpsDegradedMask() && gpsLatched == p.gpsDegradedLatched())
+                ? previousPersistence
+                : new SensorPersistenceSnapshot(epochSec, sigMask, sigLatched, gpsMask, gpsLatched);
+        return new SensorEvaluationResult(updated, anomalies != null ? anomalies : List.of());
     }
 
     public BatteryDischargeEvaluationResult evaluateBatteryDischarge(
@@ -168,16 +174,33 @@ public class TelemetryAnomalyDetector {
         }
         BatteryWindowSnapshot updated = recordBatterySample(
                 base, sample.sampleTime().getEpochSecond(), sample.batteryPercentage());
-        BatterySlopeResult rapid = computeOlsSlope(updated, RAPID_ONSET_WINDOW_SECONDS);
-        BatterySlopeResult sustained = computeOlsSlope(updated, WINDOW_SECONDS);
-        BatterySlopeResult chosen = selectSevereDischarge(rapid, sustained);
-        if (chosen == null) {
-            return new BatteryDischargeEvaluationResult(updated, null);
+        return new BatteryDischargeEvaluationResult(updated, evaluateBatteryArrays(
+                sample.droneId(), activeEmergencyManeuver, updated.epochSec(), updated.soc(), updated.latestEpochSec()));
+    }
+
+    public TelemetryAnomalyCandidate evaluateBatteryDischargeInPlace(
+            TelemetrySample sample,
+            boolean activeEmergencyManeuver,
+            MutableBatteryRing ring) {
+        if (sample.batteryPercentage() == null || ring == null) {
+            return null;
         }
+        ring.recordSample(sample.sampleTime().getEpochSecond(), sample.batteryPercentage(), WINDOW_SECONDS);
+        return evaluateBatteryArrays(
+                sample.droneId(), activeEmergencyManeuver, ring.epochSec(), ring.soc(), ring.latestEpochSec());
+    }
+
+    private static TelemetryAnomalyCandidate evaluateBatteryArrays(
+            String droneId, boolean activeEmergencyManeuver, long[] epochs, double[] soc, long latestEpochSec) {
+        BatterySlopeResult rapid = computeActionableOlsSlope(epochs, soc, latestEpochSec, RAPID_ONSET_WINDOW_SECONDS);
+        BatterySlopeResult sustained = computeActionableOlsSlope(epochs, soc, latestEpochSec, WINDOW_SECONDS);
+        BatterySlopeResult chosen = rapid;
+        if (sustained != null && (chosen == null || sustained.ratePctPerMin() > chosen.ratePctPerMin())) {
+            chosen = sustained;
+        }
+        if (chosen == null) return null;
         boolean critical = chosen.ratePctPerMin() >= RAPID_DISCHARGE_CRITICAL_PCT_PER_MIN;
-        if (!critical && activeEmergencyManeuver) {
-            return new BatteryDischargeEvaluationResult(updated, null);
-        }
+        if (!critical && activeEmergencyManeuver) return null;
         EmergencySeverity sev = critical ? EmergencySeverity.CRITICAL : EmergencySeverity.WARNING;
         double rRate = Math.round(chosen.ratePctPerMin() * 10.0) / 10.0;
         double rDrop = Math.round(chosen.dropPct() * 10.0) / 10.0;
@@ -185,14 +208,13 @@ public class TelemetryAnomalyDetector {
         String msg = String.format("%s battery discharge detected: %.1f%%/min (dropped %.1f%% in %ds, current %.1f%%)",
                 critical ? "Rapid" : "Elevated", chosen.ratePctPerMin(), chosen.dropPct(),
                 chosen.elapsedSec(), chosen.latestBatteryPct());
-        TelemetryAnomalyCandidate candidate = new TelemetryAnomalyCandidate(
-                sample.droneId() + (critical ? ":BATTERY_RAPID_DISCHARGE_CRIT" : ":BATTERY_RAPID_DISCHARGE_WARN"),
+        return new TelemetryAnomalyCandidate(
+                droneId + (critical ? ":BATTERY_RAPID_DISCHARGE_CRIT" : ":BATTERY_RAPID_DISCHARGE_WARN"),
                 EmergencyType.BATTERY_RAPID_DISCHARGE, sev, msg,
                 Map.of("dischargeRatePercentPerMin", rRate, "batteryPercentage", chosen.latestBatteryPct(),
                         "dropPercent", rDrop, "windowSeconds", chosen.elapsedSec()),
                 critical ? "EMERGENCY_BATTERY_RAPID_DISCHARGE" : "EMERGENCY_BATTERY_ELEVATED_DISCHARGE",
                 Map.of("rate", rRate, "drop", rDrop, "sec", chosen.elapsedSec(), "current", rCur));
-        return new BatteryDischargeEvaluationResult(updated, candidate);
     }
 
     public Map<Long, List<AdsbAircraftPoint>> buildAdsbSpatialGrid(List<AdsbAircraftPoint> aircraft) {
@@ -304,66 +326,44 @@ public class TelemetryAnomalyDetector {
         return new BatteryWindowSnapshot(epochs, soc, latest);
     }
 
-    private static BatterySlopeResult computeOlsSlope(BatteryWindowSnapshot w, long windowSeconds) {
-        if (w.latestEpochSec() == Long.MIN_VALUE) {
-            return null;
-        }
-        long cutoff = w.latestEpochSec() - windowSeconds;
+    private static List<TelemetryAnomalyCandidate> addAnomaly(
+            List<TelemetryAnomalyCandidate> list, TelemetryAnomalyCandidate item) {
+        if (list == null) list = new ArrayList<>(2);
+        list.add(item);
+        return list;
+    }
+
+    private static BatterySlopeResult computeActionableOlsSlope(
+            long[] epochs, double[] soc, long latestEpochSec, long windowSeconds) {
+        if (latestEpochSec == Long.MIN_VALUE) return null;
+        long cutoff = latestEpochSec - windowSeconds;
         int count = 0;
-        double sumX = 0.0;
-        double sumY = 0.0;
-        long minSec = Long.MAX_VALUE;
-        long maxSec = Long.MIN_VALUE;
-        double oldestSoc = 0.0;
-        double newestSoc = 0.0;
+        double sumX = 0.0, sumY = 0.0, oldestSoc = 0.0, newestSoc = 0.0;
+        long minSec = Long.MAX_VALUE, maxSec = Long.MIN_VALUE;
         for (int i = 0; i < BatteryWindowSnapshot.RING_SLOTS; i++) {
-            long t = w.epochSec()[i];
-            if (t < cutoff || t > w.latestEpochSec()) {
-                continue;
-            }
-            double x = t - w.latestEpochSec();
-            double y = w.soc()[i];
+            long t = epochs[i];
+            if (t < cutoff || t > latestEpochSec) continue;
+            double y = soc[i];
             count++;
-            sumX += x;
+            sumX += (t - latestEpochSec);
             sumY += y;
             if (t < minSec) { minSec = t; oldestSoc = y; }
             if (t > maxSec) { maxSec = t; newestSoc = y; }
         }
-        if (count < 2 || maxSec <= minSec) {
-            return null;
-        }
-        double meanX = sumX / count;
-        double meanY = sumY / count;
-        double covXY = 0.0;
-        double varX = 0.0;
+        long elapsed = maxSec - minSec;
+        double drop = oldestSoc - newestSoc;
+        if (count < 2 || elapsed < MIN_OBSERVATION_SECONDS || drop < MIN_DROP_DELTA_PCT) return null;
+        double meanX = sumX / count, meanY = sumY / count, covXY = 0.0, varX = 0.0;
         for (int i = 0; i < BatteryWindowSnapshot.RING_SLOTS; i++) {
-            long t = w.epochSec()[i];
-            if (t < cutoff || t > w.latestEpochSec()) {
-                continue;
-            }
-            double dx = (t - w.latestEpochSec()) - meanX;
-            double dy = w.soc()[i] - meanY;
-            covXY += dx * dy;
+            long t = epochs[i];
+            if (t < cutoff || t > latestEpochSec) continue;
+            double dx = (t - latestEpochSec) - meanX;
+            covXY += dx * (soc[i] - meanY);
             varX += dx * dx;
         }
-        if (varX <= 0.0) {
-            return null;
-        }
-        return new BatterySlopeResult(-(covXY / varX) * 60.0, oldestSoc - newestSoc, maxSec - minSec, newestSoc);
-    }
-
-    private static BatterySlopeResult selectSevereDischarge(BatterySlopeResult rapid, BatterySlopeResult sustained) {
-        BatterySlopeResult best = isActionableDischarge(rapid) ? rapid : null;
-        if (isActionableDischarge(sustained) && (best == null || sustained.ratePctPerMin() > best.ratePctPerMin())) {
-            best = sustained;
-        }
-        return best;
-    }
-
-    private static boolean isActionableDischarge(BatterySlopeResult r) {
-        return r != null && r.elapsedSec() >= MIN_OBSERVATION_SECONDS
-                && r.dropPct() >= MIN_DROP_DELTA_PCT
-                && r.ratePctPerMin() >= RAPID_DISCHARGE_WARNING_PCT_PER_MIN;
+        if (varX <= 0.0) return null;
+        double rate = -(covXY / varX) * 60.0;
+        return rate >= RAPID_DISCHARGE_WARNING_PCT_PER_MIN ? new BatterySlopeResult(rate, drop, elapsed, newestSoc) : null;
     }
 
     private static Map<String, Object> buildSensorData(TelemetrySample sample, String metricKey, Object metricVal) {

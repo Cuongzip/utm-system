@@ -8,7 +8,9 @@ import com.utm.safety.foresight.api.viewmodel.ForesightAutoConfigVm;
 import com.utm.safety.foresight.api.viewmodel.ForesightTimelineVm;
 import com.utm.safety.foresight.api.viewmodel.PredictedConflictVm;
 import com.utm.safety.foresight.api.viewmodel.ResolutionManeuverVm;
+import com.utm.safety.foresight.application.ForesightAirspaceSafetyAdapter.ResolvedZones;
 import com.utm.safety.foresight.application.ForesightCachedIntentVerifier.VerifiedCachedSelection;
+import com.utm.safety.foresight.application.ForesightPredictionUseCase.PredictionWithKinematics;
 import com.utm.safety.foresight.application.port.ForesightStateStore;
 import com.utm.safety.foresight.domain.CandidateDeltaEvaluator;
 import com.utm.safety.foresight.domain.ForesightRiskScorer;
@@ -22,7 +24,6 @@ import com.utm.safety.foresight.domain.model.ForesightDomainModels.ManeuverOptio
 import com.utm.safety.foresight.domain.model.ForesightDomainModels.RestrictedZone;
 import com.utm.safety.foresight.domain.model.ForesightDomainModels.WindObservation;
 import com.utm.safety.foresight.domain.model.ForesightGeoMath;
-import com.utm.safety.foresight.api.viewmodel.client.AirspaceZoneClientVm;
 import com.utm.safety.foresight.api.viewmodel.client.MetarReportClientVm;
 import com.utm.safety.foresight.application.port.ForesightInteropPort;
 import lombok.extern.slf4j.Slf4j;
@@ -122,8 +123,9 @@ public class ForesightAutoResolveUseCase {
             }
             List<MetarReportClientVm> tickMetar = interopClient.getMetarReports();
             List<WindObservation> tickWinds = ForesightVmMapper.toDomainWinds(tickMetar);
-            ForesightTimelineVm timeline = predictionUseCase.predictFromStates(
-                    states, ForesightConstants.AUTO_MONITOR_HORIZON_SEC, 10, List.of(), true, Map.of(), false, tickMetar);
+            PredictionWithKinematics prediction = predictionUseCase.predictForAutoResolve(
+                    states, ForesightConstants.AUTO_MONITOR_HORIZON_SEC, 10, tickWinds);
+            ForesightTimelineVm timeline = prediction.timeline();
             long nowMs = clock.millis();
             stateStore.evictExpiredCooldowns(nowMs, ForesightConstants.AUTO_RESOLVE_COOLDOWN_MS);
             stateStore.evictExpiredAiIntents(nowMs, ForesightConstants.AI_INTENT_CACHE_TTL_MS);
@@ -138,7 +140,7 @@ public class ForesightAutoResolveUseCase {
             }
 
             Set<String> dispatchedObjectsInTick = new HashSet<>();
-            List<AirspaceZoneClientVm> tickActiveZones = null;
+            ResolvedZones tickResolvedZones = null;
             List<RestrictedZone> tickDomainZones = null;
             BaselineTrajectoryCache tickBaseline = null;
             int maxDueTcpa = dueConflicts.stream().mapToInt(PredictedConflictVm::timeToConflictSec).max().orElse(0);
@@ -163,12 +165,13 @@ public class ForesightAutoResolveUseCase {
                     continue;
                 }
 
-                if (tickActiveZones == null) {
-                    tickActiveZones = interopClient.getActiveAirspaceZones();
-                    tickDomainZones = ForesightVmMapper.toDomainZones(tickActiveZones);
+                if (tickResolvedZones == null) {
+                    tickResolvedZones = safetyAdapter.resolveActiveZones(interopClient, null);
+                    tickDomainZones = tickResolvedZones.zones();
                 }
                 VerifiedCachedSelection cachedSel = cachedIntentVerifier.verify(
-                        conflict, pId, sId, states, tickBaseline, tickWinds, tickDomainZones, dispatchedObjectsInTick, nowMs);
+                        conflict, pId, sId, states, tickBaseline, tickWinds, tickDomainZones,
+                        dispatchedObjectsInTick, nowMs, tickResolvedZones.checker());
 
                 DirectorOptionVm chosen = cachedSel != null ? cachedSel.option() : null;
                 BypassSelection chosenBypass = cachedSel != null ? cachedSel.bypass() : null;
@@ -176,13 +179,15 @@ public class ForesightAutoResolveUseCase {
 
                 if (chosen == null) {
                     if (tickBaseline == null) {
-                        tickBaseline = deltaEvaluator.buildBaselineTrajectoryCache(states, sharedBaselineHorizon, 5, tickWinds);
+                        tickBaseline = deltaEvaluator.buildBaselineFromProjection(
+                                states, sharedBaselineHorizon, 5, tickWinds, prediction.kinematics());
                     }
                     Set<String> lockedIds = new HashSet<>(stateStore.getAllManeuverOverrides().keySet());
                     lockedIds.addAll(dispatchedObjectsInTick);
                     AtomicReference<BypassSelection> lateralBypassOut = new AtomicReference<>();
-                    DirectorAdviceVm advice = adviceUseCase.advise(
-                            conflict, states, false, lockedIds, tickBaseline, tickMetar, tickActiveZones, lateralBypassOut);
+                    DirectorAdviceVm advice = adviceUseCase.adviseWithResolvedZones(
+                            conflict, states, false, lockedIds, tickBaseline, tickMetar, null,
+                            tickResolvedZones, lateralBypassOut);
                     if (!isAutoResolveEnabled() || policyEpoch.get() != epoch) {
                         return;
                     }
@@ -217,7 +222,7 @@ public class ForesightAutoResolveUseCase {
                         Integer immediateCpa = "altitude".equalsIgnoreCase(chosen.kind()) ? 0 : null;
                         AgentState updated = solver.applyInitialManeuver(
                                 states.get(movedIdx), List.of(ForesightVmMapper.toDomainManeuver(applied)), states,
-                                sharedBaselineHorizon, bypassMap, immediateCpa, tickDomainZones, safetyAdapter);
+                                sharedBaselineHorizon, bypassMap, immediateCpa, tickDomainZones, tickResolvedZones.checker());
                         states.set(movedIdx, updated);
                         if (tickBaseline != null) tickBaseline.updateAgent(movedIdx, updated);
                     } else {

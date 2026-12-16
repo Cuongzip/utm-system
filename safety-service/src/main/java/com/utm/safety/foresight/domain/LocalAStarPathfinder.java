@@ -7,16 +7,21 @@ import com.utm.safety.foresight.domain.model.ForesightDomainModels.RestrictedZon
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public final class LocalAStarPathfinder {
 
     public static final double DEFAULT_CELL_SIZE_M = 75.0;
     public static final double DEFAULT_NFZ_BUFFER_M = 60.0;
+    private static final int MAX_POOLED_WORKSPACES = 16;
 
     private final boolean enabled;
     private final AStarGridBuilder gridBuilder;
     private final AStarSearchKernel searchKernel;
     private final PathSmoother pathSmoother;
+    private final ConcurrentLinkedQueue<SearchWorkspace> workspacePool = new ConcurrentLinkedQueue<>();
+    private final AtomicInteger poolSize = new AtomicInteger(0);
 
     public LocalAStarPathfinder(boolean enabled, double cellSizeM, double nfzBufferM) {
         this.enabled = enabled;
@@ -61,9 +66,26 @@ public final class LocalAStarPathfinder {
             GeoPoint cpaPoint,
             double cpaRepulsionRadiusM,
             List<RestrictedZone> activeZones) {
-        SearchWorkspace workspace = prepareWorkspace(
-                startLat, startLon, goalLat, goalLon, altitudeM, cpaPoint, activeZones);
-        return findBypassPath(workspace, cpaRepulsionRadiusM, true);
+        if (!enabled) {
+            return new PathResult(List.of(), false, false, 0.0);
+        }
+        SearchWorkspace pooled = workspacePool.poll();
+        if (pooled != null) {
+            poolSize.decrementAndGet();
+        }
+        SearchWorkspace workspace = null;
+        try {
+            workspace = gridBuilder.prepareWorkspaceInto(
+                    pooled, startLat, startLon, goalLat, goalLon, altitudeM, cpaPoint, activeZones);
+            return findBypassPath(workspace, cpaRepulsionRadiusM, true);
+        } finally {
+            SearchWorkspace toReturn = workspace != null ? workspace : pooled;
+            if (toReturn != null && poolSize.get() < MAX_POOLED_WORKSPACES) {
+                toReturn.relevantPolygons = List.of();
+                workspacePool.offer(toReturn);
+                poolSize.incrementAndGet();
+            }
+        }
     }
 
     public PathResult findBypassPath(

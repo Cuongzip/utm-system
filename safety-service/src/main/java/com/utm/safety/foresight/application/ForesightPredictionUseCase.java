@@ -5,10 +5,13 @@ import com.utm.safety.foresight.api.viewmodel.ForesightObjectVm;
 import com.utm.safety.foresight.api.viewmodel.ForesightTimelineVm;
 import com.utm.safety.foresight.api.viewmodel.ResolutionManeuverVm;
 import com.utm.safety.foresight.api.viewmodel.ScheduledManeuverVm;
+import com.utm.safety.foresight.application.ForesightAirspaceSafetyAdapter.ResolvedZones;
 import com.utm.safety.foresight.application.port.ForesightStateStore;
 import com.utm.safety.foresight.domain.ForesightRiskScorer;
 import com.utm.safety.foresight.domain.TacticalDeconflictionSolver;
 import com.utm.safety.foresight.domain.Trajectory4DProjector;
+import com.utm.safety.foresight.domain.Trajectory4DProjector.AutoResolveProjection;
+import com.utm.safety.foresight.domain.Trajectory4DProjector.ProjectedKinematics;
 import com.utm.safety.foresight.domain.model.ForesightConstants;
 import com.utm.safety.foresight.domain.model.ForesightDomainModels.AgentState;
 import com.utm.safety.foresight.domain.model.ForesightDomainModels.AutoResolutionRecord;
@@ -112,11 +115,12 @@ public class ForesightPredictionUseCase {
         if (maneuvers.isEmpty()) {
             initialStates = inputStates;
         } else {
-            List<RestrictedZone> zones = ForesightVmMapper.toDomainZones(interopClient.getActiveAirspaceZones());
+            ResolvedZones resolved = safetyAdapter.resolveActiveZones(interopClient, null);
+            List<RestrictedZone> zones = resolved.zones();
             initialStates = new ArrayList<>(inputStates.size());
             for (AgentState s : inputStates) {
                 initialStates.add(solver.applyInitialManeuver(
-                        s, maneuvers, inputStates, horizonSec, precomputedLateralBypasses, null, zones, safetyAdapter));
+                        s, maneuvers, inputStates, horizonSec, precomputedLateralBypasses, null, zones, resolved.checker()));
             }
         }
 
@@ -144,6 +148,31 @@ public class ForesightPredictionUseCase {
                 autoOn,
                 activeLastAutoResolution(),
                 scheduledManeuvers);
+    }
+
+    record PredictionWithKinematics(ForesightTimelineVm timeline, ProjectedKinematics kinematics) {}
+
+    PredictionWithKinematics predictForAutoResolve(
+            List<AgentState> inputStates,
+            int horizonOpt,
+            int stepOpt,
+            List<WindObservation> windObs) {
+        int stepSec = clamp(stepOpt, ForesightConstants.MIN_STEP_SEC, ForesightConstants.MAX_STEP_SEC, 5);
+        int horizonSec = clamp(horizonOpt, stepSec, ForesightConstants.MAX_HORIZON_SEC, 600);
+        boolean autoOn = autoResolveEnabled.get();
+        AutoResolveProjection projected = projector.projectForAutoResolve(
+                inputStates, horizonSec, stepSec, autoOn, windObs, clock.millis());
+        ForesightTimelineVm timeline = new ForesightTimelineVm(
+                ZonedDateTime.now().toString(),
+                horizonSec,
+                stepSec,
+                List.of(),
+                List.of(),
+                projected.result().conflicts().stream().map(ForesightVmMapper::toVmConflict).toList(),
+                autoOn,
+                activeLastAutoResolution(),
+                List.of());
+        return new PredictionWithKinematics(timeline, projected.kinematics());
     }
 
     public AutoResolutionEventVm activeLastAutoResolution() {

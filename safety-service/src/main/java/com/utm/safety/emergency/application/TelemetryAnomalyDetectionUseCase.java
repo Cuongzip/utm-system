@@ -8,7 +8,6 @@ import com.utm.safety.emergency.api.viewmodel.incident.EmergencyIncidentPostVm;
 import com.utm.safety.emergency.application.port.AdsbFeedReader;
 import com.utm.safety.emergency.application.port.EmergencyDetectorStateStore;
 import com.utm.safety.emergency.domain.model.EmergencyDomainModels.AdsbAircraftPoint;
-import com.utm.safety.emergency.domain.model.EmergencyDomainModels.BatteryDischargeEvaluationResult;
 import com.utm.safety.emergency.domain.model.EmergencyDomainModels.SensorEvaluationResult;
 import com.utm.safety.emergency.domain.model.EmergencyDomainModels.TelemetryAnomalyCandidate;
 import com.utm.safety.emergency.domain.model.EmergencyDomainModels.TelemetrySample;
@@ -90,14 +89,12 @@ public class TelemetryAnomalyDetectionUseCase {
         }
 
         if (telemetry.batteryPercentage() != null) {
-            TelemetryAnomalyCandidate[] batteryCandidate = new TelemetryAnomalyCandidate[1];
-            stateStore.updateBatteryWindow(droneId, prev -> {
-                BatteryDischargeEvaluationResult res = detector.evaluateBatteryDischarge(sample, activeManeuver, prev);
-                batteryCandidate[0] = res.anomaly();
-                return res.updatedWindow();
-            });
-            if (batteryCandidate[0] != null) {
-                reportWithCooldown(droneId, telemetry, sampleTime, batteryCandidate[0]);
+            TelemetryAnomalyCandidate batteryCandidate = stateStore.updateBatteryRing(
+                    droneId,
+                    ring -> detector.evaluateBatteryDischargeInPlace(sample, activeManeuver, ring),
+                    anomaly -> anomaly != null);
+            if (batteryCandidate != null) {
+                reportWithCooldown(droneId, telemetry, sampleTime, batteryCandidate);
             }
         }
     }

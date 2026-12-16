@@ -20,6 +20,16 @@ public final class LateralBypassPlanner {
                 double altitudeM,
                 List<GeoPoint> bypassWaypoints,
                 GeoPoint resumePoint);
+
+        default boolean isPathSafe(
+                double curLat,
+                double curLon,
+                double altitudeM,
+                List<GeoPoint> bypassWaypoints,
+                GeoPoint resumePoint,
+                List<RestrictedZone> activeZones) {
+            return isPathSafe(curLat, curLon, altitudeM, bypassWaypoints, resumePoint);
+        }
     }
 
     private final LocalAStarPathfinder aStarPathfinder;
@@ -70,18 +80,18 @@ public final class LateralBypassPlanner {
             if (astarRes.found() && !astarRes.waypoints().isEmpty()) {
                 List<GeoPoint> astarWps = astarRes.waypoints();
                 if (astarWps.size() == 1) {
-                    if (checker.isPathSafe(curLat, curLon, altitudeM, astarWps, rejoinPoint)) {
+                    if (checker.isPathSafe(curLat, curLon, altitudeM, astarWps, rejoinPoint, activeZones)) {
                         return new BypassSelection(
                                 astarWps.getFirst(), astarWps, true, true, astarRes.addedPathKm(), replaceFirstWaypoint);
                     }
                 } else {
                     for (GeoPoint wp : astarWps) {
-                        if (checker.isPathSafe(curLat, curLon, altitudeM, List.of(wp), rejoinPoint)) {
+                        if (checker.isPathSafe(curLat, curLon, altitudeM, List.of(wp), rejoinPoint, activeZones)) {
                             return new BypassSelection(
                                     wp, List.of(wp), true, true, astarRes.addedPathKm(), replaceFirstWaypoint);
                         }
                     }
-                    if (checker.isPathSafe(curLat, curLon, altitudeM, astarWps, rejoinPoint)) {
+                    if (checker.isPathSafe(curLat, curLon, altitudeM, astarWps, rejoinPoint, activeZones)) {
                         multiWpAStarFallback = new BypassSelection(
                                 astarWps.getFirst(), astarWps, true, true, astarRes.addedPathKm(), replaceFirstWaypoint);
                     }
@@ -105,8 +115,8 @@ public final class LateralBypassPlanner {
         GeoPoint resumePoint = (remainingWps != null && !remainingWps.isEmpty())
                 ? (remainingWps.size() >= 2 ? remainingWps.get(1) : remainingWps.getFirst())
                 : null;
-        boolean rightSafe = checker.isPathSafe(curLat, curLon, altitudeM, List.of(rightPt), resumePoint);
-        boolean leftSafe = checker.isPathSafe(curLat, curLon, altitudeM, List.of(leftPt), resumePoint);
+        boolean rightSafe = checker.isPathSafe(curLat, curLon, altitudeM, List.of(rightPt), resumePoint, activeZones);
+        boolean leftSafe = checker.isPathSafe(curLat, curLon, altitudeM, List.of(leftPt), resumePoint, activeZones);
         if (!rightSafe && !leftSafe && multiWpAStarFallback != null) {
             return multiWpAStarFallback;
         }

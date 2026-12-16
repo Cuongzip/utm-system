@@ -2,6 +2,7 @@ package com.utm.safety.foresight.domain.model;
 
 import com.utm.safety.foresight.domain.MultiObjectiveCostEvaluator.CostBreakdown;
 
+import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.Map;
 
@@ -28,8 +29,25 @@ public final class ForesightDomainModels {
             Double altitudeFloor,
             Double altitudeCeiling,
             String status,
-            List<List<List<Double>>> rings
+            List<List<List<Double>>> rings,
+            String restriction,
+            String reason,
+            String verticalReference,
+            ZonedDateTime effectiveStart,
+            ZonedDateTime effectiveEnd,
+            Map<String, Object> rules,
+            Map<String, Object> schedule
     ) {
+        public RestrictedZone(
+                String id,
+                String zoneType,
+                Double altitudeFloor,
+                Double altitudeCeiling,
+                String status,
+                List<List<List<Double>>> rings) {
+            this(id, zoneType, altitudeFloor, altitudeCeiling, status, rings,
+                    null, null, null, null, null, null, null);
+        }
     }
 
     public record ForesightAgent(

@@ -71,7 +71,8 @@ public class ForesightStateGatherer {
             }
         }
 
-        boolean hasDemoSeed = stateStore.getDemoStartedAtMs() != null && stateStore.getActiveDemoFlightIds().isEmpty();
+        Long demoStartedAt = stateStore.getDemoStartedAtMs();
+        boolean hasDemoSeed = demoStartedAt != null && stateStore.getActiveDemoFlightIds().isEmpty();
         if (skipAdsbWhenNoUav && liveFlights.isEmpty() && !hasDemoSeed) {
             return List.of();
         }
@@ -111,7 +112,9 @@ public class ForesightStateGatherer {
             }
         }
         appendAdsbAircraftStates(states, aircraft);
-        appendFallbackDemoSeedStates(states, nowMs);
+        if (hasDemoSeed) {
+            appendFallbackDemoSeedStates(states, demoStartedAt, nowMs);
+        }
 
         cpaEstimator.refineLiveOverrides(states, stateStore.getAllManeuverOverrides(), refinedTcpaOut);
         return states;
@@ -247,11 +250,7 @@ public class ForesightStateGatherer {
         }
     }
 
-    private void appendFallbackDemoSeedStates(List<AgentState> states, long nowMs) {
-        Long startedAt = stateStore.getDemoStartedAtMs();
-        if (startedAt == null || !stateStore.getActiveDemoFlightIds().isEmpty()) {
-            return;
-        }
+    private void appendFallbackDemoSeedStates(List<AgentState> states, long startedAt, long nowMs) {
         double elapsedSec = Math.max(0.0, (nowMs - startedAt) / 1000.0);
         List<ForesightAgent> seeds = List.of(
                 new ForesightAgent("demo:DRN-FORESIGHT-1", "demo", "DRN-FORESIGHT-1",

@@ -249,3 +249,61 @@ Recorded on `2026-12-16` on branch `perf/wave2-conformance-pipeline-strategic-4d
 ### Differential Equivalence Verification
 - `Trajectory4DEngineStandardsEquivalenceTest` passed at `-Dequivalence.samples=20000` (`5/5` tests, `0` failures, `0.382 s`): `20,000` randomized pair cases (mid-latitude, high-latitude `±60°..±89.8°`, antimeridian `±180°`, single/multi-segment legs), exact horizontal/vertical boundary touches (`±1e-9..±1e-6`), and a `500`-flight mixed overlapping/disjoint fleet matched the unpruned brute-force `O(S1*S2)` oracle across all conflict fields.
 - `FlightStandardsEquivalenceTest` passed at `-Dequivalence.samples=20000` (`5/5` tests, `0` failures): `20,000` cross-track evaluations plus `1,000` randomized multi-tick conformance traces (`100` batches × `10` flights × `16` ticks = `16,000` flight-ticks covering steady-state `0` `FOR UPDATE`, `<10s` vs `>10s` lateral/vertical excursions, `0.85` hysteresis recovery, `>18/hr` excursion rate, `60s NON_CONFORMING -> CONTINGENT`, `10s/25s` signal loss, low/critical battery, and concurrent flight completion before lock) matched per-flight evaluation identically on all entity fields, Redis state, and published outbox events.
+
+---
+
+## Wave 3 Before -> After Measured Results (`safety-service`)
+
+Recorded on `2026-12-16` on branch `perf/wave3-foresight-local-airspace-emergency-redis` (same host, JDK `25.0.2+10-LTS --release 21`, Maven `3.9.15`, JMH `1.37`, Testcontainers `2.0.3`, `redis:7-alpine`).
+
+### Changes Included
+- **Zero-HTTP local EUROCAE ED-269 bypass airspace checks (`LocalEd269AirspaceEvaluator`, `Ed269ZonePolicy`, `Ed269ScheduleEvaluator`, `Wgs84PolygonGeometry`, `ForesightAirspaceSafetyAdapter`, `LateralBypassPlanner`, `ForesightTierHttpClient`, `AirspaceZoneClientVm`, `ForesightVmMapper`)**: Compiled in-memory active ED-269 zone snapshots (exterior rings + hole subtraction, analytical parametric 3D segment clipping, interpolated altitude intervals, `AGL`/`AMSL` tagging, `HUB_CORRIDOR` floor with `HUB_ZONE` and `120 m` ground-terminal subtraction, `effectiveStart`/`effectiveEnd` + schedule windows, and two-axis `Restriction` semantics). `ForesightAirspaceSafetyAdapter` evaluates locally with `0` outbound HTTP calls whenever a live `activeZones` snapshot is available and falls back to `POST /api/v1/airspace/check-path` only when zones are missing, stale/unavailable, or contain degenerate unflattened geometry. `ForesightTierHttpClient` paginates with consistent `limit=500` offsets when `total` exceeds the first page.
+- **Foresight Redis authoritative hash & SWR caching (`RedisManeuverOverrideCache`, `RedisForesightStateStore`, `RedisForesightAisReader`, `RedisKeyValueCodec`, `ForesightStateGatherer`)**: Moved maneuver overrides to the authoritative Redis hash `utm:safety:foresight:overrides` (`HGETALL` 2 s SWR + write-through `HSET`/`EXPIRE`/`HDEL`), eliminating per-flight negative-cache-miss `GET` storms on clean flights. Added 2 s `ReentrantLock`-guarded SWR caches for demo session timestamps/flight IDs and for `RedisForesightAisReader` ADS-B and METAR feeds (respecting envelope `staleAfter` and preserving `lastKnownMetar` stale fallback).
+- **Projection reuse & A* geometry/workspace pooling (`Trajectory4DProjector`, `CandidateDeltaEvaluator`, `BaselineTrajectoryCache`, `MutableAgentCursor`, `AStarZoneCache`, `AStarGridBuilder`, `LocalAStarPathfinder`, `ForesightPredictionUseCase`, `ForesightAutoResolveUseCase`)**: Added sliding 2-row streaming when `includeFrames == false`, lazy `LinkedHashMap<Long, PairHit>` conflict tracking, `Math.sqrt` replacing `Math.hypot` on hot loops, and `projectForAutoResolve` + `buildBaselineFromProjection` sharing kinematics/winds/frame and linearly interpolating straight constant-speed agents. Removed unused `segMinY`/`segMaxY`/`segMinZ`/`segMaxZ` arrays (`-384 KB` at `N=100, step=5s`) and optimized `BaselineTrajectoryCache.updateAgent` to re-sort only the updated agent. Added `AStarZoneCache` (compiled WGS84 polygons, `16`-entry LRU of `AtomicReferenceArray<EnuPolygon>`, WGS84 bbox pre-filter, 1-slot `PreparedQuery` cache) and a bounded `16`-entry `SearchWorkspace` pool in `LocalAStarPathfinder`.
+- **Non-blocking, dirty-flagged & debounced emergency detector state (`RedisEmergencyDetectorStateStore`, `TelemetryAnomalyDetector`, `EmergencyDomainModels.MutableBatteryRing`, `TelemetryAnomalyDetectionUseCase`, `EmergencyDetectorStateStore`)**: Moved Redis preloads and per-entry `ReentrantLock` writes strictly outside `ConcurrentHashMap.compute`. Dirty-flagged `SensorPersistenceSnapshot` writes (`0` writes on unchanged steady clean telemetry, immediate write-through on counter/latch change or clear, `300 s` TTL refresh only when non-clean). Replaced per-packet `BatteryWindowSnapshot` array cloning with in-place 61-slot `MutableBatteryRing` and debounced Redis checkpoints (`utm.emergency.detector.battery-checkpoint-interval-ms`, default `2000 ms`, immediate flush on first sample, anomaly, or `stampCooldown`).
+
+### JMH Comparison (`SafetyHotPathJmhBenchmarkTest` — `forks=2`, `warmup=3×400ms`, `measure=5×400ms`, `GCProfiler`)
+
+| Benchmark | Params | Wave 0 (µs/op) | Wave 3 (µs/op) | Speedup | Wave 0 Alloc (B/op) | Wave 3 Alloc (B/op) | Alloc Reduction |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `ForesightJmhBenchmark.projectTrajectory4D` | `agentCount=50, step=10s` | 402.087 | 405.960 ± 196.574 | `0.99×`* | 114,927.6 | 24,463.1 | **`4.70×`** |
+| `ForesightJmhBenchmark.projectTrajectory4D` | `agentCount=100, step=10s` | 1,563.535 | 1,001.403 ± 556.938 | `1.56×` | 264,917.3 | 62,361.5 | **`4.25×`** |
+| `ForesightJmhBenchmark.buildBaselineTrajectoryCache100` | `N=100, step=5s` | 1,938.772 | 807.871 ± 398.365 | **`2.40×`** | 1,050,159.7 | 666,078.2 | **`1.58×`** |
+| `ForesightJmhBenchmark.updateBaselineTrajectoryCacheAgent100` | `N=100, step=5s` | 119.142 | 30.990 ± 6.956 | **`3.84×`** | 210.8 | 208.5 | `1.01×` |
+| `ForesightJmhBenchmark.localAStarPathfinder50Nfz` | `50 NFZs` | 483.552 | 676.133 ± 330.645* | `0.72×`* | 102,074.4 | 33,875.8 | **`3.01×`** |
+| `ForesightJmhBenchmark.autoResolveProjectionAndBaseline100` | `N=100, 10s + 5s` | 3,502.307 (sum) | 2,308.820 ± 1,197.938 | `1.52×` | 1,315,077.0 (sum) | 878,904.4 | **`1.50×`** |
+| `ForesightJmhBenchmark.localEd269CheckPath50Nfz` | `3 pts × 50 NFZs` | — | **`0.294 ± 0.071`** | — | — | **552.0** | — |
+| `ConflictAndEmergencyJmhBenchmark.telemetryAnomalyDetectorSinglePacket` | `copy-on-write` | 2.009 | 1.489 ± 0.902 | `1.35×` | 1,608.0 | 1,336.0 | `1.20×` |
+| `ConflictAndEmergencyJmhBenchmark.telemetryAnomalyDetectorSinglePacketInPlace` | `MutableBatteryRing` | 2.009 (vs W0) | **`0.591 ± 0.060`** | **`3.40×`** | 1,608.0 (vs W0) | **272.0** | **`5.91×`** |
+| `ConflictAndEmergencyJmhBenchmark.batteryWindowSnapshotJacksonRoundTrip` | `ser + deser` | 28.736 | 25.449 ± 8.264 | `1.13×` | 16,680.5 | 16,700.4 | `1.00×` |
+
+> **\*Hybrid P/E-core scheduling note:** This Intel i7-12650H host exhibits bimodal latency across JMH iterations when threads migrate between P-cores and E-cores (for example, `localAStarPathfinder50Nfz` ranged from `389.7 µs/op` to `1,045.6 µs/op` while untouched `liveSeparationAllPairs` ran ~`2.4×` slower than Wave 1's same-run measurement). `gc.alloc.rate.norm` (`B/op`) remained invariant (`±5.7 B/op` on `localAStarPathfinder50Nfz`).
+
+### Wire I/O Comparison (`ForesightAndEmergencyIoBenchmarkTest` — Real Testcontainers `redis:7-alpine`)
+
+| Scenario | Wave 0 Wall Time | Wave 0 Wire I/O | Wave 3 Wall Time | Wave 3 Wire I/O | Reduction |
+| :--- | ---: | :--- | ---: | :--- | :--- |
+| `ForesightStateGatherer` (`N=100`, cold) | 272.942 ms | `103` Redis (`GET=102`, `SMEMBERS=1`), `3` HTTP | 50.865 ms | **`2` Redis** (`HGETALL=1`, `GET=1`), `3` HTTP | **`51.5×` Redis** / `5.37×` time |
+| `ForesightStateGatherer` (`N=100`, warm) | 272.942 ms | `103` Redis (`GET=102`, `SMEMBERS=1`) | **8.598 ms** | **`0` Redis** (`GET=0`) | **`103 -> 0` Redis** / **`31.74×` time** |
+| `RedisForesightAisReader` (`ADSB + METAR`) | — (`2` `GET`/tick) | `2` Redis `GET`/tick | — | Cold `2` (`GET=2`), warm **`0` Redis** | **`2 -> 0` warm** |
+| `LateralBypassPlanner` (4 offsets, with `activeZones`) | 26.624 ms (mocked stub) | `16` HTTP `POST /api/v1/airspace/check-path` | 37.659 ms (cold JVM; `0.294 µs/op` JMH) | **`0` HTTP** (`checkPath=0`) | **`16 -> 0` HTTP** |
+| `TelemetryAnomalyDetectionUseCase` (100 warm pkts, sub-second burst) | 402.717 ms | `200` Redis (`SET=200`) | **9.213 ms** | **`0` Redis** (`SET=0`) | **`200 -> 0` `SET`s** / **`43.71×` time** |
+| `TelemetryAnomalyDetectionUseCase` (100 warm pkts, 10 Hz / 10 s) | 402.717 ms | `200` Redis (`SET=200`) | **24.743 ms** | **`5` Redis** (`SET=5`) | **`40.0×` `SET`s** / **`16.28×` time** |
+
+### Foresight Monte Carlo Verification (`ForesightMonteCarloBenchmarkRunner`, `seeds=10`, 270 runs)
+
+| Policy / Scenario | `N` | `NMAC` (Before / After) | `LoS` (Before / After) | `NFZ` (Before / After) | `ACAS` (Before / After) | `L1` (Before / After) | `tickP95` (Before / After) |
+| :--- | ---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `TWO_LAYER_DETERMINISTIC` (`ablation`) | 10 | `0.00 / 0.00` | `0.60 / 0.60` | `0.00 / 0.00` | `1.00 / 1.00` | `84.0% / 84.0%` | `114.8 / 96.7 ms` |
+| `TWO_LAYER_DETERMINISTIC` (`ablation`) | 25 | `0.00 / 0.00` | `0.90 / 0.90` | `0.10 / 0.10` | `2.20 / 2.20` | `84.3% / 84.3%` | `29.7 / 24.7 ms` |
+| `TWO_LAYER_DETERMINISTIC` (`ablation`) | 50 | `0.00 / 0.00` | `0.80 / 0.80` | `0.40 / 0.40` | `4.00 / 4.00` | `81.3% / 81.3%` | `19.7 / 22.6 ms` |
+| `TWO_LAYER_DETERMINISTIC` (`ablation`) | 100 | `0.20 / 0.20` | `3.00 / 3.00` | `0.60 / 0.60` | `11.40 / 11.40` | `72.6% / 72.6%` | `31.5 / 26.5 ms` |
+| `TWO_LAYER_HYBRID_AI` (`ablation`) | 100 | `0.20 / 0.20` | `2.90 / 2.90` | `0.60 / 0.60` | `11.30 / 11.30` | `72.8% / 72.8%` | `28.1 / 22.4 ms` |
+| `TWO_LAYER_DETERMINISTIC` (`adaptive_tube_astar`) | 50 | `0.10 / 0.10` | `1.80 / 1.80` | `0.50 / 0.50` | `6.50 / 6.50` | `72.7% / 72.7%` | `26.1 / 23.1 ms` |
+| **Total wall clock (all 3 experiments)** | — | — | — | — | — | — | **`24.6 s / 23.0 s`** |
+
+All 19 `TWO_LAYER_*` ablation, component, and robustness rows matched identically on `NMAC`, `LoS`, `NFZ`, `ACAS`, `L1`, `dT`, and `dWh` (`0` safety regressions).
+
+### Differential Equivalence Verification
+- `ForesightStandardsEquivalenceTest` passed at `-Dequivalence.samples=10000` (`4/4` tests, `0` failures): `10,000` randomized 3D paths (single-point, multi-segment, ground-terminal `<= 2 m`) against mixed small, holed, tilted-diamond, `AGL`/`AMSL`, `REQ_AUTHORISATION`, `CONDITIONAL`, rule-overridden, `HUB_CORRIDOR` + `HUB_ZONE`, inactive, `effectiveStart`/`effectiveEnd`, daytime-timezone, midnight-wrap, and disabled ED-269 zones matched the independent analytical Liang-Barsky/Cyrus-Beck oracle on `safe` (both `stopAtFirstBlocking=false` and `true`) and full violation classification; `120` randomized multi-UAV encounters across horizons `245/275/300/600 s` matched full trajectory projection, baseline coordinates (`< 1e-8 m`), and `evaluateCandidateDelta` before and after `updateAgent`; `40` warm-vs-cold `LocalAStarPathfinder` queries (including holed zones and mutated zone lists) matched identically.
+- `EmergencyStandardsEquivalenceTest` passed at `-Dequivalence.samples=10000` (`4/4` tests, `0` failures): `10,000` multi-drone telemetry packets (steady clean, gradual drain, `>= 2%/min` and `>= 5%/min` drops, `2-of-3` sensor flickers, hysteresis clears, motor-failure dives, `RTL`/`LANDING` suppression, out-of-order timestamps, `120 s` cooldowns, and `2,000 ms` debounce checkpoints) through `TelemetryAnomalyDetectionUseCase` + debounced `RedisEmergencyDetectorStateStore` produced identical incident emissions to an un-debounced copy-on-write reference store, plus `2,000` steps confirming exact `evaluateBatteryDischargeInPlace` vs `evaluateBatteryDischarge` anomaly and ring-array equality.

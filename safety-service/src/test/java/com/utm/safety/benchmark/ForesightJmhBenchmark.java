@@ -3,7 +3,11 @@ package com.utm.safety.benchmark;
 import com.utm.safety.foresight.domain.CandidateDeltaEvaluator;
 import com.utm.safety.foresight.domain.DynamicUncertaintyModel;
 import com.utm.safety.foresight.domain.LocalAStarPathfinder;
+import com.utm.safety.foresight.domain.LocalEd269AirspaceEvaluator;
+import com.utm.safety.foresight.domain.LocalEd269AirspaceEvaluator.CompiledSnapshot;
+import com.utm.safety.foresight.domain.LocalEd269AirspaceEvaluator.PathPoint3D;
 import com.utm.safety.foresight.domain.Trajectory4DProjector;
+import com.utm.safety.foresight.domain.Trajectory4DProjector.AutoResolveProjection;
 import com.utm.safety.foresight.domain.model.BaselineTrajectoryCache;
 import com.utm.safety.foresight.domain.model.ForesightDomainModels.AgentState;
 import com.utm.safety.foresight.domain.model.ForesightDomainModels.ForesightAgent;
@@ -20,6 +24,9 @@ import org.openjdk.jmh.annotations.Setup;
 import org.openjdk.jmh.annotations.State;
 import org.openjdk.jmh.infra.Blackhole;
 
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
@@ -49,19 +56,25 @@ public class ForesightJmhBenchmark {
     @State(Scope.Benchmark)
     public static class CacheAndAStarState {
         public CandidateDeltaEvaluator evaluator;
+        public Trajectory4DProjector projector;
         public List<AgentState> states100;
         public BaselineTrajectoryCache cache;
         public AgentState updatedAgentA;
         public AgentState updatedAgentB;
         public boolean toggle;
         public LocalAStarPathfinder pathfinder;
+        public LocalEd269AirspaceEvaluator airspaceEvaluator;
+        public CompiledSnapshot nfz50Snapshot;
+        public List<PathPoint3D> bypassPath;
+        public ZonedDateTime evalTime;
         public List<RestrictedZone> nfz50;
         public GeoPoint cpa;
 
         @Setup(Level.Trial)
         public void setUp() {
             DynamicUncertaintyModel model = DynamicUncertaintyModel.defaultModel();
-            evaluator = new CandidateDeltaEvaluator(model, new Trajectory4DProjector(model, null));
+            projector = new Trajectory4DProjector(model, null);
+            evaluator = new CandidateDeltaEvaluator(model, projector);
             states100 = buildAgents(100, 4200L);
             cache = evaluator.buildBaselineTrajectoryCache(states100, 600, 5, List.of());
             ForesightAgent orig = states100.get(50).object();
@@ -86,6 +99,13 @@ public class ForesightJmhBenchmark {
                         List.of(cLon - h, cLat - h)))));
             }
             cpa = new GeoPoint(10.780, 106.706);
+            airspaceEvaluator = new LocalEd269AirspaceEvaluator();
+            nfz50Snapshot = airspaceEvaluator.compile(nfz50);
+            bypassPath = List.of(
+                    new PathPoint3D(10.767, 106.697, 60.0),
+                    new PathPoint3D(10.779, 106.704, 60.0),
+                    new PathPoint3D(10.793, 106.715, 60.0));
+            evalTime = Instant.ofEpochMilli(NOW_MS).atZone(ZoneOffset.UTC);
         }
     }
 
@@ -109,6 +129,20 @@ public class ForesightJmhBenchmark {
     @Benchmark
     public void localAStarPathfinder50Nfz(CacheAndAStarState state, Blackhole bh) {
         bh.consume(state.pathfinder.findBypassPath(10.767, 106.697, 10.793, 106.715, 60.0, state.cpa, 300.0, state.nfz50));
+    }
+
+    @Benchmark
+    public void autoResolveProjectionAndBaseline100(CacheAndAStarState state, Blackhole bh) {
+        AutoResolveProjection proj = state.projector.projectForAutoResolve(
+                state.states100, 600, 10, true, List.of(), NOW_MS);
+        bh.consume(state.evaluator.buildBaselineFromProjection(
+                state.states100, 600, 5, List.of(), proj.kinematics()));
+    }
+
+    @Benchmark
+    public void localEd269CheckPath50Nfz(CacheAndAStarState state, Blackhole bh) {
+        bh.consume(state.airspaceEvaluator.evaluatePath(
+                state.nfz50Snapshot, state.bypassPath, null, null, state.evalTime, true));
     }
 
     private static List<AgentState> buildAgents(int count, long seed) {

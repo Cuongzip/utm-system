@@ -6,7 +6,9 @@ import com.utm.safety.foresight.api.viewmodel.DirectorAdviceVm;
 import com.utm.safety.foresight.api.viewmodel.DirectorOptionVm;
 import com.utm.safety.foresight.api.viewmodel.PredictedConflictVm;
 import com.utm.safety.foresight.application.port.ForesightStateStore;
+import com.utm.safety.foresight.application.ForesightAirspaceSafetyAdapter.ResolvedZones;
 import com.utm.safety.foresight.domain.CandidateDeltaEvaluator;
+import com.utm.safety.foresight.domain.LateralBypassPlanner.AirspacePathSafetyChecker;
 import com.utm.safety.foresight.domain.DynamicUncertaintyModel;
 import com.utm.safety.foresight.domain.ForesightRiskScorer;
 import com.utm.safety.foresight.domain.ForesightRiskScorer.TargetSelection;
@@ -88,6 +90,21 @@ public class ForesightAdviceUseCase {
             List<MetarReportClientVm> prefetchedMetars,
             List<AirspaceZoneClientVm> prefetchedZones,
             AtomicReference<BypassSelection> lateralBypassOut) {
+        return adviseWithResolvedZones(
+                conflict, liveStates, allowLlm, lockedObjectIds, sharedBaseline,
+                prefetchedMetars, prefetchedZones, null, lateralBypassOut);
+    }
+
+    DirectorAdviceVm adviseWithResolvedZones(
+            PredictedConflictVm conflict,
+            List<AgentState> liveStates,
+            boolean allowLlm,
+            Set<String> lockedObjectIds,
+            BaselineTrajectoryCache sharedBaseline,
+            List<MetarReportClientVm> prefetchedMetars,
+            List<AirspaceZoneClientVm> prefetchedZones,
+            ResolvedZones prefetchedResolvedZones,
+            AtomicReference<BypassSelection> lateralBypassOut) {
         boolean vi = LocaleUtils.isVietnamese();
         if (conflict == null || conflict.location() == null
                 || conflict.primary() == null || conflict.secondary() == null) {
@@ -115,8 +132,11 @@ public class ForesightAdviceUseCase {
 
         List<WindObservation> windObs = ForesightVmMapper.toDomainWinds(
                 prefetchedMetars != null ? prefetchedMetars : interopClient.getMetarReports());
-        List<RestrictedZone> activeZones = ForesightVmMapper.toDomainZones(
-                prefetchedZones != null ? prefetchedZones : interopClient.getActiveAirspaceZones());
+        ResolvedZones resolvedZones = prefetchedResolvedZones != null
+                ? prefetchedResolvedZones
+                : safetyAdapter.resolveActiveZones(interopClient, prefetchedZones);
+        List<RestrictedZone> activeZones = resolvedZones.zones();
+        AirspacePathSafetyChecker airspaceChecker = resolvedZones.checker();
         double windMs = uncertaintyModel.effectiveWindSpeedMs(
                 conflict.location().lat(), conflict.location().lon(), windObs);
         double horizThresholdM = uncertaintyModel.horizontalThresholdM(conflict.timeToConflictSec(), windMs);
@@ -139,7 +159,7 @@ public class ForesightAdviceUseCase {
                         targetState, partnerState, primaryId, secondaryId, chosenTargetId, horizThresholdM, vertThresholdM, profile),
                 solver.buildVerifiedLateralCandidate(domainConflict, liveStates, baseline, hasLiveStates,
                         targetState, primaryId, secondaryId, chosenTargetId, horizThresholdM, vertThresholdM, profile,
-                        activeZones, safetyAdapter, lateralBypassOut),
+                        activeZones, airspaceChecker, lateralBypassOut),
                 solver.buildVerifiedSpeedCandidate(domainConflict, liveStates, baseline, cpaCache, hasLiveStates,
                         targetState, primaryId, secondaryId, chosenTargetId, selection.speedPartnerTargetId(),
                         horizThresholdM, vertThresholdM, profile));

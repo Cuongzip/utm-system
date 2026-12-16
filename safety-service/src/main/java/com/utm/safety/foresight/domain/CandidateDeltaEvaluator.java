@@ -1,5 +1,6 @@
 package com.utm.safety.foresight.domain;
 
+import com.utm.safety.foresight.domain.Trajectory4DProjector.ProjectedKinematics;
 import com.utm.safety.foresight.domain.model.BaselineTrajectoryCache;
 import com.utm.safety.foresight.domain.model.EnuFrame;
 import com.utm.safety.foresight.domain.model.ForesightDomainModels.AgentState;
@@ -63,10 +64,89 @@ public final class CandidateDeltaEvaluator {
                 for (int k = 0; k < n; k++) cursors[k].step(stepSec);
             }
         }
+        return indexBaselineCache(states, frame, n, steps, stepSec, xs, ys, zs, terminal, manned, ids, winds, maxWind, indexById);
+    }
 
+    public BaselineTrajectoryCache buildBaselineFromProjection(
+            List<AgentState> states,
+            int horizonSec,
+            int stepSec,
+            List<WindObservation> windReports,
+            ProjectedKinematics kinematics) {
+        if (kinematics == null || kinematics.n() != states.size() || stepSec <= 0) {
+            return buildBaselineTrajectoryCache(states, horizonSec, stepSec, windReports);
+        }
+        int n = states.size();
+        int steps = Math.max(1, horizonSec / stepSec);
+        int ratio = (kinematics.stepSec() % stepSec == 0) ? (kinematics.stepSec() / stepSec) : 0;
+        int requiredCoarse = ratio > 0 ? (steps + ratio - 1) / ratio : Integer.MAX_VALUE;
+        boolean canReuseCoarse = ratio > 0 && requiredCoarse <= kinematics.steps();
+
+        double[] xs = new double[(steps + 1) * n];
+        double[] ys = new double[(steps + 1) * n];
+        double[] zs = new double[(steps + 1) * n];
+        boolean[] terminal = new boolean[(steps + 1) * n];
+        Map<String, Integer> indexById = new HashMap<>(n * 2);
+        String[] ids = kinematics.ids();
+        EnuFrame frame = kinematics.frame();
+
+        for (int k = 0; k < n; k++) {
+            indexById.put(ids[k], k);
+            if (canReuseCoarse && kinematics.linearThroughStep()[k] >= requiredCoarse) {
+                populateLinearAgent(k, n, steps, ratio, requiredCoarse, kinematics, xs, ys, zs, terminal);
+            } else {
+                MutableAgentCursor c = MutableAgentCursor.fromState(states.get(k), frame);
+                for (int i = 0; i <= steps; i++) {
+                    int pos = i * n + k;
+                    xs[pos] = c.x; ys[pos] = c.y; zs[pos] = c.z;
+                    terminal[pos] = c.isTerminalGround();
+                    if (i < steps) c.step(stepSec);
+                }
+            }
+        }
+        return indexBaselineCache(states, frame, n, steps, stepSec, xs, ys, zs, terminal,
+                kinematics.manned(), ids, kinematics.winds(), kinematics.maxWindMs(), indexById);
+    }
+
+    private static void populateLinearAgent(
+            int k, int n, int steps, int ratio, int requiredCoarse, ProjectedKinematics src,
+            double[] xs, double[] ys, double[] zs, boolean[] terminal) {
+        double[] sxs = src.xs(), sys = src.ys(), szs = src.zs();
+        boolean[] sterm = src.terminal();
+        double invRatio = 1.0 / ratio;
+        for (int ci = 0; ci < requiredCoarse; ci++) {
+            int c0 = ci * n + k;
+            int c1 = (ci + 1) * n + k;
+            double ax = sxs[c0], ay = sys[c0], az = szs[c0];
+            double dx = (sxs[c1] - ax) * invRatio;
+            double dy = (sys[c1] - ay) * invRatio;
+            double dz = (szs[c1] - az) * invRatio;
+            boolean termVal = sterm[c0];
+            int fineBase = ci * ratio;
+            for (int r = 0; r < ratio; r++) {
+                int fi = fineBase + r;
+                if (fi > steps) break;
+                int pos = fi * n + k;
+                xs[pos] = ax + dx * r;
+                ys[pos] = ay + dy * r;
+                zs[pos] = az + dz * r;
+                terminal[pos] = termVal;
+            }
+        }
+        int lastFine = requiredCoarse * ratio;
+        if (lastFine == steps) {
+            int cEnd = requiredCoarse * n + k;
+            int pos = steps * n + k;
+            xs[pos] = sxs[cEnd]; ys[pos] = sys[cEnd]; zs[pos] = szs[cEnd];
+            terminal[pos] = sterm[cEnd];
+        }
+    }
+
+    private static BaselineTrajectoryCache indexBaselineCache(
+            List<AgentState> states, EnuFrame frame, int n, int steps, int stepSec,
+            double[] xs, double[] ys, double[] zs, boolean[] terminal, boolean[] manned,
+            String[] ids, double[] winds, double maxWind, Map<String, Integer> indexById) {
         double[] segMinX = new double[steps * n], segMaxX = new double[steps * n];
-        double[] segMinY = new double[steps * n], segMaxY = new double[steps * n];
-        double[] segMinZ = new double[steps * n], segMaxZ = new double[steps * n];
         int[] sortedIdx = new int[steps * n];
         double[] prefixMaxX = new double[steps * n];
         int[] order = new int[n];
@@ -76,14 +156,8 @@ public final class CandidateDeltaEvaluator {
             int b0 = i * n, b1 = (i + 1) * n;
             for (int k = 0; k < n; k++) {
                 double x0 = xs[b0 + k], x1 = xs[b1 + k];
-                double y0 = ys[b0 + k], y1 = ys[b1 + k];
-                double z0 = zs[b0 + k], z1 = zs[b1 + k];
                 segMinX[b0 + k] = Math.min(x0, x1);
                 segMaxX[b0 + k] = terminal[b0 + k] ? Double.NEGATIVE_INFINITY : Math.max(x0, x1);
-                segMinY[b0 + k] = Math.min(y0, y1);
-                segMaxY[b0 + k] = Math.max(y0, y1);
-                segMinZ[b0 + k] = Math.min(z0, z1);
-                segMaxZ[b0 + k] = Math.max(z0, z1);
             }
             for (int p = 1; p < n; p++) {
                 int keyIdx = order[p];
@@ -107,7 +181,7 @@ public final class CandidateDeltaEvaluator {
 
         return new BaselineTrajectoryCache(
                 states, frame, n, steps, stepSec, xs, ys, zs, terminal, manned, ids, winds, maxWind,
-                indexById, segMinX, segMaxX, segMinY, segMaxY, segMinZ, segMaxZ, sortedIdx, prefixMaxX);
+                indexById, segMinX, segMaxX, sortedIdx, prefixMaxX);
     }
 
     public CandidateDeltaResult evaluateCandidateDelta(
@@ -188,13 +262,17 @@ public final class CandidateDeltaEvaluator {
                 int b = baseline.sortedIdx[b0 + p];
                 if (b == targetIdx || b == partnerIdx || secondaryConflicted[b]
                         || baseline.terminal[b0 + b] || (selfManned && baseline.manned[b])) continue;
-                if (baseline.segMaxX[b0 + b] < qMinX || baseline.segMaxY[b0 + b] < qMinY
-                        || baseline.segMinY[b0 + b] > qMaxY || baseline.segMaxZ[b0 + b] < qMinZ
-                        || baseline.segMinZ[b0 + b] > qMaxZ) continue;
+                double bx0, bx1;
+                if (baseline.segMaxX[b0 + b] < qMinX) continue;
+                double by0 = baseline.ys[b0 + b], by1 = baseline.ys[b1 + b];
+                if (Math.max(by0, by1) < qMinY || Math.min(by0, by1) > qMaxY) continue;
+                double bz0 = baseline.zs[b0 + b], bz1 = baseline.zs[b1 + b];
+                if (Math.max(bz0, bz1) < qMinZ || Math.min(bz0, bz1) > qMaxZ) continue;
+                bx0 = baseline.xs[b0 + b];
+                bx1 = baseline.xs[b1 + b];
                 if (projector.hasContinuousSubIntervalConflict(
                         sx0, sy0, sz0, sx1, sy1, sz1,
-                        baseline.xs[b0 + b], baseline.ys[b0 + b], baseline.zs[b0 + b],
-                        baseline.xs[b1 + b], baseline.ys[b1 + b], baseline.zs[b1 + b],
+                        bx0, by0, bz0, bx1, by1, bz1,
                         t0, stepSec, Math.max(selfWind, baseline.winds[b]))) {
                     secondaryConflicted[b] = true;
                     secondaryCount++;
