@@ -1,5 +1,7 @@
 package com.utm.safety.conflict.service;
 
+import com.utm.contracts.client.RegistryClient.AirspaceCheckBatchResponse;
+import com.utm.contracts.client.RegistryClient.AirspaceCheckPointResponse;
 import com.utm.safety.conflict.ConflictTestAssembler;
 import com.utm.safety.conflict.api.viewmodel.client.AirspaceCheckResponseVm;
 import com.utm.safety.conflict.api.viewmodel.client.FlightBriefVm;
@@ -162,6 +164,11 @@ class ConflictDetectionServiceImplTest {
                                 .severity(ConflictSeverity.CRITICAL)
                                 .conflictType(ConflictType.LOSS_OF_SEPARATION)
                                 .build();
+        }
+
+        private static AirspaceCheckBatchResponse safeBatch(int count) {
+                return new AirspaceCheckBatchResponse(Collections.nCopies(
+                                count, new AirspaceCheckPointResponse(true, Collections.emptyList())));
         }
 
         @Nested
@@ -614,8 +621,8 @@ class ConflictDetectionServiceImplTest {
                         when(responseSpec.body(FlightListBriefVm.class))
                                         .thenReturn(new FlightListBriefVm(List.of(flight1, flight2), 2));
                         when(responseSpec.body(TelemetryBriefVm.class)).thenReturn(telemetry1, telemetry2);
-                        when(postResponseSpec.body(AirspaceCheckResponseVm.class))
-                                        .thenReturn(new AirspaceCheckResponseVm(true, Collections.emptyList()));
+                        when(postResponseSpec.body(AirspaceCheckBatchResponse.class))
+                                        .thenReturn(safeBatch(2));
                         when(conflictRepository.findByStatusInOrderByDetectedAtDesc(anyList()))
                                         .thenReturn(Collections.emptyList());
 
@@ -658,8 +665,8 @@ class ConflictDetectionServiceImplTest {
                                         .thenReturn(new FlightListBriefVm(List.of(flight1, flight2), 2));
                         when(responseSpec.body(any(ParameterizedTypeReference.class)))
                                         .thenReturn(List.of(active1, active2));
-                        when(postResponseSpec.body(AirspaceCheckResponseVm.class))
-                                        .thenReturn(new AirspaceCheckResponseVm(true, Collections.emptyList()));
+                        when(postResponseSpec.body(AirspaceCheckBatchResponse.class))
+                                        .thenReturn(safeBatch(2));
                         when(conflictRepository.findByStatusInOrderByDetectedAtDesc(anyList()))
                                         .thenReturn(Collections.emptyList());
                         when(conflictDetectionMapper.toScanResultVm(anyInt(), anyInt(), anyInt(), anyInt(), anyInt(),
@@ -677,8 +684,8 @@ class ConflictDetectionServiceImplTest {
                         when(responseSpec.body(FlightListBriefVm.class))
                                         .thenReturn(new FlightListBriefVm(List.of(flight1, flight2), 2));
                         when(responseSpec.body(TelemetryBriefVm.class)).thenReturn(telemetry1, telemetry2);
-                        when(postResponseSpec.body(AirspaceCheckResponseVm.class))
-                                        .thenReturn(new AirspaceCheckResponseVm(true, Collections.emptyList()));
+                        when(postResponseSpec.body(AirspaceCheckBatchResponse.class))
+                                        .thenReturn(safeBatch(2));
                         when(conflictRepository.findByStatusInOrderByDetectedAtDesc(anyList()))
                                         .thenReturn(List.of(testConflict));
 
@@ -707,8 +714,8 @@ class ConflictDetectionServiceImplTest {
                         when(responseSpec.body(FlightListBriefVm.class))
                                         .thenReturn(new FlightListBriefVm(List.of(flight1, flight2), 2));
                         when(responseSpec.body(TelemetryBriefVm.class)).thenReturn(telemetry1, farTelemetry2);
-                        when(postResponseSpec.body(AirspaceCheckResponseVm.class))
-                                        .thenReturn(new AirspaceCheckResponseVm(true, Collections.emptyList()));
+                        when(postResponseSpec.body(AirspaceCheckBatchResponse.class))
+                                        .thenReturn(safeBatch(2));
                         when(conflictRepository.findByStatusInOrderByDetectedAtDesc(anyList()))
                                         .thenReturn(List.of(testConflict));
 
@@ -1101,8 +1108,8 @@ class ConflictDetectionServiceImplTest {
                         when(responseSpec.body(FlightListBriefVm.class))
                                         .thenReturn(new FlightListBriefVm(List.of(flight1, flight2), 2));
                         when(responseSpec.body(TelemetryBriefVm.class)).thenReturn(telemetry1, farTelemetry2);
-                        when(postResponseSpec.body(AirspaceCheckResponseVm.class))
-                                        .thenReturn(new AirspaceCheckResponseVm(true, Collections.emptyList()));
+                        when(postResponseSpec.body(AirspaceCheckBatchResponse.class))
+                                        .thenReturn(safeBatch(2));
                         when(conflictRepository.findByStatusInOrderByDetectedAtDesc(anyList()))
                                         .thenReturn(List.of(testConflict));
                         when(conflictDetectionMapper.toScanResultVm(anyInt(), anyInt(), anyInt(), anyInt(), anyInt(),

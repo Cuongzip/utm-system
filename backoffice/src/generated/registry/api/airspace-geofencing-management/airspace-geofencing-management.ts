@@ -22,6 +22,8 @@ import type {
 } from "@tanstack/react-query";
 
 import type {
+    AirspaceCheckBatchResultVm,
+    AirspaceCheckBatchVm,
     AirspaceCheckPathResultVm,
     AirspaceCheckPathVm,
     AirspaceCheckResultVm,
@@ -115,6 +117,92 @@ export const useCheckPoint = <TError = void | void, TContext = unknown>(
     TContext
 > => {
     const mutationOptions = getCheckPointMutationOptions(options);
+
+    return useMutation(mutationOptions, queryClient);
+};
+/**
+ * Evaluate up to 500 3D/4D coordinate points against active restricted and prohibited airspace zones in a single request, returning results in input order.
+ * @summary Check a batch of 3D points for airspace compliance
+ */
+export const getCheckPointsBatchUrl = () => {
+    return `/api/v1/airspace/check-batch`;
+};
+
+export const checkPointsBatch = async (
+    airspaceCheckBatchVm: AirspaceCheckBatchVm,
+    options?: RequestInit
+): Promise<AirspaceCheckBatchResultVm> => {
+    return apiClient<AirspaceCheckBatchResultVm>(getCheckPointsBatchUrl(), {
+        ...options,
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...options?.headers },
+        body: JSON.stringify(airspaceCheckBatchVm),
+    });
+};
+
+export const getCheckPointsBatchMutationOptions = <
+    TError = void | void,
+    TContext = unknown,
+>(options?: {
+    mutation?: UseMutationOptions<
+        Awaited<ReturnType<typeof checkPointsBatch>>,
+        TError,
+        { data: AirspaceCheckBatchVm },
+        TContext
+    >;
+    request?: SecondParameter<typeof apiClient>;
+}): UseMutationOptions<
+    Awaited<ReturnType<typeof checkPointsBatch>>,
+    TError,
+    { data: AirspaceCheckBatchVm },
+    TContext
+> => {
+    const mutationKey = ["checkPointsBatch"];
+    const { mutation: mutationOptions, request: requestOptions } = options
+        ? options.mutation && "mutationKey" in options.mutation && options.mutation.mutationKey
+            ? options
+            : { ...options, mutation: { ...options.mutation, mutationKey } }
+        : { mutation: { mutationKey }, request: undefined };
+
+    const mutationFn: MutationFunction<
+        Awaited<ReturnType<typeof checkPointsBatch>>,
+        { data: AirspaceCheckBatchVm }
+    > = (props) => {
+        const { data } = props ?? {};
+
+        return checkPointsBatch(data, requestOptions);
+    };
+
+    return { mutationFn, ...mutationOptions };
+};
+
+export type CheckPointsBatchMutationResult = NonNullable<
+    Awaited<ReturnType<typeof checkPointsBatch>>
+>;
+export type CheckPointsBatchMutationBody = AirspaceCheckBatchVm;
+export type CheckPointsBatchMutationError = void | void;
+
+/**
+ * @summary Check a batch of 3D points for airspace compliance
+ */
+export const useCheckPointsBatch = <TError = void | void, TContext = unknown>(
+    options?: {
+        mutation?: UseMutationOptions<
+            Awaited<ReturnType<typeof checkPointsBatch>>,
+            TError,
+            { data: AirspaceCheckBatchVm },
+            TContext
+        >;
+        request?: SecondParameter<typeof apiClient>;
+    },
+    queryClient?: QueryClient
+): UseMutationResult<
+    Awaited<ReturnType<typeof checkPointsBatch>>,
+    TError,
+    { data: AirspaceCheckBatchVm },
+    TContext
+> => {
+    const mutationOptions = getCheckPointsBatchMutationOptions(options);
 
     return useMutation(mutationOptions, queryClient);
 };

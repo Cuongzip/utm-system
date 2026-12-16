@@ -15,6 +15,7 @@ import com.utm.safety.conflict.domain.model.EncounterGeometry;
 import com.utm.safety.conflict.domain.model.PairSeparationAssessment;
 import com.utm.safety.conflict.domain.model.SeparationThresholds;
 import com.utm.safety.conflict.domain.model.TelemetrySample;
+import com.utm.safety.conflict.domain.policy.ConflictSpatialPairIndex;
 import com.utm.safety.conflict.domain.policy.LiveSeparationEvaluator;
 import com.utm.safety.conflict.domain.policy.PairPersistencePolicy;
 import com.utm.safety.conflict.domain.policy.SeraPriorityPolicy;
@@ -80,16 +81,18 @@ public class ConflictScanUseCase {
         SeparationThresholds thresholds = thresholdsProperties.toSeparationThresholds();
         Set<String> activeFlightIds = new HashSet<>();
         Map<String, TelemetryBriefVm> activeTelByFlight = telemetryClient.getActiveTelemetryByFlight();
-        List<FlightTelemetryPair> flightDataList = new ArrayList<>();
+        List<FlightTelemetryPair> flightDataList = new ArrayList<>(activeFlights.size());
+        Map<String, TelemetryBriefVm> telemetryBatch = new LinkedHashMap<>(activeFlights.size() * 2);
         for (FlightBriefVm flight : activeFlights) {
             activeFlightIds.add(flight.id());
             TelemetryBriefVm tel = activeTelByFlight.get(flight.id());
             if (tel == null) tel = telemetryClient.getLatestTelemetry(flight.id());
             if (tel != null && tel.latitude() != null && tel.longitude() != null && tel.effectiveAltitudeM() != null) {
-                stateStore.cacheLatestTelemetry(flight.id(), tel, thresholds);
+                telemetryBatch.put(flight.id(), tel);
                 flightDataList.add(new FlightTelemetryPair(flight, tel));
             }
         }
+        if (!telemetryBatch.isEmpty()) stateStore.cacheLatestTelemetryBatch(telemetryBatch, thresholds);
         stateStore.retainActiveTelemetryEntries(activeFlightIds);
         stateStore.pruneStaleState(activeFlightIds, thresholds);
 
@@ -156,33 +159,43 @@ public class ConflictScanUseCase {
     private int[] evaluateScanPairs(
             List<FlightTelemetryPair> flightDataList, Map<String, List<Conflict>> openPairByKey,
             List<FlightBriefVm> activeFlights, SeparationThresholds thresholds) {
-        int evaluatedPairs = 0;
-        int newConflicts = 0;
-        int updatedConflicts = 0;
-        int resolvedConflicts = 0;
-        if (flightDataList.size() < 2) {
-            return new int[]{0, 0, 0, 0};
+        int n = flightDataList.size();
+        if (n < 2) return new int[]{0, 0, 0, 0};
+        TelemetrySample[] samples = new TelemetrySample[n];
+        double[] lats = new double[n];
+        double[] lons = new double[n];
+        boolean[] groundPhase = new boolean[n];
+        Set<String> trackedKeys = stateStore.trackedPairPersistenceKeys();
+        Map<String, Integer> idIndex = (!openPairByKey.isEmpty() || !trackedKeys.isEmpty()) ? new LinkedHashMap<>(n * 2) : null;
+        int airborneCount = 0;
+        for (int i = 0; i < n; i++) {
+            FlightTelemetryPair ft = flightDataList.get(i);
+            TelemetrySample s = domainAdapter.toTelemetrySample(ft.telemetry());
+            samples[i] = s;
+            lats[i] = s.latitude();
+            lons[i] = s.longitude();
+            groundPhase[i] = separationEvaluator.isGroundOrTerminalPadPhase(s);
+            if (!groundPhase[i]) airborneCount++;
+            if (idIndex != null && ft.flight().id() != null) idIndex.putIfAbsent(ft.flight().id().trim(), i);
         }
-        double maxPairRangeM = Math.max(
-                Math.max(thresholds.horizontalThresholdM() + LiveSeparationEvaluator.MAX_SUM_HORIZ_PADDING_M, thresholds.predictedMaxDistanceM()),
-                Math.max(thresholds.criticalHorizontalM(), thresholds.acasRaMaxDistanceM()));
-        for (int i = 0; i < flightDataList.size(); i++) {
-            for (int j = i + 1; j < flightDataList.size(); j++) {
-                FlightTelemetryPair f1 = flightDataList.get(i);
-                FlightTelemetryPair f2 = flightDataList.get(j);
-                TelemetrySample s1 = domainAdapter.toTelemetrySample(f1.telemetry());
-                TelemetrySample s2 = domainAdapter.toTelemetrySample(f2.telemetry());
-                String pairKey = separationEvaluator.canonicalPairKey(f1.flight().id(), f2.flight().id());
-                List<Conflict> activeConflicts = openPairByKey.getOrDefault(pairKey, Collections.emptyList());
+        int evaluatedPairs = airborneCount * (airborneCount - 1) / 2, newConflicts = 0, updatedConflicts = 0, resolvedConflicts = 0;
+        double maxPairRangeM = ConflictSpatialPairIndex.maxPairRangeMeters(thresholds);
+        long[] candidatePairs = ConflictSpatialPairIndex.collectSortedCandidatePairs(
+                lats, lons, groundPhase, n, maxPairRangeM, separationEvaluator, idIndex, openPairByKey.keySet(), trackedKeys);
+        for (long packed : candidatePairs) {
+            int i = ConflictSpatialPairIndex.firstIndex(packed), j = ConflictSpatialPairIndex.secondIndex(packed);
+            FlightTelemetryPair f1 = flightDataList.get(i), f2 = flightDataList.get(j);
+            TelemetrySample s1 = samples[i], s2 = samples[j];
+            String pairKey = separationEvaluator.canonicalPairKey(f1.flight().id(), f2.flight().id());
+            List<Conflict> activeConflicts = openPairByKey.getOrDefault(pairKey, Collections.emptyList());
 
-                if (separationEvaluator.isGroundOrTerminalPadPhase(s1) || separationEvaluator.isGroundOrTerminalPadPhase(s2)) {
-                    if (!activeConflicts.isEmpty()) {
-                        resolvedConflicts += pairResolutionHandler.resolveScanPairConflicts(
-                                activeConflicts, activeFlights, "Flight entered ground or terminal pad phase", -1.0, -1.0);
-                    }
-                    continue;
+            if (groundPhase[i] || groundPhase[j]) {
+                if (!activeConflicts.isEmpty()) {
+                    resolvedConflicts += resolveAndInvalidate(activeConflicts, activeFlights,
+                            "Flight entered ground or terminal pad phase", -1.0, -1.0, f1, f2);
                 }
-                evaluatedPairs++;
+                continue;
+            }
                 if (activeConflicts.isEmpty() && !separationEvaluator.pointsWithinHorizontalAabb(
                         s1.latitude(), s1.longitude(), s2.latitude(), s2.longitude(), maxPairRangeM)) {
                     pairPersistenceHandler.recordPersistenceSample(pairKey, f1.flight().id(), s1, f2.flight().id(), s2, null, false, thresholds);
@@ -231,12 +244,11 @@ public class ConflictScanUseCase {
                                 .filter(c -> !pairResolutionHandler.isWithinHysteresisHold(c, thresholds))
                                 .toList();
                         if (!clearable.isEmpty()) {
-                            resolvedConflicts += pairResolutionHandler.resolveScanPairConflicts(
-                                    clearable, activeFlights, "Flights cleared safe separation buffer", a.distHorizM(), a.distVertM());
+                            resolvedConflicts += resolveAndInvalidate(clearable, activeFlights,
+                                    "Flights cleared safe separation buffer", a.distHorizM(), a.distVertM(), f1, f2);
                         }
                     }
                 }
-            }
         }
         return new int[]{evaluatedPairs, newConflicts, updatedConflicts, resolvedConflicts};
     }
@@ -259,6 +271,14 @@ public class ConflictScanUseCase {
                     f2.telemetry().latitude(), f2.telemetry().longitude(), safeAltitude(f2.telemetry()),
                     a.distHorizM(), a.distVertM());
         }
+    }
+
+    private int resolveAndInvalidate(List<Conflict> conflicts, List<FlightBriefVm> activeFlights,
+            String reason, double distH, double distV, FlightTelemetryPair f1, FlightTelemetryPair f2) {
+        int count = pairResolutionHandler.resolveScanPairConflicts(conflicts, activeFlights, reason, distH, distV);
+        stateStore.invalidateActivePairPartners(f1.flight().id());
+        stateStore.invalidateActivePairPartners(f2.flight().id());
+        return count;
     }
 
     private static double safeAltitude(TelemetryBriefVm tel) {

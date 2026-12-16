@@ -5,6 +5,7 @@ import com.utm.safety.conflict.api.viewmodel.client.TelemetryBriefVm;
 import com.utm.safety.conflict.application.ActiveFlightSnapshotProvider.CachedActiveFlights;
 import com.utm.safety.conflict.application.PairConflictPersistenceHandler.PairEvaluationOutcome;
 import com.utm.safety.conflict.application.port.ConflictStateStore;
+import com.utm.safety.conflict.application.port.ConflictStateStore.ActivePairPartners;
 import com.utm.safety.conflict.domain.model.AcasVerticalPlan;
 import com.utm.safety.conflict.domain.model.ConflictStatus;
 import com.utm.safety.conflict.domain.model.ConflictType;
@@ -53,19 +54,12 @@ public class LiveConflictEvaluationUseCase {
     private final Clock clock;
 
     public LiveConflictEvaluationUseCase(
-            ConflictRepository conflictRepository,
-            ConflictTelemetryClient telemetryClient,
-            ActiveFlightSnapshotProvider activeFlightSnapshotProvider,
-            AirspaceBreachUseCase airspaceBreachUseCase,
-            PairConflictPersistenceHandler pairPersistenceHandler,
-            PairConflictResolutionHandler pairResolutionHandler,
-            PairConflictSideEffectDispatcher sideEffectDispatcher,
-            ConflictStateStore stateStore,
-            ConflictDomainAdapter domainAdapter,
-            LiveSeparationEvaluator separationEvaluator,
-            SeraPriorityPolicy seraPriorityPolicy,
-            ConflictThresholdsProperties thresholdsProperties,
-            Clock clock) {
+            ConflictRepository conflictRepository, ConflictTelemetryClient telemetryClient,
+            ActiveFlightSnapshotProvider activeFlightSnapshotProvider, AirspaceBreachUseCase airspaceBreachUseCase,
+            PairConflictPersistenceHandler pairPersistenceHandler, PairConflictResolutionHandler pairResolutionHandler,
+            PairConflictSideEffectDispatcher sideEffectDispatcher, ConflictStateStore stateStore,
+            ConflictDomainAdapter domainAdapter, LiveSeparationEvaluator separationEvaluator,
+            SeraPriorityPolicy seraPriorityPolicy, ConflictThresholdsProperties thresholdsProperties, Clock clock) {
         this.conflictRepository = conflictRepository;
         this.telemetryClient = telemetryClient;
         this.activeFlightSnapshotProvider = activeFlightSnapshotProvider;
@@ -119,6 +113,8 @@ public class LiveConflictEvaluationUseCase {
         }
         stateStore.registerResolutionGraceWindow(
                 separationEvaluator.canonicalPairKey(primaryFlightId, secondaryFlightId), durationSeconds);
+        stateStore.invalidateActivePairPartners(primaryFlightId.trim());
+        stateStore.invalidateActivePairPartners(secondaryFlightId.trim());
     }
 
     @Scheduled(fixedDelay = 60_000L)
@@ -147,27 +143,32 @@ public class LiveConflictEvaluationUseCase {
 
         Set<String> activePartnerFlightIds = Collections.emptySet();
         Set<String> nonAcasPartnerFlightIds = Collections.emptySet();
-        if (activeFlights.size() > 1
-                && (!stateStore.isPairConflictCacheInitialized() || stateStore.hasActivePairFlight(incoming.flightId()))) {
-            List<Conflict> activePairs = conflictRepository.findActivePairConflictsForFlight(incoming.flightId(), ACTIVE_STATUSES);
-            if (activePairs != null && !activePairs.isEmpty()) {
-                stateStore.markActivePairFlight(incoming.flightId());
-                activePartnerFlightIds = new HashSet<>();
-                nonAcasPartnerFlightIds = new HashSet<>();
-                for (Conflict c : activePairs) {
-                    String partnerId = incoming.flightId().equals(c.getPrimaryFlightId())
-                            ? c.getSecondaryFlightId()
-                            : (incoming.flightId().equals(c.getSecondaryFlightId()) ? c.getPrimaryFlightId() : null);
-                    if (partnerId != null) {
-                        activePartnerFlightIds.add(partnerId);
-                        stateStore.markActivePairFlight(partnerId);
-                        if (!pairResolutionHandler.isAlreadyAcasResolving(c)) {
-                            nonAcasPartnerFlightIds.add(partnerId);
+        if (activeFlights.size() > 1) {
+            boolean hasActive = stateStore.hasActivePairFlight(incoming.flightId());
+            ActivePairPartners cached = hasActive ? stateStore.getCachedActivePairPartners(incoming.flightId()) : null;
+            if (cached != null) {
+                activePartnerFlightIds = cached.activePartnerFlightIds();
+                nonAcasPartnerFlightIds = cached.nonAcasPartnerFlightIds();
+            } else if (!stateStore.isPairConflictCacheInitialized() || hasActive) {
+                List<Conflict> activePairs = conflictRepository.findActivePairConflictsForFlight(incoming.flightId(), ACTIVE_STATUSES);
+                if (activePairs != null && !activePairs.isEmpty()) {
+                    stateStore.markActivePairFlight(incoming.flightId());
+                    activePartnerFlightIds = new HashSet<>();
+                    nonAcasPartnerFlightIds = new HashSet<>();
+                    for (Conflict c : activePairs) {
+                        String partnerId = incoming.flightId().equals(c.getPrimaryFlightId()) ? c.getSecondaryFlightId()
+                                : (incoming.flightId().equals(c.getSecondaryFlightId()) ? c.getPrimaryFlightId() : null);
+                        if (partnerId != null) {
+                            activePartnerFlightIds.add(partnerId);
+                            stateStore.markActivePairFlight(partnerId);
+                            if (!pairResolutionHandler.isAlreadyAcasResolving(c)) nonAcasPartnerFlightIds.add(partnerId);
                         }
                     }
+                    stateStore.cacheActivePairPartners(incoming.flightId(), new ActivePairPartners(
+                            Set.copyOf(activePartnerFlightIds), Set.copyOf(nonAcasPartnerFlightIds)));
+                } else {
+                    stateStore.clearActivePairFlight(incoming.flightId());
                 }
-            } else {
-                stateStore.clearActivePairFlight(incoming.flightId());
             }
         }
 
@@ -288,12 +289,10 @@ public class LiveConflictEvaluationUseCase {
             PairEvaluationOutcome o, ConflictType type, PairSeparationAssessment a, String pLabel, String sLabel) {
         if (o.newlyCreated()) {
             log.warn("LIVE CONFLICT DETECTED: [{} - {}] Between Flight {} and Flight {} - Dist: {}m, Vert: {}m",
-                    type.getValue(), a.severity().getValue(), pLabel, sLabel,
-                    Math.round(a.distHorizM()), Math.round(a.distVertM()));
+                    type.getValue(), a.severity().getValue(), pLabel, sLabel, Math.round(a.distHorizM()), Math.round(a.distVertM()));
         } else if (o.shouldAlert() || o.shouldTriggerEmergency() || o.shouldExecuteAcas()) {
             log.warn("LIVE CONFLICT ESCALATED: [{} - {}] Conflict {} Between Flight {} and Flight {} - Dist: {}m, Vert: {}m",
-                    type.getValue(), a.severity().getValue(), o.conflictId(), pLabel, sLabel,
-                    Math.round(a.distHorizM()), Math.round(a.distVertM()));
+                    type.getValue(), a.severity().getValue(), o.conflictId(), pLabel, sLabel, Math.round(a.distHorizM()), Math.round(a.distVertM()));
         }
     }
 }

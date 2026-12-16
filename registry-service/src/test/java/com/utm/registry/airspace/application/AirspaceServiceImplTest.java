@@ -15,6 +15,8 @@ import com.utm.registry.hub.api.HubQueryPort;
 import com.utm.registry.airspace.infrastructure.redis.OpenaipFeedReader;
 import com.utm.registry.airspace.api.viewmodel.client.OpenaipFeedClientVm.OpenaipAirspaceItemVm;
 import com.utm.contracts.common.DegradedData;
+import com.utm.registry.airspace.api.viewmodel.check.AirspaceCheckBatchResultVm;
+import com.utm.registry.airspace.api.viewmodel.check.AirspaceCheckBatchVm;
 import com.utm.registry.airspace.api.viewmodel.check.AirspaceCheckPathResultVm;
 import com.utm.registry.airspace.api.viewmodel.check.AirspaceCheckPathVm;
 import com.utm.registry.airspace.api.viewmodel.check.AirspaceCheckPointVm;
@@ -143,6 +145,45 @@ class AirspaceServiceImplTest {
                 testPolygon,
                 AirspaceZoneStatus.ACTIVE,
                 "Expanded security perimeter for summit");
+    }
+
+    @Nested
+    @DisplayName("Endpoint: POST /api/v1/airspace/check-batch (Batch Point Check)")
+    class CheckPointsBatchTests {
+
+        @Test
+        @DisplayName("Returns empty results list without loading zones when batch is empty")
+        void checkPointsBatch_emptyList_returnsEmptyResults() {
+            AirspaceCheckBatchResultVm result = airspaceService.checkPointsBatch(new AirspaceCheckBatchVm(List.of()));
+
+            assertThat(result.results()).isEmpty();
+            verifyNoInteractions(airspaceZoneRepository);
+        }
+
+        @Test
+        @DisplayName("Evaluates mixed points in exact input order matching checkPoint with a single snapshot load")
+        void checkPointsBatch_mixedPoints_preservesOrderAndLoadsSnapshotOnce() {
+            when(airspaceZoneRepository.findByStatus(AirspaceZoneStatus.ACTIVE)).thenReturn(List.of(testZone));
+            when(airspaceZoneMapper.toVmList(List.of(testZone))).thenReturn(List.of(testZoneVm));
+            when(spatialCalculationService.isPointInPolygon(10.775, 106.695, testPolygon)).thenReturn(true);
+            when(spatialCalculationService.isPointInPolygon(10.790, 106.720, testPolygon)).thenReturn(false);
+
+            AirspaceCheckVm inside = new AirspaceCheckVm(10.775, 106.695, 50.0);
+            AirspaceCheckVm outside = new AirspaceCheckVm(10.790, 106.720, 50.0);
+            AirspaceCheckVm aboveCeiling = new AirspaceCheckVm(10.775, 106.695, 200.0);
+
+            AirspaceCheckBatchResultVm batch = airspaceService.checkPointsBatch(
+                    new AirspaceCheckBatchVm(List.of(inside, outside, aboveCeiling)));
+
+            assertThat(batch.results()).hasSize(3);
+            assertThat(batch.results().get(0)).isEqualTo(airspaceService.checkPoint(inside));
+            assertThat(batch.results().get(1)).isEqualTo(airspaceService.checkPoint(outside));
+            assertThat(batch.results().get(2)).isEqualTo(airspaceService.checkPoint(aboveCeiling));
+            assertThat(batch.results().get(0).safe()).isFalse();
+            assertThat(batch.results().get(1).safe()).isTrue();
+            assertThat(batch.results().get(2).safe()).isTrue();
+            verify(airspaceZoneRepository, times(1)).findByStatus(AirspaceZoneStatus.ACTIVE);
+        }
     }
 
     @Nested

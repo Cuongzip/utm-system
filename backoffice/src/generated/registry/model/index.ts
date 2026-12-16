@@ -6,6 +6,8 @@
  * OpenAPI spec version: 1.0
  */
 
+export * from "./airspaceCheckBatchResultVm";
+export * from "./airspaceCheckBatchVm";
 export * from "./airspaceCheckPathResultVm";
 export * from "./airspaceCheckPathVm";
 export * from "./airspaceCheckPointVm";

@@ -1,5 +1,7 @@
 package com.utm.registry.airspace.application;
 
+import com.utm.registry.airspace.api.viewmodel.check.AirspaceCheckBatchResultVm;
+import com.utm.registry.airspace.api.viewmodel.check.AirspaceCheckBatchVm;
 import com.utm.registry.airspace.api.viewmodel.check.AirspaceCheckPathResultVm;
 import com.utm.registry.airspace.api.viewmodel.check.AirspaceCheckPathVm;
 import com.utm.registry.airspace.api.viewmodel.check.AirspaceCheckResultVm;
@@ -12,6 +14,8 @@ import com.utm.registry.airspace.api.viewmodel.zone.AirspaceZoneVm;
 public interface AirspaceService {
 
     AirspaceCheckResultVm checkPoint(AirspaceCheckVm checkVm);
+
+    AirspaceCheckBatchResultVm checkPointsBatch(AirspaceCheckBatchVm batchVm);
 
     AirspaceCheckPathResultVm checkPath(AirspaceCheckPathVm checkPathVm);
 

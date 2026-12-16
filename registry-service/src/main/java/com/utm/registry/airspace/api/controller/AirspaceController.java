@@ -1,6 +1,8 @@
 package com.utm.registry.airspace.api.controller;
 
 import com.utm.registry.airspace.application.AirspaceService;
+import com.utm.registry.airspace.api.viewmodel.check.AirspaceCheckBatchResultVm;
+import com.utm.registry.airspace.api.viewmodel.check.AirspaceCheckBatchVm;
 import com.utm.registry.airspace.api.viewmodel.check.AirspaceCheckPathResultVm;
 import com.utm.registry.airspace.api.viewmodel.check.AirspaceCheckPathVm;
 import com.utm.registry.airspace.api.viewmodel.check.AirspaceCheckResultVm;
@@ -52,6 +54,19 @@ public class AirspaceController {
         })
         public ResponseEntity<AirspaceCheckResultVm> checkPoint(@Valid @RequestBody AirspaceCheckVm checkVm) {
                 return ResponseEntity.ok(airspaceService.checkPoint(checkVm));
+        }
+
+        @PostMapping("/check-batch")
+        @PreAuthorize("isAuthenticated()")
+        @Operation(summary = "Check a batch of 3D points for airspace compliance", description = "Evaluate up to 500 3D/4D coordinate points against active restricted and prohibited airspace zones in a single request, returning results in input order.")
+        @ApiResponses(value = {
+                        @ApiResponse(responseCode = "200", description = "Batch airspace compliance checked successfully", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = AirspaceCheckBatchResultVm.class))),
+                        @ApiResponse(responseCode = "400", description = "Invalid request payload or batch exceeds 500 points", content = @Content),
+                        @ApiResponse(responseCode = "401", description = "Unauthorized - JWT authentication required", content = @Content)
+        })
+        public ResponseEntity<AirspaceCheckBatchResultVm> checkPointsBatch(
+                        @Valid @RequestBody AirspaceCheckBatchVm batchVm) {
+                return ResponseEntity.ok(airspaceService.checkPointsBatch(batchVm));
         }
 
         @PostMapping("/check-path")

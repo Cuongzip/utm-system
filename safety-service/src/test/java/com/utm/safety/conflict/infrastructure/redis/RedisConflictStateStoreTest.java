@@ -2,25 +2,39 @@ package com.utm.safety.conflict.infrastructure.redis;
 
 import com.utm.safety.conflict.ConflictTestAssembler;
 import com.utm.safety.conflict.api.viewmodel.client.TelemetryBriefVm;
+import com.utm.safety.conflict.application.port.ConflictStateStore.ActivePairPartners;
 import com.utm.safety.conflict.domain.model.ConflictSeverity;
 import com.utm.safety.conflict.domain.model.SeparationThresholds;
+import com.utm.safety.conflict.domain.policy.PairPersistencePolicy.PersistenceSample;
+import com.utm.safety.conflict.domain.policy.PairPersistencePolicy.PersistenceWindowSnapshot;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.redis.core.HashOperations;
 import org.springframework.data.redis.core.SetOperations;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
+import org.springframework.data.redis.core.script.RedisScript;
 
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -36,6 +50,9 @@ class RedisConflictStateStoreTest {
 
     @Mock
     private SetOperations<String, String> setOperations;
+
+    @Mock
+    private HashOperations<String, Object, Object> hashOperations;
 
     @Test
     @DisplayName("Falls back cleanly to in-memory operational state when StringRedisTemplate is absent")
@@ -137,5 +154,116 @@ class RedisConflictStateStoreTest {
 
         assertThat(store.shouldRecordSnapshot("conf-redis-1", ConflictSeverity.HIGH, false)).isFalse();
         assertThat(store.shouldRecordSnapshot("conf-redis-1", ConflictSeverity.CRITICAL, false)).isTrue();
+    }
+
+    @Test
+    @DisplayName("Authoritative set mirrors avoid SISMEMBER calls and sync via SMEMBERS at most once per SWR window")
+    void setMirrors_useSmemebersWithoutSismemberAndSkipAbsentRemovals() {
+        AtomicReference<Instant> nowRef = new AtomicReference<>(Instant.parse("2026-12-16T08:00:00Z"));
+        Clock mutableClock = mutableClock(nowRef);
+        when(redisTemplate.opsForSet()).thenReturn(setOperations);
+        when(setOperations.members("utm:safety:conflict:airspace:open-breaches")).thenReturn(Set.of());
+        when(setOperations.members("utm:safety:conflict:pair:active-flights")).thenReturn(Set.of());
+
+        RedisConflictStateStore store = new RedisConflictStateStore(
+                ConflictTestAssembler.providerOf(redisTemplate), ConflictTestAssembler.providerOf(null), mutableClock);
+
+        for (int i = 0; i < 10; i++) {
+            assertThat(store.hasOpenAirspaceBreach("fl-" + i)).isFalse();
+            assertThat(store.hasActivePairFlight("fl-" + i)).isFalse();
+            store.clearOpenAirspaceBreach("fl-" + i);
+        }
+        verify(setOperations, never()).isMember(anyString(), any());
+        verify(setOperations, never()).remove(anyString(), any());
+        verify(setOperations, times(1)).members("utm:safety:conflict:airspace:open-breaches");
+        verify(setOperations, times(1)).members("utm:safety:conflict:pair:active-flights");
+
+        nowRef.set(nowRef.get().plusMillis(2_500L));
+        when(setOperations.members("utm:safety:conflict:airspace:open-breaches")).thenReturn(Set.of("fl-remote"));
+        assertThat(store.hasOpenAirspaceBreach("fl-remote")).isTrue();
+        verify(setOperations, times(2)).members("utm:safety:conflict:airspace:open-breaches");
+    }
+
+    @Test
+    @DisplayName("Authoritative persistence cache skips per-pair GETs, writes HSET on hit, deletes HDEL on clear, and evicts boundedly")
+    @SuppressWarnings("unchecked")
+    void persistenceCache_avoidsGetsWritesHashAndDeletesOnZeroHits() {
+        Instant now = Instant.parse("2026-12-16T08:00:00Z");
+        when(redisTemplate.opsForHash()).thenReturn(hashOperations);
+        when(hashOperations.entries("utm:safety:conflict:pair:persistence")).thenReturn(Map.of());
+
+        RedisConflictStateStore store = new RedisConflictStateStore(
+                ConflictTestAssembler.providerOf(redisTemplate), ConflictTestAssembler.providerOf(null),
+                Clock.fixed(now, ZoneOffset.UTC));
+
+        assertThat(store.getPairPersistence("fl-1::fl-2")).isNull();
+        assertThat(store.getPairPersistence("fl-3::fl-4")).isNull();
+        verify(redisTemplate, never()).opsForValue();
+        verify(hashOperations, times(1)).entries("utm:safety:conflict:pair:persistence");
+
+        PersistenceWindowSnapshot hitSnap = new PersistenceWindowSnapshot(
+                List.of(new PersistenceSample(now, now, true)), now, now, "fl-1", now, now);
+        store.updatePairPersistence("fl-1::fl-2", prev -> hitSnap);
+        verify(hashOperations, times(1)).put(eq("utm:safety:conflict:pair:persistence"), eq("fl-1::fl-2"), anyString());
+
+        PersistenceWindowSnapshot clearSnap = new PersistenceWindowSnapshot(
+                List.of(new PersistenceSample(now.plusSeconds(1), now.plusSeconds(1), false)),
+                now.plusSeconds(1), now.plusSeconds(1), "fl-1", now.plusSeconds(1), now.plusSeconds(1));
+        store.updatePairPersistence("fl-1::fl-2", prev -> clearSnap);
+        verify(hashOperations, times(1)).delete("utm:safety:conflict:pair:persistence", "fl-1::fl-2");
+        assertThat(store.trackedPairPersistenceKeys()).contains("fl-1::fl-2");
+    }
+
+    @Test
+    @DisplayName("pruneStaleState preserves active persistence windows via bounded eviction instead of clearing all")
+    void pruneStaleState_aboveCapacity_evictsBoundedlyWithoutClearingAll() {
+        Instant now = Instant.parse("2026-12-16T08:00:00Z");
+        RedisConflictStateStore store = new RedisConflictStateStore(
+                ConflictTestAssembler.providerOf(null), ConflictTestAssembler.providerOf(null),
+                Clock.fixed(now, ZoneOffset.UTC));
+        for (int i = 0; i < 1_050; i++) {
+            Instant ts = now.minusMillis(1_050L - i);
+            PersistenceWindowSnapshot snap = new PersistenceWindowSnapshot(
+                    List.of(new PersistenceSample(ts, ts, true)), ts, ts, "a-" + i, ts, ts);
+            store.updatePairPersistence("a-" + i + "::b-" + i, prev -> snap);
+        }
+        Set<String> keepActive = Set.of("a-1049", "b-1049");
+        store.pruneStaleState(keepActive, SeparationThresholds.defaults());
+        assertThat(store.trackedPairPersistenceSize()).isEqualTo(1_024);
+        assertThat(store.getPairPersistence("a-1049::b-1049")).isNotNull();
+    }
+
+    @Test
+    @DisplayName("cacheLatestTelemetryBatch executes a single Redis script and active partner cache honors TTL and invalidation")
+    @SuppressWarnings("unchecked")
+    void telemetryBatchAndActivePartnerCache_workAsExpected() {
+        AtomicReference<Instant> nowRef = new AtomicReference<>(Instant.parse("2026-12-16T08:00:00Z"));
+        RedisConflictStateStore store = new RedisConflictStateStore(
+                ConflictTestAssembler.providerOf(redisTemplate), ConflictTestAssembler.providerOf(null), mutableClock(nowRef));
+
+        TelemetryBriefVm t1 = new TelemetryBriefVm("fl-1", "dr-1", 10.77, 106.70, 90.0, 12.0, 90.0);
+        TelemetryBriefVm t2 = new TelemetryBriefVm("fl-2", "dr-2", 10.78, 106.71, 90.0, 12.0, 90.0);
+        store.cacheLatestTelemetryBatch(Map.of("fl-1", t1, "fl-2", t2), SeparationThresholds.defaults());
+
+        verify(redisTemplate, times(1)).execute(any(RedisScript.class), anyList(), any(Object[].class));
+        assertThat(store.getCachedTelemetry("fl-1")).isEqualTo(t1);
+        assertThat(store.getCachedTelemetry("fl-2")).isEqualTo(t2);
+
+        ActivePairPartners partners = new ActivePairPartners(Set.of("fl-2"), Set.of("fl-2"));
+        store.cacheActivePairPartners("fl-1", partners);
+        assertThat(store.getCachedActivePairPartners("fl-1")).isEqualTo(partners);
+        nowRef.set(nowRef.get().plusMillis(1_001L));
+        assertThat(store.getCachedActivePairPartners("fl-1")).isNull();
+        store.cacheActivePairPartners("fl-1", partners);
+        store.invalidateActivePairPartners("fl-1");
+        assertThat(store.getCachedActivePairPartners("fl-1")).isNull();
+    }
+
+    private static Clock mutableClock(AtomicReference<Instant> nowRef) {
+        return new Clock() {
+            @Override public ZoneId getZone() { return ZoneOffset.UTC; }
+            @Override public Clock withZone(ZoneId zone) { return this; }
+            @Override public Instant instant() { return nowRef.get(); }
+        };
     }
 }

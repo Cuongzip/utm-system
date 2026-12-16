@@ -1,6 +1,37 @@
 {
   "components" : {
     "schemas" : {
+      "AirspaceCheckBatchResultVm" : {
+        "description" : "Ordered results of a batch 3D/4D point airspace compliance check",
+        "properties" : {
+          "results" : {
+            "description" : "Compliance results matching the exact order of input points",
+            "items" : {
+              "$ref" : "#/components/schemas/AirspaceCheckResultVm"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "AirspaceCheckBatchVm" : {
+        "description" : "Payload for batch 3D/4D point airspace compliance checks",
+        "properties" : {
+          "points" : {
+            "description" : "Ordered list of 3D/4D point compliance check requests (max 500)",
+            "items" : {
+              "$ref" : "#/components/schemas/AirspaceCheckVm"
+            },
+            "maxItems" : 500,
+            "minItems" : 0,
+            "type" : "array"
+          }
+        },
+        "required" : [
+          "points"
+        ],
+        "type" : "object"
+      },
       "AirspaceCheckPathResultVm" : {
         "description" : "Result of flight route path airspace conflict check",
         "properties" : {
@@ -2270,6 +2301,44 @@
           }
         },
         "summary" : "Check 3D point airspace compliance",
+        "tags" : [
+          "Airspace & Geofencing Management"
+        ]
+      }
+    },
+    "/api/v1/airspace/check-batch" : {
+      "post" : {
+        "description" : "Evaluate up to 500 3D/4D coordinate points against active restricted and prohibited airspace zones in a single request, returning results in input order.",
+        "operationId" : "checkPointsBatch",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AirspaceCheckBatchVm"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AirspaceCheckBatchResultVm"
+                }
+              }
+            },
+            "description" : "Batch airspace compliance checked successfully"
+          },
+          "400" : {
+            "description" : "Invalid request payload or batch exceeds 500 points"
+          },
+          "401" : {
+            "description" : "Unauthorized - JWT authentication required"
+          }
+        },
+        "summary" : "Check a batch of 3D points for airspace compliance",
         "tags" : [
           "Airspace & Geofencing Management"
         ]

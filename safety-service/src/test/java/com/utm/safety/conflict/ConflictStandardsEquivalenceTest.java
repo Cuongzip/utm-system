@@ -1,34 +1,69 @@
 package com.utm.safety.conflict;
 
+import com.utm.contracts.common.DegradedData;
 import com.utm.contracts.trajectory.Trajectory4DEngine;
+import com.utm.safety.alert.api.AlertCommandPort;
+import com.utm.safety.conflict.api.viewmodel.client.FlightBriefVm;
+import com.utm.safety.conflict.api.viewmodel.client.TelemetryBriefVm;
+import com.utm.safety.conflict.api.viewmodel.conflict.ConflictScanResultVm;
+import com.utm.safety.conflict.application.ActiveFlightSnapshotProvider;
+import com.utm.safety.conflict.application.AirspaceBreachUseCase;
+import com.utm.safety.conflict.application.AirspaceBreachUseCase.ScanAirspaceOutcome;
+import com.utm.safety.conflict.application.ConflictDomainAdapter;
+import com.utm.safety.conflict.application.ConflictScanUseCase;
+import com.utm.safety.conflict.application.ConflictSnapshotService;
+import com.utm.safety.conflict.application.PairConflictPersistenceHandler;
+import com.utm.safety.conflict.application.PairConflictResolutionHandler;
+import com.utm.safety.conflict.application.PairConflictSideEffectDispatcher;
 import com.utm.safety.conflict.domain.model.ConflictSeverity;
+import com.utm.safety.conflict.domain.model.ConflictStatus;
+import com.utm.safety.conflict.domain.model.ConflictType;
 import com.utm.safety.conflict.domain.model.CpaResult;
+import com.utm.safety.conflict.domain.model.EncounterGeometry;
 import com.utm.safety.conflict.domain.model.PairSeparationAssessment;
 import com.utm.safety.conflict.domain.model.SeparationThresholds;
 import com.utm.safety.conflict.domain.model.TargetClass;
 import com.utm.safety.conflict.domain.model.TelemetrySample;
+import com.utm.safety.conflict.domain.policy.ConflictSpatialPairIndex;
 import com.utm.safety.conflict.domain.policy.LiveSeparationEvaluator;
 import com.utm.safety.conflict.domain.policy.PairPersistencePolicy;
 import com.utm.safety.conflict.domain.policy.PairPersistencePolicy.PersistenceUpdate;
 import com.utm.safety.conflict.domain.policy.PairPersistencePolicy.PersistenceWindowSnapshot;
 import com.utm.safety.conflict.domain.policy.SeraPriorityPolicy;
+import com.utm.safety.conflict.infrastructure.client.ConflictTelemetryClient;
+import com.utm.safety.conflict.infrastructure.config.ConflictThresholdsProperties;
+import com.utm.safety.conflict.infrastructure.mapper.ConflictDetectionMapper;
+import com.utm.safety.conflict.infrastructure.persistence.entity.Conflict;
+import com.utm.safety.conflict.infrastructure.persistence.repository.ConflictRepository;
 import com.utm.safety.conflict.infrastructure.redis.RedisConflictStateStore;
-import com.utm.safety.conflict.api.viewmodel.client.FlightBriefVm;
-import com.utm.safety.conflict.api.viewmodel.client.TelemetryBriefVm;
 import com.utm.starter.math.GeoMath;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mapstruct.factory.Mappers;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 @DisplayName("Standards Equivalence: DO-365B SUM Separation, M-of-N Persistence & SERA Priority")
 class ConflictStandardsEquivalenceTest {
@@ -201,6 +236,301 @@ class ConflictStandardsEquivalenceTest {
         assertThat(sera.evaluate(manned, special).rightOfWayFlightId()).isEqualTo("a");
         assertThat(sera.evaluate(special, high).rightOfWayFlightId()).isEqualTo("b");
         assertThat(sera.evaluate(high, low).rightOfWayFlightId()).isEqualTo("c");
+    }
+
+    @Test
+    @DisplayName("ConflictSpatialPairIndex matches brute-force AABB and assessPair bit-for-bit across randomized N=2..150 snapshots")
+    void spatialPairIndex_randomizedSnapshots_matchesBruteForceBitForBit() {
+        Random rng = new Random(20261216L + 71L);
+        double maxRangeM = ConflictSpatialPairIndex.maxPairRangeMeters(DEFAULTS);
+        for (int snap = 0; snap < SAMPLES; snap++) {
+            int n = 2 + rng.nextInt(149);
+            int regime = snap % 4;
+            double[] lats = new double[n];
+            double[] lons = new double[n];
+            boolean[] excluded = new boolean[n];
+            TelemetrySample[] samples = new TelemetrySample[n];
+            double centerLat = switch (regime) {
+                case 0 -> 10.77;
+                case 1 -> (rng.nextBoolean() ? 1.0 : -1.0) * (60.0 + rng.nextDouble() * 29.5);
+                case 2 -> (rng.nextDouble() - 0.5) * 160.0;
+                default -> 84.99 + rng.nextDouble() * 0.03;
+            };
+            double centerLon = regime == 2 ? (rng.nextBoolean() ? 179.995 : -179.995) : 106.70;
+            double spreadLat = regime == 0 ? 0.12 : 0.04;
+            double spreadLon = regime == 1 ? 1.2 : (regime == 2 ? 0.04 : 0.12);
+            for (int i = 0; i < n; i++) {
+                double lat = Math.max(-89.9, Math.min(89.9, centerLat + (rng.nextDouble() - 0.5) * spreadLat));
+                double lon = GeoMath.normalizeLongitudeDelta(centerLon + (rng.nextDouble() - 0.5) * spreadLon);
+                double alt = rng.nextInt(20) == 0 ? rng.nextDouble() * 5.0 : 25.0 + rng.nextDouble() * 140.0;
+                String mode = alt <= 5.0 ? "LANDED" : (rng.nextInt(30) == 0 ? "IDLE" : "AUTONOMOUS");
+                lats[i] = lat;
+                lons[i] = lon;
+                TelemetrySample s = new TelemetrySample(
+                        "f-" + i, "d-" + i, lat, lon, alt,
+                        rng.nextDouble() * 25.0, rng.nextDouble() * 360.0, (rng.nextDouble() - 0.5) * 4.0,
+                        mode, rng.nextDouble() * 60.0, rng.nextDouble() * 40.0, false, BASE_TIME);
+                samples[i] = s;
+                excluded[i] = evaluator.isGroundOrTerminalPadPhase(s);
+            }
+
+            long[] expected = new long[Math.max(16, n * 2)];
+            int expCount = 0;
+            for (int i = 0; i < n; i++) {
+                if (excluded[i]) continue;
+                for (int j = i + 1; j < n; j++) {
+                    if (excluded[j]) continue;
+                    if (evaluator.pointsWithinHorizontalAabb(lats[i], lons[i], lats[j], lons[j], maxRangeM)) {
+                        if (expCount == expected.length) expected = Arrays.copyOf(expected, expected.length << 1);
+                        expected[expCount++] = ConflictSpatialPairIndex.packPair(i, j);
+                    }
+                }
+            }
+
+            long[] actual = ConflictSpatialPairIndex.collectSortedCandidatePairs(
+                    lats, lons, excluded, n, maxRangeM, evaluator, null, Set.of(), Set.of());
+            assertThat(actual).as("snapshot=%d regime=%d n=%d", snap, regime, n)
+                    .containsExactly(Arrays.copyOf(expected, expCount));
+
+            if (snap % 25 == 0) {
+                for (long packed : actual) {
+                    int i = ConflictSpatialPairIndex.firstIndex(packed);
+                    int j = ConflictSpatialPairIndex.secondIndex(packed);
+                    PairSeparationAssessment a = evaluator.assessPair(samples[i], samples[j], DEFAULTS);
+                    PairSeparationAssessment b = evaluator.assessPair(samples[i], samples[j], DEFAULTS);
+                    assertThat(a.severity()).isEqualTo(b.severity());
+                    assertThat(Double.doubleToLongBits(a.cpa().tcpa())).isEqualTo(Double.doubleToLongBits(b.cpa().tcpa()));
+                    assertThat(Double.doubleToLongBits(a.cpa().dcpa())).isEqualTo(Double.doubleToLongBits(b.cpa().dcpa()));
+                }
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("Live spatial index candidates produce zero false negatives at high latitudes and across antimeridian")
+    void spatialIndexLiveCandidates_highLatitudeAndAntimeridian_zeroFalseNegatives() {
+        Random rng = new Random(20261216L + 83L);
+        Clock clock = Clock.fixed(BASE_TIME, ZoneOffset.UTC);
+        double maxRangeM = ConflictSpatialPairIndex.maxPairRangeMeters(DEFAULTS);
+        int snapshots = Math.max(40, SAMPLES / 20);
+        for (int s = 0; s < snapshots; s++) {
+            RedisConflictStateStore store = new RedisConflictStateStore(null, null, clock);
+            boolean antimeridian = (s % 2 == 0);
+            int n = 16;
+            List<FlightBriefVm> flights = new ArrayList<>(n);
+            double[] lats = new double[n];
+            double[] lons = new double[n];
+            double baseLat = antimeridian ? 45.0 : (rng.nextBoolean() ? 1.0 : -1.0) * (70.0 + rng.nextDouble() * 19.0);
+            for (int i = 0; i < n; i++) {
+                String fid = "hl-" + i;
+                lats[i] = Math.max(-89.9, Math.min(89.9, baseLat + (rng.nextDouble() - 0.5) * 0.03));
+                lons[i] = GeoMath.normalizeLongitudeDelta((antimeridian ? 179.998 : 15.0) + (rng.nextDouble() - 0.5) * (antimeridian ? 0.03 : 0.6));
+                flights.add(new FlightBriefVm(fid, "HL-" + i, "d-" + i, "hub-1"));
+                store.cacheLatestTelemetry(fid, new TelemetryBriefVm(fid, "d-" + i, lats[i], lons[i], 80.0, 12.0, 90.0), DEFAULTS);
+            }
+            for (int i = 0; i < n; i++) {
+                Set<String> cands = store.collectSpatialCandidates(lats[i], lons[i], "hl-" + i, Set.of(), flights, DEFAULTS);
+                for (int j = i + 1; j < n; j++) {
+                    if (evaluator.pointsWithinHorizontalAabb(lats[i], lons[i], lats[j], lons[j], maxRangeM)) {
+                        assertThat(cands).as("snapshot=%d pair=(%d,%d)", s, i, j).contains("hl-" + j);
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("ConflictScanUseCase matches brute-force O(N^2) oracle across multi-tick separation jumps, re-entry, and 5s hysteresis")
+    void conflictScan_multiTickSeparationAndReentry_matchesBruteForceOracle() {
+        Random rng = new Random(20261216L + 97L);
+        int trajectories = Math.max(80, SAMPLES / 10);
+        int ticks = 14;
+        ConflictDetectionMapper mapper = Mappers.getMapper(ConflictDetectionMapper.class);
+        ConflictDomainAdapter adapter = new ConflictDomainAdapter();
+        ConflictThresholdsProperties props = new ConflictThresholdsProperties();
+        double maxRangeM = ConflictSpatialPairIndex.maxPairRangeMeters(DEFAULTS);
+
+        for (int tr = 0; tr < trajectories; tr++) {
+            int n = 4 + rng.nextInt(12);
+            List<FlightBriefVm> flights = new ArrayList<>(n);
+            for (int i = 0; i < n; i++) {
+                flights.add(new FlightBriefVm(String.format("f-%02d", i), "FL-" + i, "d-" + i, "hub-1"));
+            }
+            AtomicReference<Instant> nowRef = new AtomicReference<>(BASE_TIME);
+            Clock clock = new Clock() {
+                @Override public ZoneId getZone() { return ZoneOffset.UTC; }
+                @Override public Clock withZone(ZoneId zone) { return this; }
+                @Override public Instant instant() { return nowRef.get(); }
+            };
+            Map<String, Conflict> db = new LinkedHashMap<>();
+            AtomicInteger idSeq = new AtomicInteger();
+            ConflictRepository repo = mock(ConflictRepository.class);
+            when(repo.findByStatusInOrderByDetectedAtDesc(anyList())).thenAnswer(inv -> {
+                List<Conflict> active = new ArrayList<>();
+                for (Conflict c : db.values()) {
+                    if (c.getStatus() == ConflictStatus.DETECTED || c.getStatus() == ConflictStatus.NOTIFIED
+                            || c.getStatus() == ConflictStatus.ACKNOWLEDGED || c.getStatus() == ConflictStatus.RESOLVING) {
+                        active.add(c);
+                    }
+                }
+                return active;
+            });
+            when(repo.save(any(Conflict.class))).thenAnswer(inv -> {
+                Conflict c = inv.getArgument(0);
+                if (c.getId() == null) {
+                    c.setId("c-" + idSeq.incrementAndGet());
+                    c.setDetectedAt(nowRef.get().atZone(ZoneOffset.UTC));
+                }
+                db.put(c.getId(), c);
+                return c;
+            });
+
+            RedisConflictStateStore store = new RedisConflictStateStore(null, null, clock);
+            ActiveFlightSnapshotProvider snapshotProvider = mock(ActiveFlightSnapshotProvider.class);
+            when(snapshotProvider.fetchFreshFlightsDegraded()).thenReturn(DegradedData.live(flights));
+            ConflictTelemetryClient telemetryClient = mock(ConflictTelemetryClient.class);
+            AirspaceBreachUseCase airspaceStub = mock(AirspaceBreachUseCase.class);
+            when(airspaceStub.evaluateScanAirspaceBatch(any(), any(), any())).thenReturn(new ScanAirspaceOutcome(0, 0));
+            PairConflictSideEffectDispatcher dispatcher = mock(PairConflictSideEffectDispatcher.class);
+            PairConflictResolutionHandler resHandler = new PairConflictResolutionHandler(
+                    repo, mapper, store, evaluator, persistence, dispatcher, null, clock);
+            PairConflictPersistenceHandler persHandler = new PairConflictPersistenceHandler(
+                    repo, mock(ConflictSnapshotService.class), mapper, store, adapter, evaluator, persistence, resHandler, null, clock);
+            ConflictScanUseCase scan = new ConflictScanUseCase(
+                    repo, mapper, telemetryClient, mock(AlertCommandPort.class), snapshotProvider, airspaceStub,
+                    persHandler, resHandler, dispatcher, store, adapter, evaluator, sera, persistence, props, clock);
+
+            Map<String, PersistenceWindowSnapshot> oraclePers = new HashMap<>();
+            Map<String, Instant> oracleLastConflict = new HashMap<>();
+            Map<String, OracleConflict> oracleActive = new TreeMap<>();
+
+            for (int tick = 0; tick < ticks; tick++) {
+                long stepMs = tick == 0 ? 0L : (250L + rng.nextInt(1_750));
+                Instant now = nowRef.get().plusMillis(stepMs);
+                nowRef.set(now);
+                ZonedDateTime ts = now.atZone(ZoneOffset.UTC);
+                Map<String, TelemetryBriefVm> telMap = new LinkedHashMap<>();
+                for (int i = 0; i < n; i++) {
+                    String fid = flights.get(i).id();
+                    int state = rng.nextInt(10);
+                    double lat;
+                    double lon;
+                    double alt = 60.0 + (rng.nextInt(4) * 5.0);
+                    String mode = "AUTONOMOUS";
+                    if (state < 3) {
+                        lat = 10.7700 + (rng.nextDouble() - 0.5) * 0.004;
+                        lon = 106.7000 + (rng.nextDouble() - 0.5) * 0.004;
+                    } else if (state < 5) {
+                        lat = 10.7700;
+                        lon = 106.7000 + (i % 2 == 0 ? -0.0038 : 0.0038);
+                    } else if (state == 9) {
+                        lat = 10.7700;
+                        lon = 106.7000;
+                        alt = 0.0;
+                        mode = "LANDED";
+                    } else {
+                        lat = 10.7700 + (i + 1) * 0.08 + (rng.nextDouble() - 0.5) * 0.01;
+                        lon = 106.7000 + (i + 1) * 0.08 + (rng.nextDouble() - 0.5) * 0.01;
+                    }
+                    double hdg = (i % 2 == 0) ? 90.0 : 270.0;
+                    double spd = state < 5 ? 6.0 + rng.nextDouble() * 6.0 : 10.0;
+                    telMap.put(fid, new TelemetryBriefVm(
+                            fid, "d-" + i, lat, lon, alt, spd, hdg, 0.0, mode,
+                            rng.nextDouble() * 15.0, rng.nextDouble() * 10.0, alt, null, null, "airborne", ts));
+                }
+                when(telemetryClient.getActiveTelemetryByFlight()).thenReturn(telMap);
+
+                ConflictScanResultVm actual = scan.runConflictScan();
+
+                int expEval = 0, expNew = 0, expUpd = 0, expRes = 0;
+                for (int i = 0; i < n; i++) {
+                    for (int j = i + 1; j < n; j++) {
+                        FlightBriefVm f1 = flights.get(i), f2 = flights.get(j);
+                        TelemetrySample s1 = adapter.toTelemetrySample(telMap.get(f1.id()));
+                        TelemetrySample s2 = adapter.toTelemetrySample(telMap.get(f2.id()));
+                        String pairKey = evaluator.canonicalPairKey(f1.id(), f2.id());
+                        OracleConflict active = oracleActive.get(pairKey);
+                        if (evaluator.isGroundOrTerminalPadPhase(s1) || evaluator.isGroundOrTerminalPadPhase(s2)) {
+                            if (active != null) {
+                                oracleActive.remove(pairKey);
+                                expRes++;
+                            }
+                            continue;
+                        }
+                        expEval++;
+                        if (active == null && !evaluator.pointsWithinHorizontalAabb(
+                                s1.latitude(), s1.longitude(), s2.latitude(), s2.longitude(), maxRangeM)) {
+                            if (oraclePers.containsKey(pairKey)) {
+                                oraclePers.put(pairKey, persistence.recordSample(
+                                        oraclePers.get(pairKey), s1.timestamp(), s2.timestamp(), null, false, now, DEFAULTS).snapshot());
+                            }
+                            continue;
+                        }
+                        PairSeparationAssessment a = evaluator.assessPair(s1, s2, DEFAULTS);
+                        if (a.activeViolation()) {
+                            oracleLastConflict.put(pairKey, now);
+                            PersistenceUpdate upd = persistence.recordSample(
+                                    oraclePers.get(pairKey), s1.timestamp(), s2.timestamp(), null, true, now, DEFAULTS);
+                            oraclePers.put(pairKey, upd.snapshot());
+                            SeraPriorityPolicy.Decision dec = sera.evaluate(
+                                    sera.participant(adapter.toFlightCandidate(f1), s1, false),
+                                    sera.participant(adapter.toFlightCandidate(f2), s2, false));
+                            ConflictType type = dec.encounterGeometry() != EncounterGeometry.UNKNOWN
+                                    ? sera.toConflictType(dec.encounterGeometry())
+                                    : evaluator.determineConflictType(s1.headingDeg(), s2.headingDeg());
+                            if (active != null) {
+                                oracleActive.put(pairKey, new OracleConflict(
+                                        active.detectedAt(), a.severity(), active.type(), upd.hits(),
+                                        active.acasResolving() || a.imminentAcasRa()));
+                                expUpd++;
+                            } else if (persistence.isQualifiedForCreation(upd.snapshot(), upd.hits(),
+                                    a.separationLoss(), a.immediateNmac(), a.imminentAcasRa(), a.cpa(), DEFAULTS)) {
+                                oracleActive.put(pairKey, new OracleConflict(
+                                        now, a.severity(), type, upd.hits(), a.imminentAcasRa()));
+                                expNew++;
+                            }
+                        } else {
+                            if (oraclePers.containsKey(pairKey)) {
+                                oraclePers.put(pairKey, persistence.recordSample(
+                                        oraclePers.get(pairKey), s1.timestamp(), s2.timestamp(), null, false, now, DEFAULTS).snapshot());
+                            }
+                            if (active != null && (a.horizontallyClear() || a.verticallyClear())) {
+                                boolean allowed = a.horizontallyClear() || !active.acasResolving();
+                                boolean held = persistence.isWithinHysteresisHold(
+                                        active.detectedAt(), oracleLastConflict.get(pairKey), now, DEFAULTS.daaHysteresisTimeSec());
+                                if (allowed && !held) {
+                                    oracleActive.remove(pairKey);
+                                    expRes++;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                assertThat(actual.evaluatedPairsCount()).as("tr=%d tick=%d eval", tr, tick).isEqualTo(expEval);
+                assertThat(actual.newConflictsDetected()).as("tr=%d tick=%d new", tr, tick).isEqualTo(expNew);
+                assertThat(actual.existingConflictsUpdated()).as("tr=%d tick=%d upd", tr, tick).isEqualTo(expUpd);
+                assertThat(actual.resolvedConflictsCount()).as("tr=%d tick=%d res", tr, tick).isEqualTo(expRes);
+
+                Map<String, String> actualActiveSummary = new TreeMap<>();
+                for (Conflict c : db.values()) {
+                    if (c.getStatus() == ConflictStatus.DETECTED || c.getStatus() == ConflictStatus.RESOLVING) {
+                        String key = evaluator.canonicalPairKey(c.getPrimaryFlightId(), c.getSecondaryFlightId());
+                        actualActiveSummary.put(key, c.getSeverity() + "|" + c.getConflictType() + "|"
+                                + c.getDaaPersistenceCount() + "|" + (c.getStatus() == ConflictStatus.RESOLVING));
+                    }
+                }
+                Map<String, String> oracleActiveSummary = new TreeMap<>();
+                oracleActive.forEach((k, v) -> oracleActiveSummary.put(k,
+                        v.severity() + "|" + v.type() + "|" + v.hits() + "|" + v.acasResolving()));
+                assertThat(actualActiveSummary).as("tr=%d tick=%d active conflicts", tr, tick)
+                        .isEqualTo(oracleActiveSummary);
+            }
+        }
+    }
+
+    private record OracleConflict(
+            Instant detectedAt, ConflictSeverity severity, ConflictType type, int hits, boolean acasResolving) {
     }
 
     private static boolean oracleCylinder(

@@ -1,5 +1,7 @@
 package com.utm.registry.airspace.application;
 
+import com.utm.registry.airspace.api.viewmodel.check.AirspaceCheckBatchResultVm;
+import com.utm.registry.airspace.api.viewmodel.check.AirspaceCheckBatchVm;
 import com.utm.registry.airspace.api.viewmodel.check.AirspaceCheckPathResultVm;
 import com.utm.registry.airspace.api.viewmodel.check.AirspaceCheckPathVm;
 import com.utm.registry.airspace.api.viewmodel.check.AirspaceCheckResultVm;
@@ -29,6 +31,11 @@ public class AirspaceServiceImpl implements AirspaceService {
     @Override
     public AirspaceCheckResultVm checkPoint(AirspaceCheckVm checkVm) {
         return complianceUseCase.checkPoint(checkVm);
+    }
+
+    @Override
+    public AirspaceCheckBatchResultVm checkPointsBatch(AirspaceCheckBatchVm batchVm) {
+        return complianceUseCase.checkPointsBatch(batchVm);
     }
 
     @Override
