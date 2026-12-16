@@ -16,7 +16,12 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.anyDouble;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -61,7 +66,9 @@ class LocalTrajectory4DCheckerTest {
                         List.of(106.7000, 10.7700, 100.0))))
                 .build();
 
-        when(flightRepository.findByStatusIn(anyCollection())).thenReturn(List.of(candidate, peer));
+        when(flightRepository.findStrategic4dCandidates(
+                anyCollection(), any(), any(), anyDouble(), anyDouble(), any(), any(), anyDouble(), eq("flight-a")))
+                .thenReturn(List.of(candidate, peer));
 
         Optional<TrajectoryDeconflictionResult> resultOpt = checker.checkTrajectory4D(candidate);
 
@@ -104,7 +111,9 @@ class LocalTrajectory4DCheckerTest {
                         List.of(106.7000, 10.7700, 100.0))))
                 .build();
 
-        when(flightRepository.findByStatusIn(anyCollection())).thenReturn(List.of(peer));
+        when(flightRepository.findStrategic4dCandidates(
+                anyCollection(), any(), any(), anyDouble(), anyDouble(), any(), any(), anyDouble(), eq("flight-a")))
+                .thenReturn(List.of(peer));
 
         Optional<TrajectoryDeconflictionResult> resultOpt = checker.checkTrajectory4D(candidate);
 
@@ -147,7 +156,9 @@ class LocalTrajectory4DCheckerTest {
                         List.of(106.7000, 10.7700, 100.0))))
                 .build();
 
-        when(flightRepository.findByStatusIn(anyCollection())).thenReturn(List.of(commercialPeer));
+        when(flightRepository.findStrategic4dCandidates(
+                anyCollection(), any(), any(), anyDouble(), anyDouble(), any(), any(), anyDouble(), eq("flight-emg")))
+                .thenReturn(List.of(commercialPeer));
 
         Optional<TrajectoryDeconflictionResult> resultOpt = checker.checkTrajectory4D(emergencyCandidate);
 
@@ -189,12 +200,76 @@ class LocalTrajectory4DCheckerTest {
                         List.of(106.7500, 10.8000, 90.0))))
                 .build();
 
-        when(flightRepository.findByStatusIn(anyCollection())).thenReturn(List.of(divertedPeer));
+        when(flightRepository.findStrategic4dCandidates(
+                anyCollection(), any(), any(), anyDouble(), anyDouble(), any(), any(), anyDouble(), eq("flight-a")))
+                .thenReturn(List.of(divertedPeer));
 
         Optional<TrajectoryDeconflictionResult> resultOpt = checker.checkTrajectory4D(candidate);
 
         assertThat(resultOpt).isPresent();
         assertThat(resultOpt.get().clear()).isFalse();
         assertThat(resultOpt.get().conflicts().getFirst().get("otherFlightId")).isEqualTo("flight-div");
+    }
+
+    @Test
+    @DisplayName("Should bypass longitude SQL filter near polar latitudes and antimeridian")
+    void checkTrajectory4D_polarAndAntimeridian_bypassesLongitudeFilter() {
+        ZonedDateTime start = ZonedDateTime.parse("2026-12-13T10:00:00Z");
+        ZonedDateTime end = start.plusMinutes(10);
+        Flight polar = Flight.builder()
+                .id("flight-polar")
+                .scheduledDeparture(start)
+                .scheduledArrival(end)
+                .plannedRoute(GeoJsonLineString.of(List.of(
+                        List.of(10.0, 89.2, 80.0), List.of(10.5, 89.3, 80.0))))
+                .build();
+        Flight antimeridian = Flight.builder()
+                .id("flight-am")
+                .scheduledDeparture(start)
+                .scheduledArrival(end)
+                .plannedRoute(GeoJsonLineString.of(List.of(
+                        List.of(179.999, 10.0, 80.0), List.of(-179.999, 10.0, 80.0))))
+                .build();
+        when(flightRepository.findStrategic4dCandidates(
+                anyCollection(), any(), any(), anyDouble(), anyDouble(), any(), any(), anyDouble(), any()))
+                .thenReturn(List.of());
+
+        checker.checkTrajectory4D(polar);
+        checker.checkTrajectory4D(antimeridian);
+
+        verify(flightRepository).findStrategic4dCandidates(
+                anyCollection(), eq(start.minusMinutes(15)), eq(end.plusMinutes(30)),
+                anyDouble(), anyDouble(), isNull(), isNull(),
+                eq(Trajectory4DCheckSupport.MAX_INDEXED_PEER_CORRIDOR_M), eq("flight-polar"));
+        verify(flightRepository).findStrategic4dCandidates(
+                anyCollection(), eq(start.minusMinutes(15)), eq(end.plusMinutes(30)),
+                anyDouble(), anyDouble(), isNull(), isNull(),
+                eq(Trajectory4DCheckSupport.MAX_INDEXED_PEER_CORRIDOR_M), eq("flight-am"));
+    }
+
+    @Test
+    @DisplayName("Should maintain Flight route bounding box across planned and contingency route updates")
+    void flightRouteBounds_tracksPlannedAndContingencyUnionAndClearsWhenEmpty() {
+        Flight flight = new Flight();
+        flight.setPlannedRoute(GeoJsonLineString.of(List.of(
+                List.of(106.70, 10.77, 60.0), List.of(106.72, 10.79, 60.0))));
+        assertThat(flight.getRouteMinLat()).isEqualTo(10.77);
+        assertThat(flight.getRouteMaxLat()).isEqualTo(10.79);
+        assertThat(flight.getRouteMinLon()).isEqualTo(106.70);
+        assertThat(flight.getRouteMaxLon()).isEqualTo(106.72);
+
+        flight.setContingencyRoute(GeoJsonLineString.of(List.of(
+                List.of(106.65, 10.75, 50.0), List.of(106.75, 10.82, 50.0))));
+        assertThat(flight.getRouteMinLat()).isEqualTo(10.75);
+        assertThat(flight.getRouteMaxLat()).isEqualTo(10.82);
+        assertThat(flight.getRouteMinLon()).isEqualTo(106.65);
+        assertThat(flight.getRouteMaxLon()).isEqualTo(106.75);
+
+        flight.setPlannedRoute(GeoJsonLineString.empty());
+        flight.setContingencyRoute(null);
+        assertThat(flight.getRouteMinLat()).isNull();
+        assertThat(flight.getRouteMaxLat()).isNull();
+        assertThat(flight.getRouteMinLon()).isNull();
+        assertThat(flight.getRouteMaxLon()).isNull();
     }
 }

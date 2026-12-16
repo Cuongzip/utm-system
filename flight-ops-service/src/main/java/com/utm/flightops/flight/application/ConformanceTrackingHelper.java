@@ -78,7 +78,8 @@ public class ConformanceTrackingHelper {
             boolean takeoffOrLandingPhase,
             double minSafeAltitudeM,
             CrossTrackResult result,
-            double altitudeBufferM) {
+            double altitudeBufferM,
+            Instant now) {
         String flightId = flight != null ? flight.getId() : null;
         if (flightId == null || currentAlt == null) {
             return result.verticalErrorM();
@@ -86,7 +87,7 @@ public class ConformanceTrackingHelper {
         AltitudeOverrideState override = stateStore.getAltitudeOverride(flightId);
         OverrideVerticalResult eval = envelopeEvaluator.computeEffectiveVerticalErrorM(
                 currentAlt, takeoffOrLandingPhase, minSafeAltitudeM, flight.getMaxAltitudeM(),
-                altitudeBufferM, result, override, Instant.now());
+                altitudeBufferM, result, override, now);
         if (eval.clearOverride()) {
             stateStore.clearCommandedAltitudeOverride(flightId);
         }
@@ -123,7 +124,7 @@ public class ConformanceTrackingHelper {
         return active;
     }
 
-    boolean isInContingencyTransitionGrace(String flightId) {
+    boolean isInContingencyTransitionGrace(String flightId, Instant now) {
         if (flightId == null) {
             return false;
         }
@@ -131,7 +132,7 @@ public class ConformanceTrackingHelper {
         if (graceUntil == null) {
             return false;
         }
-        if (Instant.now().isBefore(graceUntil)) {
+        if (now.isBefore(graceUntil)) {
             return true;
         }
         stateStore.clearContingencyTransitionGrace(flightId);

@@ -15,6 +15,7 @@ import org.springframework.stereotype.Component;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -372,11 +373,13 @@ public class RedisConformanceStateStore implements ConformanceStateStore {
     }
 
     @Override
+    public ConformanceStateSession openBatch(Collection<String> flightIds) { return ops.openBatch(flightIds); }
+
+    @Override
     public void retainOnlyActiveFlights(Set<String> activeFlightIds) {
         Set<String> keep = activeFlightIds != null ? activeFlightIds : Set.of();
-        for (String staleId : ops.collectStaleFlightIds(keep)) {
-            clearFlightState(staleId);
-        }
+        Set<String> stale = ops.collectStaleFlightIds(keep);
+        if (!stale.isEmpty()) { stale.forEach(compiledRouteCache::remove); ops.clearFlightKeysBatch(stale); }
         compiledRouteCache.keySet().retainAll(keep);
     }
 

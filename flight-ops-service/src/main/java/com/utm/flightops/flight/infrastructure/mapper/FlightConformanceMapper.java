@@ -33,6 +33,7 @@ public interface FlightConformanceMapper {
 
     @Mapping(target = "id", ignore = true)
     @Mapping(target = "flight", source = "flight")
+    @Mapping(target = "flightId", ignore = true)
     @Mapping(target = "status", expression = "java(flight.getStatus() == com.utm.flightops.flight.domain.model.FlightStatus.ACTIVE ? com.utm.flightops.flight.domain.model.ConformanceStatus.UNKNOWN : com.utm.flightops.flight.domain.model.ConformanceStatus.CONFORMANT)")
     @Mapping(target = "corridorRadiusM", expression = "java(flight.getCorridorRadiusM() != null ? flight.getCorridorRadiusM() : 15.0)")
     @Mapping(target = "altitudeBufferM", expression = "java(flight.getAltitudeBufferM() != null ? flight.getAltitudeBufferM() : 10.0)")
@@ -69,6 +70,7 @@ public interface FlightConformanceMapper {
     @Mapping(target = "lastTelemetryTime", expression = "java(telemetry.getEffectiveTimestamp())")
     @Mapping(target = "id", ignore = true)
     @Mapping(target = "flight", ignore = true)
+    @Mapping(target = "flightId", ignore = true)
     @Mapping(target = "status", ignore = true)
     @Mapping(target = "crossTrackErrorM", ignore = true)
     @Mapping(target = "verticalErrorM", ignore = true)

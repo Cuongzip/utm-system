@@ -1,0 +1,115 @@
+databaseChangeLog:
+  - changeSet:
+      id: 15-add-flight-route-bbox-columns
+      author: utm-system
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            columnExists:
+              tableName: flight
+              columnName: route_min_lat
+      changes:
+        - addColumn:
+            tableName: flight
+            columns:
+              - column:
+                  name: route_min_lat
+                  type: DOUBLE PRECISION
+              - column:
+                  name: route_max_lat
+                  type: DOUBLE PRECISION
+              - column:
+                  name: route_min_lon
+                  type: DOUBLE PRECISION
+              - column:
+                  name: route_max_lon
+                  type: DOUBLE PRECISION
+      rollback:
+        - dropColumn:
+            tableName: flight
+            columnName: route_min_lat
+        - dropColumn:
+            tableName: flight
+            columnName: route_max_lat
+        - dropColumn:
+            tableName: flight
+            columnName: route_min_lon
+        - dropColumn:
+            tableName: flight
+            columnName: route_max_lon
+  - changeSet:
+      id: 15-backfill-flight-route-bbox
+      author: utm-system
+      dbms: postgresql
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              UPDATE flight
+              SET route_min_lat = bounds.min_lat,
+                  route_max_lat = bounds.max_lat,
+                  route_min_lon = bounds.min_lon,
+                  route_max_lon = bounds.max_lon
+              FROM (
+                  SELECT f.id,
+                         MIN((pt->>1)::double precision) AS min_lat,
+                         MAX((pt->>1)::double precision) AS max_lat,
+                         MIN((pt->>0)::double precision) AS min_lon,
+                         MAX((pt->>0)::double precision) AS max_lon
+                  FROM flight f
+                  CROSS JOIN LATERAL (
+                      SELECT elem AS pt
+                      FROM jsonb_array_elements(
+                          CASE
+                              WHEN jsonb_typeof(f.planned_route->'coordinates') = 'array'
+                              THEN f.planned_route->'coordinates'
+                              ELSE '[]'::jsonb
+                          END
+                      ) AS elem
+                      UNION ALL
+                      SELECT elem AS pt
+                      FROM jsonb_array_elements(
+                          CASE
+                              WHEN jsonb_typeof(f.contingency_route->'coordinates') = 'array'
+                              THEN f.contingency_route->'coordinates'
+                              ELSE '[]'::jsonb
+                          END
+                      ) AS elem
+                  ) pts
+                  WHERE jsonb_typeof(pt) = 'array'
+                    AND jsonb_array_length(pt) >= 2
+                    AND jsonb_typeof(pt->0) = 'number'
+                    AND jsonb_typeof(pt->1) = 'number'
+                    AND (pt->>1)::double precision BETWEEN -90 AND 90
+                    AND (pt->>0)::double precision BETWEEN -180 AND 180
+                  GROUP BY f.id
+              ) bounds
+              WHERE flight.id = bounds.id
+                AND flight.route_min_lat IS NULL;
+      rollback:
+        - sql:
+            sql: UPDATE flight SET route_min_lat = NULL, route_max_lat = NULL, route_min_lon = NULL, route_max_lon = NULL;
+  - changeSet:
+      id: 15-idx-flight-status-schedule-window
+      author: utm-system
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            indexExists:
+              tableName: flight
+              indexName: idx_flight_status_schedule_window
+      changes:
+        - createIndex:
+            tableName: flight
+            indexName: idx_flight_status_schedule_window
+            columns:
+              - column:
+                  name: status
+              - column:
+                  name: scheduled_departure
+              - column:
+                  name: scheduled_arrival
+      rollback:
+        - dropIndex:
+            tableName: flight
+            indexName: idx_flight_status_schedule_window

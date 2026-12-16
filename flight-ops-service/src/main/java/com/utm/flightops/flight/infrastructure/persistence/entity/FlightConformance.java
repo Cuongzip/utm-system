@@ -42,6 +42,13 @@ public class FlightConformance extends AbstractAuditEntity {
     @JoinColumn(name = "flight_id", nullable = false, unique = true)
     private Flight flight;
 
+    @Column(name = "flight_id", insertable = false, updatable = false)
+    private String flightId;
+
+    public String resolveFlightId() {
+        return flightId != null ? flightId : (flight != null ? flight.getId() : null);
+    }
+
     @Enumerated(EnumType.STRING)
     @Column(name = "status", length = 30, nullable = false)
     @Builder.Default

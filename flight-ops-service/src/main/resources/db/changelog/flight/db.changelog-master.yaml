@@ -25,3 +25,5 @@ databaseChangeLog:
       file: db/changelog/flight/changes/13-add-flight-performance-indexes.yaml
   - include:
       file: db/changelog/flight/changes/14-create-outbox-event-table.yaml
+  - include:
+      file: db/changelog/flight/changes/15-add-flight-schedule-and-route-bbox-index.yaml

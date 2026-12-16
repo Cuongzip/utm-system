@@ -1,10 +1,12 @@
 package com.utm.flightops.flight.application;
 
 import com.utm.contracts.trajectory.Trajectory4DEngine;
+import com.utm.contracts.trajectory.Trajectory4DEngine.EvaluationResult;
 import com.utm.contracts.trajectory.Trajectory4DEngine.SeparationThresholds;
 import com.utm.contracts.trajectory.Trajectory4DEngine.Trajectory4D;
 import com.utm.contracts.trajectory.Trajectory4DEngine.TrajectoryConflict;
 import com.utm.contracts.trajectory.Trajectory4DEngine.Waypoint3D;
+import com.utm.flightops.flight.application.Trajectory4DCheckSupport.QueryWindow;
 import com.utm.flightops.flight.domain.model.FlightStatus;
 import com.utm.flightops.flight.domain.model.GeoJsonLineString;
 import com.utm.flightops.flight.infrastructure.persistence.entity.Flight;
@@ -16,7 +18,7 @@ import org.springframework.stereotype.Service;
 import java.time.Instant;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -83,17 +85,16 @@ public class LocalTrajectory4DChecker {
                 resolveCorridorRadius(flight),
                 resolveAltitudeBuffer(flight));
 
-        List<Flight> peers = flightRepository.findByStatusIn(ACTIVE_CONFLICT_STATUSES);
+        List<Flight> peers = queryCandidatePeers(flight, candidate);
         if (peers == null || peers.isEmpty()) {
             return Optional.of(new TrajectoryDeconflictionResult(true, 0, List.of(), "Clear", List.of()));
         }
 
-        int candidatePriority = effectivePriority(flight);
-        int evaluatedCount = 0;
-        List<Map<String, Object>> blockingConflicts = new ArrayList<>();
-        List<String> blockingLabels = new ArrayList<>();
-        List<String> preemptedIds = new ArrayList<>();
-
+        int candidatePriority = Trajectory4DCheckSupport.effectivePriority(flight);
+        List<Trajectory4D> indexedPeers = new ArrayList<>(peers.size());
+        Map<String, Flight> peersById = new HashMap<>(peers.size());
+        List<Flight> idlessPeers = null;
+        List<Trajectory4D> idlessTrajs = null;
         for (Flight other : peers) {
             if (other == null || (flight.getId() != null && flight.getId().equals(other.getId()))) {
                 continue;
@@ -102,41 +103,42 @@ public class LocalTrajectory4DChecker {
             if (otherTraj == null) {
                 continue;
             }
-            evaluatedCount++;
-            Optional<TrajectoryConflict> conflictOpt = engine.evaluatePair(
-                    candidate, otherTraj, SeparationThresholds.DEFAULT);
-            if (conflictOpt.isEmpty()) {
-                continue;
-            }
-
-            TrajectoryConflict conflict = conflictOpt.get();
-            int otherPriority = effectivePriority(other);
-            boolean earlierSubmissionPreemption = candidatePriority == otherPriority
-                    && (other.getStatus() == FlightStatus.PLANNED || other.getStatus() == FlightStatus.SCHEDULED)
-                    && flight.getCreatedOn() != null
-                    && other.getCreatedOn() != null
-                    && flight.getCreatedOn().isBefore(other.getCreatedOn());
-            boolean blocking = candidatePriority <= otherPriority && !earlierSubmissionPreemption;
-
-            if (!blocking) {
-                if (other.getId() != null) {
-                    preemptedIds.add(other.getId());
+            if (other.getId() != null) {
+                indexedPeers.add(otherTraj);
+                peersById.put(other.getId(), other);
+            } else {
+                if (idlessPeers == null) {
+                    idlessPeers = new ArrayList<>();
+                    idlessTrajs = new ArrayList<>();
                 }
-                continue;
+                idlessPeers.add(other);
+                idlessTrajs.add(otherTraj);
             }
+        }
+        int evaluatedCount = indexedPeers.size() + (idlessPeers != null ? idlessPeers.size() : 0);
+        if (evaluatedCount == 0) {
+            return Optional.of(new TrajectoryDeconflictionResult(true, 0, List.of(), "Clear", List.of()));
+        }
 
-            Map<String, Object> detail = new LinkedHashMap<>();
-            detail.put("otherFlightId", other.getId());
-            detail.put("otherFlightNumber", other.getFlightNumber());
-            detail.put("conflictTime", conflict.conflictTime().toString());
-            detail.put("horizontalDistanceM", conflict.horizontalDistanceM());
-            detail.put("verticalDistanceM", conflict.verticalDistanceM());
-            detail.put("latitude", conflict.midLat());
-            detail.put("longitude", conflict.midLon());
-            detail.put("altitude", conflict.midAltitudeM());
-            detail.put("severity", conflict.severity().name());
-            blockingConflicts.add(detail);
-            blockingLabels.add(other.getFlightNumber() != null ? other.getFlightNumber() : other.getId());
+        List<Map<String, Object>> blockingConflicts = new ArrayList<>();
+        List<String> blockingLabels = new ArrayList<>();
+        List<String> preemptedIds = new ArrayList<>();
+        EvaluationResult batchResult = engine.evaluateAgainstMany(
+                candidate, indexedPeers, SeparationThresholds.DEFAULT);
+        for (TrajectoryConflict conflict : batchResult.conflicts()) {
+            Flight other = peersById.get(conflict.otherFlightId());
+            if (other != null) {
+                Trajectory4DCheckSupport.classifyConflict(flight, other, candidatePriority, conflict,
+                        blockingConflicts, blockingLabels, preemptedIds);
+            }
+        }
+        if (idlessPeers != null) {
+            for (int i = 0; i < idlessPeers.size(); i++) {
+                Flight other = idlessPeers.get(i);
+                engine.evaluatePair(candidate, idlessTrajs.get(i), SeparationThresholds.DEFAULT)
+                        .ifPresent(conflict -> Trajectory4DCheckSupport.classifyConflict(flight, other, candidatePriority, conflict,
+                                blockingConflicts, blockingLabels, preemptedIds));
+            }
         }
 
         boolean clear = blockingConflicts.isEmpty();
@@ -148,6 +150,14 @@ public class LocalTrajectory4DChecker {
 
         return Optional.of(new TrajectoryDeconflictionResult(
                 clear, evaluatedCount, blockingConflicts, recommendation, preemptedIds));
+    }
+
+    private List<Flight> queryCandidatePeers(Flight flight, Trajectory4D candidate) {
+        QueryWindow w = Trajectory4DCheckSupport.buildQueryWindow(candidate);
+        return flightRepository.findStrategic4dCandidates(
+                ACTIVE_CONFLICT_STATUSES, w.windowStart(), w.windowEnd(),
+                w.minLat(), w.maxLat(), w.minLon(), w.maxLon(),
+                Trajectory4DCheckSupport.MAX_INDEXED_PEER_CORRIDOR_M, flight.getId());
     }
 
     private Trajectory4D toPeerTrajectory(Flight other) {
@@ -246,11 +256,5 @@ public class LocalTrajectory4DChecker {
         return flight.getAltitudeBufferM() != null && flight.getAltitudeBufferM() > 0.0
                 ? flight.getAltitudeBufferM()
                 : 10.0;
-    }
-
-    private static int effectivePriority(Flight flight) {
-        int raw = flight.getPriority() != null ? flight.getPriority() : 0;
-        int clamped = Math.max(0, Math.min(100, raw));
-        return Boolean.TRUE.equals(flight.getSpecialOperation()) ? Math.max(100, clamped) : clamped;
     }
 }

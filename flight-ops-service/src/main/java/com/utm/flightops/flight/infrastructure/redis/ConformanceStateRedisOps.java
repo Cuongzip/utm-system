@@ -9,6 +9,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -29,6 +30,7 @@ final class ConformanceStateRedisOps {
     private final Map<String, ConformanceFlightState> localFallback = new ConcurrentHashMap<>();
     private final Set<String> localLandingLocks = ConcurrentHashMap.newKeySet();
     private final Set<String> trackedFlightIds = ConcurrentHashMap.newKeySet();
+    private final ThreadLocal<ConformanceStateBatchBuffer> activeBatch = new ThreadLocal<>();
 
     ConformanceStateRedisOps(
             ObjectProvider<StringRedisTemplate> redisTemplateProvider,
@@ -37,7 +39,17 @@ final class ConformanceStateRedisOps {
         this.codec = codec;
     }
 
+    ConformanceStateSession openBatch(Collection<String> flightIds) {
+        return ConformanceStateBatchBuffer.open(
+                activeBatch, flightIds, resolveRedis(), codec, STATE_TTL,
+                k -> localFallback.getOrDefault(k, ConformanceFlightState.empty()),
+                (k, s) -> { localFallback.put(k, s); trackedFlightIds.add(k); },
+                this::evictLocalCache);
+    }
+
     ConformanceFlightState getFullState(String key) {
+        ConformanceStateBatchBuffer batch = activeBatch.get();
+        if (batch != null && batch.containsFlight(key)) return batch.decodeFullState(key);
         StringRedisTemplate redis = resolveRedis();
         if (redis != null) {
             try {
@@ -66,6 +78,18 @@ final class ConformanceStateRedisOps {
     }
 
     boolean markEmergencyReported(String key, String emergencyType) {
+        ConformanceStateBatchBuffer batch = activeBatch.get();
+        if (batch != null && batch.containsFlight(key)) {
+            if (batch.isEmergencyReported(key, emergencyType)) return false;
+            if (batch.isSpeculative(key)) { batch.recordSpeculativeEmergency(key, emergencyType); return true; }
+            boolean added = markEmergencyReportedDirect(key, emergencyType);
+            batch.recordConfirmedEmergency(key, emergencyType);
+            return added;
+        }
+        return markEmergencyReportedDirect(key, emergencyType);
+    }
+
+    private boolean markEmergencyReportedDirect(String key, String emergencyType) {
         StringRedisTemplate redis = resolveRedis();
         if (redis != null) {
             try {
@@ -77,16 +101,12 @@ final class ConformanceStateRedisOps {
                     return added > 0L;
                 }
             } catch (Exception ex) {
-                log.debug("Redis SADD emergency failed for {} ({}); falling back to local cache: {}",
-                        key, emergencyType, ex.getMessage());
+                log.debug("Redis SADD emergency failed for {} ({}); falling back to local cache: {}", key, emergencyType, ex.getMessage());
             }
         }
         boolean[] newlyReported = { false };
         computeLocal(key, s -> {
-            if (s.reportedEmergencyTypes().contains(emergencyType)) {
-                newlyReported[0] = false;
-                return s;
-            }
+            if (s.reportedEmergencyTypes().contains(emergencyType)) { return s; }
             newlyReported[0] = true;
             return s.withReportedEmergency(emergencyType);
         });
@@ -94,63 +114,51 @@ final class ConformanceStateRedisOps {
     }
 
     void clearReportedEmergencies(String key) {
+        ConformanceStateBatchBuffer batch = activeBatch.get();
+        if (batch != null && batch.containsFlight(key)) { batch.clearEmergencies(key); return; }
         computeLocalIfPresent(key, ConformanceFlightState::withoutReportedEmergencies);
         deleteRedisKeyQuietly(resolveRedis(), emergencyKey(key));
     }
 
     void releaseAltitudeOverrideWithGrace(String key, Instant expiresAt) {
-        StringRedisTemplate redis = resolveRedis();
-        if (redis != null) {
-            try {
-                String redisKey = stateKey(key);
-                Object raw = redis.opsForHash().get(redisKey, ConformanceStateCodec.FIELD_ALTITUDE_OVERRIDE);
-                AltitudeOverrideState current = codec.decodeAltitudeOverride(raw);
-                if (current == null) {
-                    computeLocalIfPresent(key, s -> s.withAltitudeOverride(null));
-                    return;
-                }
-                AltitudeOverrideState updated = new AltitudeOverrideState(current.targetAltitudeM(), expiresAt);
-                redis.opsForHash().put(redisKey, ConformanceStateCodec.FIELD_ALTITUDE_OVERRIDE,
-                        codec.encodeAltitudeOverride(updated));
-                redis.expire(redisKey, STATE_TTL);
-                computeLocal(key, s -> s.withAltitudeOverride(updated));
-                return;
-            } catch (Exception ex) {
-                log.debug("Redis altitude override grace update failed for {}; falling back to local cache: {}",
-                        key, ex.getMessage());
-            }
+        AltitudeOverrideState current = readHashField(key, ConformanceStateCodec.FIELD_ALTITUDE_OVERRIDE,
+                codec::decodeAltitudeOverride, ConformanceFlightState::altitudeOverride,
+                ConformanceFlightState::withAltitudeOverride, null);
+        if (current != null) {
+            AltitudeOverrideState updated = new AltitudeOverrideState(current.targetAltitudeM(), expiresAt);
+            writeHashField(key, ConformanceStateCodec.FIELD_ALTITUDE_OVERRIDE,
+                    codec.encodeAltitudeOverride(updated), s -> s.withAltitudeOverride(updated));
         }
-        computeLocal(key, s -> s.altitudeOverride() == null ? s
-                : s.withAltitudeOverride(new AltitudeOverrideState(s.altitudeOverride().targetAltitudeM(), expiresAt)));
     }
 
     void recordExcursion(String key, Instant now) {
-        StringRedisTemplate redis = resolveRedis();
-        if (redis != null) {
-            try {
-                String redisKey = stateKey(key);
-                Object raw = redis.opsForHash().get(redisKey, ConformanceStateCodec.FIELD_EXCURSION_WINDOW);
-                ExcursionWindowState current = codec.decodeExcursionWindow(raw);
-                ExcursionWindowState updated = (current != null ? current : ExcursionWindowState.empty()).record(now);
-                redis.opsForHash().put(redisKey, ConformanceStateCodec.FIELD_EXCURSION_WINDOW,
-                        codec.encodeExcursionWindow(updated));
-                redis.expire(redisKey, STATE_TTL);
-                computeLocal(key, s -> s.withExcursionWindow(updated));
-                return;
-            } catch (Exception ex) {
-                log.debug("Redis excursion write failed for {}; falling back to local cache: {}",
-                        key, ex.getMessage());
-            }
+        ConformanceStateBatchBuffer batch = activeBatch.get();
+        if (batch != null && batch.containsFlight(key)) {
+            ExcursionWindowState cur = codec.decodeExcursionWindow(batch.getField(key, ConformanceStateCodec.FIELD_EXCURSION_WINDOW));
+            batch.putField(key, ConformanceStateCodec.FIELD_EXCURSION_WINDOW,
+                    codec.encodeExcursionWindow((cur != null ? cur : ExcursionWindowState.empty()).record(now)));
+            return;
         }
-        computeLocal(key, s -> s.withExcursionWindow(
-                (s.excursionWindow() != null ? s.excursionWindow() : ExcursionWindowState.empty()).record(now)));
+        ExcursionWindowState cur = readHashField(key, ConformanceStateCodec.FIELD_EXCURSION_WINDOW,
+                codec::decodeExcursionWindow, ConformanceFlightState::excursionWindow,
+                ConformanceFlightState::withExcursionWindow, null);
+        ExcursionWindowState updated = (cur != null ? cur : ExcursionWindowState.empty()).record(now);
+        writeHashField(key, ConformanceStateCodec.FIELD_EXCURSION_WINDOW,
+                codec.encodeExcursionWindow(updated), s -> s.withExcursionWindow(updated));
     }
 
     Instant recordOrGetExternalTouchdownSince(String key, Instant now) {
+        ConformanceStateBatchBuffer batch = activeBatch.get();
+        if (batch != null && batch.containsFlight(key)) {
+            Instant existing = codec.decodeInstant(batch.getField(key, ConformanceStateCodec.FIELD_EXTERNAL_TOUCHDOWN_SINCE));
+            if (existing != null) return existing;
+            batch.putFieldIfAbsent(key, ConformanceStateCodec.FIELD_EXTERNAL_TOUCHDOWN_SINCE, now.toString());
+            return now;
+        }
         StringRedisTemplate redis = resolveRedis();
         if (redis != null) {
             try {
-                Instant redisResult = recordOrGetTouchdownInRedis(redis, key, now);
+                Instant redisResult = ConformanceStateBatchScripts.recordOrGetTouchdown(redis, codec, key, now, STATE_TTL);
                 if (redisResult != null) {
                     computeLocal(key, s -> s.withTouchdownState(s.airborneObserved(), redisResult));
                     return redisResult;
@@ -197,6 +205,12 @@ final class ConformanceStateRedisOps {
             String key, String field, Function<Object, T> decoder,
             Function<ConformanceFlightState, T> localExtractor,
             BiFunction<ConformanceFlightState, T, ConformanceFlightState> localUpdater, T emptyValue) {
+        ConformanceStateBatchBuffer batch = activeBatch.get();
+        if (batch != null && batch.containsFlight(key)) {
+            String raw = batch.getField(key, field);
+            T decoded = raw != null ? decoder.apply(raw) : null;
+            return decoded != null ? decoded : emptyValue;
+        }
         StringRedisTemplate redis = resolveRedis();
         if (redis != null) {
             try {
@@ -223,6 +237,8 @@ final class ConformanceStateRedisOps {
 
     void writeHashField(
             String key, String field, String encodedValue, UnaryOperator<ConformanceFlightState> localMutator) {
+        ConformanceStateBatchBuffer batch = activeBatch.get();
+        if (batch != null && batch.containsFlight(key)) { batch.putField(key, field, encodedValue); return; }
         if (encodedValue == null) {
             computeLocalIfPresent(key, localMutator);
             deleteHashFields(key, field);
@@ -244,6 +260,12 @@ final class ConformanceStateRedisOps {
     void putAndDeleteHashFields(
             String key, Map<String, String> puts, List<Object> deletes,
             UnaryOperator<ConformanceFlightState> localMutator) {
+        ConformanceStateBatchBuffer batch = activeBatch.get();
+        if (batch != null && batch.containsFlight(key)) {
+            if (puts != null) puts.forEach((f, v) -> batch.putField(key, f, v));
+            if (deletes != null) deletes.forEach(f -> batch.putField(key, String.valueOf(f), null));
+            return;
+        }
         computeLocal(key, localMutator);
         StringRedisTemplate redis = resolveRedis();
         if (redis != null) {
@@ -263,8 +285,18 @@ final class ConformanceStateRedisOps {
     }
 
     void deleteHashFields(String key, UnaryOperator<ConformanceFlightState> localMutator, Object... fields) {
+        ConformanceStateBatchBuffer batch = activeBatch.get();
+        if (batch != null && batch.containsFlight(key)) {
+            for (Object f : fields) batch.putField(key, String.valueOf(f), null);
+            return;
+        }
         computeLocalIfPresent(key, localMutator);
         deleteHashFields(key, fields);
+    }
+
+    void clearFlightKeysBatch(Collection<String> keys) {
+        for (String key : keys) { evictLocalCache(key); localLandingLocks.remove(key); }
+        ConformanceStateBatchScripts.deleteKeysBatch(resolveRedis(), keys);
     }
 
     void clearFlightKeys(String key) {
@@ -287,34 +319,6 @@ final class ConformanceStateRedisOps {
         localFallback.clear();
         trackedFlightIds.clear();
         localLandingLocks.clear();
-    }
-
-    private Instant recordOrGetTouchdownInRedis(StringRedisTemplate redis, String key, Instant now) {
-        String redisKey = stateKey(key);
-        String encodedNow = now.toString();
-        Boolean inserted = redis.opsForHash().putIfAbsent(
-                redisKey, ConformanceStateCodec.FIELD_EXTERNAL_TOUCHDOWN_SINCE, encodedNow);
-        if (inserted == null) {
-            return null;
-        }
-        if (inserted) {
-            redis.expire(redisKey, STATE_TTL);
-            return now;
-        }
-        Instant existing = codec.decodeInstant(
-                redis.opsForHash().get(redisKey, ConformanceStateCodec.FIELD_EXTERNAL_TOUCHDOWN_SINCE));
-        if (existing != null) {
-            return existing;
-        }
-        Boolean retried = redis.opsForHash().putIfAbsent(
-                redisKey, ConformanceStateCodec.FIELD_EXTERNAL_TOUCHDOWN_SINCE, encodedNow);
-        if (Boolean.TRUE.equals(retried)) {
-            redis.expire(redisKey, STATE_TTL);
-            return now;
-        }
-        Instant afterRetry = codec.decodeInstant(
-                redis.opsForHash().get(redisKey, ConformanceStateCodec.FIELD_EXTERNAL_TOUCHDOWN_SINCE));
-        return afterRetry != null ? afterRetry : now;
     }
 
     private void deleteHashFields(String key, Object... fields) {
