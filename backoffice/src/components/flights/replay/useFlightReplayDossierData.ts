@@ -2,7 +2,7 @@ import { useMemo, useCallback } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import type { LiveAltitudeTracePoint } from "@/components/map";
 import { buildFlightFitBoundsPoints, buildRouteDistanceNodes } from "../routeProgressUtils";
-import { getRecordTimestampMs, useBffFlightReplayDossier, useFlightDeckTelemetry } from "@/hooks";
+import { useBffFlightReplayDossier, useFlightDeckTelemetry } from "@/hooks";
 import type { AppLocale } from "@/i18n";
 import { localizeAlertTypeTitle, localizeResponseAction, localizeServerText } from "@/utils";
 import {
@@ -23,6 +23,7 @@ import {
     computeStaticDebriefMetrics,
     findTimelineIndexForDistance,
     projectTimelineOntoRoute,
+    withReplayElapsedSec,
     type ReplayDebriefMetrics,
     type ReplayEventWindowStatus,
     type ReplayTimelineMarker,
@@ -134,14 +135,10 @@ export function useFlightReplayDossierData({
         () => computeStaticDebriefMetrics(timeline, flight.actualDeparture, flight.actualArrival),
         [timeline, flight.actualDeparture, flight.actualArrival]
     );
-    const debriefMetrics = useMemo<ReplayDebriefMetrics>(() => {
-        const currentTs = activeRecord ? getRecordTimestampMs(activeRecord) : 0;
-        const elapsedSec =
-            staticDebriefMetrics.firstTs > 0 && currentTs >= staticDebriefMetrics.firstTs
-                ? (currentTs - staticDebriefMetrics.firstTs) / 1000
-                : 0;
-        return { ...staticDebriefMetrics, elapsedSec };
-    }, [staticDebriefMetrics, activeRecord]);
+    const debriefMetrics = useMemo<ReplayDebriefMetrics>(
+        () => withReplayElapsedSec(staticDebriefMetrics, activeRecord),
+        [staticDebriefMetrics, activeRecord]
+    );
 
     const getEventWindowStatus = useCallback(
         (iso?: string | null): ReplayEventWindowStatus =>
