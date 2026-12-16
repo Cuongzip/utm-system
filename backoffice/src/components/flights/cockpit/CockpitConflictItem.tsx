@@ -5,7 +5,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ShieldAlert } from "lucide-react";
 import { toast } from "sonner";
 import { StatusBadge } from "@/components/ui";
-import { conflictService } from "@/services";
+import { acknowledgeConflict, resolveConflict } from "@/generated/safety/api/conflicts/conflicts";
 import { QUERY_KEYS, useConflictAdvice } from "@/hooks";
 import type { AppLocale } from "@/i18n";
 import { formatLocalizedMessage, localizeResponseAction, localizeServerText } from "@/utils";
@@ -33,7 +33,7 @@ export function CockpitConflictItem({ conflict, flight, entityMap }: CockpitConf
     const applyAdviceMutation = useMutation({
         mutationFn: async (opt: ResolutionAdviceOption) => {
             const strategy = opt.strategy?.toLowerCase() || RESOLUTION_STRATEGY.ALTITUDE_CHANGE;
-            return conflictService.resolve(conflict.id, {
+            return resolveConflict(conflict.id, {
                 strategy,
                 actions: opt.recommendedActions ?? {
                     source: "cockpit",
@@ -51,7 +51,7 @@ export function CockpitConflictItem({ conflict, flight, entityMap }: CockpitConf
     });
 
     const ackConflictMutation = useMutation({
-        mutationFn: () => conflictService.acknowledge(conflict.id),
+        mutationFn: () => acknowledgeConflict(conflict.id),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.conflictsActive });
         },

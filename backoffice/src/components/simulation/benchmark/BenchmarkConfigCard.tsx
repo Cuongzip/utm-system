@@ -11,7 +11,7 @@ import {
     Switch,
     TacticalCallout,
 } from "@/components/ui";
-import { startRunBody } from "@/generated/intelligence";
+import { startRunBody } from "@/generated/safety/zod/4d-foresight-benchmark/4d-foresight-benchmark";
 import { BENCHMARK_MODES, type BenchmarkMode, type BenchmarkRunPayload } from "@/types";
 import { clearFieldError } from "@/utils";
 import { validateSchema } from "@/utils/validation/validateSchema";

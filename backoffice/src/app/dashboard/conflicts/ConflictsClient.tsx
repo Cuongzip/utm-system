@@ -29,7 +29,11 @@ const ConflictDetailModal = dynamic(
     () => import("@/components/conflicts/ConflictDetailModal").then((m) => m.ConflictDetailModal),
     { ssr: false }
 );
-import { conflictService } from "@/services/conflictService";
+import {
+    acknowledgeConflict,
+    evaluateConflicts,
+    resolveConflict,
+} from "@/generated/safety/api/conflicts/conflicts";
 import {
     useConflictsActive,
     useConflictsAll,
@@ -172,7 +176,7 @@ export function ConflictsClient() {
     }, [activeConflicts, flights, conflictingFlightIds, activeHubs]);
 
     const acknowledgeMutation = useMutation({
-        mutationFn: (id: string) => conflictService.acknowledge(id),
+        mutationFn: (id: string) => acknowledgeConflict(id),
         onSuccess: () => {
             toast.success(t("ackedToast"));
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.conflicts });
@@ -183,7 +187,7 @@ export function ConflictsClient() {
 
     const resolveMutation = useMutation({
         mutationFn: ({ id, payload }: { id: string; payload: ResolveConflictPayload }) =>
-            conflictService.resolve(id, payload),
+            resolveConflict(id, payload),
         onSuccess: () => {
             toast.success(t("resolvedToast"));
             setResolvingConflict(null);
@@ -194,7 +198,7 @@ export function ConflictsClient() {
     });
 
     const evaluateMutation = useMutation({
-        mutationFn: () => conflictService.evaluate(),
+        mutationFn: () => evaluateConflicts(),
         onSuccess: (data) => {
             toast.success(
                 t("scanCompletedToast", {

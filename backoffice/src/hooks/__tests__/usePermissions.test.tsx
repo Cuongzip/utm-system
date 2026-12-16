@@ -4,7 +4,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { usePermissions } from "../usePermissions";
 import { QUERY_KEYS } from "../useQueryKeys";
-import { bffService } from "@/services/bffService";
+import * as bffApi from "@/generated/backoffice-bff/api/bff-aggregation-capabilities/bff-aggregation-capabilities";
+import type { AuthCapabilitiesVm } from "@/generated/backoffice-bff/model";
 import {
     deriveCapabilitiesFromRoles,
     extractCanonicalRoles,
@@ -59,8 +60,10 @@ describe("usePermissions and RBAC capability derivation", () => {
             defaultOptions: { queries: { retry: false } },
         });
         const spy = vi
-            .spyOn(bffService, "getAuthCapabilities")
-            .mockResolvedValue(buildCapabilitiesResponse("atc_hanoi", ["atc"]));
+            .spyOn(bffApi, "getAuthCapabilities")
+            .mockResolvedValue(
+                buildCapabilitiesResponse("atc_hanoi", ["atc"]) as unknown as AuthCapabilitiesVm
+            );
 
         const { result } = renderHook(() => usePermissions(), {
             wrapper: createWrapper(queryClient),
@@ -88,8 +91,8 @@ describe("usePermissions and RBAC capability derivation", () => {
             const queryClient = new QueryClient({
                 defaultOptions: { queries: { retry: false } },
             });
-            vi.spyOn(bffService, "getAuthCapabilities").mockResolvedValue(
-                buildCapabilitiesResponse(role, [role])
+            vi.spyOn(bffApi, "getAuthCapabilities").mockResolvedValue(
+                buildCapabilitiesResponse(role, [role]) as unknown as AuthCapabilitiesVm
             );
 
             const { result } = renderHook(() => usePermissions(), {
@@ -127,8 +130,8 @@ describe("usePermissions and RBAC capability derivation", () => {
             username: "admin",
             roles: ["admin"],
         });
-        vi.spyOn(bffService, "getAuthCapabilities").mockImplementation(
-            () => new Promise<AuthCapabilitiesResponse>(() => {})
+        vi.spyOn(bffApi, "getAuthCapabilities").mockImplementation(
+            () => new Promise<AuthCapabilitiesVm>(() => {})
         );
 
         const { result } = renderHook(() => usePermissions(), {

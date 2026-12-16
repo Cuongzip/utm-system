@@ -19,10 +19,10 @@ import {
 } from "@/components/missions";
 import { extractIntermediateWaypoints } from "@/components/waypoints";
 import { QUERY_KEYS } from "@/hooks";
-import { missionService } from "@/services/missionService";
+import { autoPlanHubs } from "@/generated/flight-ops/api/waypoints/waypoints";
 import { clearFieldError, parseApiError } from "@/utils";
 import { validateSchema } from "@/utils/validation/validateSchema";
-import { createMissionBody, updateMissionBody } from "@/generated/mission";
+import { createMissionBody, updateMissionBody } from "@/generated/flight-ops/zod/missions/missions";
 import type {
     Hub,
     Drone,
@@ -245,7 +245,7 @@ export function MissionEditor({
                 selectedDepartureHub,
                 selectedArrivalHub
             );
-            return missionService.autoPlanHubs(initialData.id, {
+            return autoPlanHubs(initialData.id, {
                 droneId: droneId || undefined,
                 preferredStopoverType: STOPOVER_TYPE.RECHARGE,
                 persist: true,

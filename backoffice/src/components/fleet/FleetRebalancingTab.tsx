@@ -6,9 +6,21 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw, Plus, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { ChamferButton, ConfirmDialog } from "@/components/ui";
-import { fleetService } from "@/services";
+import {
+    analyzeRebalancing,
+    approveRebalancingTask,
+    cancelRebalancingTask,
+    completeRebalancingTask,
+    createRebalancingTask,
+    executeRebalancingTask,
+} from "@/generated/flight-ops/api/fleet-orchestration/fleet-orchestration";
 import { QUERY_KEYS, useHubsAll, useDronesAll } from "@/hooks";
-import { HUB_STATUS, type RebalancingRecommendation, type RebalancingTask } from "@/types";
+import {
+    HUB_STATUS,
+    type CreateRebalancingPayload,
+    type RebalancingRecommendation,
+    type RebalancingTask,
+} from "@/types";
 import { RecommendationsCard } from "./rebalancing/RecommendationsCard";
 import { RebalancingQueueCard } from "./rebalancing/RebalancingQueueCard";
 import { RebalancingHistoryCard } from "./rebalancing/RebalancingHistoryCard";
@@ -67,7 +79,7 @@ export function FleetRebalancingTab({
     };
 
     const analyzeMutation = useMutation({
-        mutationFn: () => fleetService.analyzeRebalancing(),
+        mutationFn: () => analyzeRebalancing(),
         meta: { defaultErrorMessage: t("analyzeError") },
         onSuccess: (data) => {
             setRecommendations(data);
@@ -80,7 +92,7 @@ export function FleetRebalancingTab({
     });
 
     const createMutation = useMutation({
-        mutationFn: fleetService.createRebalancing,
+        mutationFn: (payload: CreateRebalancingPayload) => createRebalancingTask(payload),
         meta: { defaultErrorMessage: t("createError") },
         onSuccess: () => {
             toast.success(t("createdToast"));
@@ -91,8 +103,8 @@ export function FleetRebalancingTab({
 
     const approveAndExecuteMutation = useMutation({
         mutationFn: async (id: string) => {
-            await fleetService.approveRebalancing(id);
-            return fleetService.executeRebalancing(id);
+            await approveRebalancingTask(id, {});
+            return executeRebalancingTask(id);
         },
         meta: { defaultErrorMessage: t("approveExecuteError") },
         onSuccess: () => {
@@ -102,7 +114,7 @@ export function FleetRebalancingTab({
     });
 
     const approveMutation = useMutation({
-        mutationFn: (id: string) => fleetService.approveRebalancing(id),
+        mutationFn: (id: string) => approveRebalancingTask(id, {}),
         meta: { defaultErrorMessage: t("approveError") },
         onSuccess: () => {
             toast.success(t("approvedToast"));
@@ -111,7 +123,7 @@ export function FleetRebalancingTab({
     });
 
     const executeMutation = useMutation({
-        mutationFn: (id: string) => fleetService.executeRebalancing(id),
+        mutationFn: (id: string) => executeRebalancingTask(id),
         meta: { defaultErrorMessage: t("executeError") },
         onSuccess: () => {
             toast.success(t("executedToast"));
@@ -120,7 +132,7 @@ export function FleetRebalancingTab({
     });
 
     const completeMutation = useMutation({
-        mutationFn: (id: string) => fleetService.completeRebalancing(id),
+        mutationFn: (id: string) => completeRebalancingTask(id),
         meta: { defaultErrorMessage: t("completeError") },
         onSuccess: () => {
             toast.success(t("completedToast"));
@@ -129,8 +141,7 @@ export function FleetRebalancingTab({
     });
 
     const cancelMutation = useMutation({
-        mutationFn: (id: string) =>
-            fleetService.cancelRebalancing(id, { reason: "Cancelled by operator" }),
+        mutationFn: (id: string) => cancelRebalancingTask(id, { reason: "Cancelled by operator" }),
         meta: { defaultErrorMessage: t("cancelError") },
         onSuccess: () => {
             toast.success(t("cancelledToast"));

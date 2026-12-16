@@ -14,7 +14,13 @@ import {
     type SelectOption,
 } from "@/components/ui";
 import { OrganizationsTable } from "@/components/organizations/OrganizationsTable";
-import { organizationService } from "@/services/organizationService";
+import {
+    createOrganization,
+    deleteOrganization as deleteOrganizationApi,
+    getOrganizations,
+    updateOrganization,
+} from "@/generated/registry/api/organizations-management/organizations-management";
+import { normalizeList } from "@/services/apiClient";
 import { useCrudList, usePermissions, QUERY_KEYS } from "@/hooks";
 import type { AppLocale } from "@/i18n";
 import { createStatusOptions, compareCreatedDesc } from "@/utils";
@@ -48,13 +54,13 @@ export default function OrganizationsPage() {
     );
 
     const fetchOrganizations = useCallback(
-        () => organizationService.getOrganizations({ limit: 0 }),
+        async () =>
+            normalizeList<Organization>(
+                (await getOrganizations({ limit: 0 })) as { items?: Organization[]; total?: number }
+            ),
         []
     );
-    const deleteOrganization = useCallback(
-        (id: string) => organizationService.deleteOrganization(id),
-        []
-    );
+    const deleteOrganization = useCallback((id: string) => deleteOrganizationApi(id), []);
 
     const {
         items: organizations,
@@ -83,8 +89,8 @@ export default function OrganizationsPage() {
             id?: string;
         }) =>
             id
-                ? organizationService.updateOrganization(id, payload as UpdateOrganizationPayload)
-                : organizationService.createOrganization(payload as CreateOrganizationPayload),
+                ? updateOrganization(id, payload as UpdateOrganizationPayload)
+                : createOrganization(payload as CreateOrganizationPayload),
         onSuccess: (_data, variables) => {
             toast.success(variables.id ? t("updatedToast") : t("registeredToast"));
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.organizations });

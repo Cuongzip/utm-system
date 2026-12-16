@@ -121,10 +121,10 @@ class BackofficeBffDirectRoutingIntegrationTest {
     }
 
     @Test
-    @DisplayName("Should rewrite transitional /api/api/v1/organizations to /api/v1/organizations on registry-service")
-    void routeRegistry_transitionalDoubleApiPrefix_rewritesToSingleApiV1() {
+    @DisplayName("Should route canonical /api/v1/organizations directly to registry-service with TokenRelay Bearer JWT")
+    void routeRegistry_organizationsCanonicalPath_forwardsDirectWithBearerToken() {
         webTestClient.get()
-                .uri("/api/api/v1/organizations/org-42")
+                .uri("/api/v1/organizations/org-42")
                 .cookie("SESSION", sessionId)
                 .exchange()
                 .expectStatus().isOk()
@@ -140,7 +140,7 @@ class BackofficeBffDirectRoutingIntegrationTest {
     @Test
     @DisplayName("Should route hubs, commands, and airspace domains directly to registry-service")
     void routeRegistry_allDomainPrefixes_reachRegistryService() {
-        for (String path : List.of("/api/v1/hubs", "/api/v1/commands/flight/f-1", "/api/api/v1/airspace/zones")) {
+        for (String path : List.of("/api/v1/hubs", "/api/v1/commands/flight/f-1", "/api/v1/airspace/zones")) {
             webTestClient.get()
                     .uri(path)
                     .cookie("SESSION", sessionId)
@@ -157,10 +157,10 @@ class BackofficeBffDirectRoutingIntegrationTest {
 
     @Test
     @DisplayName("Should route telemetry, connectivity, and integration domains directly to telemetry-gateway-service")
-    void routeTelemetryGateway_canonicalAndTransitionalPaths_reachTelemetryGateway() {
+    void routeTelemetryGateway_canonicalPaths_reachTelemetryGateway() {
         for (String path : List.of(
                 "/api/v1/telemetry/active",
-                "/api/api/v1/connectivity/devices",
+                "/api/v1/connectivity/devices",
                 "/api/v1/integration/status")) {
             webTestClient.get()
                     .uri(path)
@@ -186,11 +186,11 @@ class BackofficeBffDirectRoutingIntegrationTest {
     void routeFlightOps_allDomainPrefixes_reachFlightOpsService() {
         for (String path : List.of(
                 "/api/v1/flights",
-                "/api/api/v1/feasibility/check",
+                "/api/v1/feasibility/check",
                 "/api/v1/missions",
-                "/api/api/v1/executions/ex-9/pause",
+                "/api/v1/executions/ex-9/pause",
                 "/api/v1/templates",
-                "/api/api/v1/fleet/overview")) {
+                "/api/v1/fleet/overview")) {
             webTestClient.get()
                     .uri(path)
                     .cookie("SESSION", sessionId)
@@ -231,10 +231,10 @@ class BackofficeBffDirectRoutingIntegrationTest {
     }
 
     @Test
-    @DisplayName("Should route transitional /api/api/v1/foresight/demo/reset to simulation-service before safety-service")
-    void routeSimulationDemo_transitionalPath_takesPrecedenceOverSafetyForesight() {
+    @DisplayName("Should route canonical /api/v1/foresight/demo/reset to simulation-service before safety-service")
+    void routeSimulationDemo_resetPath_takesPrecedenceOverSafetyForesight() {
         webTestClient.post()
-                .uri("/api/api/v1/foresight/demo/reset")
+                .uri("/api/v1/foresight/demo/reset")
                 .cookie("SESSION", sessionId)
                 .exchange()
                 .expectStatus().isOk()
@@ -251,7 +251,7 @@ class BackofficeBffDirectRoutingIntegrationTest {
     void routeSafety_foresightNonDemoPaths_routeToSafetyService() {
         for (String path : List.of(
                 "/api/v1/foresight/predict?horizon=300",
-                "/api/api/v1/foresight/benchmark/runs")) {
+                "/api/v1/foresight/benchmark/runs")) {
             webTestClient.get()
                     .uri(path)
                     .cookie("SESSION", sessionId)
@@ -272,7 +272,7 @@ class BackofficeBffDirectRoutingIntegrationTest {
     void routeSafety_conflictsAlertsEmergency_routeToSafetyService() {
         for (String path : List.of(
                 "/api/v1/conflicts/active",
-                "/api/api/v1/alerts/active",
+                "/api/v1/alerts/active",
                 "/api/v1/emergency/incidents/active")) {
             webTestClient.get()
                     .uri(path)
@@ -293,10 +293,10 @@ class BackofficeBffDirectRoutingIntegrationTest {
 
     @Test
     @DisplayName("Should route simulation sessions and device simulation endpoints directly to simulation-service")
-    void routeSimulation_canonicalAndTransitionalPaths_reachSimulationService() {
+    void routeSimulation_canonicalPaths_reachSimulationService() {
         for (String path : List.of(
                 "/api/v1/simulation/sessions",
-                "/api/api/v1/simulation/devices/dev-7/power-on")) {
+                "/api/v1/simulation/devices/dev-7/power-on")) {
             webTestClient.get()
                     .uri(path)
                     .cookie("SESSION", sessionId)
@@ -318,11 +318,11 @@ class BackofficeBffDirectRoutingIntegrationTest {
     void routeExternalAisAi_allDomainPrefixes_reachExternalAisAiService() {
         for (String path : List.of(
                 "/api/v1/weather/metar",
-                "/api/api/v1/adsb/aircraft",
+                "/api/v1/adsb/aircraft",
                 "/api/v1/notam",
                 "/api/v1/openaip/zones",
                 "/api/v1/dagr/grid",
-                "/api/api/v1/briefing/flight/f-1",
+                "/api/v1/briefing/flight/f-1",
                 "/api/v1/copilot/chat")) {
             webTestClient.get()
                     .uri(path)
@@ -345,6 +345,20 @@ class BackofficeBffDirectRoutingIntegrationTest {
                         "/api/v1/copilot/chat");
         assertThat(externalAisAiServer.requests())
                 .allSatisfy(req -> assertThat(req.authorization()).isEqualTo("Bearer " + BffTestSupport.TEST_ACCESS_TOKEN));
+    }
+
+    @Test
+    @DisplayName("Should not route retired double-prefix /api/api/v1/** paths to backend services")
+    void retiredDoublePrefix_doesNotMatchBackendRoutes() {
+        webTestClient.get()
+                .uri("/api/api/v1/drones")
+                .cookie("SESSION", sessionId)
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.service").isEqualTo("backoffice-ui");
+
+        assertThat(registryServer.requests()).isEmpty();
     }
 
     @Test

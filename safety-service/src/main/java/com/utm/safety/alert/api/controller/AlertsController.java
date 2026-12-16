@@ -21,11 +21,11 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -91,9 +91,9 @@ public class AlertsController {
         return ResponseEntity.ok(alertService.getAlertById(id));
     }
 
-    @RequestMapping(value = "/{id}/acknowledge", method = {RequestMethod.POST, RequestMethod.PATCH})
+    @PostMapping("/{id}/acknowledge")
     @PreAuthorize("hasAnyRole('admin', 'atc', 'hub_operator')")
-    @Operation(summary = "Acknowledge alert", description = "Record operator acknowledgment indicating that the alert has been seen and is under supervision.")
+    @Operation(operationId = "acknowledgeAlert", summary = "Acknowledge alert", description = "Record operator acknowledgment indicating that the alert has been seen and is under supervision.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "Alert acknowledged",
                     content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = AlertVm.class))),
@@ -106,9 +106,24 @@ public class AlertsController {
         return ResponseEntity.ok(alertService.acknowledgeAlert(id, acknowledgeVm));
     }
 
-    @RequestMapping(value = "/{id}/resolve", method = {RequestMethod.POST, RequestMethod.PATCH})
+    @PatchMapping("/{id}/acknowledge")
     @PreAuthorize("hasAnyRole('admin', 'atc', 'hub_operator')")
-    @Operation(summary = "Resolve alert", description = "Mark safety issue as resolved and safe separation or nominal corridor state restored.")
+    @Operation(operationId = "patchAcknowledgeAlert", summary = "Acknowledge alert (PATCH)", description = "Record operator acknowledgment indicating that the alert has been seen and is under supervision.")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "Alert acknowledged",
+                    content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = AlertVm.class))),
+            @ApiResponse(responseCode = "404", description = "Alert not found", content = @Content)
+    })
+    public ResponseEntity<AlertVm> patchAcknowledgeAlert(
+            @Parameter(description = "Alert UUID", required = true) @PathVariable String id,
+            @Valid @RequestBody(required = false) AlertAcknowledgePostVm acknowledgeVm
+    ) {
+        return ResponseEntity.ok(alertService.acknowledgeAlert(id, acknowledgeVm));
+    }
+
+    @PostMapping("/{id}/resolve")
+    @PreAuthorize("hasAnyRole('admin', 'atc', 'hub_operator')")
+    @Operation(operationId = "resolveAlert", summary = "Resolve alert", description = "Mark safety issue as resolved and safe separation or nominal corridor state restored.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "Alert resolved successfully",
                     content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = AlertVm.class))),
@@ -121,9 +136,24 @@ public class AlertsController {
         return ResponseEntity.ok(alertService.resolveAlert(id, resolveVm));
     }
 
+    @PatchMapping("/{id}/resolve")
+    @PreAuthorize("hasAnyRole('admin', 'atc', 'hub_operator')")
+    @Operation(operationId = "patchResolveAlert", summary = "Resolve alert (PATCH)", description = "Mark safety issue as resolved and safe separation or nominal corridor state restored.")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "Alert resolved successfully",
+                    content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = AlertVm.class))),
+            @ApiResponse(responseCode = "404", description = "Alert not found", content = @Content)
+    })
+    public ResponseEntity<AlertVm> patchResolveAlert(
+            @Parameter(description = "Alert UUID", required = true) @PathVariable String id,
+            @Valid @RequestBody(required = false) AlertResolvePostVm resolveVm
+    ) {
+        return ResponseEntity.ok(alertService.resolveAlert(id, resolveVm));
+    }
+
     @PostMapping("/resolve-by-conflict/{conflictId}")
     @PreAuthorize("hasAnyRole('admin', 'atc', 'hub_operator', 'pilot')")
-    @Operation(summary = "Auto-resolve open alerts linked to a conflict")
+    @Operation(operationId = "resolveAlertsByConflict", summary = "Auto-resolve open alerts linked to a conflict")
     public ResponseEntity<Map<String, Object>> resolveByConflict(
             @PathVariable String conflictId,
             @Valid @RequestBody(required = false) AlertResolvePostVm resolveVm

@@ -6,7 +6,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { AlertCircle, ArrowLeft } from "lucide-react";
 import { useHubsAll, useDronesAll, useMissionDetail, QUERY_KEYS } from "@/hooks";
-import { missionService } from "@/services/missionService";
+import { updateMission } from "@/generated/flight-ops/api/missions/missions";
 import { syncMissionWaypoints, MissionEditor, type MissionSaveData } from "@/components/missions";
 import { EmptyState, PageEditorSkeleton } from "@/components/ui";
 import type { UpdateMissionPayload } from "@/types";
@@ -38,7 +38,7 @@ export function EditMissionClient() {
             const arrHubId = payload.arrivalHubId || mission?.arrivalHubId || depHubId;
             const depHub = hubs.find((h) => h.id === depHubId) ?? null;
             const arrHub = hubs.find((h) => h.id === arrHubId) ?? null;
-            await missionService.updateMission(missionId, payload as UpdateMissionPayload);
+            await updateMission(missionId, payload as UpdateMissionPayload);
             await syncMissionWaypoints(
                 missionId,
                 persistedWaypoints ?? mission?.waypoints ?? [],

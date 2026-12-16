@@ -9,6 +9,7 @@ import com.utm.flightops.mission.api.viewmodel.execution.MissionExecutionResultV
 import com.utm.flightops.mission.api.viewmodel.execution.MissionExecutionVm;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -71,7 +72,7 @@ public class MissionExecutionController {
     @PreAuthorize("isAuthenticated()")
     @Operation(summary = "Get mission executions", description = "Get list of all execution runs for a given mission")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "List of executions retrieved successfully", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, schema = @Schema(implementation = MissionExecutionVm.class))),
+            @ApiResponse(responseCode = "200", description = "List of executions retrieved successfully", content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE, array = @ArraySchema(schema = @Schema(implementation = MissionExecutionVm.class)))),
             @ApiResponse(responseCode = "401", description = "Unauthorized - JWT authentication required", content = @Content)
     })
     public ResponseEntity<List<MissionExecutionVm>> getExecutionsByMissionId(

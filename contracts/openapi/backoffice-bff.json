@@ -1,0 +1,540 @@
+{
+  "components" : {
+    "schemas" : {
+      "AuthCapabilitiesVm" : {
+        "description" : "Authoritative operator identity, canonical 4-role UTM assignments, and RBAC capabilities",
+        "properties" : {
+          "asOf" : {
+            "description" : "Timestamp when capabilities were evaluated",
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "capabilities" : {
+            "additionalProperties" : {
+              "type" : "boolean"
+            },
+            "description" : "Authoritative capability flags evaluated against backend RBAC rules",
+            "type" : "object"
+          },
+          "roles" : {
+            "description" : "Canonical UTM roles assigned to this operator (admin, atc, hub_operator, pilot)",
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "user" : {
+            "$ref" : "#/components/schemas/AuthenticatedUser",
+            "description" : "Authenticated operator profile"
+          }
+        },
+        "type" : "object"
+      },
+      "AuthenticatedUser" : {
+        "description" : "Authenticated operator profile returned by the BFF session",
+        "properties" : {
+          "email" : {
+            "description" : "Operator email address",
+            "type" : "string"
+          },
+          "fullName" : {
+            "description" : "Operator display full name",
+            "type" : "string"
+          },
+          "orgId" : {
+            "description" : "Associated organization UUID when present",
+            "type" : "string"
+          },
+          "roles" : {
+            "description" : "Assigned realm roles",
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "username" : {
+            "description" : "Keycloak preferred username",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "DashboardSnapshotVm" : {
+        "description" : "Aggregated operations dashboard snapshot for tactical map and KPI strips",
+        "properties" : {
+          "activeAlerts" : {
+            "description" : "Active operational alerts from safety-service",
+            "items" : {
+              "additionalProperties" : { },
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "activeConflicts" : {
+            "description" : "Active separation conflicts from safety-service",
+            "items" : {
+              "additionalProperties" : { },
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "activeFlights" : {
+            "description" : "Filtered airborne/diverted active flights",
+            "items" : {
+              "additionalProperties" : { },
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "activeIncidents" : {
+            "description" : "Active emergency incidents from safety-service",
+            "items" : {
+              "additionalProperties" : { },
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "airspaceZones" : {
+            "description" : "Airspace geofence zones from registry-service",
+            "items" : {
+              "additionalProperties" : { },
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "asOf" : {
+            "description" : "Timestamp when this dashboard snapshot was assembled",
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "degradedSources" : {
+            "description" : "Upstream sources that failed or timed out during aggregation",
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "drones" : {
+            "description" : "Registered drones from registry-service",
+            "items" : {
+              "additionalProperties" : { },
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "flights" : {
+            "description" : "All flights for operational log and status tracking",
+            "items" : {
+              "additionalProperties" : { },
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "hubs" : {
+            "description" : "Registered vertiport hubs from registry-service",
+            "items" : {
+              "additionalProperties" : { },
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "summary" : {
+            "$ref" : "#/components/schemas/DashboardSummaryVm",
+            "description" : "Pre-computed KPI summary counters"
+          },
+          "weatherAlerts" : {
+            "description" : "Active aviation weather advisories (SIGMET) from external-ais-ai-service",
+            "items" : {
+              "additionalProperties" : { },
+              "type" : "object"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "DashboardSummaryVm" : {
+        "description" : "Operational KPI counts derived from the dashboard snapshot",
+        "properties" : {
+          "activeAlerts" : {
+            "description" : "Active operational alerts",
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "activeConflicts" : {
+            "description" : "Active unresolved separation conflicts",
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "activeFlights" : {
+            "description" : "Airborne or diverted active flights",
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "activeIncidents" : {
+            "description" : "Active emergency incidents",
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "onlineHubs" : {
+            "description" : "Hubs currently online/active",
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "totalDrones" : {
+            "description" : "Total registered UAV units",
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "totalFlights" : {
+            "description" : "Total flights in snapshot",
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "totalHubs" : {
+            "description" : "Total registered vertiport hubs",
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "weatherAlerts" : {
+            "description" : "Active meteorological SIGMET advisories",
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "EntityCodeEntryVm" : {
+        "description" : "Compact business code, display name, and status summary for a referenced entity",
+        "properties" : {
+          "code" : {
+            "description" : "Human-readable business code (flightNumber, registrationNumber, or hub code)",
+            "type" : "string"
+          },
+          "id" : {
+            "description" : "Entity UUID",
+            "type" : "string"
+          },
+          "name" : {
+            "description" : "Human-readable display name or model fallback",
+            "type" : "string"
+          },
+          "status" : {
+            "description" : "Current operational status when available",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "FlightReplayDossierVm" : {
+        "description" : "Aggregated flight replay dossier combining flight plan, conformance, telemetry, commands, airspace, safety events, and referenced assets",
+        "properties" : {
+          "airspaceZones" : {
+            "description" : "Active airspace zones from registry-service",
+            "items" : {
+              "additionalProperties" : { },
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "asOf" : {
+            "description" : "Timestamp when this replay dossier was assembled",
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "commands" : {
+            "description" : "Tactical C2 commands associated with the flight from registry-service",
+            "items" : {
+              "additionalProperties" : { },
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "conflicts" : {
+            "description" : "Recorded separation conflicts involving the flight from safety-service",
+            "items" : {
+              "additionalProperties" : { },
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "conformance" : {
+            "additionalProperties" : { },
+            "description" : "Latest 4D conformance snapshot from flight-ops-service when available",
+            "type" : "object"
+          },
+          "degradedSources" : {
+            "description" : "Secondary upstream sources that failed or timed out during aggregation",
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "drone" : {
+            "additionalProperties" : { },
+            "description" : "Assigned drone profile from registry-service when available",
+            "type" : "object"
+          },
+          "flight" : {
+            "additionalProperties" : { },
+            "description" : "Flight detail record from flight-ops-service",
+            "type" : "object"
+          },
+          "hubs" : {
+            "description" : "Referenced vertiport hub profiles (departure, arrival, landing, or divert targets)",
+            "items" : {
+              "additionalProperties" : { },
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "incidents" : {
+            "description" : "Recorded emergency incidents involving the flight from safety-service",
+            "items" : {
+              "additionalProperties" : { },
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "telemetry" : {
+            "description" : "Historical telemetry track breadcrumbs from telemetry-gateway-service",
+            "items" : {
+              "additionalProperties" : { },
+              "type" : "object"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "LiveAlertsFeedVm" : {
+        "description" : "Aggregated live alerts, active/pending emergency incidents, and targeted entity code maps",
+        "properties" : {
+          "activeIncidents" : {
+            "description" : "Active emergency incidents from safety-service",
+            "items" : {
+              "additionalProperties" : { },
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "alerts" : {
+            "description" : "Active operational alerts from safety-service",
+            "items" : {
+              "additionalProperties" : { },
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "asOf" : {
+            "description" : "Timestamp when this live feed snapshot was assembled",
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "degradedSources" : {
+            "description" : "Upstream sources that failed or timed out during aggregation",
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "drones" : {
+            "additionalProperties" : {
+              "$ref" : "#/components/schemas/EntityCodeEntryVm"
+            },
+            "description" : "Resolved drone summaries keyed by drone ID for referenced alerts/incidents",
+            "type" : "object"
+          },
+          "flights" : {
+            "additionalProperties" : {
+              "$ref" : "#/components/schemas/EntityCodeEntryVm"
+            },
+            "description" : "Resolved flight summaries keyed by flight ID for referenced alerts/incidents",
+            "type" : "object"
+          },
+          "hubs" : {
+            "additionalProperties" : {
+              "$ref" : "#/components/schemas/EntityCodeEntryVm"
+            },
+            "description" : "Resolved hub summaries keyed by hub ID for referenced alerts/incidents",
+            "type" : "object"
+          },
+          "pendingIncidents" : {
+            "description" : "Pending emergency confirmation queue from safety-service",
+            "items" : {
+              "additionalProperties" : { },
+              "type" : "object"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      }
+    }
+  },
+  "info" : {
+    "description" : "Reactive WebFlux aggregation and session-backed RBAC capability endpoints",
+    "title" : "Backoffice BFF API",
+    "version" : "1.0"
+  },
+  "openapi" : "3.1.0",
+  "paths" : {
+    "/api/v1/bff/alerts/live-feed" : {
+      "get" : {
+        "description" : "Concurrently fetches active alerts, active/pending emergency incidents, and resolves only referenced flight/drone/hub business codes.",
+        "operationId" : "getLiveAlertsFeed",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/LiveAlertsFeedVm"
+                }
+              }
+            },
+            "description" : "Live alerts feed assembled successfully"
+          },
+          "401" : {
+            "description" : "Unauthorized - valid BFF session required"
+          }
+        },
+        "summary" : "Get aggregated live alerts feed",
+        "tags" : [
+          "BFF Aggregation & Capabilities"
+        ]
+      }
+    },
+    "/api/v1/bff/auth/capabilities" : {
+      "get" : {
+        "description" : "Returns the authenticated operator identity, canonical 4-role UTM role list, and authoritative capability map backed by UtmRole.",
+        "operationId" : "getAuthCapabilities",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AuthCapabilitiesVm"
+                }
+              }
+            },
+            "description" : "Capabilities resolved successfully"
+          },
+          "401" : {
+            "description" : "Unauthorized - valid BFF session required"
+          }
+        },
+        "summary" : "Get authenticated user RBAC capabilities",
+        "tags" : [
+          "BFF Aggregation & Capabilities"
+        ]
+      }
+    },
+    "/api/v1/bff/dashboard/snapshot" : {
+      "get" : {
+        "description" : "Concurrently aggregates hubs, drones, airspace zones, flights, active conflicts/emergencies/alerts, and aviation weather advisories.",
+        "operationId" : "getDashboardSnapshot",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DashboardSnapshotVm"
+                }
+              }
+            },
+            "description" : "Dashboard snapshot assembled successfully"
+          },
+          "401" : {
+            "description" : "Unauthorized - valid BFF session required"
+          }
+        },
+        "summary" : "Get aggregated dashboard snapshot",
+        "tags" : [
+          "BFF Aggregation & Capabilities"
+        ]
+      }
+    },
+    "/api/v1/bff/flights/{id}/replay-dossier" : {
+      "get" : {
+        "description" : "Aggregates flight detail, conformance, telemetry history, C2 commands, active airspace zones, conflicts, emergency incidents, and referenced drone/hub metadata.",
+        "operationId" : "getFlightReplayDossier",
+        "parameters" : [
+          {
+            "description" : "Flight UUID",
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/FlightReplayDossierVm"
+                }
+              }
+            },
+            "description" : "Flight replay dossier assembled successfully"
+          },
+          "401" : {
+            "description" : "Unauthorized - valid BFF session required"
+          },
+          "403" : {
+            "description" : "Forbidden - caller lacks access to flight"
+          },
+          "404" : {
+            "description" : "Flight not found"
+          }
+        },
+        "summary" : "Get aggregated flight replay dossier",
+        "tags" : [
+          "BFF Aggregation & Capabilities"
+        ]
+      }
+    },
+    "/authentication/user" : {
+      "get" : {
+        "description" : "Return the sanitized operator profile derived from the current Redis WebSession without exposing OAuth2 tokens.",
+        "operationId" : "user",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AuthenticatedUser"
+                }
+              }
+            },
+            "description" : "Authenticated operator profile returned"
+          },
+          "401" : {
+            "description" : "Unauthorized - valid BFF session required"
+          }
+        },
+        "summary" : "Get authenticated session user",
+        "tags" : [
+          "BFF Authentication"
+        ]
+      }
+    }
+  },
+  "servers" : [
+    {
+      "url" : "/"
+    }
+  ],
+  "tags" : [
+    {
+      "description" : "Reactive WebFlux aggregation endpoints and single-source RBAC capability resolution",
+      "name" : "BFF Aggregation & Capabilities"
+    },
+    {
+      "description" : "Session-backed operator identity endpoints exposed by backoffice-bff",
+      "name" : "BFF Authentication"
+    }
+  ]
+}

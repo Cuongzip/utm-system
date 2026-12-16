@@ -11,12 +11,12 @@ import {
     StatusBadge,
     TacticalCallout,
 } from "@/components/ui";
-import { isSeraRuleKey } from "@/types/conflict";
+import { isSeraRuleKey } from "@/types";
 import { useConflictAdvice, useEntityCodeMap } from "@/hooks";
 import { formatStatusFallback, type AppLocale } from "@/i18n";
 import { formatLocalizedMessage, localizeServerText } from "@/utils";
 import { validateSchema } from "@/utils/validation/validateSchema";
-import { resolveConflictBody } from "@/generated/conflict";
+import { resolveConflictBody } from "@/generated/safety/zod/conflicts/conflicts";
 import {
     RESOLUTION_STRATEGIES,
     RESOLUTION_STRATEGY,

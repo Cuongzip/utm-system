@@ -18,7 +18,7 @@ public record IntegrationRegisterDronePostVm(
         String manufacturer,
 
         @NotBlank(message = "Model is required")
-        @Size(max = 100, message = "Model must not exceed 100 characters")
+        @Size(min = 1, max = 100, message = "Model must not exceed 100 characters")
         String model,
 
         @Size(max = 100, message = "Serial number must not exceed 100 characters")

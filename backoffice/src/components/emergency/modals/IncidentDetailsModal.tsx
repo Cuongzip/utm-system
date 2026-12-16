@@ -7,7 +7,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ExternalLink } from "lucide-react";
 import { Modal, ChamferButton, UnderlineTabs, type UnderlineTabItem } from "@/components/ui";
-import { emergencyService } from "@/services/emergencyService";
+import { updateRootCause } from "@/generated/safety/api/emergency-incidents/emergency-incidents";
 import {
     QUERY_KEYS,
     useDronesAll,
@@ -77,7 +77,7 @@ function IncidentDetailsModalBody({
 
     const saveRootCauseMutation = useMutation({
         mutationFn: () =>
-            emergencyService.updateRootCause(incident.id, {
+            updateRootCause(incident.id, {
                 rootCause,
                 notes: rootCauseNotes.trim() || undefined,
                 lessonsLearned: lessonsLearned.trim() || undefined,

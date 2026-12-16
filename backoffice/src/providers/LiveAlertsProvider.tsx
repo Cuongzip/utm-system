@@ -16,7 +16,7 @@ import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { useAppLocale } from "@/i18n";
 import { QUERY_KEYS, useBffLiveAlertsFeed } from "@/hooks/useQueries";
-import { alertService } from "@/services";
+import { acknowledgeAlert as acknowledgeAlertApi } from "@/generated/safety/api/alerts-monitoring/alerts-monitoring";
 import {
     ALERT_STATUS,
     CLOSED_INCIDENT_STATUSES,
@@ -195,7 +195,7 @@ export function LiveAlertsProvider({ children }: { children: ReactNode }) {
     });
 
     const acknowledgeMutation = useMutation({
-        mutationFn: (id: string) => alertService.acknowledgeAlert(id),
+        mutationFn: (id: string) => acknowledgeAlertApi(id, {}),
         onSuccess: (_data, id) => {
             markRemoved(id);
             toast.success(t("alertAcknowledged"));

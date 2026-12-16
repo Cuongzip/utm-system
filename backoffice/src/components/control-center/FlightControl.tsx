@@ -13,7 +13,9 @@ import {
     Loader2,
 } from "lucide-react";
 import { ChamferCard, ConfirmDialog } from "@/components/ui";
-import { droneService, flightService } from "@/services";
+import { returnToHome } from "@/generated/flight-ops/api/flights-flight-plans/flights-flight-plans";
+import { sendCommand } from "@/generated/registry/api/drone-command-control/drone-command-control";
+import type { DroneCommandPostVmCommandType } from "@/generated/registry/model";
 import { QUERY_KEYS, useDroneCommands, useFlightCommands } from "@/hooks";
 import { useAppLocale } from "@/i18n";
 import { cn } from "@/lib";
@@ -169,10 +171,10 @@ export const FlightControl = memo(function FlightControl({
                 throw new Error(t("disabledReasons.selectAircraft"));
             }
             if (vars.commandType === COMMAND_TYPE.RTL && flightId) {
-                return flightService.returnToHome(flightId, { allowSafeFallback: true });
+                return returnToHome(flightId, { allowSafeFallback: true });
             }
-            return droneService.sendCommand(droneId, {
-                commandType: vars.commandType,
+            return sendCommand(droneId, {
+                commandType: vars.commandType.toLowerCase() as DroneCommandPostVmCommandType,
                 flightId: flightId || undefined,
                 parameters: vars.parameters,
             });

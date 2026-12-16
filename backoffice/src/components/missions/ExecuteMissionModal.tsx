@@ -13,7 +13,7 @@ import {
     useMissionExecutionPlan,
 } from "@/hooks";
 import { useAppLocale } from "@/i18n";
-import { missionService } from "@/services/missionService";
+import { executeMission } from "@/generated/flight-ops/api/mission-executions/mission-executions";
 import { formatLocalizedMessage, localizeServerText } from "@/utils";
 import {
     EXECUTION_MODE,
@@ -153,8 +153,7 @@ function ExecuteMissionModalBody({
     );
 
     const executeMutation = useMutation({
-        mutationFn: (payload: ExecuteMissionPayload) =>
-            missionService.executeMission(mission.id, payload),
+        mutationFn: (payload: ExecuteMissionPayload) => executeMission(mission.id, payload),
         onSuccess: (data) => {
             const legCount = data?.flights?.length || (data?.flight ? 1 : 0);
             toast.success(t("toasts.launched", { count: legCount }));

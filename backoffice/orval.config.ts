@@ -1,156 +1,72 @@
 import { defineConfig } from "orval";
 
-const transformer = "./scripts/spec-transformer.cjs";
+const SERVICES = [
+    "registry",
+    "telemetry-gateway",
+    "flight-ops",
+    "safety",
+    "simulation",
+    "external-ais-ai",
+    "backoffice-bff",
+] as const;
 
-export default defineConfig({
-    hub: {
+type OrvalConfigMap = Parameters<typeof defineConfig>[0];
+
+function toCamelCase(slug: string): string {
+    return slug.replace(/-([a-z])/g, (_, ch: string) => ch.toUpperCase());
+}
+
+const config: OrvalConfigMap = {};
+
+for (const service of SERVICES) {
+    const key = toCamelCase(service);
+    const specPath = `../contracts/openapi/${service}.json`;
+
+    config[`${key}Client`] = {
         input: {
-            target: "http://localhost:8081/hub/v3/api-docs",
-            override: { transformer },
+            target: specPath,
         },
         output: {
-            target: "src/generated/hub.ts",
-            client: "zod",
+            mode: "tags-split",
+            target: `src/generated/${service}/api`,
+            schemas: `src/generated/${service}/model`,
+            client: "react-query",
+            httpClient: "fetch",
+            clean: true,
+            prettier: false,
+            indexFiles: true,
+            override: {
+                mutator: {
+                    path: "./src/services/apiClient.ts",
+                    name: "apiClient",
+                },
+                fetch: {
+                    includeHttpResponseReturnType: false,
+                },
+                query: {
+                    useQuery: true,
+                    useMutation: true,
+                    version: 5,
+                    shouldExportHttpClient: true,
+                    shouldExportQueryKey: true,
+                },
+            },
         },
-    },
-    drone: {
+    };
+
+    config[`${key}Zod`] = {
         input: {
-            target: "http://localhost:8081/drone/v3/api-docs",
-            override: { transformer },
+            target: specPath,
         },
         output: {
-            target: "src/generated/drone.ts",
+            mode: "tags-split",
+            target: `src/generated/${service}/zod`,
             client: "zod",
+            clean: true,
+            prettier: false,
+            indexFiles: true,
         },
-    },
-    flight: {
-        input: {
-            target: "http://localhost:8081/flight/v3/api-docs",
-            override: { transformer },
-        },
-        output: {
-            target: "src/generated/flight.ts",
-            client: "zod",
-        },
-    },
-    airspace: {
-        input: {
-            target: "http://localhost:8081/airspace/v3/api-docs",
-            override: { transformer },
-        },
-        output: {
-            target: "src/generated/airspace.ts",
-            client: "zod",
-        },
-    },
-    connectivity: {
-        input: {
-            target: "http://localhost:8081/connectivity/v3/api-docs",
-            override: { transformer },
-        },
-        output: {
-            target: "src/generated/connectivity.ts",
-            client: "zod",
-        },
-    },
-    conflict: {
-        input: {
-            target: "http://localhost:8081/conflict/v3/api-docs",
-            override: { transformer },
-        },
-        output: {
-            target: "src/generated/conflict.ts",
-            client: "zod",
-        },
-    },
-    alert: {
-        input: {
-            target: "http://localhost:8081/alert/v3/api-docs",
-            override: { transformer },
-        },
-        output: {
-            target: "src/generated/alert.ts",
-            client: "zod",
-        },
-    },
-    telemetry: {
-        input: {
-            target: "http://localhost:8081/telemetry/v3/api-docs",
-            override: { transformer },
-        },
-        output: {
-            target: "src/generated/telemetry.ts",
-            client: "zod",
-        },
-    },
-    organization: {
-        input: {
-            target: "http://localhost:8081/organization/v3/api-docs",
-            override: { transformer },
-        },
-        output: {
-            target: "src/generated/organization.ts",
-            client: "zod",
-        },
-    },
-    mission: {
-        input: {
-            target: "http://localhost:8081/mission/v3/api-docs",
-            override: { transformer },
-        },
-        output: {
-            target: "src/generated/mission.ts",
-            client: "zod",
-        },
-    },
-    simulation: {
-        input: {
-            target: "http://localhost:8081/simulation/v3/api-docs",
-            override: { transformer },
-        },
-        output: {
-            target: "src/generated/simulation.ts",
-            client: "zod",
-        },
-    },
-    emergency: {
-        input: {
-            target: "http://localhost:8081/emergency/v3/api-docs",
-            override: { transformer },
-        },
-        output: {
-            target: "src/generated/emergency.ts",
-            client: "zod",
-        },
-    },
-    weatherAis: {
-        input: {
-            target: "http://localhost:8081/weather-ais/v3/api-docs",
-            override: { transformer },
-        },
-        output: {
-            target: "src/generated/weather-ais.ts",
-            client: "zod",
-        },
-    },
-    fleet: {
-        input: {
-            target: "http://localhost:8081/fleet/v3/api-docs",
-            override: { transformer },
-        },
-        output: {
-            target: "src/generated/fleet.ts",
-            client: "zod",
-        },
-    },
-    intelligence: {
-        input: {
-            target: "http://localhost:8081/intelligence/v3/api-docs",
-            override: { transformer },
-        },
-        output: {
-            target: "src/generated/intelligence.ts",
-            client: "zod",
-        },
-    },
-});
+    };
+}
+
+export default defineConfig(config);

@@ -15,7 +15,10 @@ import { useHubsAll, useOrganizationsAll } from "@/hooks";
 import { parseApiError } from "@/utils";
 import { configureZodErrors } from "@/utils/validation/configureZodErrors";
 import { formatStatusFallback, translateStatusLabel, type AppLocale } from "@/i18n";
-import { createDroneBody, updateDroneBody } from "@/generated/drone";
+import {
+    createDroneBody,
+    updateDroneBody,
+} from "@/generated/registry/zod/drones-uas-management/drones-uas-management";
 import {
     DRONE_PHYSICS_DEFAULTS,
     DRONE_STATUSES,

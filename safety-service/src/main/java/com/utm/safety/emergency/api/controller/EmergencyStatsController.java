@@ -18,7 +18,7 @@ import java.time.ZonedDateTime;
 import java.util.List;
 
 @RestController
-@RequestMapping({ "/api/v1/emergency/stats", "/emergency/stats" })
+@RequestMapping("/api/v1/emergency/stats")
 @Tag(name = "Emergency Statistics", description = "Endpoints for aggregate emergency statistics and incident safety trends")
 @RequiredArgsConstructor
 public class EmergencyStatsController {

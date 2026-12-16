@@ -30,7 +30,10 @@ import {
     useFlightsAll,
     useEntityCodeMap,
 } from "@/hooks";
-import { emergencyService } from "@/services/emergencyService";
+import {
+    confirmIncident,
+    resolveIncident,
+} from "@/generated/safety/api/emergency-incidents/emergency-incidents";
 import { formatStatusFallback, translateStatusLabel, useAppLocale } from "@/i18n";
 import { formatDateTime, formatTime, localizeResponseAction } from "@/utils";
 import {
@@ -70,7 +73,7 @@ export function EmergencyIncidentDetailView({ id }: EmergencyIncidentDetailViewP
     const safeIndex = frameCount > 0 ? Math.min(playbackIndex, frameCount - 1) : 0;
 
     const confirmMutation = useMutation({
-        mutationFn: (approved: boolean) => emergencyService.confirmIncident(id, { approved }),
+        mutationFn: (approved: boolean) => confirmIncident(id, { approved }),
         onSuccess: (_, approved) => {
             toast.success(approved ? t("actionConfirmedToast") : t("actionRejectedToast"));
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.emergencyIncidentDetail(id) });
@@ -83,7 +86,7 @@ export function EmergencyIncidentDetailView({ id }: EmergencyIncidentDetailViewP
     });
 
     const resolveMutation = useMutation({
-        mutationFn: () => emergencyService.resolveIncident(id, {}),
+        mutationFn: () => resolveIncident(id, {}),
         onSuccess: () => {
             toast.success(t("resolvedToast"));
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.emergencyIncidentDetail(id) });

@@ -6,8 +6,13 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { CircleDot, Home, Pause, PlaneLanding, Play, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import type { SelectOption } from "@/components/ui";
-import { droneService } from "@/services";
-import { flightService } from "@/services/flightService";
+import {
+    divertFlight,
+    returnToHome,
+    startFlight,
+} from "@/generated/flight-ops/api/flights-flight-plans/flights-flight-plans";
+import { sendCommand } from "@/generated/registry/api/drone-command-control/drone-command-control";
+import type { DroneCommandPostVmCommandType } from "@/generated/registry/model";
 import { QUERY_KEYS, useFlightCommands } from "@/hooks";
 import { useAppLocale } from "@/i18n";
 import {
@@ -220,10 +225,10 @@ export function useCockpitCommands({
                 vars.commandType === COMMAND_TYPE.TAKEOFF &&
                 (flight.status ?? "").toLowerCase() === FLIGHT_STATUS.AUTHORIZED
             ) {
-                return flightService.startFlight(flight.id);
+                return startFlight(flight.id);
             }
             if (vars.commandType === COMMAND_TYPE.RTL) {
-                return flightService.returnToHome(flight.id, { allowSafeFallback: true });
+                return returnToHome(flight.id, { allowSafeFallback: true });
             }
             if (vars.commandType === COMMAND_TYPE.GOTO && vars.parameters) {
                 try {
@@ -232,7 +237,7 @@ export function useCockpitCommands({
                         reason?: string;
                     };
                     if (parsed.targetHubId) {
-                        return flightService.divertFlight(flight.id, {
+                        return divertFlight(flight.id, {
                             targetHubId: parsed.targetHubId,
                             reason: parsed.reason,
                         });
@@ -241,8 +246,8 @@ export function useCockpitCommands({
                     // Non-JSON or point-to-point GOTO continues through standard C2 dispatch.
                 }
             }
-            return droneService.sendCommand(droneId, {
-                commandType: vars.commandType,
+            return sendCommand(droneId, {
+                commandType: vars.commandType.toLowerCase() as DroneCommandPostVmCommandType,
                 flightId: flight.id,
                 parameters: vars.parameters,
             });

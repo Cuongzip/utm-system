@@ -8,6 +8,7 @@ import com.utm.registry.drone.domain.model.CommandStatus;
 import com.utm.registry.drone.domain.model.CommandType;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -154,7 +155,7 @@ public class DroneCommandController {
                     description = "Active commands retrieved successfully",
                     content = @Content(
                             mediaType = MediaType.APPLICATION_JSON_VALUE,
-                            schema = @Schema(implementation = DroneCommandVm.class)
+                            array = @ArraySchema(schema = @Schema(implementation = DroneCommandVm.class))
                     )
             ),
             @ApiResponse(responseCode = "401", description = "Unauthorized", content = @Content),

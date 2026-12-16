@@ -5,7 +5,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { AlertOctagon, Check, Siren, X } from "lucide-react";
 import { toast } from "sonner";
 import { StatusBadge } from "@/components/ui";
-import { emergencyService } from "@/services";
+import { confirmIncident } from "@/generated/safety/api/emergency-incidents/emergency-incidents";
 import { QUERY_KEYS } from "@/hooks";
 import type { AppLocale } from "@/i18n";
 import { formatRelativeTime, localizeResponseAction, localizeServerText } from "@/utils";
@@ -50,7 +50,7 @@ export function CockpitSafetyPanel({
 
     const confirmIncidentMutation = useMutation({
         mutationFn: (vars: { id: string; approved: boolean }) =>
-            emergencyService.confirmIncident(vars.id, { approved: vars.approved }),
+            confirmIncident(vars.id, { approved: vars.approved }),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.emergencyActive });
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.emergencyPending });

@@ -19,7 +19,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@RequestMapping({ "/api/v1/emergency/config", "/emergency/config" })
+@RequestMapping("/api/v1/emergency/config")
 @Tag(name = "Emergency Configuration", description = "Endpoints for emergency system runtime configuration and operation mode")
 @RequiredArgsConstructor
 public class EmergencyConfigController {

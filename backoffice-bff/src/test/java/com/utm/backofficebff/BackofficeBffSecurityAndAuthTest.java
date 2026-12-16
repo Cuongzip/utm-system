@@ -70,9 +70,9 @@ class BackofficeBffSecurityAndAuthTest {
     }
 
     @Test
-    @DisplayName("Should return 401 Unauthorized for unauthenticated /api/v1/** and /api/api/v1/** even when Accept includes text/html")
-    void unauthenticatedApiRequest_canonicalOrTransitional_returns401EvenWithHtmlAccept() {
-        for (String path : List.of("/api/v1/flights", "/api/api/v1/flights", "/api/v1/conflicts/active")) {
+    @DisplayName("Should return 401 Unauthorized for unauthenticated /api/v1/** requests even when Accept includes text/html")
+    void unauthenticatedApiRequest_canonical_returns401EvenWithHtmlAccept() {
+        for (String path : List.of("/api/v1/flights", "/api/v1/drones", "/api/v1/conflicts/active")) {
             webTestClient.get()
                     .uri(path)
                     .header(HttpHeaders.ACCEPT, "text/html,application/xhtml+xml,*/*")

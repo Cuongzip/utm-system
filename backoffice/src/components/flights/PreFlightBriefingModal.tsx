@@ -22,7 +22,7 @@ import {
     TacticalCallout,
 } from "@/components/ui";
 import { useFlightBriefing } from "@/hooks";
-import { intelligenceService } from "@/services";
+import { assessFlight } from "@/generated/external-ais-ai/api/pre-flight-briefing/pre-flight-briefing";
 import { translateStatusLabel, useAppLocale } from "@/i18n";
 import type { Flight, FlightAssessment } from "@/types";
 import { formatDateTime, formatLocalizedMessage } from "@/utils";
@@ -64,7 +64,7 @@ export function PreFlightBriefingModal({
     const [assessment, setAssessment] = useState<FlightAssessment | null>(null);
 
     const assessMutation = useMutation({
-        mutationFn: () => intelligenceService.assessFlight(flightId!),
+        mutationFn: () => assessFlight(flightId!),
         meta: { defaultErrorMessage: t("assessFailed") },
         onSuccess: (res) => setAssessment(res),
     });

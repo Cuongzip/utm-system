@@ -1,0 +1,4776 @@
+{
+  "components" : {
+    "schemas" : {
+      "AlertAcknowledgePostVm" : {
+        "description" : "Payload to acknowledge an alert",
+        "properties" : {
+          "acknowledgedBy" : {
+            "description" : "Operator name or identifier override",
+            "example" : "john_operator",
+            "type" : "string"
+          },
+          "note" : {
+            "description" : "Optional operator acknowledgment note",
+            "example" : "Operator tracking incident, informed remote pilot",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "AlertListVm" : {
+        "description" : "Paginated list of alerts",
+        "properties" : {
+          "content" : {
+            "description" : "List of alert items",
+            "items" : {
+              "$ref" : "#/components/schemas/AlertVm"
+            },
+            "type" : "array"
+          },
+          "isLast" : {
+            "description" : "Whether this is the last page",
+            "type" : "boolean"
+          },
+          "pageNo" : {
+            "description" : "Current page index (0-based)",
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "pageSize" : {
+            "description" : "Page size",
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "totalElements" : {
+            "description" : "Total number of elements",
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "totalPages" : {
+            "description" : "Total pages",
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "AlertPostVm" : {
+        "description" : "Payload to publish or trigger an operational alert",
+        "properties" : {
+          "alertType" : {
+            "description" : "Type of alert: LATERAL_CORRIDOR_BREACH, VERTICAL_ALTITUDE_BREACH, 3D_VOLUME_BREACH, C2_LINK_LOST, BATTERY_LOW, AIRSPACE_BREACH, CONFLICT_PROXIMITY, EMERGENCY_INCIDENT, etc.",
+            "example" : "LATERAL_CORRIDOR_BREACH",
+            "maxLength" : 50,
+            "minLength" : 1,
+            "type" : "string"
+          },
+          "conflictId" : {
+            "description" : "Originating conflict UUID identifier (for auto-resolution)",
+            "type" : "string"
+          },
+          "detailsJson" : {
+            "additionalProperties" : { },
+            "description" : "Structured JSON details payload or sensor metrics",
+            "type" : "object"
+          },
+          "droneId" : {
+            "description" : "Target drone UUID identifier",
+            "type" : "string"
+          },
+          "flightId" : {
+            "description" : "Target flight UUID identifier",
+            "type" : "string"
+          },
+          "hubId" : {
+            "description" : "Target hub UUID identifier",
+            "type" : "string"
+          },
+          "incidentId" : {
+            "description" : "Originating emergency incident UUID identifier (for auto-resolution)",
+            "type" : "string"
+          },
+          "message" : {
+            "description" : "Diagnostic or alert message description",
+            "example" : "Drone cross-track deviation exceeds 15.0m corridor boundary",
+            "minLength" : 1,
+            "type" : "string"
+          },
+          "severity" : {
+            "description" : "Severity level: LOW, MEDIUM, HIGH, CRITICAL",
+            "example" : "HIGH",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "alertType",
+          "message"
+        ],
+        "type" : "object"
+      },
+      "AlertResolvePostVm" : {
+        "description" : "Payload to mark an alert as resolved",
+        "properties" : {
+          "resolutionNotes" : {
+            "description" : "Resolution commentary or remediation actions taken",
+            "example" : "Drone returned to corridor, safe separation restored",
+            "type" : "string"
+          },
+          "resolvedBy" : {
+            "description" : "Operator or agent identifier who resolved the incident",
+            "example" : "operator_alex",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "AlertVm" : {
+        "description" : "Operational alert event model",
+        "properties" : {
+          "acknowledgedAt" : {
+            "description" : "Timestamp when the alert was acknowledged",
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "acknowledgedBy" : {
+            "description" : "Operator or username who acknowledged the alert",
+            "type" : "string"
+          },
+          "alertType" : {
+            "description" : "Alert type code",
+            "enum" : [
+              "LATERAL_CORRIDOR_BREACH",
+              "VERTICAL_ALTITUDE_BREACH",
+              "3D_VOLUME_BREACH",
+              "C2_LINK_LOST",
+              "C2_LINK_LOST_CONTINGENT",
+              "NO_TELEMETRY_STREAM",
+              "RECOVERY_CONFORMANT",
+              "BATTERY_LOW",
+              "BATTERY_CRITICAL",
+              "GEOFENCE_BREACH",
+              "GEOFENCE_VIOLATION",
+              "AIRSPACE_BREACH",
+              "WEATHER_HAZARD",
+              "CONFLICT_PROXIMITY",
+              "COLLISION_WARNING",
+              "MOTOR_FAILURE",
+              "GPS_FAILURE",
+              "SIGNAL_LOSS",
+              "EMERGENCY_INCIDENT",
+              "SYSTEM_FAULT",
+              "MANUAL_ALERT",
+              "CONFLICT",
+              "EQUIPMENT",
+              "COMMUNICATION",
+              "AIRSPACE",
+              "WEATHER",
+              "FLEET",
+              "HUB",
+              "SECURITY",
+              "OTHER"
+            ],
+            "type" : "string"
+          },
+          "conflictId" : {
+            "description" : "Associated conflict UUID",
+            "type" : "string"
+          },
+          "createdBy" : {
+            "description" : "Creator username or system agent",
+            "type" : "string"
+          },
+          "createdOn" : {
+            "description" : "Creation timestamp",
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "detailsJson" : {
+            "additionalProperties" : { },
+            "description" : "Structured JSON details payload",
+            "type" : "object"
+          },
+          "droneId" : {
+            "description" : "Associated drone UUID",
+            "type" : "string"
+          },
+          "flightId" : {
+            "description" : "Associated flight UUID",
+            "type" : "string"
+          },
+          "hubId" : {
+            "description" : "Associated hub UUID",
+            "type" : "string"
+          },
+          "id" : {
+            "description" : "Unique alert UUID identifier",
+            "type" : "string"
+          },
+          "incidentId" : {
+            "description" : "Associated emergency incident UUID",
+            "type" : "string"
+          },
+          "lastModifiedBy" : {
+            "description" : "Last update username",
+            "type" : "string"
+          },
+          "lastModifiedOn" : {
+            "description" : "Last update timestamp",
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "message" : {
+            "description" : "Diagnostic human-readable message",
+            "type" : "string"
+          },
+          "resolutionNotes" : {
+            "description" : "Resolution commentary or remediation actions",
+            "type" : "string"
+          },
+          "resolvedAt" : {
+            "description" : "Timestamp when the alert was resolved",
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "resolvedBy" : {
+            "description" : "Operator or system who marked the alert as resolved",
+            "type" : "string"
+          },
+          "severity" : {
+            "description" : "Severity level: LOW, MEDIUM, HIGH, CRITICAL",
+            "enum" : [
+              "LOW",
+              "MEDIUM",
+              "HIGH",
+              "CRITICAL"
+            ],
+            "type" : "string"
+          },
+          "status" : {
+            "description" : "Lifecycle status: ACTIVE, ACKNOWLEDGED, RESOLVED",
+            "enum" : [
+              "ACTIVE",
+              "ACKNOWLEDGED",
+              "RESOLVED",
+              "DISMISSED"
+            ],
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "AutoResolutionEventVm" : {
+        "properties" : {
+          "conflictId" : {
+            "type" : "string"
+          },
+          "executedAt" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "label" : {
+            "type" : "string"
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "targetFlightLabel" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "BenchmarkJobVm" : {
+        "properties" : {
+          "completedTasks" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "config" : {
+            "$ref" : "#/components/schemas/BenchmarkRunPostVm"
+          },
+          "currentStepLabel" : {
+            "type" : "string"
+          },
+          "elapsedMs" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "errorMessage" : {
+            "type" : "string"
+          },
+          "finishedAt" : {
+            "type" : "string"
+          },
+          "jobId" : {
+            "type" : "string"
+          },
+          "progressPct" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "runs" : {
+            "items" : {
+              "$ref" : "#/components/schemas/BenchmarkRunItemVm"
+            },
+            "type" : "array"
+          },
+          "startedAt" : {
+            "type" : "string"
+          },
+          "status" : {
+            "enum" : [
+              "RUNNING",
+              "COMPLETED",
+              "CANCELLED",
+              "FAILED"
+            ],
+            "type" : "string"
+          },
+          "summaries" : {
+            "items" : {
+              "$ref" : "#/components/schemas/BenchmarkModeSummaryVm"
+            },
+            "type" : "array"
+          },
+          "totalTasks" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "BenchmarkModeSummaryVm" : {
+        "properties" : {
+          "completedSeeds" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "meanAcasRa" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "meanAdsbBreach" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "meanCacheHitRatePct" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "meanColdLlmP50Ms" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "meanDelaySec" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "meanDeltaSocPct" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "meanDeltaWh" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "meanExtraDistanceM" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "meanLayer1InterceptionPct" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "meanLayer1Resolved" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "meanLos" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "meanNfzBreach" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "meanNmac" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "meanTickLatencyP50Ms" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "meanTickLatencyP95Ms" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "mode" : {
+            "enum" : [
+              "BASELINE",
+              "ACAS_ONLY",
+              "TWO_LAYER_DETERMINISTIC",
+              "TWO_LAYER_HYBRID_AI"
+            ],
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "BenchmarkRunItemVm" : {
+        "properties" : {
+          "acasRaTriggerCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "adsbBreachCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "cacheHitRatePct" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "coldLlmLatencyP50Ms" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "layer1InterceptionRatePct" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "layer1ResolvedCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "losCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "meanDelaySec" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "meanDeltaSocPct" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "meanDeltaWh" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "meanExtraDistanceKm" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "mode" : {
+            "enum" : [
+              "BASELINE",
+              "ACAS_ONLY",
+              "TWO_LAYER_DETERMINISTIC",
+              "TWO_LAYER_HYBRID_AI"
+            ],
+            "type" : "string"
+          },
+          "nfzBreachCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "nmacCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "seed" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "tickLatencyP50Ms" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "tickLatencyP95Ms" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "uavCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "BenchmarkRunPostVm" : {
+        "properties" : {
+          "aStarEnabled" : {
+            "type" : "boolean"
+          },
+          "c2LatencyMaxSec" : {
+            "format" : "int32",
+            "maximum" : 10,
+            "minimum" : 0,
+            "type" : "integer"
+          },
+          "enableDynamicNfz" : {
+            "type" : "boolean"
+          },
+          "gpsNoiseSigmaM" : {
+            "format" : "double",
+            "maximum" : 20.0,
+            "minimum" : 0.0,
+            "type" : "number"
+          },
+          "modes" : {
+            "items" : {
+              "enum" : [
+                "BASELINE",
+                "ACAS_ONLY",
+                "TWO_LAYER_DETERMINISTIC",
+                "TWO_LAYER_HYBRID_AI"
+              ],
+              "type" : "string"
+            },
+            "maxItems" : 4,
+            "minItems" : 1,
+            "type" : "array"
+          },
+          "seeds" : {
+            "format" : "int32",
+            "maximum" : 10,
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "uavCount" : {
+            "format" : "int32",
+            "maximum" : 100,
+            "minimum" : 10,
+            "type" : "integer"
+          },
+          "uncertaintyTubeEnabled" : {
+            "type" : "boolean"
+          },
+          "windGustMs" : {
+            "format" : "double",
+            "maximum" : 30.0,
+            "minimum" : 0.0,
+            "type" : "number"
+          },
+          "windSpeedMs" : {
+            "format" : "double",
+            "maximum" : 25.0,
+            "minimum" : 0.0,
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "modes",
+          "seeds",
+          "uavCount"
+        ],
+        "type" : "object"
+      },
+      "BlackboxEntryVm" : {
+        "properties" : {
+          "altitudeMsl" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "batteryLevel" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "commandExecuted" : {
+            "type" : "string"
+          },
+          "createdOn" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "droneId" : {
+            "type" : "string"
+          },
+          "emergencyActive" : {
+            "type" : "boolean"
+          },
+          "emergencySeverity" : {
+            "enum" : [
+              "warning",
+              "critical",
+              "emergency"
+            ],
+            "type" : "string"
+          },
+          "emergencyType" : {
+            "enum" : [
+              "battery_low",
+              "battery_critical",
+              "battery_rapid_discharge",
+              "signal_weak",
+              "signal_lost",
+              "geofence_warning",
+              "geofence_breach",
+              "collision_aircraft",
+              "collision_obstacle",
+              "weather_wind",
+              "weather_visibility",
+              "motor_anomaly",
+              "motor_failure",
+              "gps_degraded",
+              "gps_lost",
+              "rid_emergency",
+              "conformance_timeout"
+            ],
+            "type" : "string"
+          },
+          "flightId" : {
+            "type" : "string"
+          },
+          "groundSpeed" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "heading" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "incidentId" : {
+            "type" : "string"
+          },
+          "isEmergencyRecording" : {
+            "type" : "boolean"
+          },
+          "latitude" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "longitude" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "signalStrength" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "timestamp" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ConfigValueVm" : {
+        "properties" : {
+          "description" : {
+            "type" : "string"
+          },
+          "value" : { }
+        },
+        "required" : [
+          "value"
+        ],
+        "type" : "object"
+      },
+      "ConfirmIncidentVm" : {
+        "properties" : {
+          "approved" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [
+          "approved"
+        ],
+        "type" : "object"
+      },
+      "ConflictPostVm" : {
+        "description" : "Payload to report or create a new conflict",
+        "properties" : {
+          "airspaceZoneId" : {
+            "type" : "string"
+          },
+          "altitude" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "conflictType" : {
+            "type" : "string"
+          },
+          "data" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "hubId" : {
+            "type" : "string"
+          },
+          "locationLat" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "locationLon" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "primaryFlightId" : {
+            "description" : "Primary flight UUID",
+            "minLength" : 1,
+            "type" : "string"
+          },
+          "secondaryFlightId" : {
+            "type" : "string"
+          },
+          "separationDistance" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "severity" : {
+            "type" : "string"
+          },
+          "timeToConflictSec" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "verticalSeparation" : {
+            "format" : "double",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "primaryFlightId"
+        ],
+        "type" : "object"
+      },
+      "ConflictResolutionAdviceVm" : {
+        "description" : "Tactical conflict resolution advisory with ranked deconfliction maneuvers",
+        "properties" : {
+          "conflictId" : {
+            "description" : "Conflict UUID",
+            "type" : "string"
+          },
+          "conflictType" : {
+            "description" : "Conflict classification type",
+            "type" : "string"
+          },
+          "encounterGeometry" : {
+            "description" : "SERA.3210 encounter geometry (head_on, converging, overtaking, airspace_or_single)",
+            "type" : "string"
+          },
+          "generatedAt" : {
+            "description" : "Timestamp when this advisory was generated",
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "giveWayFlightId" : {
+            "description" : "Flight ID obliged to give way under SERA.3210 / priority hierarchy",
+            "type" : "string"
+          },
+          "options" : {
+            "description" : "Ranked list of recommended resolution options",
+            "items" : {
+              "$ref" : "#/components/schemas/ResolutionAdviceOptionVm"
+            },
+            "type" : "array"
+          },
+          "primaryFlightId" : {
+            "description" : "Primary flight ID",
+            "type" : "string"
+          },
+          "rightOfWayRule" : {
+            "description" : "Applied SERA.3210 / priority right-of-way rule identifier",
+            "type" : "string"
+          },
+          "secondaryFlightId" : {
+            "description" : "Secondary flight ID (null for single-flight airspace conflict)",
+            "type" : "string"
+          },
+          "severity" : {
+            "description" : "Current conflict severity",
+            "type" : "string"
+          },
+          "source" : {
+            "description" : "Advisory engine source (ai or deterministic)",
+            "example" : "deterministic",
+            "type" : "string"
+          },
+          "summary" : {
+            "description" : "Concise tactical summary of the conflict geometry",
+            "type" : "string"
+          },
+          "summaryMessage" : {
+            "$ref" : "#/components/schemas/LocalizedMessageVm",
+            "description" : "Structured localization descriptor for deterministic tactical summary"
+          }
+        },
+        "type" : "object"
+      },
+      "ConflictResolvePostVm" : {
+        "description" : "Payload to resolve an airspace conflict",
+        "properties" : {
+          "actions" : {
+            "additionalProperties" : { },
+            "description" : "Detailed commands or directives to execute the resolution",
+            "example" : {
+              "climbToAltitude" : 150.0,
+              "flightId" : "550e...",
+              "targetSpeed" : 10.0
+            },
+            "type" : "object"
+          },
+          "strategy" : {
+            "description" : "Resolution strategy (altitude_change, speed_adjustment, reroute, hold)",
+            "example" : "altitude_change",
+            "minLength" : 1,
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "actions",
+          "strategy"
+        ],
+        "type" : "object"
+      },
+      "ConflictScanResultVm" : {
+        "description" : "Summary result of an airspace conflict detection scan",
+        "properties" : {
+          "activeFlightsCount" : {
+            "description" : "Total number of active airborne flights evaluated",
+            "example" : 4,
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "evaluatedPairsCount" : {
+            "description" : "Number of pairwise interactions analyzed",
+            "example" : 6,
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "existingConflictsUpdated" : {
+            "description" : "Count of ongoing conflicts updated with latest separation telemetry",
+            "example" : 0,
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "newConflictsDetected" : {
+            "description" : "Count of new conflicts detected and created in this scan",
+            "example" : 1,
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "resolvedConflictsCount" : {
+            "description" : "Count of previously conflicting pairs that have cleared safe separation buffer",
+            "example" : 0,
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "scannedAt" : {
+            "description" : "Scan completion timestamp",
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ConflictSnapshotVm" : {
+        "description" : "Airspace Conflict Snapshot View Model",
+        "properties" : {
+          "conflictId" : {
+            "description" : "Associated conflict UUID",
+            "type" : "string"
+          },
+          "id" : {
+            "description" : "Snapshot record UUID",
+            "type" : "string"
+          },
+          "primaryAlt" : {
+            "description" : "Primary flight altitude in meters",
+            "format" : "double",
+            "type" : "number"
+          },
+          "primaryLocation" : {
+            "$ref" : "#/components/schemas/LocationVm",
+            "description" : "Primary flight position"
+          },
+          "recordedAt" : {
+            "description" : "Timestamp when snapshot was recorded",
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "secondaryAlt" : {
+            "description" : "Secondary flight altitude in meters",
+            "format" : "double",
+            "type" : "number"
+          },
+          "secondaryLocation" : {
+            "$ref" : "#/components/schemas/LocationVm",
+            "description" : "Secondary flight position (if multi-flight conflict)"
+          },
+          "separationDistance" : {
+            "description" : "Horizontal separation distance in meters",
+            "format" : "double",
+            "type" : "number"
+          },
+          "severity" : {
+            "description" : "Severity at time of snapshot",
+            "enum" : [
+              "emergency",
+              "critical",
+              "high",
+              "warning",
+              "medium",
+              "low"
+            ],
+            "type" : "string"
+          },
+          "timeToConflictSec" : {
+            "description" : "Time to closest point of approach in seconds",
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "verticalSeparation" : {
+            "description" : "Vertical separation distance in meters",
+            "format" : "double",
+            "type" : "number"
+          }
+        },
+        "type" : "object"
+      },
+      "ConflictVm" : {
+        "description" : "Airspace Conflict Detail View Model",
+        "properties" : {
+          "airspaceZoneId" : {
+            "type" : "string"
+          },
+          "altitude" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "conflictType" : {
+            "enum" : [
+              "loss_of_separation",
+              "geofence_violation",
+              "airspace_breach",
+              "terrain_proximity",
+              "separation_minimum",
+              "head_on",
+              "convergence",
+              "collision_risk",
+              "weather",
+              "equipment_failure",
+              "time_overlap",
+              "restricted_zone"
+            ],
+            "type" : "string"
+          },
+          "createdBy" : {
+            "type" : "string"
+          },
+          "createdOn" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "daaPersistenceCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "data" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "detectedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "detectionMethod" : {
+            "type" : "string"
+          },
+          "encounterGeometry" : {
+            "enum" : [
+              "head_on",
+              "converging",
+              "overtaking",
+              "airspace_or_single",
+              "unknown"
+            ],
+            "type" : "string"
+          },
+          "giveWayFlightId" : {
+            "type" : "string"
+          },
+          "hubId" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "lastModifiedBy" : {
+            "type" : "string"
+          },
+          "lastModifiedOn" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "location" : {
+            "$ref" : "#/components/schemas/LocationVm"
+          },
+          "maxSeverity" : {
+            "enum" : [
+              "emergency",
+              "critical",
+              "high",
+              "warning",
+              "medium",
+              "low"
+            ],
+            "type" : "string"
+          },
+          "minSeparationDistance" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "primaryFlightId" : {
+            "type" : "string"
+          },
+          "resolutionActions" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "resolutionStrategy" : {
+            "enum" : [
+              "hover",
+              "reroute",
+              "divert_altitude",
+              "return_to_base",
+              "speed_adjustment",
+              "altitude_change",
+              "hold",
+              "auto_cleared"
+            ],
+            "type" : "string"
+          },
+          "resolvedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "resolvedBy" : {
+            "type" : "string"
+          },
+          "rightOfWayRule" : {
+            "type" : "string"
+          },
+          "secondaryFlightId" : {
+            "type" : "string"
+          },
+          "separationDistance" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "severity" : {
+            "enum" : [
+              "emergency",
+              "critical",
+              "high",
+              "warning",
+              "medium",
+              "low"
+            ],
+            "type" : "string"
+          },
+          "status" : {
+            "enum" : [
+              "detected",
+              "notified",
+              "acknowledged",
+              "resolving",
+              "resolved",
+              "dismissed"
+            ],
+            "type" : "string"
+          },
+          "sumHorizontalPaddingM" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "sumVerticalPaddingM" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "timeToConflictSec" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "verticalSeparation" : {
+            "format" : "double",
+            "type" : "number"
+          }
+        },
+        "type" : "object"
+      },
+      "DirectorAdviceVm" : {
+        "properties" : {
+          "cause" : {
+            "type" : "string"
+          },
+          "causeMessage" : {
+            "$ref" : "#/components/schemas/LocalizedMessageVm"
+          },
+          "encounterGeometry" : {
+            "type" : "string"
+          },
+          "giveWayFlightId" : {
+            "type" : "string"
+          },
+          "options" : {
+            "items" : {
+              "$ref" : "#/components/schemas/DirectorOptionVm"
+            },
+            "type" : "array"
+          },
+          "recommendedIndex" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "rightOfWayRule" : {
+            "type" : "string"
+          },
+          "source" : {
+            "type" : "string"
+          },
+          "summary" : {
+            "type" : "string"
+          },
+          "summaryMessage" : {
+            "$ref" : "#/components/schemas/LocalizedMessageVm"
+          }
+        },
+        "type" : "object"
+      },
+      "DirectorOptionVm" : {
+        "properties" : {
+          "altitudeDeltaM" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "delaySec" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "label" : {
+            "type" : "string"
+          },
+          "labelMessage" : {
+            "$ref" : "#/components/schemas/LocalizedMessageVm"
+          },
+          "lateralOffsetM" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "objectId" : {
+            "type" : "string"
+          },
+          "rationale" : {
+            "type" : "string"
+          },
+          "rationaleMessage" : {
+            "$ref" : "#/components/schemas/LocalizedMessageVm"
+          },
+          "sideEffects" : {
+            "type" : "string"
+          },
+          "sideEffectsMessage" : {
+            "$ref" : "#/components/schemas/LocalizedMessageVm"
+          },
+          "targetSpeedMps" : {
+            "format" : "double",
+            "type" : "number"
+          }
+        },
+        "type" : "object"
+      },
+      "DroneCountVm" : {
+        "properties" : {
+          "count" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "droneId" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "EmergencyConfigVm" : {
+        "properties" : {
+          "description" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "lastModifiedOn" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "value" : {
+            "$ref" : "#/components/schemas/JsonNode"
+          }
+        },
+        "type" : "object"
+      },
+      "EmergencyIncidentPostVm" : {
+        "description" : "Payload to report and ingest a new emergency incident",
+        "properties" : {
+          "altitude" : {
+            "description" : "Current altitude in meters",
+            "example" : 120.0,
+            "format" : "double",
+            "type" : "number"
+          },
+          "detectionData" : {
+            "description" : "Raw detection telemetry snapshot (JSON or Map)"
+          },
+          "droneId" : {
+            "description" : "UUID of reporting drone",
+            "example" : "550e8400-e29b-41d4-a716-446655440000",
+            "minLength" : 1,
+            "type" : "string"
+          },
+          "emergencyType" : {
+            "description" : "Type of emergency event",
+            "enum" : [
+              "battery_low",
+              "battery_critical",
+              "battery_rapid_discharge",
+              "signal_weak",
+              "signal_lost",
+              "geofence_warning",
+              "geofence_breach",
+              "collision_aircraft",
+              "collision_obstacle",
+              "weather_wind",
+              "weather_visibility",
+              "motor_anomaly",
+              "motor_failure",
+              "gps_degraded",
+              "gps_lost",
+              "rid_emergency",
+              "conformance_timeout"
+            ],
+            "example" : "battery_critical",
+            "type" : "string"
+          },
+          "flightId" : {
+            "description" : "UUID of associated flight operation",
+            "example" : "660e8400-e29b-41d4-a716-446655440001",
+            "type" : "string"
+          },
+          "incidentNumber" : {
+            "description" : "Incident investigation tracking number (e.g. INC-YYYYMMDD-XXXX). If omitted or blank, auto-generated.",
+            "example" : "INC-20261107-A4B2",
+            "maxLength" : 50,
+            "minLength" : 3,
+            "pattern" : "^[A-Za-z0-9_-]+$",
+            "type" : "string"
+          },
+          "latitude" : {
+            "description" : "Current latitude coordinate",
+            "example" : 10.7769,
+            "format" : "double",
+            "type" : "number"
+          },
+          "longitude" : {
+            "description" : "Current longitude coordinate",
+            "example" : 106.7009,
+            "format" : "double",
+            "type" : "number"
+          },
+          "message" : {
+            "description" : "Human-readable summary message",
+            "example" : "Critical battery drain detected at 8.5%",
+            "minLength" : 1,
+            "type" : "string"
+          },
+          "severity" : {
+            "description" : "Severity level",
+            "enum" : [
+              "warning",
+              "critical",
+              "emergency"
+            ],
+            "example" : "critical",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "droneId",
+          "emergencyType",
+          "message",
+          "severity"
+        ],
+        "type" : "object"
+      },
+      "EmergencyIncidentVm" : {
+        "properties" : {
+          "actionCompletedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "actionError" : {
+            "type" : "string"
+          },
+          "actionStartedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "actionSuccess" : {
+            "type" : "boolean"
+          },
+          "altitude" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "confirmationRequired" : {
+            "type" : "boolean"
+          },
+          "confirmationTimeoutAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "confirmedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "confirmedBy" : {
+            "type" : "string"
+          },
+          "contingentDeclaredAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "contingentNotifiedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "createdOn" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "detectedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "detectionData" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "diversionAirspaceVerified" : {
+            "type" : "boolean"
+          },
+          "diversionEnergyMarginPct" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "diversionHubId" : {
+            "type" : "string"
+          },
+          "droneId" : {
+            "type" : "string"
+          },
+          "emergencyType" : {
+            "enum" : [
+              "battery_low",
+              "battery_critical",
+              "battery_rapid_discharge",
+              "signal_weak",
+              "signal_lost",
+              "geofence_warning",
+              "geofence_breach",
+              "collision_aircraft",
+              "collision_obstacle",
+              "weather_wind",
+              "weather_visibility",
+              "motor_anomaly",
+              "motor_failure",
+              "gps_degraded",
+              "gps_lost",
+              "rid_emergency",
+              "conformance_timeout"
+            ],
+            "type" : "string"
+          },
+          "erpNotified" : {
+            "type" : "boolean"
+          },
+          "estopSafetyGateTriggered" : {
+            "type" : "boolean"
+          },
+          "flightId" : {
+            "type" : "string"
+          },
+          "groundRiskBufferM" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "incidentNumber" : {
+            "type" : "string"
+          },
+          "interdictionOrderLevel" : {
+            "enum" : [
+              "none",
+              "permit_cancellation",
+              "flight_suspension",
+              "forced_landing"
+            ],
+            "type" : "string"
+          },
+          "lastModifiedOn" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "latitude" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "lessonsLearned" : {
+            "type" : "string"
+          },
+          "longitude" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "lostC2ProcedureApplied" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "operationalIntentState" : {
+            "enum" : [
+              "planned",
+              "accepted",
+              "activated",
+              "nonconforming",
+              "contingent",
+              "ended"
+            ],
+            "type" : "string"
+          },
+          "protocolId" : {
+            "type" : "string"
+          },
+          "resolutionNotes" : {
+            "type" : "string"
+          },
+          "resolvedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "resolvedBy" : {
+            "type" : "string"
+          },
+          "responseAction" : {
+            "enum" : [
+              "RTH",
+              "LAND",
+              "HOVER",
+              "DIVERT",
+              "DESCEND",
+              "CLIMB",
+              "ESTOP",
+              "NONE"
+            ],
+            "type" : "string"
+          },
+          "rootCause" : {
+            "enum" : [
+              "equipment",
+              "weather",
+              "pilot_error",
+              "software",
+              "external",
+              "unknown"
+            ],
+            "type" : "string"
+          },
+          "rootCauseNotes" : {
+            "type" : "string"
+          },
+          "severity" : {
+            "enum" : [
+              "warning",
+              "critical",
+              "emergency"
+            ],
+            "type" : "string"
+          },
+          "status" : {
+            "enum" : [
+              "active",
+              "pending_confirmation",
+              "executing",
+              "resolved",
+              "rejected",
+              "escalated"
+            ],
+            "type" : "string"
+          },
+          "timeline" : {
+            "items" : {
+              "$ref" : "#/components/schemas/IncidentTimelineEventVm"
+            },
+            "type" : "array"
+          },
+          "vnAuthorityTier" : {
+            "enum" : [
+              "cuc_tac_chien",
+              "bo_tu_lenh_quan_khu",
+              "bo_chqs_tinh",
+              "urgent_rescue_exempt"
+            ],
+            "type" : "string"
+          },
+          "wasAutoExecuted" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "EmergencyProtocolPostVm" : {
+        "properties" : {
+          "autoExecuteOnTimeout" : {
+            "type" : "boolean"
+          },
+          "confirmationTimeoutSeconds" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "emergencyType" : {
+            "enum" : [
+              "battery_low",
+              "battery_critical",
+              "battery_rapid_discharge",
+              "signal_weak",
+              "signal_lost",
+              "geofence_warning",
+              "geofence_breach",
+              "collision_aircraft",
+              "collision_obstacle",
+              "weather_wind",
+              "weather_visibility",
+              "motor_anomaly",
+              "motor_failure",
+              "gps_degraded",
+              "gps_lost",
+              "rid_emergency",
+              "conformance_timeout"
+            ],
+            "type" : "string"
+          },
+          "fallbackAction" : {
+            "enum" : [
+              "RTH",
+              "LAND",
+              "HOVER",
+              "DIVERT",
+              "DESCEND",
+              "CLIMB",
+              "ESTOP",
+              "NONE"
+            ],
+            "type" : "string"
+          },
+          "isActive" : {
+            "type" : "boolean"
+          },
+          "name" : {
+            "maxLength" : 100,
+            "minLength" : 1,
+            "type" : "string"
+          },
+          "priority" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "requiresConfirmation" : {
+            "type" : "boolean"
+          },
+          "responseAction" : {
+            "enum" : [
+              "RTH",
+              "LAND",
+              "HOVER",
+              "DIVERT",
+              "DESCEND",
+              "CLIMB",
+              "ESTOP",
+              "NONE"
+            ],
+            "type" : "string"
+          },
+          "severity" : {
+            "enum" : [
+              "warning",
+              "critical",
+              "emergency"
+            ],
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "emergencyType",
+          "name",
+          "responseAction",
+          "severity"
+        ],
+        "type" : "object"
+      },
+      "EmergencyProtocolPutVm" : {
+        "properties" : {
+          "autoExecuteOnTimeout" : {
+            "type" : "boolean"
+          },
+          "confirmationTimeoutSeconds" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "emergencyType" : {
+            "enum" : [
+              "battery_low",
+              "battery_critical",
+              "battery_rapid_discharge",
+              "signal_weak",
+              "signal_lost",
+              "geofence_warning",
+              "geofence_breach",
+              "collision_aircraft",
+              "collision_obstacle",
+              "weather_wind",
+              "weather_visibility",
+              "motor_anomaly",
+              "motor_failure",
+              "gps_degraded",
+              "gps_lost",
+              "rid_emergency",
+              "conformance_timeout"
+            ],
+            "type" : "string"
+          },
+          "fallbackAction" : {
+            "enum" : [
+              "RTH",
+              "LAND",
+              "HOVER",
+              "DIVERT",
+              "DESCEND",
+              "CLIMB",
+              "ESTOP",
+              "NONE"
+            ],
+            "type" : "string"
+          },
+          "isActive" : {
+            "type" : "boolean"
+          },
+          "name" : {
+            "maxLength" : 100,
+            "minLength" : 1,
+            "type" : "string"
+          },
+          "priority" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "requiresConfirmation" : {
+            "type" : "boolean"
+          },
+          "responseAction" : {
+            "enum" : [
+              "RTH",
+              "LAND",
+              "HOVER",
+              "DIVERT",
+              "DESCEND",
+              "CLIMB",
+              "ESTOP",
+              "NONE"
+            ],
+            "type" : "string"
+          },
+          "severity" : {
+            "enum" : [
+              "warning",
+              "critical",
+              "emergency"
+            ],
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "EmergencyProtocolVm" : {
+        "properties" : {
+          "autoExecuteOnTimeout" : {
+            "type" : "boolean"
+          },
+          "confirmationTimeoutSeconds" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "createdOn" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "emergencyType" : {
+            "enum" : [
+              "battery_low",
+              "battery_critical",
+              "battery_rapid_discharge",
+              "signal_weak",
+              "signal_lost",
+              "geofence_warning",
+              "geofence_breach",
+              "collision_aircraft",
+              "collision_obstacle",
+              "weather_wind",
+              "weather_visibility",
+              "motor_anomaly",
+              "motor_failure",
+              "gps_degraded",
+              "gps_lost",
+              "rid_emergency",
+              "conformance_timeout"
+            ],
+            "type" : "string"
+          },
+          "fallbackAction" : {
+            "enum" : [
+              "RTH",
+              "LAND",
+              "HOVER",
+              "DIVERT",
+              "DESCEND",
+              "CLIMB",
+              "ESTOP",
+              "NONE"
+            ],
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "isActive" : {
+            "type" : "boolean"
+          },
+          "isSystemDefault" : {
+            "type" : "boolean"
+          },
+          "lastModifiedOn" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "priority" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "requiresConfirmation" : {
+            "type" : "boolean"
+          },
+          "responseAction" : {
+            "enum" : [
+              "RTH",
+              "LAND",
+              "HOVER",
+              "DIVERT",
+              "DESCEND",
+              "CLIMB",
+              "ESTOP",
+              "NONE"
+            ],
+            "type" : "string"
+          },
+          "severity" : {
+            "enum" : [
+              "warning",
+              "critical",
+              "emergency"
+            ],
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "EmergencyStatsVm" : {
+        "properties" : {
+          "avgResponseTimeSeconds" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "byDrone" : {
+            "items" : {
+              "$ref" : "#/components/schemas/DroneCountVm"
+            },
+            "type" : "array"
+          },
+          "bySeverity" : {
+            "items" : {
+              "$ref" : "#/components/schemas/SeverityCountVm"
+            },
+            "type" : "array"
+          },
+          "byStatus" : {
+            "items" : {
+              "$ref" : "#/components/schemas/StatusCountVm"
+            },
+            "type" : "array"
+          },
+          "byType" : {
+            "items" : {
+              "$ref" : "#/components/schemas/TypeCountVm"
+            },
+            "type" : "array"
+          },
+          "resolutionStats" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ResolutionStatVm"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "EmergencySystemConfigVm" : {
+        "properties" : {
+          "configs" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "mode" : {
+            "enum" : [
+              "auto",
+              "supervised"
+            ],
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "EmergencyTrendVm" : {
+        "properties" : {
+          "critical" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "emergencies" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "period" : {
+            "type" : "string"
+          },
+          "total" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "warnings" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "ForesightAdvisePostVm" : {
+        "properties" : {
+          "conflict" : {
+            "$ref" : "#/components/schemas/PredictedConflictVm"
+          }
+        },
+        "type" : "object"
+      },
+      "ForesightApplyPostVm" : {
+        "properties" : {
+          "conflictId" : {
+            "type" : "string"
+          },
+          "horizon" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "maneuver" : {
+            "$ref" : "#/components/schemas/ResolutionManeuverVm"
+          },
+          "step" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "ForesightAutoConfigPostVm" : {
+        "properties" : {
+          "enabled" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ForesightAutoConfigVm" : {
+        "properties" : {
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "hardTcpaFloorSec" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "reactionTimeoutSec" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "ForesightFrameObjectVm" : {
+        "properties" : {
+          "altitudeM" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "lat" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "lon" : {
+            "format" : "double",
+            "type" : "number"
+          }
+        },
+        "type" : "object"
+      },
+      "ForesightFrameVm" : {
+        "properties" : {
+          "objects" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ForesightFrameObjectVm"
+            },
+            "type" : "array"
+          },
+          "tOffsetSec" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "ForesightObjectVm" : {
+        "properties" : {
+          "altitudeM" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "headingDeg" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "label" : {
+            "type" : "string"
+          },
+          "lat" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "lon" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "speedMps" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "verticalSpeedMps" : {
+            "format" : "double",
+            "type" : "number"
+          }
+        },
+        "type" : "object"
+      },
+      "ForesightSimulatePostVm" : {
+        "properties" : {
+          "horizon" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "maneuvers" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ResolutionManeuverVm"
+            },
+            "type" : "array"
+          },
+          "step" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "ForesightTimelineVm" : {
+        "properties" : {
+          "autoResolveEnabled" : {
+            "type" : "boolean"
+          },
+          "frames" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ForesightFrameVm"
+            },
+            "type" : "array"
+          },
+          "generatedAt" : {
+            "type" : "string"
+          },
+          "horizonSec" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "lastAutoResolution" : {
+            "$ref" : "#/components/schemas/AutoResolutionEventVm"
+          },
+          "objects" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ForesightObjectVm"
+            },
+            "type" : "array"
+          },
+          "predictedConflicts" : {
+            "items" : {
+              "$ref" : "#/components/schemas/PredictedConflictVm"
+            },
+            "type" : "array"
+          },
+          "scheduledManeuvers" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ScheduledManeuverVm"
+            },
+            "type" : "array"
+          },
+          "stepSec" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "IncidentPageVm" : {
+        "properties" : {
+          "data" : {
+            "items" : {
+              "$ref" : "#/components/schemas/EmergencyIncidentVm"
+            },
+            "type" : "array"
+          },
+          "limit" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "offset" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "total" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "IncidentTimelineEventVm" : {
+        "properties" : {
+          "data" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "event" : {
+            "type" : "string"
+          },
+          "timestamp" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "JsonNode" : { },
+      "LatLonVm" : {
+        "properties" : {
+          "lat" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "lon" : {
+            "format" : "double",
+            "type" : "number"
+          }
+        },
+        "type" : "object"
+      },
+      "LocalizedMessageVm" : {
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "defaultMessage" : {
+            "type" : "string"
+          },
+          "params" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          }
+        },
+        "type" : "object"
+      },
+      "LocationVm" : {
+        "description" : "WGS84 Coordinates representation",
+        "properties" : {
+          "latitude" : {
+            "description" : "WGS84 Latitude",
+            "example" : 10.7769,
+            "format" : "double",
+            "type" : "number"
+          },
+          "longitude" : {
+            "description" : "WGS84 Longitude",
+            "example" : 106.7009,
+            "format" : "double",
+            "type" : "number"
+          }
+        },
+        "type" : "object"
+      },
+      "ObjectRefVm" : {
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "label" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "OperationModeVm" : {
+        "properties" : {
+          "mode" : {
+            "enum" : [
+              "auto",
+              "supervised"
+            ],
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "mode"
+        ],
+        "type" : "object"
+      },
+      "PendingConfirmationVm" : {
+        "properties" : {
+          "incident" : {
+            "$ref" : "#/components/schemas/EmergencyIncidentVm"
+          },
+          "incidentId" : {
+            "type" : "string"
+          },
+          "protocol" : {
+            "$ref" : "#/components/schemas/EmergencyProtocolVm"
+          },
+          "timeoutAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "PredictedConflictVm" : {
+        "properties" : {
+          "altitudeM" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "autoResolveInSec" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "location" : {
+            "$ref" : "#/components/schemas/LatLonVm"
+          },
+          "minSeparationM" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "primary" : {
+            "$ref" : "#/components/schemas/ObjectRefVm"
+          },
+          "secondary" : {
+            "$ref" : "#/components/schemas/ObjectRefVm"
+          },
+          "timeToConflictSec" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "ResolutionAdviceOptionVm" : {
+        "description" : "Ranked tactical deconfliction maneuver option for ATC / operators",
+        "properties" : {
+          "commandType" : {
+            "description" : "Target drone C2 command type to be dispatched",
+            "example" : "SET_ALTITUDE",
+            "type" : "string"
+          },
+          "estimatedDelaySeconds" : {
+            "description" : "Estimated schedule delay impact in seconds",
+            "example" : 15,
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "expectedSeparationGainM" : {
+            "description" : "Expected additional separation margin gained in meters",
+            "example" : 40.0,
+            "format" : "double",
+            "type" : "number"
+          },
+          "rank" : {
+            "description" : "Preference rank (1 = top recommendation)",
+            "example" : 1,
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "rationale" : {
+            "description" : "Explanation of why this maneuver is recommended",
+            "type" : "string"
+          },
+          "rationaleMessage" : {
+            "$ref" : "#/components/schemas/LocalizedMessageVm",
+            "description" : "Structured localization descriptor for deterministic rationale"
+          },
+          "recommendedActions" : {
+            "additionalProperties" : { },
+            "description" : "Recommended action parameters payload for the resolve endpoint",
+            "type" : "object"
+          },
+          "strategy" : {
+            "description" : "Resolution strategy key compatible with POST /api/v1/conflicts/{id}/resolve",
+            "example" : "altitude_change",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ResolutionManeuverVm" : {
+        "properties" : {
+          "altitudeDeltaM" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "delaySec" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "lateralOffsetM" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "objectId" : {
+            "type" : "string"
+          },
+          "targetSpeedMps" : {
+            "format" : "double",
+            "type" : "number"
+          }
+        },
+        "type" : "object"
+      },
+      "ResolutionStatVm" : {
+        "properties" : {
+          "count" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "success" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ResolveIncidentVm" : {
+        "description" : "Optional payload when manually resolving an emergency incident",
+        "properties" : {
+          "resolutionNotes" : {
+            "description" : "Operator notes describing how the incident was resolved",
+            "example" : "Drone safely landed and cleared by ATC",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "RootCauseVm" : {
+        "properties" : {
+          "lessonsLearned" : {
+            "type" : "string"
+          },
+          "notes" : {
+            "type" : "string"
+          },
+          "rootCause" : {
+            "enum" : [
+              "equipment",
+              "weather",
+              "pilot_error",
+              "software",
+              "external",
+              "unknown"
+            ],
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "rootCause"
+        ],
+        "type" : "object"
+      },
+      "ScheduledManeuverVm" : {
+        "properties" : {
+          "activatesInSec" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "objectId" : {
+            "type" : "string"
+          },
+          "objectLabel" : {
+            "type" : "string"
+          },
+          "returnCruiseAltM" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "returnCruiseSpeedMps" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "targetAltitudeM" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "targetSpeedMps" : {
+            "format" : "double",
+            "type" : "number"
+          }
+        },
+        "type" : "object"
+      },
+      "SeverityCountVm" : {
+        "properties" : {
+          "count" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "severity" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "StatusCountVm" : {
+        "properties" : {
+          "count" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "status" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "StrategicTrajectoryCheckPostVm" : {
+        "description" : "Strategic pre-flight 4D trajectory deconfliction request payload",
+        "properties" : {
+          "altitudeBufferM" : {
+            "description" : "Declared vertical altitude buffer in meters (default 10.0)",
+            "format" : "double",
+            "type" : "number"
+          },
+          "corridorRadiusM" : {
+            "description" : "Declared horizontal corridor radius buffer in meters (default 15.0)",
+            "format" : "double",
+            "type" : "number"
+          },
+          "excludeFlightId" : {
+            "description" : "Optional flight ID to exclude from conflict comparison (when re-checking an existing flight)",
+            "type" : "string"
+          },
+          "priority" : {
+            "description" : "Ordinal 4D strategic priority (0..100, ASTM F3548-21)",
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "scheduledArrival" : {
+            "description" : "Proposed arrival timestamp",
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "scheduledDeparture" : {
+            "description" : "Proposed departure timestamp",
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "specialOperation" : {
+            "description" : "Special emergency/SAR/security flag forcing minimum priority 100",
+            "type" : "boolean"
+          },
+          "speedMps" : {
+            "description" : "Nominal cruise speed in m/s (default 15.0)",
+            "example" : 15.0,
+            "format" : "double",
+            "type" : "number"
+          },
+          "submittedAt" : {
+            "description" : "Original flight submission timestamp for FCFS tie-breaking",
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "waypoints" : {
+            "description" : "Ordered list of 3D waypoints defining the proposed trajectory",
+            "items" : {
+              "$ref" : "#/components/schemas/StrategicTrajectoryPointVm"
+            },
+            "minItems" : 1,
+            "type" : "array"
+          }
+        },
+        "required" : [
+          "waypoints"
+        ],
+        "type" : "object"
+      },
+      "StrategicTrajectoryCheckResultVm" : {
+        "description" : "Result of strategic 4D pre-flight trajectory deconfliction",
+        "properties" : {
+          "clear" : {
+            "description" : "True if the 4D trajectory has zero separation conflicts",
+            "type" : "boolean"
+          },
+          "conflicts" : {
+            "description" : "List of detected 4D separation conflicts",
+            "items" : {
+              "$ref" : "#/components/schemas/TrajectoryConflictDetailVm"
+            },
+            "type" : "array"
+          },
+          "degraded" : {
+            "description" : "True when upstream verification sources were degraded and clearance could not be confirmed",
+            "type" : "boolean"
+          },
+          "degradedSources" : {
+            "description" : "Upstream sources that failed during strategic trajectory verification",
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "evaluatedFlightsCount" : {
+            "description" : "Total number of existing flights evaluated against the trajectory",
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "preemptedFlightIds" : {
+            "description" : "Flight IDs preempted by higher priority or special operation status",
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "recommendation" : {
+            "description" : "Strategic deconfliction recommendation",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "StrategicTrajectoryPointVm" : {
+        "description" : "3D coordinate point along a proposed 4D flight trajectory",
+        "properties" : {
+          "alt" : {
+            "description" : "Planned altitude in meters AGL",
+            "example" : 60.0,
+            "format" : "double",
+            "type" : "number"
+          },
+          "lat" : {
+            "description" : "Latitude in decimal degrees",
+            "example" : 10.7769,
+            "format" : "double",
+            "type" : "number"
+          },
+          "lon" : {
+            "description" : "Longitude in decimal degrees",
+            "example" : 106.7009,
+            "format" : "double",
+            "type" : "number"
+          }
+        },
+        "type" : "object"
+      },
+      "TrajectoryConflictDetailVm" : {
+        "description" : "Detected 4D separation conflict against an existing scheduled or active flight",
+        "properties" : {
+          "altitude" : {
+            "description" : "Conflict midpoint altitude in meters",
+            "format" : "double",
+            "type" : "number"
+          },
+          "arbitration" : {
+            "description" : "Priority arbitration outcome (PREEMPTS_LOWER_PRIORITY, BLOCKED_BY_HIGHER_PRIORITY, BLOCKED_FCFS)",
+            "type" : "string"
+          },
+          "blocking" : {
+            "description" : "Whether this conflict blocks authorization (false if candidate preempts lower priority)",
+            "type" : "boolean"
+          },
+          "candidatePriority" : {
+            "description" : "Effective strategic priority of the candidate flight",
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "conflictTimestamp" : {
+            "description" : "Estimated timestamp of closest point of approach",
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "conflictingFlightId" : {
+            "description" : "ID of the conflicting flight",
+            "type" : "string"
+          },
+          "conflictingFlightNumber" : {
+            "description" : "Flight number of the conflicting flight",
+            "type" : "string"
+          },
+          "existingPriority" : {
+            "description" : "Effective strategic priority of the conflicting existing flight",
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "horizontalDistanceM" : {
+            "description" : "Minimum horizontal separation in meters",
+            "format" : "double",
+            "type" : "number"
+          },
+          "latitude" : {
+            "description" : "Conflict midpoint latitude",
+            "format" : "double",
+            "type" : "number"
+          },
+          "longitude" : {
+            "description" : "Conflict midpoint longitude",
+            "format" : "double",
+            "type" : "number"
+          },
+          "reason" : {
+            "description" : "Human-readable conflict summary",
+            "type" : "string"
+          },
+          "severity" : {
+            "description" : "Predicted conflict severity",
+            "type" : "string"
+          },
+          "verticalDistanceM" : {
+            "description" : "Minimum vertical separation in meters",
+            "format" : "double",
+            "type" : "number"
+          }
+        },
+        "type" : "object"
+      },
+      "TypeCountVm" : {
+        "properties" : {
+          "count" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "type" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      }
+    },
+    "securitySchemes" : {
+      "oauth2_bearer" : {
+        "flows" : {
+          "authorizationCode" : {
+            "authorizationUrl" : "http://localhost:8080/realms/UTM/protocol/openid-connect/auth",
+            "scopes" : {
+              "openid" : "openid"
+            },
+            "tokenUrl" : "http://localhost:8080/realms/UTM/protocol/openid-connect/token"
+          }
+        },
+        "type" : "oauth2"
+      }
+    }
+  },
+  "info" : {
+    "description" : "Safety Service Service API documentation",
+    "title" : "Safety Service Service API",
+    "version" : "1.0"
+  },
+  "openapi" : "3.1.0",
+  "paths" : {
+    "/api/v1/alerts" : {
+      "get" : {
+        "description" : "Query historical and active operational alerts with multi-dimensional filtering by drone, flight, severity, and resolution state.",
+        "operationId" : "getAlerts",
+        "parameters" : [
+          {
+            "description" : "Filter by drone UUID",
+            "in" : "query",
+            "name" : "droneId",
+            "required" : false,
+            "schema" : {
+              "type" : "string"
+            }
+          },
+          {
+            "description" : "Filter by flight UUID",
+            "in" : "query",
+            "name" : "flightId",
+            "required" : false,
+            "schema" : {
+              "type" : "string"
+            }
+          },
+          {
+            "description" : "Filter by severity (LOW, MEDIUM, HIGH, CRITICAL)",
+            "in" : "query",
+            "name" : "severity",
+            "required" : false,
+            "schema" : {
+              "type" : "string"
+            }
+          },
+          {
+            "description" : "Filter by lifecycle status (ACTIVE, ACKNOWLEDGED, RESOLVED)",
+            "in" : "query",
+            "name" : "status",
+            "required" : false,
+            "schema" : {
+              "type" : "string"
+            }
+          },
+          {
+            "description" : "Legacy filter by acknowledgment state",
+            "in" : "query",
+            "name" : "acknowledged",
+            "required" : false,
+            "schema" : {
+              "type" : "boolean"
+            }
+          },
+          {
+            "description" : "Legacy filter by resolution state",
+            "in" : "query",
+            "name" : "resolved",
+            "required" : false,
+            "schema" : {
+              "type" : "boolean"
+            }
+          },
+          {
+            "description" : "Filter by alert type code",
+            "in" : "query",
+            "name" : "alertType",
+            "required" : false,
+            "schema" : {
+              "type" : "string"
+            }
+          },
+          {
+            "description" : "Page index (0-based)",
+            "in" : "query",
+            "name" : "pageNo",
+            "required" : false,
+            "schema" : {
+              "default" : 0,
+              "format" : "int32",
+              "type" : "integer"
+            }
+          },
+          {
+            "description" : "Page size",
+            "in" : "query",
+            "name" : "pageSize",
+            "required" : false,
+            "schema" : {
+              "default" : 20,
+              "format" : "int32",
+              "type" : "integer"
+            }
+          },
+          {
+            "description" : "Limit count (overrides pageSize)",
+            "in" : "query",
+            "name" : "limit",
+            "required" : false,
+            "schema" : {
+              "format" : "int32",
+              "type" : "integer"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AlertListVm"
+                }
+              }
+            },
+            "description" : "List of alerts retrieved successfully"
+          },
+          "401" : {
+            "description" : "Unauthorized - JWT required"
+          }
+        },
+        "summary" : "List system alerts",
+        "tags" : [
+          "Alerts & Monitoring"
+        ]
+      },
+      "post" : {
+        "description" : "Publish a new operational alert from automated subsystems (conformance watchdog, conflict detector, battery monitor) or manual operator input.",
+        "operationId" : "createAlert",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AlertPostVm"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AlertVm"
+                }
+              }
+            },
+            "description" : "Alert created successfully"
+          },
+          "400" : {
+            "description" : "Validation error"
+          },
+          "401" : {
+            "description" : "Unauthorized"
+          }
+        },
+        "summary" : "Trigger / create operational alert",
+        "tags" : [
+          "Alerts & Monitoring"
+        ]
+      }
+    },
+    "/api/v1/alerts/active" : {
+      "get" : {
+        "description" : "Retrieve all unresolved operational alerts requiring active monitoring or immediate operator intervention.",
+        "operationId" : "getActiveAlerts",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/AlertVm"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "Active alerts retrieved"
+          },
+          "401" : {
+            "description" : "Unauthorized - JWT required"
+          }
+        },
+        "summary" : "List active unresolved alerts",
+        "tags" : [
+          "Alerts & Monitoring"
+        ]
+      }
+    },
+    "/api/v1/alerts/resolve-by-conflict/{conflictId}" : {
+      "post" : {
+        "operationId" : "resolveAlertsByConflict",
+        "parameters" : [
+          {
+            "in" : "path",
+            "name" : "conflictId",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AlertResolvePostVm"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "additionalProperties" : { },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Auto-resolve open alerts linked to a conflict",
+        "tags" : [
+          "Alerts & Monitoring"
+        ]
+      }
+    },
+    "/api/v1/alerts/resolve-by-incident/{incidentId}" : {
+      "post" : {
+        "operationId" : "resolveByIncident",
+        "parameters" : [
+          {
+            "in" : "path",
+            "name" : "incidentId",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AlertResolvePostVm"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "additionalProperties" : { },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Auto-resolve open alerts linked to an emergency incident",
+        "tags" : [
+          "Alerts & Monitoring"
+        ]
+      }
+    },
+    "/api/v1/alerts/{id}" : {
+      "get" : {
+        "description" : "Retrieve complete technical metadata, breach values, and audit timeline for an alert.",
+        "operationId" : "getAlertById",
+        "parameters" : [
+          {
+            "description" : "Alert UUID identifier",
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AlertVm"
+                }
+              }
+            },
+            "description" : "Alert details retrieved"
+          },
+          "404" : {
+            "description" : "Alert not found"
+          }
+        },
+        "summary" : "Get alert details",
+        "tags" : [
+          "Alerts & Monitoring"
+        ]
+      }
+    },
+    "/api/v1/alerts/{id}/acknowledge" : {
+      "patch" : {
+        "description" : "Record operator acknowledgment indicating that the alert has been seen and is under supervision.",
+        "operationId" : "patchAcknowledgeAlert",
+        "parameters" : [
+          {
+            "description" : "Alert UUID",
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AlertAcknowledgePostVm"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AlertVm"
+                }
+              }
+            },
+            "description" : "Alert acknowledged"
+          },
+          "404" : {
+            "description" : "Alert not found"
+          }
+        },
+        "summary" : "Acknowledge alert (PATCH)",
+        "tags" : [
+          "Alerts & Monitoring"
+        ]
+      },
+      "post" : {
+        "description" : "Record operator acknowledgment indicating that the alert has been seen and is under supervision.",
+        "operationId" : "acknowledgeAlert",
+        "parameters" : [
+          {
+            "description" : "Alert UUID",
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AlertAcknowledgePostVm"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AlertVm"
+                }
+              }
+            },
+            "description" : "Alert acknowledged"
+          },
+          "404" : {
+            "description" : "Alert not found"
+          }
+        },
+        "summary" : "Acknowledge alert",
+        "tags" : [
+          "Alerts & Monitoring"
+        ]
+      }
+    },
+    "/api/v1/alerts/{id}/resolve" : {
+      "patch" : {
+        "description" : "Mark safety issue as resolved and safe separation or nominal corridor state restored.",
+        "operationId" : "patchResolveAlert",
+        "parameters" : [
+          {
+            "description" : "Alert UUID",
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AlertResolvePostVm"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AlertVm"
+                }
+              }
+            },
+            "description" : "Alert resolved successfully"
+          },
+          "404" : {
+            "description" : "Alert not found"
+          }
+        },
+        "summary" : "Resolve alert (PATCH)",
+        "tags" : [
+          "Alerts & Monitoring"
+        ]
+      },
+      "post" : {
+        "description" : "Mark safety issue as resolved and safe separation or nominal corridor state restored.",
+        "operationId" : "resolveAlert",
+        "parameters" : [
+          {
+            "description" : "Alert UUID",
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AlertResolvePostVm"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AlertVm"
+                }
+              }
+            },
+            "description" : "Alert resolved successfully"
+          },
+          "404" : {
+            "description" : "Alert not found"
+          }
+        },
+        "summary" : "Resolve alert",
+        "tags" : [
+          "Alerts & Monitoring"
+        ]
+      }
+    },
+    "/api/v1/conflicts" : {
+      "get" : {
+        "description" : "Get list of all detected airspace conflicts with optional filters",
+        "operationId" : "getAllConflicts",
+        "parameters" : [
+          {
+            "description" : "Filter by conflict status (detected, notified, resolving, resolved, acknowledged, dismissed)",
+            "in" : "query",
+            "name" : "status",
+            "required" : false,
+            "schema" : {
+              "type" : "string"
+            }
+          },
+          {
+            "description" : "Filter by severity (emergency, critical, high, warning, medium, low)",
+            "in" : "query",
+            "name" : "severity",
+            "required" : false,
+            "schema" : {
+              "type" : "string"
+            }
+          },
+          {
+            "description" : "Filter by flight ID (primary or secondary)",
+            "in" : "query",
+            "name" : "flightId",
+            "required" : false,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/ConflictVm"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "Conflicts retrieved successfully"
+          },
+          "401" : {
+            "description" : "Unauthorized - JWT authentication required"
+          }
+        },
+        "summary" : "List all conflicts",
+        "tags" : [
+          "Conflicts"
+        ]
+      },
+      "post" : {
+        "description" : "Report an airspace conflict or automated conformance breach",
+        "operationId" : "createConflict",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ConflictPostVm"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ConflictVm"
+                }
+              }
+            },
+            "description" : "Conflict recorded successfully"
+          },
+          "400" : {
+            "description" : "Invalid request payload"
+          },
+          "401" : {
+            "description" : "Unauthorized - JWT authentication required"
+          },
+          "403" : {
+            "description" : "Forbidden - Insufficient permissions"
+          }
+        },
+        "summary" : "Report or create a conflict",
+        "tags" : [
+          "Conflicts"
+        ]
+      }
+    },
+    "/api/v1/conflicts/active" : {
+      "get" : {
+        "description" : "List currently active and unresolved conflicts requiring avoidance actions",
+        "operationId" : "getActiveConflicts",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/ConflictVm"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "Active conflicts retrieved successfully"
+          },
+          "401" : {
+            "description" : "Unauthorized - JWT authentication required"
+          }
+        },
+        "summary" : "Get active conflicts",
+        "tags" : [
+          "Conflicts"
+        ]
+      }
+    },
+    "/api/v1/conflicts/check-trajectory" : {
+      "post" : {
+        "description" : "Check a proposed 4D trajectory against scheduled, authorized, and active flights for separation conflicts",
+        "operationId" : "checkTrajectory4D",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/StrategicTrajectoryCheckPostVm"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/StrategicTrajectoryCheckResultVm"
+                }
+              }
+            },
+            "description" : "4D trajectory check completed"
+          },
+          "400" : {
+            "description" : "Invalid trajectory payload"
+          },
+          "401" : {
+            "description" : "Unauthorized - JWT authentication required"
+          }
+        },
+        "summary" : "Strategic 4D trajectory deconfliction",
+        "tags" : [
+          "Conflicts"
+        ]
+      }
+    },
+    "/api/v1/conflicts/evaluate" : {
+      "post" : {
+        "description" : "Manually trigger an immediate conflict evaluation scan across all airborne flights",
+        "operationId" : "evaluateConflicts",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ConflictScanResultVm"
+                }
+              }
+            },
+            "description" : "Conflict detection scan completed successfully"
+          },
+          "401" : {
+            "description" : "Unauthorized - JWT authentication required"
+          },
+          "403" : {
+            "description" : "Forbidden - Insufficient permissions"
+          }
+        },
+        "summary" : "Trigger conflict detection evaluation",
+        "tags" : [
+          "Conflicts"
+        ]
+      }
+    },
+    "/api/v1/conflicts/resolve-conformance/{flightId}" : {
+      "post" : {
+        "operationId" : "resolveConformanceConflicts",
+        "parameters" : [
+          {
+            "in" : "path",
+            "name" : "flightId",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "additionalProperties" : {
+                  "type" : "string"
+                },
+                "type" : "object"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "additionalProperties" : { },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Auto-resolve active conformance conflicts for a flight",
+        "tags" : [
+          "Conflicts"
+        ]
+      }
+    },
+    "/api/v1/conflicts/{conflictId}/snapshots" : {
+      "get" : {
+        "description" : "Retrieve periodic proximity and trajectory snapshots recorded during active conflict lifecycle",
+        "operationId" : "getSnapshotsByConflictId",
+        "parameters" : [
+          {
+            "description" : "Unique UUID identifier of the conflict",
+            "in" : "path",
+            "name" : "conflictId",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/ConflictSnapshotVm"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "Conflict snapshots retrieved successfully"
+          },
+          "401" : {
+            "description" : "Unauthorized - JWT authentication required"
+          },
+          "404" : {
+            "description" : "Conflict not found"
+          }
+        },
+        "summary" : "Get conflict snapshots",
+        "tags" : [
+          "Conflict Snapshots"
+        ]
+      }
+    },
+    "/api/v1/conflicts/{id}" : {
+      "get" : {
+        "description" : "Retrieve detailed information of a specific airspace conflict including separation and CPA",
+        "operationId" : "getConflictById",
+        "parameters" : [
+          {
+            "description" : "Unique UUID identifier of the conflict",
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ConflictVm"
+                }
+              }
+            },
+            "description" : "Conflict details retrieved successfully"
+          },
+          "401" : {
+            "description" : "Unauthorized - JWT authentication required"
+          },
+          "404" : {
+            "description" : "Conflict not found"
+          }
+        },
+        "summary" : "Get conflict details",
+        "tags" : [
+          "Conflicts"
+        ]
+      }
+    },
+    "/api/v1/conflicts/{id}/acknowledge" : {
+      "post" : {
+        "description" : "ATC or operator acknowledges an active conflict alert",
+        "operationId" : "acknowledgeConflict",
+        "parameters" : [
+          {
+            "description" : "Unique UUID identifier of the conflict",
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ConflictVm"
+                }
+              }
+            },
+            "description" : "Conflict acknowledged successfully"
+          },
+          "401" : {
+            "description" : "Unauthorized - JWT authentication required"
+          },
+          "403" : {
+            "description" : "Forbidden - Insufficient permissions"
+          },
+          "404" : {
+            "description" : "Conflict not found"
+          }
+        },
+        "summary" : "Acknowledge conflict",
+        "tags" : [
+          "Conflicts"
+        ]
+      }
+    },
+    "/api/v1/conflicts/{id}/advice" : {
+      "get" : {
+        "description" : "Generate ranked resolution options (altitude change, hold, lateral reroute) for an active conflict",
+        "operationId" : "getResolutionAdvice",
+        "parameters" : [
+          {
+            "description" : "Unique UUID identifier of the conflict",
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ConflictResolutionAdviceVm"
+                }
+              }
+            },
+            "description" : "Resolution advice generated successfully"
+          },
+          "401" : {
+            "description" : "Unauthorized - JWT authentication required"
+          },
+          "404" : {
+            "description" : "Conflict not found"
+          }
+        },
+        "summary" : "Get tactical conflict resolution advice",
+        "tags" : [
+          "Conflicts"
+        ]
+      }
+    },
+    "/api/v1/conflicts/{id}/resolve" : {
+      "post" : {
+        "description" : "Apply resolution strategy (altitude_change, speed_adjustment, reroute, hold) and mark conflict as resolved",
+        "operationId" : "resolveConflict",
+        "parameters" : [
+          {
+            "description" : "Unique UUID identifier of the conflict",
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ConflictResolvePostVm"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ConflictVm"
+                }
+              }
+            },
+            "description" : "Conflict resolved successfully"
+          },
+          "400" : {
+            "description" : "Invalid resolution payload"
+          },
+          "401" : {
+            "description" : "Unauthorized - JWT authentication required"
+          },
+          "403" : {
+            "description" : "Forbidden - Insufficient permissions"
+          },
+          "404" : {
+            "description" : "Conflict not found"
+          }
+        },
+        "summary" : "Resolve conflict",
+        "tags" : [
+          "Conflicts"
+        ]
+      }
+    },
+    "/api/v1/emergency/blackbox/flight/{flightId}" : {
+      "get" : {
+        "operationId" : "getFlightBlackbox",
+        "parameters" : [
+          {
+            "in" : "path",
+            "name" : "flightId",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          },
+          {
+            "in" : "query",
+            "name" : "from",
+            "required" : false,
+            "schema" : {
+              "format" : "date-time",
+              "type" : "string"
+            }
+          },
+          {
+            "in" : "query",
+            "name" : "to",
+            "required" : false,
+            "schema" : {
+              "format" : "date-time",
+              "type" : "string"
+            }
+          },
+          {
+            "in" : "query",
+            "name" : "limit",
+            "required" : false,
+            "schema" : {
+              "default" : 1000,
+              "format" : "int32",
+              "type" : "integer"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/BlackboxEntryVm"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Get blackbox recording stream for a flight",
+        "tags" : [
+          "Emergency Blackbox"
+        ]
+      }
+    },
+    "/api/v1/emergency/config" : {
+      "get" : {
+        "operationId" : "getConfig",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmergencySystemConfigVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Get emergency system operation mode and configs",
+        "tags" : [
+          "Emergency Configuration"
+        ]
+      }
+    },
+    "/api/v1/emergency/config/mode" : {
+      "put" : {
+        "operationId" : "setMode",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/OperationModeVm"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OperationModeVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Switch decision engine operation mode: auto or supervised",
+        "tags" : [
+          "Emergency Configuration"
+        ]
+      }
+    },
+    "/api/v1/emergency/config/{key}" : {
+      "put" : {
+        "operationId" : "setConfig",
+        "parameters" : [
+          {
+            "in" : "path",
+            "name" : "key",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ConfigValueVm"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmergencyConfigVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Set dynamic emergency configuration value by key",
+        "tags" : [
+          "Emergency Configuration"
+        ]
+      }
+    },
+    "/api/v1/emergency/incidents" : {
+      "get" : {
+        "operationId" : "getIncidents",
+        "parameters" : [
+          {
+            "in" : "query",
+            "name" : "status",
+            "required" : false,
+            "schema" : {
+              "type" : "string"
+            }
+          },
+          {
+            "in" : "query",
+            "name" : "severity",
+            "required" : false,
+            "schema" : {
+              "enum" : [
+                "warning",
+                "critical",
+                "emergency"
+              ],
+              "type" : "string"
+            }
+          },
+          {
+            "in" : "query",
+            "name" : "type",
+            "required" : false,
+            "schema" : {
+              "enum" : [
+                "battery_low",
+                "battery_critical",
+                "battery_rapid_discharge",
+                "signal_weak",
+                "signal_lost",
+                "geofence_warning",
+                "geofence_breach",
+                "collision_aircraft",
+                "collision_obstacle",
+                "weather_wind",
+                "weather_visibility",
+                "motor_anomaly",
+                "motor_failure",
+                "gps_degraded",
+                "gps_lost",
+                "rid_emergency",
+                "conformance_timeout"
+              ],
+              "type" : "string"
+            }
+          },
+          {
+            "in" : "query",
+            "name" : "droneId",
+            "required" : false,
+            "schema" : {
+              "type" : "string"
+            }
+          },
+          {
+            "in" : "query",
+            "name" : "from",
+            "required" : false,
+            "schema" : {
+              "format" : "date-time",
+              "type" : "string"
+            }
+          },
+          {
+            "in" : "query",
+            "name" : "to",
+            "required" : false,
+            "schema" : {
+              "format" : "date-time",
+              "type" : "string"
+            }
+          },
+          {
+            "in" : "query",
+            "name" : "limit",
+            "required" : false,
+            "schema" : {
+              "default" : 50,
+              "format" : "int32",
+              "type" : "integer"
+            }
+          },
+          {
+            "in" : "query",
+            "name" : "offset",
+            "required" : false,
+            "schema" : {
+              "default" : 0,
+              "format" : "int32",
+              "type" : "integer"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/IncidentPageVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Search and filter emergency incidents with pagination",
+        "tags" : [
+          "Emergency Incidents"
+        ]
+      },
+      "post" : {
+        "operationId" : "createIncident",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/EmergencyIncidentPostVm"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmergencyIncidentVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Report and ingest a new emergency incident from flight watchdog or telemetry",
+        "tags" : [
+          "Emergency Incidents"
+        ]
+      }
+    },
+    "/api/v1/emergency/incidents/active" : {
+      "get" : {
+        "operationId" : "getActiveIncidents",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/EmergencyIncidentVm"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Get all active, pending, executing, and escalated incidents for map radar",
+        "tags" : [
+          "Emergency Incidents"
+        ]
+      }
+    },
+    "/api/v1/emergency/incidents/pending" : {
+      "get" : {
+        "operationId" : "getPendingConfirmations",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/PendingConfirmationVm"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Get incidents currently in countdown queue waiting for operator confirmation",
+        "tags" : [
+          "Emergency Incidents"
+        ]
+      }
+    },
+    "/api/v1/emergency/incidents/resolve-by-conflict/{conflictId}" : {
+      "post" : {
+        "operationId" : "resolveIncidentsByConflict",
+        "parameters" : [
+          {
+            "in" : "path",
+            "name" : "conflictId",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ResolveIncidentVm"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "additionalProperties" : { },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Auto-resolve open emergency incidents linked to a conflict",
+        "tags" : [
+          "Emergency Incidents"
+        ]
+      }
+    },
+    "/api/v1/emergency/incidents/{id}" : {
+      "get" : {
+        "operationId" : "getIncident",
+        "parameters" : [
+          {
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmergencyIncidentVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Get incident details and event timeline by ID",
+        "tags" : [
+          "Emergency Incidents"
+        ]
+      }
+    },
+    "/api/v1/emergency/incidents/{id}/blackbox" : {
+      "get" : {
+        "operationId" : "getIncidentBlackbox",
+        "parameters" : [
+          {
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          },
+          {
+            "in" : "query",
+            "name" : "from",
+            "required" : false,
+            "schema" : {
+              "format" : "date-time",
+              "type" : "string"
+            }
+          },
+          {
+            "in" : "query",
+            "name" : "to",
+            "required" : false,
+            "schema" : {
+              "format" : "date-time",
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/BlackboxEntryVm"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Get high-frequency blackbox data recorded during incident",
+        "tags" : [
+          "Emergency Blackbox"
+        ]
+      }
+    },
+    "/api/v1/emergency/incidents/{id}/confirm" : {
+      "post" : {
+        "operationId" : "confirmIncident",
+        "parameters" : [
+          {
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ConfirmIncidentVm"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmergencyIncidentVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Operator confirm or reject emergency failsafe action",
+        "tags" : [
+          "Emergency Incidents"
+        ]
+      }
+    },
+    "/api/v1/emergency/incidents/{id}/resolve" : {
+      "post" : {
+        "operationId" : "resolveIncident",
+        "parameters" : [
+          {
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ResolveIncidentVm"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmergencyIncidentVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Manually resolve an active, pending, executing, or escalated emergency incident",
+        "tags" : [
+          "Emergency Incidents"
+        ]
+      }
+    },
+    "/api/v1/emergency/incidents/{id}/root-cause" : {
+      "put" : {
+        "operationId" : "updateRootCause",
+        "parameters" : [
+          {
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RootCauseVm"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmergencyIncidentVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Update post-incident investigation root cause analysis",
+        "tags" : [
+          "Emergency Incidents"
+        ]
+      }
+    },
+    "/api/v1/emergency/protocols" : {
+      "get" : {
+        "operationId" : "getProtocols",
+        "parameters" : [
+          {
+            "in" : "query",
+            "name" : "active",
+            "required" : false,
+            "schema" : {
+              "type" : "boolean"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/EmergencyProtocolVm"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "List standard emergency response protocols",
+        "tags" : [
+          "Emergency Protocols"
+        ]
+      },
+      "post" : {
+        "operationId" : "createProtocol",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/EmergencyProtocolPostVm"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmergencyProtocolVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Create custom emergency protocol",
+        "tags" : [
+          "Emergency Protocols"
+        ]
+      }
+    },
+    "/api/v1/emergency/protocols/{id}" : {
+      "get" : {
+        "operationId" : "getProtocol",
+        "parameters" : [
+          {
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmergencyProtocolVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Get emergency protocol details by ID",
+        "tags" : [
+          "Emergency Protocols"
+        ]
+      },
+      "put" : {
+        "operationId" : "updateProtocol",
+        "parameters" : [
+          {
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/EmergencyProtocolPutVm"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmergencyProtocolVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Update emergency protocol configuration",
+        "tags" : [
+          "Emergency Protocols"
+        ]
+      }
+    },
+    "/api/v1/emergency/stats" : {
+      "get" : {
+        "operationId" : "getStats",
+        "parameters" : [
+          {
+            "in" : "query",
+            "name" : "from",
+            "required" : false,
+            "schema" : {
+              "format" : "date-time",
+              "type" : "string"
+            }
+          },
+          {
+            "in" : "query",
+            "name" : "to",
+            "required" : false,
+            "schema" : {
+              "format" : "date-time",
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmergencyStatsVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Aggregate emergency incidents safety statistics",
+        "tags" : [
+          "Emergency Statistics"
+        ]
+      }
+    },
+    "/api/v1/emergency/stats/trends" : {
+      "get" : {
+        "operationId" : "getTrends",
+        "parameters" : [
+          {
+            "in" : "query",
+            "name" : "from",
+            "required" : false,
+            "schema" : {
+              "format" : "date-time",
+              "type" : "string"
+            }
+          },
+          {
+            "in" : "query",
+            "name" : "to",
+            "required" : false,
+            "schema" : {
+              "format" : "date-time",
+              "type" : "string"
+            }
+          },
+          {
+            "in" : "query",
+            "name" : "interval",
+            "required" : false,
+            "schema" : {
+              "default" : "day",
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/EmergencyTrendVm"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Get time-series trends of emergency incidents",
+        "tags" : [
+          "Emergency Statistics"
+        ]
+      }
+    },
+    "/api/v1/foresight/advise" : {
+      "post" : {
+        "operationId" : "advise",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ForesightAdvisePostVm"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DirectorAdviceVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Air Traffic Director: 4 ranked resolution options (speed / hold / altitude / lateral)",
+        "tags" : [
+          "4D Foresight Deconfliction"
+        ]
+      }
+    },
+    "/api/v1/foresight/apply-resolution" : {
+      "post" : {
+        "operationId" : "applyResolution",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ForesightApplyPostVm"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ForesightTimelineVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Apply chosen deconfliction maneuver to live flight/simulation and return updated 4D timeline",
+        "tags" : [
+          "4D Foresight Deconfliction"
+        ]
+      }
+    },
+    "/api/v1/foresight/auto-resolve-config" : {
+      "post" : {
+        "operationId" : "setAutoResolveConfig",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ForesightAutoConfigPostVm"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ForesightAutoConfigVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Toggle autonomous 4D Foresight deconfliction watchdog",
+        "tags" : [
+          "4D Foresight Deconfliction"
+        ]
+      }
+    },
+    "/api/v1/foresight/benchmark/runs" : {
+      "get" : {
+        "operationId" : "listRuns",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/BenchmarkJobVm"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "List recent benchmark runs",
+        "tags" : [
+          "4D Foresight Benchmark"
+        ]
+      },
+      "post" : {
+        "operationId" : "startRun",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/BenchmarkRunPostVm"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/BenchmarkJobVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Launch an asynchronous headless Monte Carlo benchmark run",
+        "tags" : [
+          "4D Foresight Benchmark"
+        ]
+      }
+    },
+    "/api/v1/foresight/benchmark/runs/{jobId}" : {
+      "get" : {
+        "operationId" : "getRun",
+        "parameters" : [
+          {
+            "in" : "path",
+            "name" : "jobId",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/BenchmarkJobVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Get status, progress, and aggregated metrics of a benchmark run",
+        "tags" : [
+          "4D Foresight Benchmark"
+        ]
+      }
+    },
+    "/api/v1/foresight/benchmark/runs/{jobId}/cancel" : {
+      "post" : {
+        "operationId" : "cancelRun",
+        "parameters" : [
+          {
+            "in" : "path",
+            "name" : "jobId",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/BenchmarkJobVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Cancel a running benchmark job",
+        "tags" : [
+          "4D Foresight Benchmark"
+        ]
+      }
+    },
+    "/api/v1/foresight/predict" : {
+      "get" : {
+        "operationId" : "predict",
+        "parameters" : [
+          {
+            "in" : "query",
+            "name" : "horizon",
+            "required" : false,
+            "schema" : {
+              "format" : "int32",
+              "type" : "integer"
+            }
+          },
+          {
+            "in" : "query",
+            "name" : "step",
+            "required" : false,
+            "schema" : {
+              "format" : "int32",
+              "type" : "integer"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ForesightTimelineVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Predict airspace trajectories N seconds ahead and surface CPA conflicts",
+        "tags" : [
+          "4D Foresight Deconfliction"
+        ]
+      }
+    },
+    "/api/v1/foresight/reset-state" : {
+      "post" : {
+        "operationId" : "resetState",
+        "responses" : {
+          "200" : {
+            "description" : "OK"
+          }
+        },
+        "summary" : "Reset tactical foresight policy epoch, timers, overrides, cooldowns, and cached intents",
+        "tags" : [
+          "4D Foresight Deconfliction"
+        ]
+      }
+    },
+    "/api/v1/foresight/simulate-resolution" : {
+      "post" : {
+        "operationId" : "simulateResolution",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ForesightSimulatePostVm"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ForesightTimelineVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Preview re-prediction with candidate resolution maneuvers applied",
+        "tags" : [
+          "4D Foresight Deconfliction"
+        ]
+      }
+    }
+  },
+  "security" : [
+    {
+      "oauth2_bearer" : [ ]
+    }
+  ],
+  "servers" : [
+    {
+      "url" : "/"
+    }
+  ],
+  "tags" : [
+    {
+      "description" : "Interactive headless Monte Carlo benchmark runner for 4D Foresight evaluation",
+      "name" : "4D Foresight Benchmark"
+    },
+    {
+      "description" : "Look-ahead 4D CPA prediction, Air Traffic Director maneuver options, and preview simulation",
+      "name" : "4D Foresight Deconfliction"
+    },
+    {
+      "description" : "DROPS-UTM Module 11: Real-time operational alerting, conformance breach notifications, system safety monitoring, and operator acknowledgment workflows",
+      "name" : "Alerts & Monitoring"
+    },
+    {
+      "description" : "Endpoints for retrieving periodic proximity and trajectory snapshots recorded during active conflict lifecycle",
+      "name" : "Conflict Snapshots"
+    },
+    {
+      "description" : "Airspace Conflict Detection and Resolution Endpoints (Module 13)",
+      "name" : "Conflicts"
+    },
+    {
+      "description" : "Endpoints for retrieving high-frequency flight blackbox telemetry",
+      "name" : "Emergency Blackbox"
+    },
+    {
+      "description" : "Endpoints for emergency system runtime configuration and operation mode",
+      "name" : "Emergency Configuration"
+    },
+    {
+      "description" : "Endpoints for managing emergency incidents and failsafe decision confirmations",
+      "name" : "Emergency Incidents"
+    },
+    {
+      "description" : "Endpoints for configuring and querying automated emergency response protocols",
+      "name" : "Emergency Protocols"
+    },
+    {
+      "description" : "Endpoints for aggregate emergency statistics and incident safety trends",
+      "name" : "Emergency Statistics"
+    }
+  ]
+}

@@ -7,7 +7,10 @@ import { Save, Trash2, Loader2 } from "lucide-react";
 import { SplitMapLayout, ChamferButton, StatusBadge, ConfirmDialog } from "@/components/ui";
 import { clearFieldError as clearFields, parseApiError } from "@/utils";
 import { validateSchema } from "@/utils/validation/validateSchema";
-import { createZoneBody, updateZoneBody } from "@/generated/airspace";
+import {
+    createZoneBody,
+    updateZoneBody,
+} from "@/generated/registry/zod/airspace-geofencing-management/airspace-geofencing-management";
 import {
     AIRSPACE_RESTRICTION,
     DEFAULT_AIRSPACE_ZONE_STATUS,

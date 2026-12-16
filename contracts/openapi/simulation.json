@@ -1,0 +1,1038 @@
+{
+  "components" : {
+    "schemas" : {
+      "DemoStateVm" : {
+        "properties" : {
+          "active" : {
+            "type" : "boolean"
+          },
+          "flightIds" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "InjectScenarioResultVm" : {
+        "description" : "Result of injecting an emergency scenario into a simulation session",
+        "properties" : {
+          "event" : {
+            "$ref" : "#/components/schemas/SimulationEventVm",
+            "description" : "Details of the generated incident event"
+          },
+          "success" : {
+            "description" : "Whether the scenario injection was accepted and active",
+            "example" : true,
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "InjectScenarioVm" : {
+        "description" : "Payload to inject a live emergency incident scenario into a simulation session",
+        "properties" : {
+          "config" : {
+            "additionalProperties" : { },
+            "description" : "Optional custom configuration parameters for the scenario",
+            "type" : "object"
+          },
+          "scenario" : {
+            "description" : "Type of incident scenario to inject: gps_failure, battery_drain, c2_lost, motor_failure, geofence_breach",
+            "enum" : [
+              "gps_failure",
+              "battery_drain",
+              "c2_lost",
+              "motor_failure",
+              "geofence_breach"
+            ],
+            "example" : "battery_drain",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "scenario"
+        ],
+        "type" : "object"
+      },
+      "ScenarioCatalogVm" : {
+        "description" : "Information about an available emergency simulation scenario",
+        "properties" : {
+          "description" : {
+            "description" : "Detailed technical explanation of the scenario effect",
+            "example" : "Sudden loss or degradation of GPS positioning signal, resulting in coordinate drift or complete signal loss.",
+            "type" : "string"
+          },
+          "name" : {
+            "description" : "Display name of the scenario",
+            "example" : "GPS Signal Failure",
+            "type" : "string"
+          },
+          "parameters" : {
+            "description" : "Configurable parameter names for this scenario",
+            "example" : [
+              "driftDistanceMeters",
+              "signalLossDurationSeconds"
+            ],
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "severity" : {
+            "description" : "Default hazard severity: LOW, MEDIUM, HIGH, CRITICAL",
+            "example" : "HIGH",
+            "type" : "string"
+          },
+          "type" : {
+            "description" : "Scenario identifier code",
+            "example" : "gps_failure",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "SimulationEventVm" : {
+        "description" : "Details of an emergency incident event generated during simulation",
+        "properties" : {
+          "createdOn" : {
+            "description" : "Timestamp when the event occurred",
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "id" : {
+            "description" : "Event UUID",
+            "example" : "550e8400-e29b-41d4-a716-446655440000",
+            "type" : "string"
+          },
+          "message" : {
+            "description" : "Human-readable diagnostic description of the incident",
+            "example" : "Battery drain scenario injected: rapid discharge triggered",
+            "type" : "string"
+          },
+          "scenario" : {
+            "description" : "Incident scenario identifier",
+            "example" : "battery_drain",
+            "type" : "string"
+          },
+          "severity" : {
+            "description" : "Incident severity level: LOW, MEDIUM, HIGH, CRITICAL",
+            "example" : "CRITICAL",
+            "type" : "string"
+          },
+          "type" : {
+            "description" : "Event type",
+            "example" : "SCENARIO_INJECTED",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "SimulationSessionCreateVm" : {
+        "description" : "Payload to launch a virtual flight simulation session from a flight, mission, or manual waypoints",
+        "properties" : {
+          "droneId" : {
+            "description" : "Optional Drone UUID when simulating from mission or manual waypoints",
+            "type" : "string"
+          },
+          "flightId" : {
+            "description" : "Associated flight plan UUID identifier",
+            "type" : "string"
+          },
+          "missionId" : {
+            "description" : "Optional Mission UUID when simulating a mission directly without a created flight",
+            "type" : "string"
+          },
+          "speed" : {
+            "default" : 15.0,
+            "description" : "Simulated cruising speed in m/s (default 15.0)",
+            "format" : "double",
+            "type" : "number"
+          },
+          "startBattery" : {
+            "default" : 100.0,
+            "description" : "Initial battery percentage at takeoff (0 - 100%)",
+            "format" : "double",
+            "type" : "number"
+          },
+          "tickRate" : {
+            "description" : "Telemetry tick frequency in Hz (default 1.0)",
+            "format" : "double",
+            "type" : "number"
+          },
+          "timeScale" : {
+            "default" : 1.0,
+            "description" : "Time-scale acceleration factor between 0.1 and 20.0 (default 1.0)",
+            "format" : "double",
+            "maximum" : 20.0,
+            "minimum" : 0.1,
+            "type" : "number"
+          },
+          "waypoints" : {
+            "description" : "Optional manual waypoints list ([lat, lon, alt])",
+            "items" : {
+              "$ref" : "#/components/schemas/WaypointVm"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "SimulationSessionListVm" : {
+        "description" : "Paginated list response containing simulation sessions and total count",
+        "properties" : {
+          "items" : {
+            "description" : "List of simulation sessions for the requested page",
+            "items" : {
+              "$ref" : "#/components/schemas/SimulationSessionVm"
+            },
+            "type" : "array"
+          },
+          "total" : {
+            "description" : "Total count of simulation sessions matching the filter criteria",
+            "example" : 42,
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "SimulationSessionVm" : {
+        "description" : "Details of a virtual flight simulation session",
+        "properties" : {
+          "activeScenario" : {
+            "type" : "string"
+          },
+          "createdOn" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "currentAlt" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "currentBattery" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "currentHeading" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "currentLat" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "currentLon" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "currentSegment" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "droneId" : {
+            "type" : "string"
+          },
+          "flightId" : {
+            "type" : "string"
+          },
+          "flightPhase" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "lastModifiedOn" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "missionId" : {
+            "type" : "string"
+          },
+          "progress" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "speed" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "status" : {
+            "enum" : [
+              "running",
+              "paused",
+              "stopped",
+              "completed"
+            ],
+            "type" : "string"
+          },
+          "tickRate" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "timeScale" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "totalDistance" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "traveledDistance" : {
+            "format" : "double",
+            "type" : "number"
+          }
+        },
+        "type" : "object"
+      },
+      "TimeScaleUpdateVm" : {
+        "description" : "Payload to update the time-scale acceleration factor of a simulation session",
+        "properties" : {
+          "timeScale" : {
+            "description" : "New time-scale multiplier between 0.1x and 20.0x",
+            "example" : 5.0,
+            "format" : "double",
+            "maximum" : 20.0,
+            "minimum" : 0.1,
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "timeScale"
+        ],
+        "type" : "object"
+      },
+      "WaypointVm" : {
+        "description" : "3D coordinate waypoint for flight trajectory simulation",
+        "properties" : {
+          "alt" : {
+            "description" : "Altitude in meters AGL",
+            "example" : 50.0,
+            "format" : "double",
+            "type" : "number"
+          },
+          "headingAtWaypoint" : {
+            "description" : "Desired heading in degrees (0-360) upon reaching this waypoint (optional)",
+            "example" : 90.0,
+            "format" : "double",
+            "type" : "number"
+          },
+          "hoverDurationSec" : {
+            "description" : "Hover hold duration in seconds upon reaching this waypoint (optional)",
+            "example" : 10,
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "lat" : {
+            "description" : "Latitude in degrees",
+            "example" : 10.7769,
+            "format" : "double",
+            "type" : "number"
+          },
+          "lon" : {
+            "description" : "Longitude in degrees",
+            "example" : 106.7009,
+            "format" : "double",
+            "type" : "number"
+          },
+          "speed" : {
+            "description" : "Target cruising speed towards this waypoint in m/s (optional)",
+            "example" : 15.0,
+            "format" : "double",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "alt",
+          "lat",
+          "lon"
+        ],
+        "type" : "object"
+      }
+    },
+    "securitySchemes" : {
+      "oauth2_bearer" : {
+        "flows" : {
+          "authorizationCode" : {
+            "authorizationUrl" : "http://localhost:8080/realms/UTM/protocol/openid-connect/auth",
+            "scopes" : {
+              "openid" : "openid"
+            },
+            "tokenUrl" : "http://localhost:8080/realms/UTM/protocol/openid-connect/token"
+          }
+        },
+        "type" : "oauth2"
+      }
+    }
+  },
+  "info" : {
+    "description" : "Simulation Service Service API documentation",
+    "title" : "Simulation Service Service API",
+    "version" : "1.0"
+  },
+  "openapi" : "3.1.0",
+  "paths" : {
+    "/api/v1/foresight/demo/reset" : {
+      "post" : {
+        "operationId" : "resetDemo",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DemoStateVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Clear scripted demo conflict scenario",
+        "tags" : [
+          "4D Foresight Demo"
+        ]
+      }
+    },
+    "/api/v1/foresight/demo/start" : {
+      "post" : {
+        "operationId" : "startDemo",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DemoStateVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Activate scripted Vietnam converging-drone conflict scenario",
+        "tags" : [
+          "4D Foresight Demo"
+        ]
+      }
+    },
+    "/api/v1/simulation/devices/{id}/power-off" : {
+      "post" : {
+        "description" : "Turns off virtual hardware power and deactivates heartbeat pulses. Device will transition to OFFLINE in connectivity service after 30s timeout.",
+        "operationId" : "powerOff",
+        "parameters" : [
+          {
+            "description" : "Device registration ID, hardware identifier, or drone ID",
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "204" : {
+            "description" : "Device powered OFF successfully"
+          },
+          "400" : {
+            "description" : "Invalid device ID supplied"
+          }
+        },
+        "summary" : "Power OFF device in simulation",
+        "tags" : [
+          "Device Power Simulation"
+        ]
+      }
+    },
+    "/api/v1/simulation/devices/{id}/power-on" : {
+      "post" : {
+        "description" : "Turns on virtual hardware power, immediately sends heartbeat to connectivity, and starts periodic 10s keepalive pulse.",
+        "operationId" : "powerOn",
+        "parameters" : [
+          {
+            "description" : "Device registration ID, hardware identifier, or drone ID",
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "204" : {
+            "description" : "Device powered ON successfully"
+          },
+          "400" : {
+            "description" : "Invalid device ID supplied"
+          },
+          "404" : {
+            "description" : "Device registration not found in connectivity service"
+          }
+        },
+        "summary" : "Power ON device in simulation",
+        "tags" : [
+          "Device Power Simulation"
+        ]
+      }
+    },
+    "/api/v1/simulation/scenarios" : {
+      "get" : {
+        "description" : "Retrieve catalog of supported emergency scenarios and their descriptions.",
+        "operationId" : "getScenarioCatalog",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/ScenarioCatalogVm"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "List of supported scenario types"
+          }
+        },
+        "summary" : "Get scenario catalog",
+        "tags" : [
+          "Simulation"
+        ]
+      }
+    },
+    "/api/v1/simulation/sessions" : {
+      "get" : {
+        "description" : "Retrieve filtered and paginated simulation sessions, ordered by creation time descending.",
+        "operationId" : "getSessions",
+        "parameters" : [
+          {
+            "description" : "Filter by simulation status (running, paused, stopped, completed)",
+            "in" : "query",
+            "name" : "status",
+            "required" : false,
+            "schema" : {
+              "enum" : [
+                "running",
+                "paused",
+                "stopped",
+                "completed"
+              ],
+              "type" : "string"
+            }
+          },
+          {
+            "description" : "Filter by drone ID",
+            "in" : "query",
+            "name" : "droneId",
+            "required" : false,
+            "schema" : {
+              "type" : "string"
+            }
+          },
+          {
+            "description" : "Filter by flight plan ID",
+            "in" : "query",
+            "name" : "flightId",
+            "required" : false,
+            "schema" : {
+              "type" : "string"
+            }
+          },
+          {
+            "description" : "Search term for flight ID, drone ID, or scenario",
+            "in" : "query",
+            "name" : "search",
+            "required" : false,
+            "schema" : {
+              "type" : "string"
+            }
+          },
+          {
+            "description" : "Page size limit (default: 20, 0 or negative for unpaged)",
+            "in" : "query",
+            "name" : "limit",
+            "required" : false,
+            "schema" : {
+              "default" : 20,
+              "format" : "int32",
+              "type" : "integer"
+            }
+          },
+          {
+            "description" : "Offset index (default: 0)",
+            "in" : "query",
+            "name" : "offset",
+            "required" : false,
+            "schema" : {
+              "default" : 0,
+              "format" : "int32",
+              "type" : "integer"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SimulationSessionListVm"
+                }
+              }
+            },
+            "description" : "Paginated list of simulation sessions"
+          }
+        },
+        "summary" : "List simulation sessions",
+        "tags" : [
+          "Simulation"
+        ]
+      },
+      "post" : {
+        "description" : "Start virtual flight simulation for a flight plan. Drone ID and route waypoints are automatically retrieved from the flight plan.",
+        "operationId" : "createSession",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SimulationSessionCreateVm"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SimulationSessionVm"
+                }
+              }
+            },
+            "description" : "Simulation session created and started"
+          },
+          "400" : {
+            "description" : "Invalid request payload or insufficient flight waypoints"
+          },
+          "404" : {
+            "description" : "Flight plan not found"
+          },
+          "409" : {
+            "description" : "Drone or Flight already has an active simulation, or drone is connected to an external device"
+          }
+        },
+        "summary" : "Create and launch simulation session",
+        "tags" : [
+          "Simulation"
+        ]
+      }
+    },
+    "/api/v1/simulation/sessions/active" : {
+      "get" : {
+        "description" : "Retrieve all currently running or paused simulation sessions.",
+        "operationId" : "getActiveSessions",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/SimulationSessionVm"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "List of active simulation sessions"
+          }
+        },
+        "summary" : "List active simulation sessions",
+        "tags" : [
+          "Simulation"
+        ]
+      }
+    },
+    "/api/v1/simulation/sessions/{id}" : {
+      "delete" : {
+        "description" : "Stops active session if running and permanently deletes session record and events.",
+        "operationId" : "deleteSession",
+        "parameters" : [
+          {
+            "description" : "Simulation session UUID",
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "204" : {
+            "description" : "Simulation session deleted successfully"
+          },
+          "404" : {
+            "description" : "Simulation session not found"
+          }
+        },
+        "summary" : "Delete simulation session",
+        "tags" : [
+          "Simulation"
+        ]
+      },
+      "get" : {
+        "description" : "Retrieve status, progress, current position and metrics for a specific simulation session.",
+        "operationId" : "getSessionById",
+        "parameters" : [
+          {
+            "description" : "Simulation session UUID",
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SimulationSessionVm"
+                }
+              }
+            },
+            "description" : "Simulation session details"
+          },
+          "404" : {
+            "description" : "Simulation session not found"
+          }
+        },
+        "summary" : "Get simulation session by ID",
+        "tags" : [
+          "Simulation"
+        ]
+      }
+    },
+    "/api/v1/simulation/sessions/{id}/clear-scenario" : {
+      "post" : {
+        "description" : "Clears active emergency scenario and restores normal cruise flight.",
+        "operationId" : "clearScenario",
+        "parameters" : [
+          {
+            "description" : "Simulation session UUID",
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SimulationSessionVm"
+                }
+              }
+            },
+            "description" : "Scenario cleared successfully"
+          },
+          "400" : {
+            "description" : "Invalid simulation state"
+          },
+          "404" : {
+            "description" : "Simulation session not found"
+          }
+        },
+        "summary" : "Clear active emergency scenario",
+        "tags" : [
+          "Simulation"
+        ]
+      }
+    },
+    "/api/v1/simulation/sessions/{id}/events" : {
+      "get" : {
+        "description" : "Retrieve incident and activity events recorded for the session.",
+        "operationId" : "getSessionEvents",
+        "parameters" : [
+          {
+            "description" : "Simulation session UUID",
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/SimulationEventVm"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "List of simulation events"
+          },
+          "404" : {
+            "description" : "Simulation session not found"
+          }
+        },
+        "summary" : "Get simulation session events",
+        "tags" : [
+          "Simulation"
+        ]
+      }
+    },
+    "/api/v1/simulation/sessions/{id}/inject-scenario" : {
+      "post" : {
+        "description" : "Inject abnormal events such as GPS failure, battery drain, C2 lost, motor failure, or geofence breach.",
+        "operationId" : "injectScenario",
+        "parameters" : [
+          {
+            "description" : "Simulation session UUID",
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/InjectScenarioVm"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/InjectScenarioResultVm"
+                }
+              }
+            },
+            "description" : "Emergency scenario injected successfully"
+          },
+          "400" : {
+            "description" : "Invalid scenario configuration or simulation state"
+          },
+          "404" : {
+            "description" : "Simulation session not found"
+          }
+        },
+        "summary" : "Inject emergency simulation scenario",
+        "tags" : [
+          "Simulation"
+        ]
+      }
+    },
+    "/api/v1/simulation/sessions/{id}/pause" : {
+      "patch" : {
+        "description" : "Pauses active telemetry generation for the specified session.",
+        "operationId" : "pauseSession",
+        "parameters" : [
+          {
+            "description" : "Simulation session UUID",
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SimulationSessionVm"
+                }
+              }
+            },
+            "description" : "Simulation session paused"
+          },
+          "400" : {
+            "description" : "Invalid simulation state transition"
+          },
+          "404" : {
+            "description" : "Simulation session not found"
+          }
+        },
+        "summary" : "Pause simulation session",
+        "tags" : [
+          "Simulation"
+        ]
+      }
+    },
+    "/api/v1/simulation/sessions/{id}/resume" : {
+      "patch" : {
+        "description" : "Resumes a paused simulation session.",
+        "operationId" : "resumeSession",
+        "parameters" : [
+          {
+            "description" : "Simulation session UUID",
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SimulationSessionVm"
+                }
+              }
+            },
+            "description" : "Simulation session resumed"
+          },
+          "400" : {
+            "description" : "Invalid simulation state transition"
+          },
+          "404" : {
+            "description" : "Simulation session not found"
+          }
+        },
+        "summary" : "Resume simulation session",
+        "tags" : [
+          "Simulation"
+        ]
+      }
+    },
+    "/api/v1/simulation/sessions/{id}/stop" : {
+      "post" : {
+        "description" : "Stops the simulation while retaining session statistics and telemetry history.",
+        "operationId" : "stopSession",
+        "parameters" : [
+          {
+            "description" : "Simulation session UUID",
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SimulationSessionVm"
+                }
+              }
+            },
+            "description" : "Simulation session stopped"
+          },
+          "400" : {
+            "description" : "Invalid simulation state transition"
+          },
+          "404" : {
+            "description" : "Simulation session not found"
+          }
+        },
+        "summary" : "Stop simulation session",
+        "tags" : [
+          "Simulation"
+        ]
+      }
+    },
+    "/api/v1/simulation/sessions/{id}/time-scale" : {
+      "patch" : {
+        "description" : "Dynamically adjust simulation speed acceleration factor (0.1x to 20x).",
+        "operationId" : "updateTimeScale",
+        "parameters" : [
+          {
+            "description" : "Simulation session UUID",
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/TimeScaleUpdateVm"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SimulationSessionVm"
+                }
+              }
+            },
+            "description" : "Simulation time-scale updated"
+          },
+          "400" : {
+            "description" : "Invalid timeScale parameter or simulation state"
+          },
+          "404" : {
+            "description" : "Simulation session not found"
+          }
+        },
+        "summary" : "Update simulation time-scale",
+        "tags" : [
+          "Simulation"
+        ]
+      }
+    }
+  },
+  "security" : [
+    {
+      "oauth2_bearer" : [ ]
+    }
+  ],
+  "servers" : [
+    {
+      "url" : "/"
+    }
+  ],
+  "tags" : [
+    {
+      "description" : "Scripted Vietnam converging-drone conflict demonstration controls",
+      "name" : "4D Foresight Demo"
+    },
+    {
+      "description" : "Endpoints for simulating hardware power switch (ON/OFF) and automatic keepalive heartbeats",
+      "name" : "Device Power Simulation"
+    },
+    {
+      "description" : "Endpoints for managing virtual drone simulation, flight physics, and telemetry streaming (Module 11)",
+      "name" : "Simulation"
+    }
+  ]
+}

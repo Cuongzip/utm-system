@@ -9,7 +9,7 @@ import { useDronesAll } from "@/hooks";
 import { parseApiError } from "@/utils";
 import { configureZodErrors } from "@/utils/validation/configureZodErrors";
 import { formatStatusFallback, translateStatusLabel, type AppLocale } from "@/i18n";
-import { registerDeviceBody } from "@/generated/connectivity";
+import { registerDeviceBody } from "@/generated/telemetry-gateway/zod/connectivity-pki-adaptive-telemetry/connectivity-pki-adaptive-telemetry";
 import type { DeviceRegistrationPayload } from "@/types";
 
 configureZodErrors();

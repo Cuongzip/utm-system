@@ -6,7 +6,11 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { toast } from "sonner";
 import { ChamferButton } from "@/components/ui";
-import { fleetService } from "@/services";
+import {
+    activateConfig,
+    createConfig,
+    updateConfig,
+} from "@/generated/flight-ops/api/fleet-orchestration/fleet-orchestration";
 import { QUERY_KEYS } from "@/hooks";
 import type { FleetConfig, CreateFleetConfigPayload } from "@/types";
 import {
@@ -47,7 +51,7 @@ export function FleetConfigTab({ activeConfig, configs, loading }: FleetConfigTa
     };
 
     const activateMutation = useMutation({
-        mutationFn: (id: string) => fleetService.activateConfig(id),
+        mutationFn: (id: string) => activateConfig(id),
         meta: { defaultErrorMessage: t("activateError") },
         onSuccess: (cfg) => {
             toast.success(t("activatedToast", { name: cfg.name ?? "" }));
@@ -58,9 +62,9 @@ export function FleetConfigTab({ activeConfig, configs, loading }: FleetConfigTa
     const saveMutation = useMutation({
         mutationFn: async (payload: CreateFleetConfigPayload) => {
             if (editingConfig?.id) {
-                return fleetService.updateConfig(editingConfig.id, payload);
+                return updateConfig(editingConfig.id, payload);
             }
-            return fleetService.createConfig(payload);
+            return createConfig(payload);
         },
         meta: { defaultErrorMessage: t("saveError") },
         onSuccess: () => {

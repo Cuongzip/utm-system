@@ -5,7 +5,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Satellite, ZapOff, WifiOff, TriangleAlert, ShieldAlert, Loader2 } from "lucide-react";
 import { ChamferCard, ChamferButton, StatusBadge } from "@/components/ui";
 import { cn } from "@/lib";
-import { simulationService } from "@/services/simulationService";
+import { clearScenario, injectScenario } from "@/generated/simulation/api/simulation/simulation";
 import { QUERY_KEYS } from "@/hooks";
 import { toast } from "sonner";
 import {
@@ -58,7 +58,7 @@ export function SessionChaosPanel({ session, onScenarioInjected }: SessionChaosP
     const queryClient = useQueryClient();
     const injectMutation = useMutation({
         mutationFn: (scenario: ScenarioDefinition) =>
-            simulationService.injectScenario(session.id, { scenario: scenario.type }),
+            injectScenario(session.id, { scenario: scenario.type }),
         onSuccess: (_data, scenario) => {
             toast.success(t("injectedToast", { name: tScenarios(`${scenario.type}.name`) }));
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.simulationEvents(session.id) });
@@ -69,7 +69,7 @@ export function SessionChaosPanel({ session, onScenarioInjected }: SessionChaosP
     });
 
     const clearMutation = useMutation({
-        mutationFn: () => simulationService.clearScenario(session.id),
+        mutationFn: () => clearScenario(session.id),
         onSuccess: () => {
             toast.success(t("clearedToast"));
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.simulationEvents(session.id) });

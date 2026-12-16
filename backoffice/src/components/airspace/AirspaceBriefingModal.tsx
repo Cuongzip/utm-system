@@ -9,8 +9,8 @@ import { DateTimePicker } from "@/components/ui/DateTimePicker";
 import { useHubsAll } from "@/hooks";
 import { formatCoordinates, formatAltitude } from "@/utils";
 import { validateSchema } from "@/utils/validation/validateSchema";
-import { airspaceService } from "@/services/airspaceService";
-import { checkPathBody } from "@/generated/airspace";
+import { checkPath } from "@/generated/registry/api/airspace-geofencing-management/airspace-geofencing-management";
+import { checkPathBody } from "@/generated/registry/zod/airspace-geofencing-management/airspace-geofencing-management";
 import type { CheckPathPayload, CheckPathResult, PathPoint } from "@/types";
 import { HUB_STATUS } from "@/types";
 import { BriefingWaypointInputs } from "./briefing/BriefingWaypointInputs";
@@ -60,7 +60,7 @@ export function AirspaceBriefingModal({ isOpen, onClose }: AirspaceBriefingModal
     );
 
     const checkMutation = useMutation({
-        mutationFn: (payload: CheckPathPayload) => airspaceService.checkPath(payload),
+        mutationFn: (payload: CheckPathPayload) => checkPath(payload),
         onSuccess: (data) => {
             setValidationError(null);
             setCheckResult(data);

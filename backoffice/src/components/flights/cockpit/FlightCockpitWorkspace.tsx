@@ -35,7 +35,7 @@ import {
     useFlightDeckTelemetry,
     usePermissions,
 } from "@/hooks";
-import { flightService } from "@/services/flightService";
+import { evaluateConformance as evaluateFlightConformance } from "@/generated/flight-ops/api/flight-conformance-monitoring/flight-conformance-monitoring";
 import { isValidGeoPoint } from "@/utils";
 import {
     AIRSPACE_ZONE_STATUS,
@@ -248,7 +248,7 @@ export function FlightCockpitWorkspace({ flight, hubs, drones }: FlightCockpitWo
     });
 
     const evaluateMutation = useMutation({
-        mutationFn: () => flightService.evaluateConformance(flight.id),
+        mutationFn: () => evaluateFlightConformance(flight.id),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.flightConformance(flight.id) });
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.flightDetail(flight.id) });

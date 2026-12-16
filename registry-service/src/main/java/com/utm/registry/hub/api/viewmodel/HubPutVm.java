@@ -8,11 +8,13 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.PositiveOrZero;
+import jakarta.validation.constraints.Size;
 
 import java.util.Map;
 
 @Schema(description = "Request payload for updating an existing Hub / Vertiport")
 public record HubPutVm(
+        @Size(min = 1, max = 255, message = "Hub name must be between 1 and 255 characters")
         String name,
         String organizationId,
         @Valid LocationVm location,

@@ -2,7 +2,11 @@
 
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useQueries, type UseQueryResult } from "@tanstack/react-query";
-import { telemetryService } from "@/services";
+import {
+    getActiveTelemetry,
+    getFlightTelemetryHistory,
+} from "@/generated/telemetry-gateway/api/telemetry/telemetry";
+import { ensureArray } from "@/services/apiClient";
 import { useStomp, useTelemetryStream } from "./useStomp";
 import { QUERY_KEYS } from "./useQueryKeys";
 import { ACTIVE_FLIGHT_STATUSES, type Flight, type TelemetryRecord } from "@/types";
@@ -81,8 +85,8 @@ export function useLiveTelemetry(flights: Flight[]) {
             airborneFlightIds.map((flightId) => ({
                 queryKey: QUERY_KEYS.flightTelemetryHistory(flightId),
                 queryFn: () =>
-                    runWithHistoryConcurrencyLimit(() =>
-                        telemetryService.getHistoryByFlightId(flightId)
+                    runWithHistoryConcurrencyLimit(async () =>
+                        ensureArray(await getFlightTelemetryHistory(flightId))
                     ),
                 staleTime: HISTORY_STALE_TIME_MS,
                 refetchOnWindowFocus: false,
@@ -186,7 +190,7 @@ export function useLiveTelemetry(flights: Flight[]) {
             isPollingRef.current = true;
 
             try {
-                const activeRecords = await telemetryService.getActive();
+                const activeRecords = ensureArray(await getActiveTelemetry());
                 if (!isMountedRef.current) return;
 
                 const byFlightId = new Map<string, TelemetryRecord>();

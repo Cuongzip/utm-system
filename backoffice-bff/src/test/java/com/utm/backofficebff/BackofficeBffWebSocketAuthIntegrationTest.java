@@ -118,18 +118,16 @@ class BackofficeBffWebSocketAuthIntegrationTest {
     }
 
     @Test
-    @DisplayName("Should reject unauthenticated /ws/safety, /ws/alert, and /ws/emergency with 401 Unauthorized")
-    void wsSafetyAndAliases_unauthenticatedUpgrade_returns401Unauthorized() {
-        for (String wsPath : List.of("/ws/safety", "/ws/alert", "/ws/emergency")) {
-            webTestClient.get()
-                    .uri(wsPath)
-                    .header("Accept", "text/html, */*")
-                    .header("Upgrade", "websocket")
-                    .header("Connection", "Upgrade")
-                    .exchange()
-                    .expectStatus().isUnauthorized()
-                    .expectHeader().doesNotExist(HttpHeaders.LOCATION);
-        }
+    @DisplayName("Should reject unauthenticated /ws/safety HTTP upgrade with 401 Unauthorized")
+    void wsSafety_unauthenticatedUpgrade_returns401Unauthorized() {
+        webTestClient.get()
+                .uri("/ws/safety")
+                .header("Accept", "text/html, */*")
+                .header("Upgrade", "websocket")
+                .header("Connection", "Upgrade")
+                .exchange()
+                .expectStatus().isUnauthorized()
+                .expectHeader().doesNotExist(HttpHeaders.LOCATION);
 
         assertThat(safetyWsServer.requests()).isEmpty();
     }
@@ -170,30 +168,16 @@ class BackofficeBffWebSocketAuthIntegrationTest {
     }
 
     @Test
-    @DisplayName("Should rewrite /ws/alert compatibility alias to /ws on safety-service with Bearer JWT")
-    void wsAlertAlias_authenticatedSession_rewritesToSafetyWsWithBearerJwt() {
-        List<String> received = executeAuthenticatedStompExchange("/ws/alert", "/topic/alerts/live");
+    @DisplayName("Should preserve SockJS/subpath segments when rewriting /ws/safety/** to /ws/**")
+    void wsSafety_subpathRewrite_preservesTrailingSubpathAfterWs() {
+        List<String> received = executeAuthenticatedStompExchange("/ws/safety/123/abc/websocket", "/topic/alerts/live");
 
         assertThat(received).hasSize(2);
-        assertThat(received.get(0)).contains("server:safety-service");
+        assertThat(received.get(1)).contains("path:/ws/123/abc/websocket");
 
         CapturedRequest upstream = safetyWsServer.lastRequest();
         assertThat(upstream).isNotNull();
-        assertThat(upstream.uri()).isEqualTo("/ws");
-        assertThat(upstream.authorization()).isEqualTo("Bearer " + BffTestSupport.TEST_ACCESS_TOKEN);
-    }
-
-    @Test
-    @DisplayName("Should rewrite /ws/emergency compatibility alias to /ws on safety-service with Bearer JWT")
-    void wsEmergencyAlias_authenticatedSession_rewritesToSafetyWsWithBearerJwt() {
-        List<String> received = executeAuthenticatedStompExchange("/ws/emergency", "/topic/emergency/incidents");
-
-        assertThat(received).hasSize(2);
-        assertThat(received.get(0)).contains("server:safety-service");
-
-        CapturedRequest upstream = safetyWsServer.lastRequest();
-        assertThat(upstream).isNotNull();
-        assertThat(upstream.uri()).isEqualTo("/ws");
+        assertThat(upstream.uri()).isEqualTo("/ws/123/abc/websocket");
         assertThat(upstream.authorization()).isEqualTo("Bearer " + BffTestSupport.TEST_ACCESS_TOKEN);
     }
 

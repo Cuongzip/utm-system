@@ -186,7 +186,7 @@ class BackofficeBffAggregationIntegrationTest {
     }
 
     @Test
-    @DisplayName("GET /api/v1/bff/alerts/live-feed and transitional alias aggregate targeted entities without limit=0 scans")
+    @DisplayName("GET /api/v1/bff/alerts/live-feed aggregates targeted entities without limit=0 scans")
     void liveAlertsFeed_withReferencedEntities_resolvesTargetedIdsWithoutFullTableScans() {
         safetyServer.stub("/api/v1/alerts/active", StubResponse.ok("""
                 [{"id":"alert-1","alertType":"GEOFENCE_BREACH","severity":"CRITICAL","status":"ACTIVE",
@@ -213,24 +213,22 @@ class BackofficeBffAggregationIntegrationTest {
                 {"id":"hub-1","code":"HUB-SGN-01","name":"Saigon Central Hub","status":"active"}
                 """));
 
-        for (String path : List.of("/api/v1/bff/alerts/live-feed", "/api/api/v1/bff/alerts/live-feed")) {
-            webTestClient.get()
-                    .uri(path)
-                    .cookie("SESSION", adminSessionId)
-                    .exchange()
-                    .expectStatus().isOk()
-                    .expectBody()
-                    .jsonPath("$.alerts.length()").isEqualTo(1)
-                    .jsonPath("$.activeIncidents.length()").isEqualTo(1)
-                    .jsonPath("$.pendingIncidents.length()").isEqualTo(1)
-                    .jsonPath("$.flights['flight-1'].code").isEqualTo("FLT-2026-001")
-                    .jsonPath("$.flights['flight-1'].status").isEqualTo("active")
-                    .jsonPath("$.drones['drone-1'].code").isEqualTo("VN-UAV-001")
-                    .jsonPath("$.drones['drone-2'].code").isEqualTo("VN-UAV-002")
-                    .jsonPath("$.hubs['hub-1'].code").isEqualTo("HUB-SGN-01")
-                    .jsonPath("$.degradedSources").isEmpty()
-                    .jsonPath("$.asOf").isNotEmpty();
-        }
+        webTestClient.get()
+                .uri("/api/v1/bff/alerts/live-feed")
+                .cookie("SESSION", adminSessionId)
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.alerts.length()").isEqualTo(1)
+                .jsonPath("$.activeIncidents.length()").isEqualTo(1)
+                .jsonPath("$.pendingIncidents.length()").isEqualTo(1)
+                .jsonPath("$.flights['flight-1'].code").isEqualTo("FLT-2026-001")
+                .jsonPath("$.flights['flight-1'].status").isEqualTo("active")
+                .jsonPath("$.drones['drone-1'].code").isEqualTo("VN-UAV-001")
+                .jsonPath("$.drones['drone-2'].code").isEqualTo("VN-UAV-002")
+                .jsonPath("$.hubs['hub-1'].code").isEqualTo("HUB-SGN-01")
+                .jsonPath("$.degradedSources").isEmpty()
+                .jsonPath("$.asOf").isNotEmpty();
 
         assertThat(flightOpsServer.requests())
                 .allSatisfy(req -> {
@@ -301,7 +299,7 @@ class BackofficeBffAggregationIntegrationTest {
     }
 
     @Test
-    @DisplayName("GET /api/v1/bff/flights/{id}/replay-dossier aggregates all 6+ streams at both canonical and transitional paths")
+    @DisplayName("GET /api/v1/bff/flights/{id}/replay-dossier aggregates all 6+ streams at canonical path")
     void flightReplayDossier_validFlight_aggregatesAllStreamsAndHubReferences() {
         flightOpsServer.stub("/api/v1/flights/flight-42", StubResponse.ok("""
                 {"id":"flight-42","flightNumber":"FLT-042","status":"completed",
@@ -344,29 +342,25 @@ class BackofficeBffAggregationIntegrationTest {
                 ],"total":2}
                 """));
 
-        for (String path : List.of(
-                "/api/v1/bff/flights/flight-42/replay-dossier",
-                "/api/api/v1/bff/flights/flight-42/replay-dossier")) {
-            webTestClient.get()
-                    .uri(path)
-                    .cookie("SESSION", adminSessionId)
-                    .exchange()
-                    .expectStatus().isOk()
-                    .expectBody()
-                    .jsonPath("$.flight.flightNumber").isEqualTo("FLT-042")
-                    .jsonPath("$.conformance.status").isEqualTo("conformant")
-                    .jsonPath("$.telemetry.length()").isEqualTo(2)
-                    .jsonPath("$.commands.length()").isEqualTo(1)
-                    .jsonPath("$.airspaceZones.length()").isEqualTo(1)
-                    .jsonPath("$.conflicts.length()").isEqualTo(1)
-                    .jsonPath("$.conflicts[0].id").isEqualTo("cnf-1")
-                    .jsonPath("$.incidents.length()").isEqualTo(1)
-                    .jsonPath("$.incidents[0].id").isEqualTo("inc-42")
-                    .jsonPath("$.drone.registrationNumber").isEqualTo("VN-UAV-042")
-                    .jsonPath("$.hubs.length()").isEqualTo(3)
-                    .jsonPath("$.degradedSources").isEmpty()
-                    .jsonPath("$.asOf").isNotEmpty();
-        }
+        webTestClient.get()
+                .uri("/api/v1/bff/flights/flight-42/replay-dossier")
+                .cookie("SESSION", adminSessionId)
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.flight.flightNumber").isEqualTo("FLT-042")
+                .jsonPath("$.conformance.status").isEqualTo("conformant")
+                .jsonPath("$.telemetry.length()").isEqualTo(2)
+                .jsonPath("$.commands.length()").isEqualTo(1)
+                .jsonPath("$.airspaceZones.length()").isEqualTo(1)
+                .jsonPath("$.conflicts.length()").isEqualTo(1)
+                .jsonPath("$.conflicts[0].id").isEqualTo("cnf-1")
+                .jsonPath("$.incidents.length()").isEqualTo(1)
+                .jsonPath("$.incidents[0].id").isEqualTo("inc-42")
+                .jsonPath("$.drone.registrationNumber").isEqualTo("VN-UAV-042")
+                .jsonPath("$.hubs.length()").isEqualTo(3)
+                .jsonPath("$.degradedSources").isEmpty()
+                .jsonPath("$.asOf").isNotEmpty();
 
         assertThat(telemetryGatewayServer.requests())
                 .allSatisfy(req -> assertThat(req.authorization())
@@ -461,28 +455,26 @@ class BackofficeBffAggregationIntegrationTest {
                 """));
         externalAisAiServer.stub("/api/v1/weather/sigmet", StubResponse.status(503));
 
-        for (String path : List.of("/api/v1/bff/dashboard/snapshot", "/api/api/v1/bff/dashboard/snapshot")) {
-            webTestClient.get()
-                    .uri(path)
-                    .cookie("SESSION", adminSessionId)
-                    .exchange()
-                    .expectStatus().isOk()
-                    .expectBody()
-                    .jsonPath("$.flights.length()").isEqualTo(2)
-                    .jsonPath("$.activeFlights.length()").isEqualTo(1)
-                    .jsonPath("$.hubs.length()").isEqualTo(2)
-                    .jsonPath("$.drones.length()").isEqualTo(1)
-                    .jsonPath("$.airspaceZones.length()").isEqualTo(1)
-                    .jsonPath("$.activeConflicts.length()").isEqualTo(1)
-                    .jsonPath("$.activeAlerts.length()").isEqualTo(1)
-                    .jsonPath("$.weatherAlerts").isEmpty()
-                    .jsonPath("$.summary.totalFlights").isEqualTo(2)
-                    .jsonPath("$.summary.activeFlights").isEqualTo(1)
-                    .jsonPath("$.summary.onlineHubs").isEqualTo(1)
-                    .jsonPath("$.summary.totalDrones").isEqualTo(1)
-                    .jsonPath("$.degradedSources[0]").isEqualTo("external-ais-ai")
-                    .jsonPath("$.asOf").isNotEmpty();
-        }
+        webTestClient.get()
+                .uri("/api/v1/bff/dashboard/snapshot")
+                .cookie("SESSION", adminSessionId)
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.flights.length()").isEqualTo(2)
+                .jsonPath("$.activeFlights.length()").isEqualTo(1)
+                .jsonPath("$.hubs.length()").isEqualTo(2)
+                .jsonPath("$.drones.length()").isEqualTo(1)
+                .jsonPath("$.airspaceZones.length()").isEqualTo(1)
+                .jsonPath("$.activeConflicts.length()").isEqualTo(1)
+                .jsonPath("$.activeAlerts.length()").isEqualTo(1)
+                .jsonPath("$.weatherAlerts").isEmpty()
+                .jsonPath("$.summary.totalFlights").isEqualTo(2)
+                .jsonPath("$.summary.activeFlights").isEqualTo(1)
+                .jsonPath("$.summary.onlineHubs").isEqualTo(1)
+                .jsonPath("$.summary.totalDrones").isEqualTo(1)
+                .jsonPath("$.degradedSources[0]").isEqualTo("external-ais-ai")
+                .jsonPath("$.asOf").isNotEmpty();
 
         assertThat(degradedCount("external-ais-ai")).isGreaterThan(beforeWeather);
         assertThat(nextjsUiServer.requests()).isEmpty();
@@ -515,7 +507,7 @@ class BackofficeBffAggregationIntegrationTest {
                 .jsonPath("$.capabilities.canManageApiKeys").isEqualTo(true);
 
         webTestClient.get()
-                .uri("/api/api/v1/bff/auth/capabilities")
+                .uri("/api/v1/bff/auth/capabilities")
                 .cookie("SESSION", atcSession)
                 .exchange()
                 .expectStatus().isOk()
@@ -564,13 +556,9 @@ class BackofficeBffAggregationIntegrationTest {
     void allFourBffEndpoints_unauthenticated_return401() {
         for (String path : List.of(
                 "/api/v1/bff/alerts/live-feed",
-                "/api/api/v1/bff/alerts/live-feed",
                 "/api/v1/bff/flights/flight-1/replay-dossier",
-                "/api/api/v1/bff/flights/flight-1/replay-dossier",
                 "/api/v1/bff/dashboard/snapshot",
-                "/api/api/v1/bff/dashboard/snapshot",
-                "/api/v1/bff/auth/capabilities",
-                "/api/api/v1/bff/auth/capabilities")) {
+                "/api/v1/bff/auth/capabilities")) {
             webTestClient.get()
                     .uri(path)
                     .exchange()

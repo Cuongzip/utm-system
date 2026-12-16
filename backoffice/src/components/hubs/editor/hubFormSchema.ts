@@ -1,5 +1,8 @@
 import zod from "zod";
-import { createHubBody, updateHubBody } from "@/generated/hub";
+import {
+    createHubBody,
+    updateHubBody,
+} from "@/generated/registry/zod/hubs-management/hubs-management";
 import { HUB_AIRSPACE_DEFAULTS } from "@/types";
 
 const normalizeOptionalNumber = (v: unknown) =>

@@ -11,12 +11,12 @@ import java.util.List;
 @Schema(description = "Payload to create a new OEM manufacturer integration API key")
 public record ManufacturerApiKeyPostVm(
         @NotBlank(message = "API key name is required")
-        @Size(max = 255, message = "API key name must not exceed 255 characters")
+        @Size(min = 1, max = 255, message = "API key name must not exceed 255 characters")
         @Schema(description = "Human-readable key name", example = "DJI Cloud Bridge Production")
         String name,
 
         @NotBlank(message = "Manufacturer name is required")
-        @Size(max = 255, message = "Manufacturer name must not exceed 255 characters")
+        @Size(min = 1, max = 255, message = "Manufacturer name must not exceed 255 characters")
         @Schema(description = "OEM manufacturer name", example = "DJI")
         String manufacturerName,
 

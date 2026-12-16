@@ -2,7 +2,11 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { telemetryService } from "@/services";
+import {
+    getFlightTelemetryHistory,
+    getLatestFlightTelemetry,
+} from "@/generated/telemetry-gateway/api/telemetry/telemetry";
+import { ensureArray } from "@/services/apiClient";
 import { useStomp, useTelemetryStream } from "./useStomp";
 import { isTelemetryFresh } from "./useLiveTelemetry";
 import { QUERY_KEYS } from "./useQueries";
@@ -110,7 +114,7 @@ export function useFlightDeckTelemetry(
 
     const historyQuery = useQuery({
         queryKey: QUERY_KEYS.flightTelemetryHistory(flightId),
-        queryFn: () => telemetryService.getHistoryByFlightId(flightId),
+        queryFn: async () => ensureArray(await getFlightTelemetryHistory(flightId)),
         enabled: Boolean(flightId) && enabled && !skipHistoryFetch,
         staleTime: isAirborne ? 30_000 : 60_000,
         refetchOnWindowFocus: false,
@@ -262,7 +266,7 @@ export function useFlightDeckTelemetry(
             if (pollingRef.current) return;
             pollingRef.current = true;
             try {
-                const latest = await telemetryService.getLatestByFlightId(targetFlightId);
+                const latest = await getLatestFlightTelemetry(targetFlightId);
                 if (
                     isMountedRef.current &&
                     activeFlightIdRef.current === targetFlightId &&

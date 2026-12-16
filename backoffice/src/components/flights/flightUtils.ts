@@ -1,4 +1,7 @@
-import { createFlightBody, updateFlightBody } from "@/generated/flight";
+import {
+    createFlightBody,
+    updateFlightBody,
+} from "@/generated/flight-ops/zod/flights-flight-plans/flights-flight-plans";
 import { validateSchema } from "@/utils/validation/validateSchema";
 import { calculatePathDistance } from "@/utils/geo";
 import {

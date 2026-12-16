@@ -13,7 +13,13 @@ import {
 import { Plus } from "lucide-react";
 import { toast } from "sonner";
 import { DronesTable } from "@/components/drones/DronesTable";
-import { droneService } from "@/services/droneService";
+import {
+    createDrone,
+    deleteDrone as deleteDroneApi,
+    getDrones,
+    updateDrone,
+} from "@/generated/registry/api/drones-uas-management/drones-uas-management";
+import { normalizeList } from "@/services/apiClient";
 import { useCrudList, usePermissions, QUERY_KEYS } from "@/hooks";
 import type { AppLocale } from "@/i18n";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -35,8 +41,16 @@ export default function DronesPage() {
     const locale = useLocale() as AppLocale;
     const queryClient = useQueryClient();
     const { canCreateDrone, canEditDrone, canDeleteDrone } = usePermissions();
-    const fetchDrones = useCallback(() => droneService.getAll(), []);
-    const deleteDrone = useCallback((id: string) => droneService.deleteDrone(id), []);
+    const fetchDrones = useCallback(
+        async () =>
+            normalizeList<Drone>(
+                (await getDrones({ limit: 0 })) as { items?: Drone[]; total?: number }
+            ).items,
+        []
+    );
+    const deleteDrone = useCallback(async (id: string) => {
+        await deleteDroneApi(id);
+    }, []);
 
     const statusOptions: SelectOption[] = useMemo(
         () => createStatusOptions(DRONE_STATUSES, undefined, undefined, locale),
@@ -70,8 +84,8 @@ export default function DronesPage() {
             id?: string;
         }) =>
             id
-                ? droneService.updateDrone(id, payload as UpdateDronePayload)
-                : droneService.createDrone(payload as CreateDronePayload),
+                ? updateDrone(id, payload as UpdateDronePayload)
+                : createDrone(payload as CreateDronePayload),
         onSuccess: (_data, variables) => {
             toast.success(variables.id ? t("updatedToast") : t("registeredToast"));
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.drones });

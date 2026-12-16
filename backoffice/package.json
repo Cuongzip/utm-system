@@ -15,7 +15,7 @@
     "test:watch": "vitest",
     "format": "prettier --write \"src/**/*.{ts,tsx,css,json,md}\"",
     "format:check": "prettier --check \"src/**/*.{ts,tsx,css,json,md}\"",
-    "codegen": "orval && node scripts/fix-codegen.mjs",
+    "codegen": "orval && prettier --write \"src/generated/**/*.ts\"",
     "prepare": "node -e \"try { require('child_process').execSync('cd .. && git config core.hooksPath backoffice/.husky', {stdio:'ignore'}) } catch {}\""
   },
   "lint-staged": {

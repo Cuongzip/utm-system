@@ -22,7 +22,12 @@ import {
     type KpiItem,
 } from "@/components/ui";
 import { QUERY_KEYS, usePermissions } from "@/hooks";
-import { intelligenceService } from "@/services";
+import {
+    cancelRun,
+    getRun,
+    listRuns,
+    startRun,
+} from "@/generated/safety/api/4d-foresight-benchmark/4d-foresight-benchmark";
 import {
     BENCHMARK_JOB_STATUSES,
     BENCHMARK_MODE,
@@ -48,7 +53,7 @@ export function LiveBenchmarkRunner() {
 
     const runsQuery = useQuery({
         queryKey: QUERY_KEYS.foresightBenchmarkRuns,
-        queryFn: () => intelligenceService.listForesightBenchmarks(),
+        queryFn: () => listRuns(),
         retry: false,
         refetchInterval: (query) =>
             query.state.data?.some((r) => r.status === BENCHMARK_JOB_STATUSES.RUNNING)
@@ -61,7 +66,7 @@ export function LiveBenchmarkRunner() {
 
     const activeJobQuery = useQuery({
         queryKey: QUERY_KEYS.foresightBenchmarkRun(resolvedJobId ?? "none"),
-        queryFn: () => intelligenceService.getForesightBenchmark(resolvedJobId ?? ""),
+        queryFn: () => getRun(resolvedJobId ?? ""),
         enabled: Boolean(resolvedJobId),
         refetchInterval: (query) =>
             query.state.data?.status === BENCHMARK_JOB_STATUSES.RUNNING ? 1500 : false,
@@ -87,8 +92,7 @@ export function LiveBenchmarkRunner() {
     );
 
     const startMutation = useMutation({
-        mutationFn: (payload: BenchmarkRunPayload) =>
-            intelligenceService.startForesightBenchmark(payload),
+        mutationFn: (payload: BenchmarkRunPayload) => startRun(payload),
         onSuccess: (job) => {
             toast.success(t("startedToast"));
             if (job.jobId) {
@@ -101,7 +105,7 @@ export function LiveBenchmarkRunner() {
     });
 
     const cancelMutation = useMutation({
-        mutationFn: (jobId: string) => intelligenceService.cancelForesightBenchmark(jobId),
+        mutationFn: (jobId: string) => cancelRun(jobId),
         onSuccess: (job) => {
             toast.info(t("cancelledToast"));
             if (job.jobId) {

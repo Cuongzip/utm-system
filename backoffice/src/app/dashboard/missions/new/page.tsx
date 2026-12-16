@@ -6,7 +6,8 @@ import { useTranslations } from "next-intl";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useHubsAll, useDronesAll, useCurrentUser, QUERY_KEYS } from "@/hooks";
-import { missionService } from "@/services/missionService";
+import { executeMission } from "@/generated/flight-ops/api/mission-executions/mission-executions";
+import { createMission } from "@/generated/flight-ops/api/missions/missions";
 import { createMissionWaypoints, MissionEditor, type MissionSaveData } from "@/components/missions";
 import { showApiError } from "@/utils";
 import type { CreateMissionPayload } from "@/types";
@@ -23,7 +24,7 @@ export default function NewMissionPage() {
 
     const createMutation = useMutation({
         mutationFn: async ({ payload, waypoints, defaultAltitude, droneId }: MissionSaveData) => {
-            const created = await missionService.createMission(payload as CreateMissionPayload);
+            const created = await createMission(payload as CreateMissionPayload);
             const savedMissionId = created.id;
 
             if (savedMissionId && waypoints.length > 0) {
@@ -36,7 +37,7 @@ export default function NewMissionPage() {
                     toast.warning(t("toasts.savedDraftNoPilot"));
                 } else {
                     try {
-                        await missionService.executeMission(savedMissionId, {
+                        await executeMission(savedMissionId, {
                             droneId,
                             pilotId,
                         });

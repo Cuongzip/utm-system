@@ -18,7 +18,7 @@ import java.time.ZonedDateTime;
 import java.util.List;
 
 @RestController
-@RequestMapping({ "/api/v1/emergency", "/emergency" })
+@RequestMapping("/api/v1/emergency")
 @Tag(name = "Emergency Blackbox", description = "Endpoints for retrieving high-frequency flight blackbox telemetry")
 @RequiredArgsConstructor
 public class BlackboxController {

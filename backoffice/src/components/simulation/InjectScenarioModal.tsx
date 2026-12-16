@@ -4,12 +4,12 @@ import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Modal, CustomSelect, FormInput } from "@/components/ui";
-import { simulationService } from "@/services/simulationService";
+import { injectScenario } from "@/generated/simulation/api/simulation/simulation";
 import { CHAOS_SCENARIOS } from "./SessionChaosPanel";
 import { QUERY_KEYS } from "@/hooks";
 import { toast } from "sonner";
 import { validateSchema } from "@/utils/validation/validateSchema";
-import { injectScenarioBody } from "@/generated/simulation";
+import { injectScenarioBody } from "@/generated/simulation/zod/simulation/simulation";
 import { SIMULATION_SCENARIO, type InjectScenarioPayload, type InjectScenarioType } from "@/types";
 
 interface InjectScenarioModalProps {
@@ -33,8 +33,7 @@ function InjectScenarioModalBody({
     const [error, setError] = useState<string | null>(null);
 
     const injectMutation = useMutation({
-        mutationFn: (payload: InjectScenarioPayload) =>
-            simulationService.injectScenario(sessionId, payload),
+        mutationFn: (payload: InjectScenarioPayload) => injectScenario(sessionId, payload),
         onSuccess: () => {
             toast.success(t("injectedToast", { scenario: tScenarios(`${scenario}.name`) }));
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.simulationEvents(sessionId) });
