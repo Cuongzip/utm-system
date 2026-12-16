@@ -12,7 +12,7 @@ import java.util.Map;
 public record AlertPostVm(
         @Schema(description = "Type of alert: LATERAL_CORRIDOR_BREACH, VERTICAL_ALTITUDE_BREACH, 3D_VOLUME_BREACH, C2_LINK_LOST, BATTERY_LOW, AIRSPACE_BREACH, CONFLICT_PROXIMITY, EMERGENCY_INCIDENT, etc.", example = "LATERAL_CORRIDOR_BREACH")
         @NotBlank(message = "Alert type is required")
-        @Size(max = 50)
+        @Size(min = 1, max = 50)
         String alertType,
 
         @Schema(description = "Severity level: LOW, MEDIUM, HIGH, CRITICAL", example = "HIGH")

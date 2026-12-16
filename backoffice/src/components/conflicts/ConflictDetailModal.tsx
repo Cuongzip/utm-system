@@ -7,7 +7,7 @@ import { ArrowLeftRight, ShieldCheck } from "lucide-react";
 import { ChamferButton, Modal, StatusBadge } from "@/components/ui";
 import { useEntityCodeMap } from "@/hooks";
 import { formatStatusFallback, type AppLocale } from "@/i18n";
-import { isSeraRuleKey } from "@/types/conflict";
+import { isSeraRuleKey } from "@/types";
 import {
     formatAltitude,
     formatCoordinates,

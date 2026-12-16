@@ -10,7 +10,7 @@ import jakarta.validation.constraints.Size;
 
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record EmergencyProtocolPostVm(
-        @NotBlank @Size(max = 100) String name,
+        @NotBlank @Size(min = 1, max = 100) String name,
         String description,
         @NotNull EmergencyType emergencyType,
         @NotNull EmergencySeverity severity,

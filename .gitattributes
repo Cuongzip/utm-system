@@ -1,3 +1,7 @@
 # fix line ending
 * text=auto
 identity/docker-entrypoint.sh text eol=lf
+scripts/ci/*.sh text eol=lf
+contracts/openapi/*.json text eol=lf
+backoffice/src/generated/** text eol=lf
+

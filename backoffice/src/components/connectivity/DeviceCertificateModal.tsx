@@ -24,7 +24,10 @@ import {
     TacticalCallout,
     UnderlineTabs,
 } from "@/components/ui";
-import { connectivityService } from "@/services/connectivityService";
+import {
+    issueCertificate,
+    revokeDeviceCertificate,
+} from "@/generated/telemetry-gateway/api/connectivity-pki-adaptive-telemetry/connectivity-pki-adaptive-telemetry";
 import { QUERY_KEYS, useCopyFeedback, useDeviceCertificate } from "@/hooks";
 import { downloadTextFile, formatDateTime } from "@/utils";
 import type { DeviceRegistration, IssuedCertificateBundle } from "@/types";
@@ -121,7 +124,7 @@ function DeviceCertificateModalBody({
     const { data: cert, isLoading } = useDeviceCertificate(device.id, shouldFetchCert);
 
     const issueMutation = useMutation({
-        mutationFn: () => connectivityService.issueDeviceCertificate(device.id),
+        mutationFn: () => issueCertificate(device.id),
         onSuccess: (bundle) => {
             setIssuedBundle(bundle);
             setPemTab("key");
@@ -137,10 +140,9 @@ function DeviceCertificateModalBody({
 
     const revokeMutation = useMutation({
         mutationFn: () =>
-            connectivityService.revokeDeviceCertificate(
-                device.id,
-                revokeReason.trim() || "Revoked by operator"
-            ),
+            revokeDeviceCertificate(device.id, {
+                reason: revokeReason.trim() || "Revoked by operator",
+            }),
         onSuccess: () => {
             setIssuedBundle(null);
             setConfirmRevokeOpen(false);

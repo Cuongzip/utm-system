@@ -10,7 +10,12 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ConnectivityMetrics } from "@/components/connectivity/ConnectivityMetrics";
 import { TelemetryDistribution } from "@/components/connectivity/TelemetryDistribution";
 import { RegisteredDevicesTable } from "@/components/connectivity/RegisteredDevicesTable";
-import { connectivityService } from "@/services/connectivityService";
+import {
+    processHeartbeat,
+    registerDevice,
+    revokeDeviceRegistration,
+    setDeviceTelemetryMode,
+} from "@/generated/telemetry-gateway/api/connectivity-pki-adaptive-telemetry/connectivity-pki-adaptive-telemetry";
 import {
     useConnectivityDevices,
     useConnectivityOnlineDevices,
@@ -78,8 +83,7 @@ export default function ConnectivityPage() {
     };
 
     const registerDeviceMutation = useMutation({
-        mutationFn: (payload: DeviceRegistrationPayload) =>
-            connectivityService.registerDevice(payload),
+        mutationFn: (payload: DeviceRegistrationPayload) => registerDevice(payload),
         onSuccess: () => {
             toast.success(t("registeredToast"));
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.connectivity });
@@ -89,7 +93,7 @@ export default function ConnectivityPage() {
     });
 
     const heartbeatMutation = useMutation({
-        mutationFn: (id: string) => connectivityService.sendHeartbeat(id),
+        mutationFn: (id: string) => processHeartbeat(id, {}),
         onSuccess: () => {
             toast.success(t("heartbeatToast"));
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.connectivity });
@@ -99,7 +103,7 @@ export default function ConnectivityPage() {
     });
 
     const revokeDeviceMutation = useMutation({
-        mutationFn: (id: string) => connectivityService.revokeDevice(id),
+        mutationFn: (id: string) => revokeDeviceRegistration(id),
         onSuccess: () => {
             toast.success(t("revokedToast"));
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.connectivity });
@@ -117,7 +121,7 @@ export default function ConnectivityPage() {
             deviceId: string;
             mode: TelemetryMode;
             reason?: string;
-        }) => connectivityService.setDeviceTelemetryMode(deviceId, { mode, reason }),
+        }) => setDeviceTelemetryMode(deviceId, { mode, reason }),
         onSuccess: (res) => {
             const modeLabel = res.telemetryMode
                 ? t(`modes.${res.telemetryMode}`).toUpperCase()

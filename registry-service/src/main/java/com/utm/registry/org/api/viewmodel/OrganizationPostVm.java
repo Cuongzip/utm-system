@@ -12,7 +12,7 @@ import java.util.Map;
 @Schema(description = "Request payload for registering a new Organization")
 public record OrganizationPostVm(
         @NotBlank(message = "Organization name is required")
-        @Size(max = 255, message = "Organization name must not exceed 255 characters")
+        @Size(min = 1, max = 255, message = "Organization name must not exceed 255 characters")
         String name,
 
         @NotNull(message = "Organization type is required")

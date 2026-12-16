@@ -6,7 +6,11 @@ import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { SelectOption } from "@/components/ui";
-import { hubService } from "@/services/hubService";
+import {
+    createHub,
+    deleteHub,
+    updateHub,
+} from "@/generated/registry/api/hubs-management/hubs-management";
 import { QUERY_KEYS, useDronesAll, useFlightsAll, useHubsAll, usePermissions } from "@/hooks";
 import type { AppLocale } from "@/i18n";
 import { createStatusOptions, compareCreatedDesc } from "@/utils";
@@ -84,9 +88,9 @@ export function useHubsWorkspaceData() {
             id?: string;
         }) => {
             if (id) {
-                return hubService.updateHub(id, payload as UpdateHubPayload);
+                return updateHub(id, payload as UpdateHubPayload);
             }
-            return hubService.createHub(payload as CreateHubPayload);
+            return createHub(payload as CreateHubPayload);
         },
         onSuccess: (saved, variables) => {
             toast.success(variables.id ? t("updatedToast") : t("createdToast"));
@@ -101,7 +105,7 @@ export function useHubsWorkspaceData() {
 
     const changeStatusMutation = useMutation({
         mutationFn: ({ id, status }: { id: string; status: HubStatus }) =>
-            hubService.updateHub(id, { status }),
+            updateHub(id, { status }),
         onSuccess: (_data, variables) => {
             const label =
                 variables.status === HUB_STATUS.MAINTENANCE
@@ -115,7 +119,7 @@ export function useHubsWorkspaceData() {
     });
 
     const deactivateHubMutation = useMutation({
-        mutationFn: (id: string) => hubService.deleteHub(id),
+        mutationFn: (id: string) => deleteHub(id),
         onSuccess: () => {
             toast.success(t("deactivatedToast"));
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.hubs });

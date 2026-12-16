@@ -31,7 +31,7 @@ import {
     useFleetRebalancingActive,
     useFleetRebalancingHistory,
 } from "@/hooks";
-import { fleetService } from "@/services";
+import { activateConfig } from "@/generated/flight-ops/api/fleet-orchestration/fleet-orchestration";
 
 type FleetTab = "hubs" | "rebalancing" | "config";
 
@@ -64,7 +64,7 @@ export default function FleetPage() {
     );
 
     const activateConfigMutation = useMutation({
-        mutationFn: (id: string) => fleetService.activateConfig(id),
+        mutationFn: (id: string) => activateConfig(id),
         meta: { defaultErrorMessage: t("switchModeFailed") },
         onSuccess: (cfg) => {
             toast.success(t("switchedProfileToast", { name: cfg.name ?? "" }));

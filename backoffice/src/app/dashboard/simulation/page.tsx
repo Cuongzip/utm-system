@@ -14,13 +14,26 @@ import { Plus } from "lucide-react";
 import { toast } from "sonner";
 import { SimulationTable } from "@/components/simulation/SimulationTable";
 import { DeviceHeartbeatTable } from "@/components/simulation/DeviceHeartbeatTable";
-import { simulationService } from "@/services/simulationService";
+import {
+    powerOff,
+    powerOn,
+} from "@/generated/simulation/api/device-power-simulation/device-power-simulation";
+import {
+    createSession,
+    deleteSession,
+    getSessions,
+    pauseSession,
+    resumeSession,
+    stopSession,
+} from "@/generated/simulation/api/simulation/simulation";
+import { normalizeList } from "@/services/apiClient";
 import { useConnectivityDevices, QUERY_KEYS } from "@/hooks";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
     ONLINE_DEVICE_STATUS,
     SIMULATION_STATUS,
     type CreateSimulationSessionPayload,
+    type SimulationSession,
 } from "@/types";
 
 const AddSimulationModal = dynamic(
@@ -49,8 +62,10 @@ export default function SimulationPage() {
     } = useQuery({
         queryKey: QUERY_KEYS.simulation,
         queryFn: async () => {
-            const res = await simulationService.getAll();
-            return res.items ?? [];
+            const res = normalizeList<SimulationSession>(
+                (await getSessions()) as { items?: SimulationSession[]; total?: number }
+            );
+            return res.items;
         },
         refetchInterval: (query) => {
             if (activeTab !== "sessions") return false;
@@ -63,7 +78,7 @@ export default function SimulationPage() {
     });
 
     const deleteSessionMutation = useMutation({
-        mutationFn: (id: string) => simulationService.deleteSession(id),
+        mutationFn: (id: string) => deleteSession(id),
         onSuccess: () => {
             toast.success(`${entityName} deleted successfully`);
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.simulation });
@@ -82,8 +97,7 @@ export default function SimulationPage() {
     const devices = devicesData ?? [];
 
     const createSessionMutation = useMutation({
-        mutationFn: (payload: CreateSimulationSessionPayload) =>
-            simulationService.createSession(payload),
+        mutationFn: (payload: CreateSimulationSessionPayload) => createSession(payload),
         onSuccess: () => {
             toast.success(t("launchedToast"));
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.simulation });
@@ -94,7 +108,7 @@ export default function SimulationPage() {
     });
 
     const pauseSessionMutation = useMutation({
-        mutationFn: (id: string) => simulationService.pauseSession(id),
+        mutationFn: (id: string) => pauseSession(id),
         onSuccess: () => {
             toast.success(t("pausedToast"));
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.simulation });
@@ -103,7 +117,7 @@ export default function SimulationPage() {
     });
 
     const resumeSessionMutation = useMutation({
-        mutationFn: (id: string) => simulationService.resumeSession(id),
+        mutationFn: (id: string) => resumeSession(id),
         onSuccess: () => {
             toast.success(t("resumedToast"));
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.simulation });
@@ -112,7 +126,7 @@ export default function SimulationPage() {
     });
 
     const stopSessionMutation = useMutation({
-        mutationFn: (id: string) => simulationService.stopSession(id),
+        mutationFn: (id: string) => stopSession(id),
         onSuccess: () => {
             toast.success(t("stoppedToast"));
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.simulation });
@@ -129,7 +143,7 @@ export default function SimulationPage() {
     }, [queryClient, openLaunchModal]);
 
     const powerOnMutation = useMutation({
-        mutationFn: (id: string) => simulationService.powerOnDevice(id),
+        mutationFn: (id: string) => powerOn(id),
         onSuccess: (_data, id) => {
             toast.success(t("poweredOnToast", { id: id.slice(0, 8) }));
             refetchDevices();
@@ -139,7 +153,7 @@ export default function SimulationPage() {
     });
 
     const powerOffMutation = useMutation({
-        mutationFn: (id: string) => simulationService.powerOffDevice(id),
+        mutationFn: (id: string) => powerOff(id),
         onSuccess: (_data, id) => {
             toast.success(t("poweredOffToast", { id: id.slice(0, 8) }));
             refetchDevices();

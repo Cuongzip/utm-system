@@ -1,7 +1,18 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { bffService } from "@/services/bffService";
+import {
+    getAuthCapabilities,
+    getDashboardSnapshot,
+    getFlightReplayDossier,
+    getLiveAlertsFeed,
+} from "@/generated/backoffice-bff/api/bff-aggregation-capabilities/bff-aggregation-capabilities";
+import type {
+    AuthCapabilitiesResponse,
+    DashboardSnapshotResponse,
+    FlightReplayDossierResponse,
+    LiveAlertsFeedResponse,
+} from "@/types";
 import { QUERY_KEYS } from "../useQueryKeys";
 import { useStomp } from "../useStomp";
 import { useHydratedQuery } from "./useHydratedQuery";
@@ -13,7 +24,7 @@ export function useBffLiveAlertsFeed(refetchInterval?: number | false) {
     const { isConnected: safetyConnected } = useStomp({ service: "safety", autoConnect: false });
     return useHydratedQuery({
         queryKey: QUERY_KEYS.bffAlertsLiveFeed,
-        queryFn: () => bffService.getLiveAlertsFeed(),
+        queryFn: async () => (await getLiveAlertsFeed()) as unknown as LiveAlertsFeedResponse,
         refetchInterval:
             refetchInterval !== undefined
                 ? refetchInterval
@@ -30,7 +41,8 @@ export function useBffFlightReplayDossier(
 ) {
     return useQuery({
         queryKey: QUERY_KEYS.bffFlightReplayDossier(flightId ?? ""),
-        queryFn: () => bffService.getFlightReplayDossier(flightId!),
+        queryFn: async () =>
+            (await getFlightReplayDossier(flightId!)) as unknown as FlightReplayDossierResponse,
         enabled: Boolean(flightId) && enabled,
         staleTime: refetchInterval ? 0 : 1000 * 30,
         refetchInterval: enabled ? refetchInterval : false,
@@ -41,7 +53,7 @@ export function useBffFlightReplayDossier(
 export function useBffDashboardSnapshot(enabled = true, refetchInterval?: number | false) {
     return useHydratedQuery({
         queryKey: QUERY_KEYS.bffDashboardSnapshot,
-        queryFn: () => bffService.getDashboardSnapshot(),
+        queryFn: async () => (await getDashboardSnapshot()) as unknown as DashboardSnapshotResponse,
         enabled,
         staleTime: refetchInterval ? 0 : 1000 * 15,
         refetchInterval: enabled ? refetchInterval : false,
@@ -51,7 +63,7 @@ export function useBffDashboardSnapshot(enabled = true, refetchInterval?: number
 export function useBffAuthCapabilities(enabled = true) {
     return useHydratedQuery({
         queryKey: QUERY_KEYS.bffAuthCapabilities,
-        queryFn: () => bffService.getAuthCapabilities(),
+        queryFn: async () => (await getAuthCapabilities()) as unknown as AuthCapabilitiesResponse,
         enabled,
         staleTime: 1000 * 60 * 5,
     });

@@ -22,7 +22,11 @@ import {
 import { ForesightControls, AirTrafficDirectorPanel } from "@/components/foresight";
 import { useAdsbAircraft, useBffDashboardSnapshot, useForesightPrediction } from "@/hooks";
 import { QUERY_KEYS } from "@/hooks/useQueryKeys";
-import { intelligenceService } from "@/services";
+import { setAutoResolveConfig } from "@/generated/safety/api/4d-foresight-deconfliction/4d-foresight-deconfliction";
+import {
+    resetDemo,
+    startDemo,
+} from "@/generated/simulation/api/4d-foresight-demo/4d-foresight-demo";
 import {
     AIRSPACE_ZONE_STATUS,
     HUB_STATUS,
@@ -416,8 +420,7 @@ export const DashboardTacticalMap = memo(function DashboardTacticalMap({
     }, [queryClient]);
 
     const autoResolveMutation = useMutation({
-        mutationFn: (enabled: boolean) =>
-            intelligenceService.setForesightAutoResolveConfig(enabled),
+        mutationFn: (enabled: boolean) => setAutoResolveConfig({ enabled }),
         meta: { defaultErrorMessage: tf("autoConfigFailed") },
         onSuccess: (cfg) => {
             queryClient.setQueryData<ForesightPrediction | undefined>(
@@ -450,7 +453,7 @@ export const DashboardTacticalMap = memo(function DashboardTacticalMap({
     }, [foresightOpen, foresightData?.lastAutoResolution, refreshLiveOperationalState, tf]);
 
     const runDemoMutation = useMutation({
-        mutationFn: () => intelligenceService.startForesightDemo(),
+        mutationFn: () => startDemo(),
         meta: { defaultErrorMessage: tf("demoStartFailed") },
         onSuccess: async () => {
             clearDemoFollowUpTimer();
@@ -485,7 +488,7 @@ export const DashboardTacticalMap = memo(function DashboardTacticalMap({
     });
 
     const resetDemoMutation = useMutation({
-        mutationFn: () => intelligenceService.resetForesightDemo(),
+        mutationFn: () => resetDemo(),
         meta: { defaultErrorMessage: tf("demoResetFailed") },
         onSuccess: async () => {
             clearDemoFollowUpTimer();

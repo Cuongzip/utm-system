@@ -12,17 +12,19 @@ export class ApiError extends Error {
     }
 }
 
-export function buildUrl(endpoint: string, params?: object): string {
-    if (!params) return endpoint;
-    const searchParams = new URLSearchParams();
+export function cleanQueryParams<T extends object>(params?: T): Partial<T> | undefined {
+    if (!params) return undefined;
+    const cleaned: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(params)) {
         if (value !== undefined && value !== null && value !== "" && value !== "all") {
-            searchParams.set(key, String(value));
+            cleaned[key] = value;
         }
     }
-    const qs = searchParams.toString();
-    if (!qs) return endpoint;
-    return endpoint.includes("?") ? `${endpoint}&${qs}` : `${endpoint}?${qs}`;
+    return Object.keys(cleaned).length > 0 ? (cleaned as Partial<T>) : undefined;
+}
+
+export function ensureArray<T>(res: T[] | null | undefined): T[] {
+    return Array.isArray(res) ? res : [];
 }
 
 export function normalizeList<T>(res: { items?: T[]; total?: number } | T[] | null | undefined): {
@@ -105,10 +107,35 @@ export async function apiClient<T>(endpoint: string, options: RequestInit = {}):
         }
     }
 
-    return response.json() as Promise<T>;
+    const text = await response.text();
+    if (!text) {
+        return {} as T;
+    }
+
+    if (contentType.includes("application/json")) {
+        return JSON.parse(text) as T;
+    }
+
+    try {
+        return JSON.parse(text) as T;
+    } catch {
+        return text as unknown as T;
+    }
 }
 
-export async function apiClientArray<T>(endpoint: string, options?: RequestInit): Promise<T[]> {
-    const res = await apiClient<T[]>(endpoint, options);
-    return Array.isArray(res) ? res : [];
+export async function executeDynamicApiRequest(
+    method: string,
+    path: string,
+    body?: Record<string, unknown>
+): Promise<unknown> {
+    const trimmed = path.trim();
+    const normalizedPath = trimmed.startsWith("/api/v1/")
+        ? trimmed
+        : trimmed.startsWith("/v1/")
+          ? `/api${trimmed}`
+          : `/api/v1/${trimmed.replace(/^\/+/, "")}`;
+    return apiClient<unknown>(normalizedPath, {
+        method: method.toUpperCase(),
+        ...(body && Object.keys(body).length > 0 ? { body: JSON.stringify(body) } : {}),
+    });
 }

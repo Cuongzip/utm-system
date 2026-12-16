@@ -1,4 +1,4 @@
-import { addWaypointBody } from "@/generated/mission";
+import { addWaypointBody } from "@/generated/flight-ops/zod/waypoints/waypoints";
 import { getCurrentLocale, MESSAGES } from "@/i18n";
 import { extractIntermediateWaypoints } from "@/components/waypoints";
 import {
@@ -8,7 +8,12 @@ import {
     type Waypoint,
     type AddWaypointPayload,
 } from "@/types";
-import { missionService } from "@/services/missionService";
+import {
+    addWaypoint,
+    deleteWaypoint,
+    reorderWaypoints,
+    updateWaypoint,
+} from "@/generated/flight-ops/api/waypoints/waypoints";
 import zod from "zod";
 
 const missionWaypointBody = addWaypointBody.superRefine((wp, ctx) => {
@@ -125,10 +130,7 @@ export async function createMissionWaypoints(
 ): Promise<void> {
     for (const wp of waypoints) {
         if (wp.latitude !== undefined && wp.longitude !== undefined) {
-            await missionService.addWaypoint(
-                missionId,
-                sanitizeWaypointForApi(wp, defaultAltitude)
-            );
+            await addWaypoint(missionId, sanitizeWaypointForApi(wp, defaultAltitude));
         }
     }
 }
@@ -149,7 +151,7 @@ export async function syncMissionWaypoints(
     const currentWpIds = new Set(currentWaypoints.map((w) => w.id).filter(Boolean));
     const toDelete = initialIntermediates.filter((w) => w.id && !currentWpIds.has(w.id));
     for (const delWp of toDelete) {
-        await missionService.deleteWaypoint(missionId, delWp.id!);
+        await deleteWaypoint(missionId, delWp.id!);
     }
 
     const initialMap = new Map(initialIntermediates.map((w) => [w.id, w]));
@@ -172,21 +174,14 @@ export async function syncMissionWaypoints(
                 JSON.stringify(init.conditions || null) !== JSON.stringify(wp.conditions || null);
 
             if (hasChanged && wp.latitude !== undefined && wp.longitude !== undefined) {
-                await missionService.updateWaypoint(
-                    missionId,
-                    wp.id,
-                    sanitizeWaypointForApi(wp, defaultAltitude)
-                );
+                await updateWaypoint(missionId, wp.id, sanitizeWaypointForApi(wp, defaultAltitude));
             }
         }
     }
 
     for (const wp of currentWaypoints) {
         if (!wp.id && wp.latitude !== undefined && wp.longitude !== undefined) {
-            await missionService.addWaypoint(
-                missionId,
-                sanitizeWaypointForApi(wp, defaultAltitude)
-            );
+            await addWaypoint(missionId, sanitizeWaypointForApi(wp, defaultAltitude));
         }
     }
 
@@ -196,7 +191,7 @@ export async function syncMissionWaypoints(
         initialOrderIds.length === currentOrderIds.length &&
         currentOrderIds.some((id, idx) => id !== initialOrderIds[idx]);
     if (orderChanged && toDelete.length === 0 && currentWaypoints.every((w) => Boolean(w.id))) {
-        await missionService.reorderWaypoints(missionId, {
+        await reorderWaypoints(missionId, {
             order: currentWaypoints.map((wp, idx) => ({
                 waypointId: wp.id!,
                 sequence: idx + 1,

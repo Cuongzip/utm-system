@@ -4,7 +4,7 @@ import { useState, useMemo, useEffect } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { connectivityService } from "@/services";
+import { setDeviceTelemetryMode } from "@/generated/telemetry-gateway/api/connectivity-pki-adaptive-telemetry/connectivity-pki-adaptive-telemetry";
 import {
     QUERY_KEYS,
     useConnectivityDevices,
@@ -110,7 +110,7 @@ export function useCockpitHudMetrics({
     const setRateMutation = useMutation({
         mutationFn: (mode: TelemetryMode) => {
             if (!linkedDevice?.id) throw new Error(t("noDeviceLinked"));
-            return connectivityService.setDeviceTelemetryMode(linkedDevice.id, { mode });
+            return setDeviceTelemetryMode(linkedDevice.id, { mode });
         },
         onSuccess: (_res, mode) => {
             if (linkedDevice?.id) {

@@ -4,7 +4,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { StatusBadge } from "@/components/ui";
-import { droneService } from "@/services";
+import { cancelCommand } from "@/generated/registry/api/drone-command-control/drone-command-control";
 import { QUERY_KEYS } from "@/hooks";
 import type { AppLocale } from "@/i18n";
 import { formatTime, localizeResponseAction, localizeServerText } from "@/utils";
@@ -33,7 +33,7 @@ export function CockpitCommandLogPanel({
     const cancelCommandMutation = useMutation({
         mutationFn: async (cmd: DroneCommand) => {
             if (!flight.droneId) throw new Error(tCtrl("disabledReasons.selectAircraft"));
-            return droneService.cancelCommand(flight.droneId, cmd.id);
+            return cancelCommand(flight.droneId, cmd.id);
         },
         onSuccess: () => {
             toast.success(t("commandCancelledToast"));

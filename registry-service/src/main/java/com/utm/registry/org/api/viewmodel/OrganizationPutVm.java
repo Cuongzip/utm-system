@@ -8,7 +8,7 @@ import java.util.Map;
 
 @Schema(description = "Request payload for updating an existing Organization")
 public record OrganizationPutVm(
-        @Size(max = 255, message = "Organization name must not exceed 255 characters")
+        @Size(min = 1, max = 255, message = "Organization name must be between 1 and 255 characters")
         String name,
         String contactInfo,
         Map<String, Object> address,

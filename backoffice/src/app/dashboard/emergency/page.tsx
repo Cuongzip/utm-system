@@ -18,7 +18,11 @@ import {
     useEmergencyConfig,
     usePermissions,
 } from "@/hooks";
-import { emergencyService } from "@/services/emergencyService";
+import { setMode } from "@/generated/safety/api/emergency-configuration/emergency-configuration";
+import {
+    confirmIncident,
+    resolveIncident,
+} from "@/generated/safety/api/emergency-incidents/emergency-incidents";
 import {
     INCIDENT_STATUS,
     CLOSED_INCIDENT_STATUSES,
@@ -74,7 +78,7 @@ export default function EmergencyResponsePage() {
         (systemConfig?.mode ?? DEFAULT_OPERATION_MODE) === OPERATION_MODE.SUPERVISED;
 
     const setModeMutation = useMutation({
-        mutationFn: (mode: OperationMode) => emergencyService.setMode(mode),
+        mutationFn: (mode: OperationMode) => setMode({ mode }),
         onSuccess: (res) => {
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.emergencyConfig });
             if (res.mode === OPERATION_MODE.SUPERVISED) {
@@ -88,7 +92,7 @@ export default function EmergencyResponsePage() {
 
     const confirmMutation = useMutation({
         mutationFn: ({ id, approved }: { id: string; approved: boolean }) =>
-            emergencyService.confirmIncident(id, { approved }),
+            confirmIncident(id, { approved }),
         onSuccess: (_, variables) => {
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.emergencyActive });
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.emergencyPending });
@@ -105,7 +109,7 @@ export default function EmergencyResponsePage() {
 
     const resolveMutation = useMutation({
         mutationFn: ({ id, resolutionNotes }: { id: string; resolutionNotes?: string }) =>
-            emergencyService.resolveIncident(id, { resolutionNotes }),
+            resolveIncident(id, { resolutionNotes }),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.emergencyActive });
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.emergencyPending });

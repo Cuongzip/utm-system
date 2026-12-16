@@ -1,19 +1,44 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { getFlightBriefing } from "@/generated/external-ais-ai/api/pre-flight-briefing/pre-flight-briefing";
+import { getConformance } from "@/generated/flight-ops/api/flight-conformance-monitoring/flight-conformance-monitoring";
+import { checkFeasibility } from "@/generated/flight-ops/api/flight-feasibility-energy-evaluation/flight-feasibility-energy-evaluation";
+import {
+    getFlightById,
+    getFlights,
+} from "@/generated/flight-ops/api/flights-flight-plans/flights-flight-plans";
+import {
+    getExecutionPlan,
+    getExecutionsByMissionId,
+} from "@/generated/flight-ops/api/mission-executions/mission-executions";
+import { getMissionById } from "@/generated/flight-ops/api/missions/missions";
+import {
+    getAllZones,
+    getZoneById,
+} from "@/generated/registry/api/airspace-geofencing-management/airspace-geofencing-management";
+import { getSessionById, getSessionEvents } from "@/generated/simulation/api/simulation/simulation";
 import { useAppLocale } from "@/i18n";
-import { airspaceService } from "@/services/airspaceService";
-import { flightService } from "@/services/flightService";
-import { intelligenceService } from "@/services/intelligenceService";
-import { missionService } from "@/services/missionService";
-import { simulationService } from "@/services/simulationService";
-import { FLIGHT_STATUS, SIMULATION_STATUS, type FlightStatus } from "@/types";
+import { ensureArray, normalizeList } from "@/services/apiClient";
+import {
+    FLIGHT_STATUS,
+    SIMULATION_STATUS,
+    type AirspaceZone,
+    type Flight,
+    type FlightStatus,
+    type Mission,
+    type MissionExecutionPlan,
+    type SimulationSession,
+} from "@/types";
 import { QUERY_KEYS } from "../useQueryKeys";
 
 export function useFlightsAll(refetchIntervalMs?: number | false, enabled = true) {
     return useQuery({
         queryKey: QUERY_KEYS.flightsAll,
-        queryFn: () => flightService.getAll(),
+        queryFn: async (): Promise<Flight[]> =>
+            normalizeList<Flight>(
+                (await getFlights({ limit: 0 })) as { items?: Flight[]; total?: number }
+            ).items,
         enabled,
         staleTime: refetchIntervalMs ? 0 : 1000 * 15,
         refetchInterval: enabled ? refetchIntervalMs : false,
@@ -28,10 +53,13 @@ export function useFlightsByStatuses(
     const statusParam = statuses.join(",");
     return useQuery({
         queryKey: QUERY_KEYS.flightsByStatus(statusParam),
-        queryFn: async () => {
-            const res = await flightService.getFlights({ status: statusParam, limit: 0 });
-            return res.items ?? [];
-        },
+        queryFn: async (): Promise<Flight[]> =>
+            normalizeList<Flight>(
+                (await getFlights({ status: statusParam, limit: 0 })) as {
+                    items?: Flight[];
+                    total?: number;
+                }
+            ).items,
         enabled: enabled && statuses.length > 0,
         staleTime: refetchIntervalMs ? 0 : 1000 * 15,
         refetchInterval: enabled ? refetchIntervalMs : false,
@@ -41,7 +69,7 @@ export function useFlightsByStatuses(
 export function useFlightDetail(flightId: string, refetchIntervalMs?: number | false) {
     return useQuery({
         queryKey: QUERY_KEYS.flightDetail(flightId),
-        queryFn: () => flightService.getById(flightId),
+        queryFn: async () => (await getFlightById(flightId)) as Flight,
         enabled: Boolean(flightId),
         staleTime: refetchIntervalMs ? 0 : undefined,
         refetchInterval: (query) => {
@@ -63,7 +91,7 @@ export function useFlightFeasibility(flightId?: string | null, enabled = true) {
     const locale = useAppLocale();
     return useQuery({
         queryKey: QUERY_KEYS.flightFeasibility(flightId ?? "", locale),
-        queryFn: () => flightService.checkFeasibility(flightId!),
+        queryFn: () => checkFeasibility(flightId!, {}),
         enabled: Boolean(flightId) && enabled,
         staleTime: 1000 * 30,
         retry: false,
@@ -77,7 +105,7 @@ export function useFlightConformance(
 ) {
     return useQuery({
         queryKey: QUERY_KEYS.flightConformance(flightId ?? ""),
-        queryFn: () => flightService.getConformance(flightId!),
+        queryFn: () => getConformance(flightId!),
         enabled: Boolean(flightId) && enabled,
         refetchInterval: enabled ? refetchInterval : false,
         retry: false,
@@ -88,7 +116,7 @@ export function useFlightBriefing(flightId?: string | null, enabled = true) {
     const locale = useAppLocale();
     return useQuery({
         queryKey: QUERY_KEYS.flightBriefing(flightId ?? "", locale),
-        queryFn: () => intelligenceService.getFlightBriefing(flightId!),
+        queryFn: () => getFlightBriefing(flightId!),
         enabled: Boolean(flightId) && enabled,
         staleTime: 1000 * 30,
         retry: false,
@@ -98,10 +126,10 @@ export function useFlightBriefing(flightId?: string | null, enabled = true) {
 export function useAirspaceAll() {
     return useQuery({
         queryKey: QUERY_KEYS.airspace,
-        queryFn: async () => {
-            const res = await airspaceService.getZones({ limit: 0 });
-            return res.items ?? [];
-        },
+        queryFn: async (): Promise<AirspaceZone[]> =>
+            normalizeList<AirspaceZone>(
+                (await getAllZones({ limit: 0 })) as { items?: AirspaceZone[]; total?: number }
+            ).items,
         staleTime: 1000 * 60,
     });
 }
@@ -109,7 +137,7 @@ export function useAirspaceAll() {
 export function useAirspaceDetail(zoneId: string) {
     return useQuery({
         queryKey: QUERY_KEYS.airspaceDetail(zoneId),
-        queryFn: () => airspaceService.getZoneById(zoneId),
+        queryFn: async () => (await getZoneById(zoneId)) as AirspaceZone,
         enabled: Boolean(zoneId),
     });
 }
@@ -117,7 +145,7 @@ export function useAirspaceDetail(zoneId: string) {
 export function useMissionDetail(missionId: string) {
     return useQuery({
         queryKey: QUERY_KEYS.missionDetail(missionId),
-        queryFn: () => missionService.getById(missionId),
+        queryFn: async () => (await getMissionById(missionId)) as Mission,
         enabled: Boolean(missionId),
     });
 }
@@ -129,7 +157,11 @@ export function useMissionExecutionPlan(
 ) {
     return useQuery({
         queryKey: QUERY_KEYS.missionExecutionPlan(missionId ?? "", autoSplitByRange),
-        queryFn: () => missionService.getExecutionPlan(missionId!, autoSplitByRange),
+        queryFn: async () =>
+            (await getExecutionPlan(
+                missionId!,
+                autoSplitByRange ? { autoSplitByRange: true } : undefined
+            )) as unknown as MissionExecutionPlan,
         enabled: Boolean(missionId) && enabled,
         staleTime: 1000 * 10,
     });
@@ -138,7 +170,7 @@ export function useMissionExecutionPlan(
 export function useMissionExecutions(missionId?: string | null, enabled = true) {
     return useQuery({
         queryKey: QUERY_KEYS.missionExecutions(missionId ?? ""),
-        queryFn: () => missionService.getExecutions(missionId!),
+        queryFn: async () => ensureArray(await getExecutionsByMissionId(missionId!)),
         enabled: Boolean(missionId) && enabled,
         staleTime: 1000 * 15,
     });
@@ -147,7 +179,7 @@ export function useMissionExecutions(missionId?: string | null, enabled = true) 
 export function useSimulationDetail(sessionId: string) {
     return useQuery({
         queryKey: QUERY_KEYS.simulationDetail(sessionId),
-        queryFn: () => simulationService.getById(sessionId),
+        queryFn: async () => (await getSessionById(sessionId)) as SimulationSession,
         enabled: Boolean(sessionId),
         refetchInterval: (query) => {
             const status = String(query.state.data?.status ?? "").toLowerCase();
@@ -159,7 +191,7 @@ export function useSimulationDetail(sessionId: string) {
 export function useSimulationEvents(sessionId: string, enabled = true) {
     return useQuery({
         queryKey: QUERY_KEYS.simulationEvents(sessionId),
-        queryFn: () => simulationService.getEvents(sessionId),
+        queryFn: async () => ensureArray(await getSessionEvents(sessionId)),
         enabled: Boolean(sessionId) && enabled,
         refetchInterval: enabled ? 2000 : false,
     });

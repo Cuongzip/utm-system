@@ -7,7 +7,7 @@ import { RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { ChamferButton, StatusBadge } from "@/components/ui";
 import { QUERY_KEYS } from "@/hooks";
-import { flightService } from "@/services";
+import { assessFlightSora } from "@/generated/flight-ops/api/flights-flight-plans/flights-flight-plans";
 import type { Flight, SoraAssessment } from "@/types";
 
 interface FlightSoraCardProps {
@@ -32,7 +32,7 @@ export function FlightSoraCard({ flightId, flight, isReadOnly = false }: FlightS
     const [localAssessment, setLocalAssessment] = useState<SoraAssessment | null>(null);
 
     const assessMutation = useMutation({
-        mutationFn: () => flightService.assessFlightSora(flightId!),
+        mutationFn: () => assessFlightSora(flightId!),
         meta: { defaultErrorMessage: tToast("soraFailed") },
         onSuccess: (res) => {
             setLocalAssessment(res);

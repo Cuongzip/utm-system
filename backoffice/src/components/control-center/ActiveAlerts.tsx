@@ -6,7 +6,7 @@ import { Check, ShieldCheck } from "lucide-react";
 import { ChamferCard, ChamferButton, StatusBadge, EmptyState, Skeleton } from "@/components/ui";
 import { useBffLiveAlertsFeed, QUERY_KEYS } from "@/hooks";
 import { buildLiveFeedEntityMap } from "@/providers/liveAlerts/liveFeedMappers";
-import { alertService } from "@/services";
+import { acknowledgeAlert } from "@/generated/safety/api/alerts-monitoring/alerts-monitoring";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { cn } from "@/lib";
@@ -35,7 +35,7 @@ export const ActiveAlerts = memo(function ActiveAlerts({
     const entityMap = useMemo(() => buildLiveFeedEntityMap(liveFeed), [liveFeed]);
 
     const acknowledgeMutation = useMutation({
-        mutationFn: (alertId: string) => alertService.acknowledgeAlert(alertId),
+        mutationFn: (alertId: string) => acknowledgeAlert(alertId, {}),
         onSuccess: () => {
             toast.success(ta("alertAcknowledged"));
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.bffAlertsLiveFeed });

@@ -7,7 +7,13 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Play, Pause, Square, Loader2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { ChamferButton, ConfirmDialog } from "@/components/ui";
-import { simulationService } from "@/services/simulationService";
+import {
+    deleteSession,
+    pauseSession,
+    resumeSession,
+    stopSession,
+    updateTimeScale,
+} from "@/generated/simulation/api/simulation/simulation";
 import { QUERY_KEYS } from "@/hooks";
 import { SIMULATION_STATUS, type SimulationSession } from "@/types";
 
@@ -37,7 +43,7 @@ export function SessionControlsPanel({ session, onRefresh }: SessionControlsPane
     const currentTimeScale = session.timeScale ?? 1.0;
 
     const updateTimeScaleMutation = useMutation({
-        mutationFn: (timeScale: number) => simulationService.updateTimeScale(sessionId, timeScale),
+        mutationFn: (timeScale: number) => updateTimeScale(sessionId, { timeScale }),
         onSuccess: (updated) => {
             toast.success(t("timeScaleToast", { scale: updated.timeScale ?? 1 }));
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.simulationDetail(sessionId) });
@@ -48,7 +54,7 @@ export function SessionControlsPanel({ session, onRefresh }: SessionControlsPane
     });
 
     const pauseMutation = useMutation({
-        mutationFn: () => simulationService.pauseSession(sessionId),
+        mutationFn: () => pauseSession(sessionId),
         onSuccess: () => {
             toast.success(tSim("pausedToast"));
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.simulationDetail(sessionId) });
@@ -59,7 +65,7 @@ export function SessionControlsPanel({ session, onRefresh }: SessionControlsPane
     });
 
     const resumeMutation = useMutation({
-        mutationFn: () => simulationService.resumeSession(sessionId),
+        mutationFn: () => resumeSession(sessionId),
         onSuccess: () => {
             toast.success(tSim("resumedToast"));
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.simulationDetail(sessionId) });
@@ -70,7 +76,7 @@ export function SessionControlsPanel({ session, onRefresh }: SessionControlsPane
     });
 
     const stopMutation = useMutation({
-        mutationFn: () => simulationService.stopSession(sessionId),
+        mutationFn: () => stopSession(sessionId),
         onSuccess: () => {
             toast.success(tSim("stoppedToast"));
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.simulationDetail(sessionId) });
@@ -81,7 +87,7 @@ export function SessionControlsPanel({ session, onRefresh }: SessionControlsPane
     });
 
     const deleteMutation = useMutation({
-        mutationFn: () => simulationService.deleteSession(sessionId),
+        mutationFn: () => deleteSession(sessionId),
         onSuccess: () => {
             toast.success(t("deletedToast"));
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.simulation });

@@ -7,7 +7,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { AlertCircle, ArrowLeft } from "lucide-react";
 import { useHubsAll, useDronesAll, useFlightDetail, QUERY_KEYS } from "@/hooks";
-import { flightService } from "@/services/flightService";
+import { updateFlight } from "@/generated/flight-ops/api/flights-flight-plans/flights-flight-plans";
 import { EmptyState, PageEditorSkeleton } from "@/components/ui";
 import { FLIGHT_STATUS, type CreateFlightPayload, type UpdateFlightPayload } from "@/types";
 
@@ -45,7 +45,7 @@ export function FlightDetailClient() {
     const { data: drones = [], isLoading: dronesLoading } = useDronesAll(needsEditorAssets);
 
     const updateMutation = useMutation({
-        mutationFn: (payload: UpdateFlightPayload) => flightService.updateFlight(flightId, payload),
+        mutationFn: (payload: UpdateFlightPayload) => updateFlight(flightId, payload),
         onSuccess: () => {
             toast.success(t("toasts.updated"));
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.flights });

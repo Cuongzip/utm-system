@@ -14,7 +14,8 @@ import {
 } from "@/components/ui";
 import { FlightsTable } from "@/components/flights/FlightsTable";
 import { useFlightLifecycleActions } from "@/components/flights/useFlightLifecycleActions";
-import { flightService } from "@/services/flightService";
+import { getFlights } from "@/generated/flight-ops/api/flights-flight-plans/flights-flight-plans";
+import { normalizeList } from "@/services/apiClient";
 import { useCrudList, useHubsAll, useDronesAll, usePermissions, QUERY_KEYS } from "@/hooks";
 import { useAppLocale } from "@/i18n";
 import { createStatusOptions, compareCreatedDesc } from "@/utils";
@@ -48,7 +49,13 @@ export default function FlightsPage() {
     const [briefingFlight, setBriefingFlight] = useState<Flight | null>(null);
     const [overrideFlight, setOverrideFlight] = useState<Flight | null>(null);
 
-    const fetchFlights = useCallback(() => flightService.getAll(), []);
+    const fetchFlights = useCallback(
+        async () =>
+            normalizeList<Flight>(
+                (await getFlights({ limit: 0 })) as { items?: Flight[]; total?: number }
+            ).items,
+        []
+    );
 
     const {
         items: flights,

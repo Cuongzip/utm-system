@@ -14,7 +14,8 @@ import {
     useFloatingPosition,
     type ViewportOffset,
 } from "@/hooks";
-import { intelligenceService } from "@/services";
+import { chat } from "@/generated/external-ais-ai/api/operations-copilot/operations-copilot";
+import { executeDynamicApiRequest } from "@/services/apiClient";
 import type { CopilotProposedAction } from "@/types";
 import { CopilotEmptyPrompts } from "./CopilotEmptyPrompts";
 import { CopilotMessageBubble, type CopilotChatEntry } from "./CopilotMessageBubble";
@@ -73,7 +74,7 @@ export function CopilotWidget() {
     const chatMutation = useMutation({
         mutationFn: async (nextEntries: CopilotChatEntry[]) => {
             const messages = nextEntries.map((e) => ({ role: e.role, content: e.content }));
-            return intelligenceService.chatCopilot(messages);
+            return chat({ messages });
         },
         meta: { defaultErrorMessage: t("requestFailed") },
         onSuccess: (res) => {
@@ -119,11 +120,7 @@ export function CopilotWidget() {
         setExecutingActionKey(key);
         const target = action.label || action.path;
         try {
-            await intelligenceService.executeProposedAction(
-                action.method,
-                action.path,
-                action.body
-            );
+            await executeDynamicApiRequest(action.method, action.path, action.body);
             setExecutedActions((prev) => ({ ...prev, [key]: true }));
             toast.success(t("executedToast", { target }));
         } catch {

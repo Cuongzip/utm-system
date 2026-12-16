@@ -7,7 +7,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ArrowLeft, ShieldAlert } from "lucide-react";
 import { useHubsAll, useAirspaceAll, usePermissions, QUERY_KEYS } from "@/hooks";
-import { airspaceService } from "@/services/airspaceService";
+import { createZone } from "@/generated/registry/api/airspace-geofencing-management/airspace-geofencing-management";
 import { AirspaceEditor } from "@/components/airspace";
 import { EmptyState, PageEditorSkeleton } from "@/components/ui";
 import type { CreateAirspaceZonePayload } from "@/types";
@@ -23,7 +23,7 @@ export default function NewAirspacePage() {
     const { data: zones = [], isLoading: zonesLoading } = useAirspaceAll();
 
     const createMutation = useMutation({
-        mutationFn: (payload: CreateAirspaceZonePayload) => airspaceService.createZone(payload),
+        mutationFn: (payload: CreateAirspaceZonePayload) => createZone(payload),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.airspace });
             toast.success(t("createdToast"));

@@ -34,7 +34,7 @@ import java.time.ZonedDateTime;
 import java.util.List;
 
 @RestController
-@RequestMapping({ "/api/v1/emergency/incidents", "/emergency/incidents" })
+@RequestMapping("/api/v1/emergency/incidents")
 @Tag(name = "Emergency Incidents", description = "Endpoints for managing emergency incidents and failsafe decision confirmations")
 @RequiredArgsConstructor
 public class EmergencyIncidentController {
@@ -115,7 +115,7 @@ public class EmergencyIncidentController {
 
     @PostMapping("/resolve-by-conflict/{conflictId}")
     @PreAuthorize("hasAnyRole('admin', 'atc', 'hub_operator', 'pilot')")
-    @Operation(summary = "Auto-resolve open emergency incidents linked to a conflict")
+    @Operation(operationId = "resolveIncidentsByConflict", summary = "Auto-resolve open emergency incidents linked to a conflict")
     public ResponseEntity<java.util.Map<String, Object>> resolveByConflict(
             @PathVariable String conflictId,
             @Valid @RequestBody(required = false) ResolveIncidentVm body) {

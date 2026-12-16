@@ -7,7 +7,7 @@ import { AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
 import { Modal, StatusBadge, TacticalCallout } from "@/components/ui";
 import { QUERY_KEYS, useCurrentUser, useFlightFeasibility } from "@/hooks";
-import { flightService } from "@/services/flightService";
+import { overrideFeasibility } from "@/generated/flight-ops/api/flight-feasibility-energy-evaluation/flight-feasibility-energy-evaluation";
 import { cn } from "@/lib";
 import { parseApiError } from "@/utils";
 import { FEASIBILITY_VERDICT, type FeasibilityVerdict } from "@/types";
@@ -61,7 +61,7 @@ export function FeasibilityOverrideModal({
 
     const overrideMutation = useMutation({
         mutationFn: (trimmedReason: string) =>
-            flightService.overrideFeasibility(flightId!, {
+            overrideFeasibility(flightId!, {
                 reason: trimmedReason,
                 approvedBy: currentUser?.username || currentUser?.email || "atc-operator",
             }),

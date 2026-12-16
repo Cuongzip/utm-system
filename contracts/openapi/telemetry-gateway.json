@@ -1,0 +1,2644 @@
+{
+  "components" : {
+    "schemas" : {
+      "CaCertificateVm" : {
+        "description" : "Public UTM Root CA X.509 v3 certificate",
+        "properties" : {
+          "caCertificatePem" : {
+            "description" : "PEM-encoded UTM Root CA certificate",
+            "type" : "string"
+          },
+          "commonName" : {
+            "description" : "CA Common Name",
+            "example" : "UTM Root CA",
+            "type" : "string"
+          },
+          "expiresAt" : {
+            "description" : "Root CA expiration timestamp",
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "CommandPriorityConfigVm" : {
+        "description" : "Configuration for a command priority tier",
+        "properties" : {
+          "commands" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "maxRetries" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "priority" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "timeoutMs" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "CommandStatsVm" : {
+        "description" : "Command router statistics across priority tiers",
+        "properties" : {
+          "byPriority" : {
+            "additionalProperties" : {
+              "format" : "int64",
+              "type" : "integer"
+            },
+            "type" : "object"
+          },
+          "pendingCount" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "priorityConfigs" : {
+            "additionalProperties" : {
+              "$ref" : "#/components/schemas/CommandPriorityConfigVm"
+            },
+            "type" : "object"
+          },
+          "totalAcknowledged" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "totalFailed" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "totalRouted" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "totalSimulated" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "ConnectedDeviceBriefVm" : {
+        "description" : "Brief summary of an active online connected device",
+        "properties" : {
+          "deviceId" : {
+            "type" : "string"
+          },
+          "deviceIdentifier" : {
+            "type" : "string"
+          },
+          "deviceType" : {
+            "enum" : [
+              "drone",
+              "gateway",
+              "gcs"
+            ],
+            "type" : "string"
+          },
+          "droneId" : {
+            "type" : "string"
+          },
+          "hubId" : {
+            "type" : "string"
+          },
+          "lastSeenAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "protocols" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "socketId" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ConnectivityStatusVm" : {
+        "description" : "Overall connectivity module operational status",
+        "properties" : {
+          "commands" : {
+            "$ref" : "#/components/schemas/CommandStatsVm"
+          },
+          "onlineDevices" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "protocols" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ProtocolAdapterStatsVm"
+            },
+            "type" : "array"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "telemetry" : {
+            "$ref" : "#/components/schemas/TelemetryRateStatsVm"
+          },
+          "totalDevices" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "DeviceCertificateBundleVm" : {
+        "description" : "Newly issued X.509 v3 device certificate bundle including private key and Root CA",
+        "properties" : {
+          "caCertificatePem" : {
+            "description" : "PEM-encoded UTM Root CA X.509 v3 certificate",
+            "type" : "string"
+          },
+          "certificatePem" : {
+            "description" : "PEM-encoded X.509 v3 device certificate",
+            "type" : "string"
+          },
+          "commonName" : {
+            "description" : "Certificate Subject Common Name (CN)",
+            "type" : "string"
+          },
+          "expiresAt" : {
+            "description" : "Certificate expiration timestamp (90 days from issuance)",
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "fingerprint" : {
+            "description" : "SHA-256 certificate fingerprint (uppercase hex)",
+            "type" : "string"
+          },
+          "issuedAt" : {
+            "description" : "Certificate validity start timestamp",
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "privateKeyPem" : {
+            "description" : "PEM-encoded PKCS#8 RSA-2048 private key (returned once on issuance)",
+            "type" : "string"
+          },
+          "serialNumber" : {
+            "description" : "Certificate hexadecimal serial number",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "DeviceCertificateVm" : {
+        "description" : "Active X.509 v3 device certificate metadata and public PEM (without private key)",
+        "properties" : {
+          "caCertificatePem" : {
+            "type" : "string"
+          },
+          "certificatePem" : {
+            "type" : "string"
+          },
+          "commonName" : {
+            "type" : "string"
+          },
+          "deviceIdentifier" : {
+            "type" : "string"
+          },
+          "deviceRegistrationId" : {
+            "type" : "string"
+          },
+          "expiresAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "fingerprint" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "issuedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "revocationReason" : {
+            "type" : "string"
+          },
+          "revokedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "serialNumber" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "DeviceHeartbeatPostVm" : {
+        "description" : "Payload for device heartbeat signal ping",
+        "properties" : {
+          "socketId" : {
+            "description" : "WebSocket session ID currently bound to the device",
+            "example" : "ws-session-xyz-123",
+            "maxLength" : 100,
+            "minLength" : 0,
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "DeviceRegistrationListVm" : {
+        "description" : "Paginated list response of registered hardware devices",
+        "properties" : {
+          "items" : {
+            "description" : "List of device registration items",
+            "items" : {
+              "$ref" : "#/components/schemas/DeviceRegistrationVm"
+            },
+            "type" : "array"
+          },
+          "total" : {
+            "description" : "Total number of device registrations matching criteria",
+            "example" : 10,
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "DeviceRegistrationPostVm" : {
+        "description" : "Payload to register hardware connectivity device (DRONE, GATEWAY, or GCS)",
+        "properties" : {
+          "certificateFingerprint" : {
+            "description" : "Optional X.509 SHA-256 certificate fingerprint",
+            "example" : "7B91D24C88F910A3",
+            "maxLength" : 128,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "deviceIdentifier" : {
+            "description" : "Unique hardware identifier. Auto-generated when omitted.",
+            "example" : "AA:BB:CC:DD:EE:FF",
+            "maxLength" : 100,
+            "minLength" : 3,
+            "pattern" : "^[A-Za-z0-9_:-]+$",
+            "type" : "string"
+          },
+          "deviceType" : {
+            "description" : "Device category (drone, gateway, gcs). Defaults to drone when omitted.",
+            "enum" : [
+              "drone",
+              "gateway",
+              "gcs"
+            ],
+            "example" : "drone",
+            "type" : "string"
+          },
+          "droneId" : {
+            "description" : "Unique UUID of the drone (required when deviceType is drone)",
+            "example" : "d1b2c3d4-e5f6-7890-abcd-ef1234567890",
+            "maxLength" : 36,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "hubId" : {
+            "description" : "Unique UUID of the hub (required when deviceType is gateway)",
+            "example" : "h1b2c3d4-e5f6-7890-abcd-ef1234567890",
+            "maxLength" : 36,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "metadata" : {
+            "additionalProperties" : { },
+            "description" : "Optional hardware/firmware metadata",
+            "type" : "object"
+          },
+          "supportedProtocols" : {
+            "description" : "Supported communication protocols",
+            "example" : [
+              "websocket",
+              "mavlink"
+            ],
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "DeviceRegistrationVm" : {
+        "description" : "Detailed profile of hardware device registration",
+        "properties" : {
+          "certificateFingerprint" : {
+            "description" : "Hardware certificate SHA-256 fingerprint",
+            "type" : "string"
+          },
+          "connectionStatus" : {
+            "description" : "Current connection status",
+            "enum" : [
+              "offline",
+              "online",
+              "connecting"
+            ],
+            "example" : "online",
+            "type" : "string"
+          },
+          "createdBy" : {
+            "description" : "Identity that created this registration",
+            "example" : "admin",
+            "type" : "string"
+          },
+          "createdOn" : {
+            "description" : "Record creation timestamp",
+            "example" : "2026-10-10T21:00:00Z",
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "deviceIdentifier" : {
+            "description" : "Unique hardware device identifier",
+            "example" : "drone-SX-UAS-001",
+            "type" : "string"
+          },
+          "deviceType" : {
+            "description" : "Hardware device type (drone, gateway, gcs)",
+            "enum" : [
+              "drone",
+              "gateway",
+              "gcs"
+            ],
+            "example" : "drone",
+            "type" : "string"
+          },
+          "droneId" : {
+            "description" : "Associated drone UUID",
+            "example" : "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "type" : "string"
+          },
+          "droneModel" : {
+            "description" : "Drone aircraft model",
+            "example" : "DJI Matrice 350 RTK",
+            "type" : "string"
+          },
+          "droneRegistrationNumber" : {
+            "description" : "Aircraft registration number",
+            "example" : "SX-UAS-001",
+            "type" : "string"
+          },
+          "hubId" : {
+            "description" : "Associated hub UUID",
+            "example" : "96683f5a-769f-44aa-b4d3-16c72f2fe0a4",
+            "type" : "string"
+          },
+          "id" : {
+            "description" : "Unique device registration identifier",
+            "example" : "d94b0870-7615-46eb-811c-2fa23e5927ad",
+            "type" : "string"
+          },
+          "lastModifiedBy" : {
+            "description" : "Identity that last modified this registration",
+            "example" : "admin",
+            "type" : "string"
+          },
+          "lastModifiedOn" : {
+            "description" : "Last modification timestamp",
+            "example" : "2026-10-10T22:00:00Z",
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "lastSeenAt" : {
+            "description" : "Timestamp of the last received heartbeat ping",
+            "example" : "2026-10-10T22:00:00Z",
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "metadata" : {
+            "additionalProperties" : { },
+            "description" : "Device metadata",
+            "type" : "object"
+          },
+          "registrationStatus" : {
+            "description" : "Registration lifecycle status (pending, active, revoked)",
+            "enum" : [
+              "pending",
+              "active",
+              "revoked"
+            ],
+            "example" : "active",
+            "type" : "string"
+          },
+          "socketId" : {
+            "description" : "Current active WebSocket session ID",
+            "example" : "ws-session-abc-123",
+            "type" : "string"
+          },
+          "supportedProtocols" : {
+            "description" : "Supported communication protocols",
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "telemetryMode" : {
+            "description" : "Active adaptive telemetry rate mode",
+            "enum" : [
+              "idle",
+              "normal",
+              "enhanced",
+              "emergency"
+            ],
+            "example" : "normal",
+            "type" : "string"
+          },
+          "telemetryModeReason" : {
+            "description" : "Reason for current telemetry rate mode",
+            "example" : "Standard flight",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "DeviceTelemetryModeVm" : {
+        "description" : "Result of updating a device's adaptive telemetry rate mode",
+        "properties" : {
+          "deviceId" : {
+            "type" : "string"
+          },
+          "deviceIdentifier" : {
+            "type" : "string"
+          },
+          "droneId" : {
+            "type" : "string"
+          },
+          "intervalMs" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "rateHz" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "telemetryMode" : {
+            "enum" : [
+              "idle",
+              "normal",
+              "enhanced",
+              "emergency"
+            ],
+            "type" : "string"
+          },
+          "telemetryModeReason" : {
+            "type" : "string"
+          },
+          "updatedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "HeartbeatResultVm" : {
+        "description" : "Response payload for device heartbeat ping",
+        "properties" : {
+          "success" : {
+            "description" : "Heartbeat processing status",
+            "example" : true,
+            "type" : "boolean"
+          },
+          "timestamp" : {
+            "description" : "Timestamp when heartbeat was acknowledged",
+            "example" : "2026-10-10T22:00:00Z",
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "IntegrationDroneRegisteredVm" : {
+        "description" : "Drone and hardware registration summary created via OEM integration",
+        "properties" : {
+          "deviceId" : {
+            "type" : "string"
+          },
+          "deviceIdentifier" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "manufacturer" : {
+            "type" : "string"
+          },
+          "model" : {
+            "type" : "string"
+          },
+          "registrationNumber" : {
+            "type" : "string"
+          },
+          "serialNumber" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "IntegrationDroneStatusVm" : {
+        "description" : "Drone operational and connectivity status for OEM manufacturer",
+        "properties" : {
+          "connectionStatus" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "lastSeen" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "model" : {
+            "type" : "string"
+          },
+          "registrationNumber" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "IntegrationRegisterDronePostVm" : {
+        "description" : "Payload for OEM 3rd-party drone registration via X-API-Key",
+        "properties" : {
+          "batteryCapacityWh" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "homeHubId" : {
+            "type" : "string"
+          },
+          "manufacturer" : {
+            "maxLength" : 100,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "maxFlightTime" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "maxPayload" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "maxRange" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "maxSpeed" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "model" : {
+            "maxLength" : 100,
+            "minLength" : 1,
+            "type" : "string"
+          },
+          "ownerId" : {
+            "type" : "string"
+          },
+          "registrationNumber" : {
+            "maxLength" : 50,
+            "minLength" : 3,
+            "pattern" : "^[A-Za-z0-9_-]+$",
+            "type" : "string"
+          },
+          "serialNumber" : {
+            "maxLength" : 100,
+            "minLength" : 0,
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "model",
+          "registrationNumber"
+        ],
+        "type" : "object"
+      },
+      "IntegrationStatusVm" : {
+        "description" : "Aggregated fleet connectivity status for an OEM manufacturer",
+        "properties" : {
+          "drones" : {
+            "items" : {
+              "$ref" : "#/components/schemas/IntegrationDroneStatusVm"
+            },
+            "type" : "array"
+          },
+          "manufacturer" : {
+            "type" : "string"
+          },
+          "onlineDrones" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "totalDrones" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "IntegrationTelemetryPostVm" : {
+        "description" : "Payload for OEM 3rd-party telemetry ingestion via X-API-Key",
+        "properties" : {
+          "altitude" : {
+            "format" : "double",
+            "minimum" : 0.0,
+            "type" : "number"
+          },
+          "armed" : {
+            "type" : "boolean"
+          },
+          "batteryLevel" : {
+            "format" : "double",
+            "maximum" : 100.0,
+            "minimum" : 0.0,
+            "type" : "number"
+          },
+          "custom" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "droneId" : {
+            "description" : "Drone UUID or registration number",
+            "example" : "VN-UAV-001",
+            "minLength" : 1,
+            "type" : "string"
+          },
+          "flightId" : {
+            "description" : "Optional active flight UUID",
+            "type" : "string"
+          },
+          "flightMode" : {
+            "type" : "string"
+          },
+          "heading" : {
+            "format" : "double",
+            "maximum" : 360.0,
+            "minimum" : 0.0,
+            "type" : "number"
+          },
+          "latitude" : {
+            "format" : "double",
+            "maximum" : 90.0,
+            "minimum" : -90.0,
+            "type" : "number"
+          },
+          "longitude" : {
+            "format" : "double",
+            "maximum" : 180.0,
+            "minimum" : -180.0,
+            "type" : "number"
+          },
+          "pitch" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "roll" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "signalStrength" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "speed" : {
+            "format" : "double",
+            "minimum" : 0.0,
+            "type" : "number"
+          },
+          "yaw" : {
+            "format" : "double",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "altitude",
+          "droneId",
+          "latitude",
+          "longitude"
+        ],
+        "type" : "object"
+      },
+      "IntegrationTelemetryResultVm" : {
+        "description" : "Acknowledgement after ingesting OEM telemetry",
+        "properties" : {
+          "deviceId" : {
+            "type" : "string"
+          },
+          "droneId" : {
+            "type" : "string"
+          },
+          "success" : {
+            "type" : "boolean"
+          },
+          "timestamp" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ManufacturerApiKeyCreatedVm" : {
+        "description" : "Response returned once when a new manufacturer API key is generated",
+        "properties" : {
+          "apiKey" : {
+            "description" : "Plaintext API key (shown only once upon creation)",
+            "type" : "string"
+          },
+          "keyInfo" : {
+            "$ref" : "#/components/schemas/ManufacturerApiKeyVm",
+            "description" : "Persisted API key metadata"
+          }
+        },
+        "type" : "object"
+      },
+      "ManufacturerApiKeyPostVm" : {
+        "description" : "Payload to create a new OEM manufacturer integration API key",
+        "properties" : {
+          "expiresAt" : {
+            "description" : "Optional explicit expiration timestamp",
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "expiresInDays" : {
+            "description" : "Optional validity duration in days",
+            "example" : 90,
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "manufacturerName" : {
+            "description" : "OEM manufacturer name",
+            "example" : "DJI",
+            "maxLength" : 255,
+            "minLength" : 1,
+            "type" : "string"
+          },
+          "name" : {
+            "description" : "Human-readable key name",
+            "example" : "DJI Cloud Bridge Production",
+            "maxLength" : 255,
+            "minLength" : 1,
+            "type" : "string"
+          },
+          "scopes" : {
+            "description" : "Granted scopes (telemetry:write, drone:register, status:read)",
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [
+          "manufacturerName",
+          "name"
+        ],
+        "type" : "object"
+      },
+      "ManufacturerApiKeyVm" : {
+        "description" : "Manufacturer API key metadata (never includes raw key or hash)",
+        "properties" : {
+          "createdBy" : {
+            "type" : "string"
+          },
+          "createdOn" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "expiresAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "isActive" : {
+            "type" : "boolean"
+          },
+          "keyPrefix" : {
+            "type" : "string"
+          },
+          "lastUsedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "manufacturerName" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "revokedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "scopes" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "OperatorLocationVm" : {
+        "description" : "Remote pilot / operator position per ASTM F3411-22a",
+        "properties" : {
+          "altitudeM" : {
+            "description" : "Operator WGS84 altitude HAE in meters (sentinel -1000 normalizes to null)",
+            "example" : 12.5,
+            "format" : "double",
+            "type" : "number"
+          },
+          "altitudeType" : {
+            "description" : "Operator altitude reference source",
+            "enum" : [
+              "takeoff",
+              "dynamic",
+              "fixed"
+            ],
+            "example" : "takeoff",
+            "type" : "string"
+          },
+          "latitude" : {
+            "description" : "Operator WGS84 latitude",
+            "example" : 10.7769,
+            "format" : "double",
+            "maximum" : 90.0,
+            "minimum" : -90.0,
+            "type" : "number"
+          },
+          "longitude" : {
+            "description" : "Operator WGS84 longitude",
+            "example" : 106.7009,
+            "format" : "double",
+            "maximum" : 180.0,
+            "minimum" : -180.0,
+            "type" : "number"
+          }
+        },
+        "type" : "object"
+      },
+      "ProtocolAdapterStatsVm" : {
+        "description" : "Statistics for a communication protocol adapter",
+        "properties" : {
+          "connectedDevices" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "messagesRouted" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "protocol" : {
+            "type" : "string"
+          },
+          "registeredDevices" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "status" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ProtocolStatsVm" : {
+        "description" : "Protocol adapter statistics and currently connected devices",
+        "properties" : {
+          "adapters" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ProtocolAdapterStatsVm"
+            },
+            "type" : "array"
+          },
+          "connectedDevices" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ConnectedDeviceBriefVm"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "RevokeResultVm" : {
+        "description" : "Response message after revoking device registration",
+        "properties" : {
+          "message" : {
+            "description" : "Result confirmation message",
+            "example" : "Device registration revoked successfully",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "TelemetryIngestVm" : {
+        "description" : "Payload for ingesting high-frequency drone telemetry data",
+        "properties" : {
+          "altitude" : {
+            "description" : "Current altitude above mean sea level in meters (m; sentinel -1000 normalizes to null)",
+            "example" : 85.2,
+            "format" : "double",
+            "type" : "number"
+          },
+          "altitudeAgl" : {
+            "description" : "Altitude above ground level in meters (m)",
+            "example" : 65.0,
+            "format" : "double",
+            "type" : "number"
+          },
+          "batteryDischargeRate" : {
+            "description" : "Instantaneous battery discharge rate in Watts or Amps",
+            "example" : 18.5,
+            "format" : "double",
+            "type" : "number"
+          },
+          "batteryPercentage" : {
+            "description" : "Remaining battery percentage (0-100%)",
+            "example" : 82.5,
+            "format" : "double",
+            "maximum" : 100.0,
+            "minimum" : 0.0,
+            "type" : "number"
+          },
+          "batteryTemperature" : {
+            "description" : "Battery cell temperature in Celsius",
+            "example" : 34.2,
+            "format" : "double",
+            "type" : "number"
+          },
+          "batteryVoltage" : {
+            "description" : "Battery pack voltage in Volts (V)",
+            "example" : 22.4,
+            "format" : "double",
+            "type" : "number"
+          },
+          "droneId" : {
+            "description" : "Unique identifier of the reporting drone",
+            "example" : "550e8400-e29b-41d4-a716-446655440000",
+            "minLength" : 1,
+            "type" : "string"
+          },
+          "errors" : {
+            "description" : "Active onboard error codes/messages",
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "flightId" : {
+            "description" : "Associated flight operation ID if drone is in mission",
+            "example" : "660e8400-e29b-41d4-a716-446655440001",
+            "type" : "string"
+          },
+          "flightMode" : {
+            "description" : "Autopilot flight mode (e.g., AUTO, GUIDED, LOITER, RTL)",
+            "example" : "AUTO",
+            "maxLength" : 50,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "gpsHdop" : {
+            "description" : "GPS horizontal dilution of precision (HDOP)",
+            "example" : 0.9,
+            "format" : "double",
+            "type" : "number"
+          },
+          "gpsSatellites" : {
+            "description" : "Number of locked GPS/GNSS satellites",
+            "example" : 14,
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "heading" : {
+            "description" : "Compass heading angle in degrees (0-360)",
+            "example" : 45.0,
+            "format" : "double",
+            "type" : "number"
+          },
+          "heightReference" : {
+            "description" : "Relative height reference datum",
+            "enum" : [
+              "takeoff_location",
+              "ground_level"
+            ],
+            "example" : "ground_level",
+            "type" : "string"
+          },
+          "horizontalAccuracy" : {
+            "description" : "Horizontal position accuracy enum per ASTM F3411-22a",
+            "enum" : [
+              "HAUnknown",
+              "HA10NMPlus",
+              "HA10NM",
+              "HA4NM",
+              "HA2NM",
+              "HA1NM",
+              "HA05NM",
+              "HA03NM",
+              "HA01NM",
+              "HA005NM",
+              "HA30m",
+              "HA10m",
+              "HA3m",
+              "HA1m"
+            ],
+            "example" : "HA3m",
+            "type" : "string"
+          },
+          "latitude" : {
+            "description" : "Instantaneous WGS84 Latitude",
+            "example" : 10.778,
+            "format" : "double",
+            "maximum" : 90.0,
+            "minimum" : -90.0,
+            "type" : "number"
+          },
+          "longitude" : {
+            "description" : "Instantaneous WGS84 Longitude",
+            "example" : 106.702,
+            "format" : "double",
+            "maximum" : 180.0,
+            "minimum" : -180.0,
+            "type" : "number"
+          },
+          "motorRpm" : {
+            "description" : "Per-motor rotational speed in RPM",
+            "items" : {
+              "format" : "double",
+              "type" : "number"
+            },
+            "type" : "array"
+          },
+          "operationalStatus" : {
+            "description" : "ASTM F3411 operational status (emergency takes precedence)",
+            "enum" : [
+              "undeclared",
+              "ground",
+              "airborne",
+              "emergency",
+              "remote_id_system_failure"
+            ],
+            "example" : "airborne",
+            "type" : "string"
+          },
+          "operatorLocation" : {
+            "$ref" : "#/components/schemas/OperatorLocationVm",
+            "description" : "Remote pilot / GCS operator location"
+          },
+          "pitch" : {
+            "description" : "Pitch angle in degrees",
+            "example" : 1.5,
+            "format" : "double",
+            "type" : "number"
+          },
+          "recordedAt" : {
+            "description" : "Device/simulator capture timestamp (ISO-8601 UTC). Defaults to server receive time if omitted.",
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "roll" : {
+            "description" : "Roll angle in degrees",
+            "example" : -0.8,
+            "format" : "double",
+            "type" : "number"
+          },
+          "signalStrength" : {
+            "description" : "C2 radio link signal strength (RSSI dBm or 0-100%)",
+            "example" : -65.0,
+            "format" : "double",
+            "type" : "number"
+          },
+          "source" : {
+            "description" : "Telemetry origin source (e.g., MAVLINK, SIMULATOR, REMOTE_ID)",
+            "example" : "SIMULATOR",
+            "maxLength" : 50,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "speed" : {
+            "description" : "Current ground speed in meters per second (m/s)",
+            "example" : 14.5,
+            "format" : "double",
+            "type" : "number"
+          },
+          "speedAccuracy" : {
+            "description" : "Ground speed accuracy enum per ASTM F3411-22a",
+            "enum" : [
+              "SAUnknown",
+              "SA10mpsPlus",
+              "SA10mps",
+              "SA3mps",
+              "SA1mps",
+              "SA03mps"
+            ],
+            "example" : "SA1mps",
+            "type" : "string"
+          },
+          "systemStatus" : {
+            "description" : "MAVLink/system health status (e.g., ACTIVE, STANDBY, CRITICAL)",
+            "example" : "ACTIVE",
+            "maxLength" : 50,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "timestampAccuracyS" : {
+            "description" : "Timestamp accuracy resolution in seconds (>= 0.0)",
+            "example" : 0.1,
+            "format" : "double",
+            "minimum" : 0.0,
+            "type" : "number"
+          },
+          "verticalAccuracy" : {
+            "description" : "Vertical altitude accuracy enum per ASTM F3411-22a",
+            "enum" : [
+              "VAUnknown",
+              "VA150mPlus",
+              "VA150m",
+              "VA45m",
+              "VA25m",
+              "VA10m",
+              "VA3m",
+              "VA1m"
+            ],
+            "example" : "VA10m",
+            "type" : "string"
+          },
+          "verticalSpeed" : {
+            "description" : "Vertical climb/descent rate in m/s (positive up)",
+            "example" : 0.5,
+            "format" : "double",
+            "type" : "number"
+          },
+          "warnings" : {
+            "description" : "Active onboard warning codes/messages",
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "yaw" : {
+            "description" : "Yaw angle in degrees",
+            "example" : 45.0,
+            "format" : "double",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "altitude",
+          "droneId",
+          "latitude",
+          "longitude"
+        ],
+        "type" : "object"
+      },
+      "TelemetryModeConfigVm" : {
+        "description" : "Adaptive telemetry mode configuration",
+        "properties" : {
+          "description" : {
+            "type" : "string"
+          },
+          "intervalMs" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "mode" : {
+            "enum" : [
+              "idle",
+              "normal",
+              "enhanced",
+              "emergency"
+            ],
+            "type" : "string"
+          },
+          "rateHz" : {
+            "format" : "double",
+            "type" : "number"
+          }
+        },
+        "type" : "object"
+      },
+      "TelemetryModePutVm" : {
+        "description" : "Payload to update a device's adaptive telemetry rate mode",
+        "properties" : {
+          "mode" : {
+            "description" : "Target telemetry mode (idle, normal, enhanced, emergency)",
+            "enum" : [
+              "idle",
+              "normal",
+              "enhanced",
+              "emergency"
+            ],
+            "example" : "enhanced",
+            "type" : "string"
+          },
+          "reason" : {
+            "description" : "Reason for telemetry rate adjustment",
+            "example" : "Approaching geofence boundary",
+            "maxLength" : 255,
+            "minLength" : 0,
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "mode"
+        ],
+        "type" : "object"
+      },
+      "TelemetryRateStatsVm" : {
+        "description" : "Aggregated adaptive telemetry mode statistics across registered devices",
+        "properties" : {
+          "byMode" : {
+            "additionalProperties" : {
+              "format" : "int64",
+              "type" : "integer"
+            },
+            "type" : "object"
+          },
+          "totalDevices" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "TelemetryRecordVm" : {
+        "description" : "Telemetry record representation",
+        "properties" : {
+          "altitude" : {
+            "description" : "Current altitude above mean sea level in meters (m)",
+            "example" : 85.2,
+            "format" : "double",
+            "type" : "number"
+          },
+          "altitudeAgl" : {
+            "description" : "Altitude above ground level in meters (m)",
+            "example" : 65.0,
+            "format" : "double",
+            "type" : "number"
+          },
+          "batteryDischargeRate" : {
+            "description" : "Instantaneous battery discharge rate",
+            "example" : 18.5,
+            "format" : "double",
+            "type" : "number"
+          },
+          "batteryPercentage" : {
+            "description" : "Remaining battery percentage (0-100%)",
+            "example" : 82.5,
+            "format" : "double",
+            "type" : "number"
+          },
+          "batteryTemperature" : {
+            "description" : "Battery cell temperature in Celsius",
+            "example" : 34.2,
+            "format" : "double",
+            "type" : "number"
+          },
+          "batteryVoltage" : {
+            "description" : "Battery pack voltage in Volts (V)",
+            "example" : 22.4,
+            "format" : "double",
+            "type" : "number"
+          },
+          "droneId" : {
+            "description" : "Unique identifier of the reporting drone",
+            "example" : "550e8400-e29b-41d4-a716-446655440000",
+            "type" : "string"
+          },
+          "errors" : {
+            "description" : "Active onboard errors",
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "flightId" : {
+            "description" : "Associated flight operation ID",
+            "example" : "660e8400-e29b-41d4-a716-446655440001",
+            "type" : "string"
+          },
+          "flightMode" : {
+            "description" : "Autopilot flight mode",
+            "example" : "AUTO",
+            "type" : "string"
+          },
+          "gpsHdop" : {
+            "description" : "GPS horizontal dilution of precision (HDOP)",
+            "example" : 0.9,
+            "format" : "double",
+            "type" : "number"
+          },
+          "gpsSatellites" : {
+            "description" : "Number of locked GPS/GNSS satellites",
+            "example" : 14,
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "heading" : {
+            "description" : "Compass heading angle in degrees (0-360)",
+            "example" : 45.0,
+            "format" : "double",
+            "type" : "number"
+          },
+          "heightReference" : {
+            "description" : "Relative height reference datum",
+            "enum" : [
+              "takeoff_location",
+              "ground_level"
+            ],
+            "example" : "ground_level",
+            "type" : "string"
+          },
+          "horizontalAccuracy" : {
+            "description" : "Horizontal position accuracy enum",
+            "enum" : [
+              "HAUnknown",
+              "HA10NMPlus",
+              "HA10NM",
+              "HA4NM",
+              "HA2NM",
+              "HA1NM",
+              "HA05NM",
+              "HA03NM",
+              "HA01NM",
+              "HA005NM",
+              "HA30m",
+              "HA10m",
+              "HA3m",
+              "HA1m"
+            ],
+            "example" : "HA3m",
+            "type" : "string"
+          },
+          "id" : {
+            "description" : "Unique ID of the telemetry record",
+            "example" : "550e8400-e29b-41d4-a716-446655440000",
+            "type" : "string"
+          },
+          "latitude" : {
+            "description" : "Instantaneous WGS84 Latitude",
+            "example" : 10.778,
+            "format" : "double",
+            "type" : "number"
+          },
+          "longitude" : {
+            "description" : "Instantaneous WGS84 Longitude",
+            "example" : 106.702,
+            "format" : "double",
+            "type" : "number"
+          },
+          "motorRpm" : {
+            "description" : "Per-motor rotational speed in RPM",
+            "items" : {
+              "format" : "double",
+              "type" : "number"
+            },
+            "type" : "array"
+          },
+          "operationalStatus" : {
+            "description" : "ASTM F3411 operational status",
+            "enum" : [
+              "undeclared",
+              "ground",
+              "airborne",
+              "emergency",
+              "remote_id_system_failure"
+            ],
+            "example" : "airborne",
+            "type" : "string"
+          },
+          "operatorLocation" : {
+            "$ref" : "#/components/schemas/OperatorLocationVm",
+            "description" : "Remote pilot / GCS operator location"
+          },
+          "pitch" : {
+            "description" : "Pitch angle in degrees",
+            "example" : 1.5,
+            "format" : "double",
+            "type" : "number"
+          },
+          "roll" : {
+            "description" : "Roll angle in degrees",
+            "example" : -0.8,
+            "format" : "double",
+            "type" : "number"
+          },
+          "signalStrength" : {
+            "description" : "C2 radio link signal strength",
+            "example" : -65.0,
+            "format" : "double",
+            "type" : "number"
+          },
+          "source" : {
+            "description" : "Telemetry origin source",
+            "example" : "SIMULATOR",
+            "type" : "string"
+          },
+          "speed" : {
+            "description" : "Ground speed in meters per second (m/s)",
+            "example" : 14.5,
+            "format" : "double",
+            "type" : "number"
+          },
+          "speedAccuracy" : {
+            "description" : "Ground speed accuracy enum",
+            "enum" : [
+              "SAUnknown",
+              "SA10mpsPlus",
+              "SA10mps",
+              "SA3mps",
+              "SA1mps",
+              "SA03mps"
+            ],
+            "example" : "SA1mps",
+            "type" : "string"
+          },
+          "systemStatus" : {
+            "description" : "System health status",
+            "example" : "ACTIVE",
+            "type" : "string"
+          },
+          "timestamp" : {
+            "description" : "Telemetry record timestamp",
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "timestampAccuracyS" : {
+            "description" : "Timestamp accuracy in seconds",
+            "example" : 0.1,
+            "format" : "double",
+            "type" : "number"
+          },
+          "verticalAccuracy" : {
+            "description" : "Vertical altitude accuracy enum",
+            "enum" : [
+              "VAUnknown",
+              "VA150mPlus",
+              "VA150m",
+              "VA45m",
+              "VA25m",
+              "VA10m",
+              "VA3m",
+              "VA1m"
+            ],
+            "example" : "VA10m",
+            "type" : "string"
+          },
+          "verticalSpeed" : {
+            "description" : "Vertical climb/descent rate in m/s",
+            "example" : 0.5,
+            "format" : "double",
+            "type" : "number"
+          },
+          "warnings" : {
+            "description" : "Active onboard warnings",
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "yaw" : {
+            "description" : "Yaw angle in degrees",
+            "example" : 45.0,
+            "format" : "double",
+            "type" : "number"
+          }
+        },
+        "type" : "object"
+      }
+    },
+    "securitySchemes" : {
+      "oauth2_bearer" : {
+        "flows" : {
+          "authorizationCode" : {
+            "authorizationUrl" : "http://localhost:8080/realms/UTM/protocol/openid-connect/auth",
+            "scopes" : {
+              "openid" : "openid"
+            },
+            "tokenUrl" : "http://localhost:8080/realms/UTM/protocol/openid-connect/token"
+          }
+        },
+        "type" : "oauth2"
+      }
+    }
+  },
+  "info" : {
+    "description" : "Telemetry Gateway Service Service API documentation",
+    "title" : "Telemetry Gateway Service Service API",
+    "version" : "1.0"
+  },
+  "openapi" : "3.1.0",
+  "paths" : {
+    "/api/v1/connectivity/ca-certificate" : {
+      "get" : {
+        "operationId" : "getCaCertificate",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CaCertificateVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Get public UTM Root CA X.509 certificate",
+        "tags" : [
+          "Connectivity, PKI & Adaptive Telemetry"
+        ]
+      }
+    },
+    "/api/v1/connectivity/commands/stats" : {
+      "get" : {
+        "operationId" : "getCommandStats",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CommandStatsVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Get command router priority tier statistics",
+        "tags" : [
+          "Connectivity, PKI & Adaptive Telemetry"
+        ]
+      }
+    },
+    "/api/v1/connectivity/devices" : {
+      "get" : {
+        "operationId" : "getDevices",
+        "parameters" : [
+          {
+            "description" : "Filter by connection status",
+            "in" : "query",
+            "name" : "connectionStatus",
+            "required" : false,
+            "schema" : {
+              "enum" : [
+                "offline",
+                "online",
+                "connecting"
+              ],
+              "type" : "string"
+            }
+          },
+          {
+            "description" : "Filter by Hub UUID",
+            "in" : "query",
+            "name" : "hubId",
+            "required" : false,
+            "schema" : {
+              "type" : "string"
+            }
+          },
+          {
+            "description" : "Search by identifier or drone ID",
+            "in" : "query",
+            "name" : "search",
+            "required" : false,
+            "schema" : {
+              "type" : "string"
+            }
+          },
+          {
+            "in" : "query",
+            "name" : "limit",
+            "required" : false,
+            "schema" : {
+              "default" : 20,
+              "format" : "int32",
+              "type" : "integer"
+            }
+          },
+          {
+            "in" : "query",
+            "name" : "offset",
+            "required" : false,
+            "schema" : {
+              "default" : 0,
+              "format" : "int32",
+              "type" : "integer"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DeviceRegistrationListVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "List registered devices",
+        "tags" : [
+          "Connectivity, PKI & Adaptive Telemetry"
+        ]
+      }
+    },
+    "/api/v1/connectivity/devices/online" : {
+      "get" : {
+        "operationId" : "getOnlineDevices",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/DeviceRegistrationVm"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "List currently online devices",
+        "tags" : [
+          "Connectivity, PKI & Adaptive Telemetry"
+        ]
+      }
+    },
+    "/api/v1/connectivity/devices/register" : {
+      "post" : {
+        "operationId" : "registerDevice",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/DeviceRegistrationPostVm"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DeviceRegistrationVm"
+                }
+              }
+            },
+            "description" : "Created"
+          }
+        },
+        "summary" : "Register hardware device (DRONE, GATEWAY, or GCS)",
+        "tags" : [
+          "Connectivity, PKI & Adaptive Telemetry"
+        ]
+      }
+    },
+    "/api/v1/connectivity/devices/{id}" : {
+      "delete" : {
+        "operationId" : "revokeDeviceRegistration",
+        "parameters" : [
+          {
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RevokeResultVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Revoke device registration",
+        "tags" : [
+          "Connectivity, PKI & Adaptive Telemetry"
+        ]
+      },
+      "get" : {
+        "operationId" : "getDeviceById",
+        "parameters" : [
+          {
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          },
+          {
+            "description" : "Include cross-service drone summary enrichment",
+            "in" : "query",
+            "name" : "enrich",
+            "required" : false,
+            "schema" : {
+              "default" : true,
+              "type" : "boolean"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DeviceRegistrationVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Get device details by ID, identifier, or droneId",
+        "tags" : [
+          "Connectivity, PKI & Adaptive Telemetry"
+        ]
+      }
+    },
+    "/api/v1/connectivity/devices/{id}/certificate" : {
+      "delete" : {
+        "operationId" : "revokeDeviceCertificate",
+        "parameters" : [
+          {
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          },
+          {
+            "in" : "query",
+            "name" : "reason",
+            "required" : false,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DeviceCertificateVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Revoke active X.509 device certificate",
+        "tags" : [
+          "Connectivity, PKI & Adaptive Telemetry"
+        ]
+      },
+      "get" : {
+        "operationId" : "getDeviceCertificate",
+        "parameters" : [
+          {
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DeviceCertificateVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Get active X.509 device certificate metadata",
+        "tags" : [
+          "Connectivity, PKI & Adaptive Telemetry"
+        ]
+      },
+      "post" : {
+        "operationId" : "issueCertificate",
+        "parameters" : [
+          {
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DeviceCertificateBundleVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Issue or rotate 90-day RSA-2048 X.509 device certificate",
+        "tags" : [
+          "Connectivity, PKI & Adaptive Telemetry"
+        ]
+      }
+    },
+    "/api/v1/connectivity/devices/{id}/disconnect" : {
+      "post" : {
+        "operationId" : "disconnectDevice",
+        "parameters" : [
+          {
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HeartbeatResultVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Mark device immediately offline (graceful disconnect / power-off)",
+        "tags" : [
+          "Connectivity, PKI & Adaptive Telemetry"
+        ]
+      }
+    },
+    "/api/v1/connectivity/devices/{id}/heartbeat" : {
+      "post" : {
+        "operationId" : "processHeartbeat",
+        "parameters" : [
+          {
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/DeviceHeartbeatPostVm"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HeartbeatResultVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Send device heartbeat ping",
+        "tags" : [
+          "Connectivity, PKI & Adaptive Telemetry"
+        ]
+      }
+    },
+    "/api/v1/connectivity/devices/{id}/telemetry-mode" : {
+      "get" : {
+        "operationId" : "getDeviceTelemetryMode",
+        "parameters" : [
+          {
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DeviceTelemetryModeVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Get current adaptive telemetry rate mode for a device",
+        "tags" : [
+          "Connectivity, PKI & Adaptive Telemetry"
+        ]
+      },
+      "put" : {
+        "operationId" : "setDeviceTelemetryMode",
+        "parameters" : [
+          {
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/TelemetryModePutVm"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DeviceTelemetryModeVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Update adaptive telemetry rate mode for a device",
+        "tags" : [
+          "Connectivity, PKI & Adaptive Telemetry"
+        ]
+      }
+    },
+    "/api/v1/connectivity/protocols/stats" : {
+      "get" : {
+        "operationId" : "getProtocolStats",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProtocolStatsVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Get protocol adapter statistics and connected devices",
+        "tags" : [
+          "Connectivity, PKI & Adaptive Telemetry"
+        ]
+      }
+    },
+    "/api/v1/connectivity/status" : {
+      "get" : {
+        "operationId" : "getConnectivityStatus",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ConnectivityStatusVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Get overall connectivity gateway operational status",
+        "tags" : [
+          "Connectivity, PKI & Adaptive Telemetry"
+        ]
+      }
+    },
+    "/api/v1/connectivity/telemetry/modes" : {
+      "get" : {
+        "operationId" : "getTelemetryModes",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/TelemetryModeConfigVm"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "List supported adaptive telemetry rate modes",
+        "tags" : [
+          "Connectivity, PKI & Adaptive Telemetry"
+        ]
+      }
+    },
+    "/api/v1/connectivity/telemetry/stats" : {
+      "get" : {
+        "operationId" : "getTelemetryStats",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TelemetryRateStatsVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Get telemetry rate distribution across registered devices",
+        "tags" : [
+          "Connectivity, PKI & Adaptive Telemetry"
+        ]
+      }
+    },
+    "/api/v1/integration/keys" : {
+      "get" : {
+        "operationId" : "listApiKeys",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/ManufacturerApiKeyVm"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "List all OEM manufacturer API keys",
+        "tags" : [
+          "OEM 3rd-Party Integration"
+        ]
+      },
+      "post" : {
+        "operationId" : "createApiKey",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ManufacturerApiKeyPostVm"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ManufacturerApiKeyCreatedVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Create a new OEM manufacturer API key",
+        "tags" : [
+          "OEM 3rd-Party Integration"
+        ]
+      }
+    },
+    "/api/v1/integration/keys/{id}/revoke" : {
+      "post" : {
+        "operationId" : "revokeApiKey",
+        "parameters" : [
+          {
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ManufacturerApiKeyVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Revoke an OEM manufacturer API key",
+        "tags" : [
+          "OEM 3rd-Party Integration"
+        ]
+      }
+    },
+    "/api/v1/integration/register" : {
+      "post" : {
+        "operationId" : "registerDrone",
+        "parameters" : [
+          {
+            "in" : "header",
+            "name" : "X-API-Key",
+            "required" : false,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/IntegrationRegisterDronePostVm"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/IntegrationDroneRegisteredVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Register OEM drone and hardware device via X-API-Key header",
+        "tags" : [
+          "OEM 3rd-Party Integration"
+        ]
+      }
+    },
+    "/api/v1/integration/status" : {
+      "get" : {
+        "operationId" : "getStatus",
+        "parameters" : [
+          {
+            "in" : "header",
+            "name" : "X-API-Key",
+            "required" : false,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/IntegrationStatusVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Get OEM manufacturer fleet connectivity status via X-API-Key header",
+        "tags" : [
+          "OEM 3rd-Party Integration"
+        ]
+      }
+    },
+    "/api/v1/integration/telemetry" : {
+      "post" : {
+        "operationId" : "ingestOemTelemetry",
+        "parameters" : [
+          {
+            "in" : "header",
+            "name" : "X-API-Key",
+            "required" : false,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/IntegrationTelemetryPostVm"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/IntegrationTelemetryResultVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Ingest OEM telemetry authenticated via X-API-Key header",
+        "tags" : [
+          "OEM 3rd-Party Integration"
+        ]
+      }
+    },
+    "/api/v1/telemetry" : {
+      "post" : {
+        "description" : "Push instantaneous telemetry packet (lat, lon, alt, speed, heading, battery, health) into system.",
+        "operationId" : "ingestTelemetry",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/TelemetryIngestVm"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TelemetryRecordVm"
+                }
+              }
+            },
+            "description" : "Telemetry ingested successfully"
+          },
+          "400" : {
+            "description" : "Invalid request payload"
+          },
+          "401" : {
+            "description" : "Unauthorized - JWT authentication required"
+          },
+          "403" : {
+            "description" : "Forbidden - Insufficient permissions"
+          }
+        },
+        "summary" : "Ingest drone telemetry data",
+        "tags" : [
+          "Telemetry"
+        ]
+      }
+    },
+    "/api/v1/telemetry/active" : {
+      "get" : {
+        "description" : "Returns latest telemetry snapshots across active drones from cache, falling back to DB records within the last 5 minutes.",
+        "operationId" : "getActiveTelemetry",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/TelemetryRecordVm"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "Active telemetry snapshots retrieved successfully"
+          },
+          "401" : {
+            "description" : "Unauthorized - JWT authentication required"
+          }
+        },
+        "summary" : "Get active drone telemetry snapshots",
+        "tags" : [
+          "Telemetry"
+        ]
+      }
+    },
+    "/api/v1/telemetry/batch" : {
+      "post" : {
+        "description" : "Ingest multiple telemetry packets in a single batch write and broadcast updates.",
+        "operationId" : "ingestTelemetryBatch",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "items" : {
+                  "$ref" : "#/components/schemas/TelemetryIngestVm"
+                },
+                "type" : "array"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/TelemetryRecordVm"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "Telemetry batch ingested successfully"
+          },
+          "400" : {
+            "description" : "Invalid request payload"
+          },
+          "401" : {
+            "description" : "Unauthorized - JWT authentication required"
+          },
+          "403" : {
+            "description" : "Forbidden - Insufficient permissions"
+          }
+        },
+        "summary" : "Batch ingest drone telemetry data",
+        "tags" : [
+          "Telemetry"
+        ]
+      }
+    },
+    "/api/v1/telemetry/drone/{droneId}" : {
+      "get" : {
+        "description" : "Retrieve historical trajectory breadcrumbs for a specific drone hardware unit.",
+        "operationId" : "getDroneTelemetryHistory",
+        "parameters" : [
+          {
+            "in" : "path",
+            "name" : "droneId",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          },
+          {
+            "description" : "Start timestamp (ISO-8601 UTC)",
+            "in" : "query",
+            "name" : "from",
+            "required" : false,
+            "schema" : {
+              "format" : "date-time",
+              "type" : "string"
+            }
+          },
+          {
+            "description" : "End timestamp (ISO-8601 UTC)",
+            "in" : "query",
+            "name" : "to",
+            "required" : false,
+            "schema" : {
+              "format" : "date-time",
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/TelemetryRecordVm"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "Drone telemetry history retrieved successfully"
+          },
+          "401" : {
+            "description" : "Unauthorized - JWT authentication required"
+          }
+        },
+        "summary" : "Get telemetry history for a drone",
+        "tags" : [
+          "Telemetry"
+        ]
+      }
+    },
+    "/api/v1/telemetry/drone/{droneId}/latest" : {
+      "get" : {
+        "description" : "Retrieve the most recent instantaneous telemetry position and health metrics for a drone hardware unit.",
+        "operationId" : "getLatestDroneTelemetry",
+        "parameters" : [
+          {
+            "in" : "path",
+            "name" : "droneId",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TelemetryRecordVm"
+                }
+              }
+            },
+            "description" : "Latest drone telemetry retrieved successfully"
+          },
+          "401" : {
+            "description" : "Unauthorized - JWT authentication required"
+          },
+          "404" : {
+            "description" : "Telemetry record not found"
+          }
+        },
+        "summary" : "Get latest telemetry for a drone",
+        "tags" : [
+          "Telemetry"
+        ]
+      }
+    },
+    "/api/v1/telemetry/flight/{flightId}" : {
+      "get" : {
+        "description" : "Retrieve historical trajectory breadcrumbs for a specific flight with optional time range.",
+        "operationId" : "getFlightTelemetryHistory",
+        "parameters" : [
+          {
+            "in" : "path",
+            "name" : "flightId",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          },
+          {
+            "description" : "Start timestamp (ISO-8601 UTC)",
+            "in" : "query",
+            "name" : "from",
+            "required" : false,
+            "schema" : {
+              "format" : "date-time",
+              "type" : "string"
+            }
+          },
+          {
+            "description" : "End timestamp (ISO-8601 UTC)",
+            "in" : "query",
+            "name" : "to",
+            "required" : false,
+            "schema" : {
+              "format" : "date-time",
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/TelemetryRecordVm"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "Telemetry history retrieved successfully"
+          },
+          "401" : {
+            "description" : "Unauthorized - JWT authentication required"
+          }
+        },
+        "summary" : "Get telemetry history for a flight",
+        "tags" : [
+          "Telemetry"
+        ]
+      }
+    },
+    "/api/v1/telemetry/flight/{flightId}/latest" : {
+      "get" : {
+        "description" : "Retrieve the most recent instantaneous telemetry position and health metrics for a flight.",
+        "operationId" : "getLatestFlightTelemetry",
+        "parameters" : [
+          {
+            "in" : "path",
+            "name" : "flightId",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TelemetryRecordVm"
+                }
+              }
+            },
+            "description" : "Latest telemetry retrieved successfully"
+          },
+          "401" : {
+            "description" : "Unauthorized - JWT authentication required"
+          },
+          "404" : {
+            "description" : "Telemetry record not found"
+          }
+        },
+        "summary" : "Get latest telemetry for a flight",
+        "tags" : [
+          "Telemetry"
+        ]
+      }
+    }
+  },
+  "security" : [
+    {
+      "oauth2_bearer" : [ ]
+    }
+  ],
+  "servers" : [
+    {
+      "url" : "/"
+    }
+  ],
+  "tags" : [
+    {
+      "description" : "Device registrations, X.509 PKI certificates, adaptive telemetry rates, and command routing stats",
+      "name" : "Connectivity, PKI & Adaptive Telemetry"
+    },
+    {
+      "description" : "Manufacturer API key management and X-API-Key hardware onboarding & telemetry",
+      "name" : "OEM 3rd-Party Integration"
+    },
+    {
+      "description" : "Endpoints for ingesting and querying real-time drone telemetry data (Module 10)",
+      "name" : "Telemetry"
+    }
+  ]
+}

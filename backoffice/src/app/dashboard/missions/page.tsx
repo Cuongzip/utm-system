@@ -15,7 +15,14 @@ import {
 } from "@/components/ui";
 import { MissionsTable } from "@/components/missions/MissionsTable";
 import type { AppLocale } from "@/i18n";
-import { missionService } from "@/services/missionService";
+import {
+    deleteMission,
+    duplicateMission,
+    getMissions,
+    scheduleMission,
+    unscheduleMission,
+} from "@/generated/flight-ops/api/missions/missions";
+import { normalizeList } from "@/services/apiClient";
 import { useCrudList, useHubsAll, QUERY_KEYS } from "@/hooks";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { createStatusOptions, compareCreatedDesc } from "@/utils";
@@ -43,7 +50,13 @@ export default function MissionsPage() {
     const [statusFilter, setStatusFilter] = useState("all");
     const [missionToExecute, setMissionToExecute] = useState<Mission | null>(null);
 
-    const fetchMissions = useCallback(() => missionService.getMissions({ size: 100 }), []);
+    const fetchMissions = useCallback(
+        async () =>
+            normalizeList<Mission>(
+                (await getMissions({ size: 100 })) as { items?: Mission[]; total?: number }
+            ),
+        []
+    );
 
     const {
         items: missions,
@@ -87,7 +100,7 @@ export default function MissionsPage() {
     }, [missions, deferredSearch, statusFilter]);
 
     const scheduleMissionMutation = useMutation({
-        mutationFn: (mission: Mission) => missionService.scheduleMission(mission.id),
+        mutationFn: (mission: Mission) => scheduleMission(mission.id),
         onSuccess: (_data, mission) => {
             toast.success(t("toasts.scheduled", { name: mission.name || mission.id }));
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.missions });
@@ -96,7 +109,7 @@ export default function MissionsPage() {
     });
 
     const unscheduleMissionMutation = useMutation({
-        mutationFn: (mission: Mission) => missionService.unscheduleMission(mission.id),
+        mutationFn: (mission: Mission) => unscheduleMission(mission.id),
         onSuccess: (_data, mission) => {
             toast.success(t("toasts.unscheduled", { name: mission.name || mission.id }));
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.missions });
@@ -105,7 +118,7 @@ export default function MissionsPage() {
     });
 
     const duplicateMissionMutation = useMutation({
-        mutationFn: (mission: Mission) => missionService.duplicateMission(mission.id),
+        mutationFn: (mission: Mission) => duplicateMission(mission.id),
         onSuccess: (_data, mission) => {
             toast.success(t("toasts.duplicated", { name: mission.name || mission.id }));
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.missions });
@@ -114,7 +127,7 @@ export default function MissionsPage() {
     });
 
     const deleteMissionMutation = useMutation({
-        mutationFn: (mission: Mission) => missionService.deleteMission(mission.id),
+        mutationFn: (mission: Mission) => deleteMission(mission.id),
         onSuccess: (_data, mission) => {
             toast.success(t("toasts.deleted", { name: mission.name || mission.id }));
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.missions });

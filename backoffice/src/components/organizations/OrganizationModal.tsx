@@ -8,7 +8,10 @@ import { Modal, CustomSelect, FormInput, AutoGenInput } from "@/components/ui";
 import { parseApiError } from "@/utils";
 import { configureZodErrors } from "@/utils/validation/configureZodErrors";
 import { formatStatusFallback, translateStatusLabel, type AppLocale } from "@/i18n";
-import { createOrganizationBody, updateOrganizationBody } from "@/generated/organization";
+import {
+    createOrganizationBody,
+    updateOrganizationBody,
+} from "@/generated/registry/zod/organizations-management/organizations-management";
 import {
     ORGANIZATION_TYPES,
     DEFAULT_ORGANIZATION_TYPE,

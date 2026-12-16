@@ -5,8 +5,12 @@ import { useTranslations } from "next-intl";
 import { useMutation } from "@tanstack/react-query";
 import { X, Loader2, AlertTriangle, Eye, RefreshCw } from "lucide-react";
 import { ChamferCard, StatusBadge, Switch, Tooltip } from "@/components/ui";
-import { isSeraRuleKey } from "@/types/conflict";
-import { intelligenceService } from "@/services";
+import { isSeraRuleKey } from "@/types";
+import {
+    advise,
+    applyResolution,
+    simulateResolution,
+} from "@/generated/safety/api/4d-foresight-deconfliction/4d-foresight-deconfliction";
 import { useAppLocale } from "@/i18n";
 import { cn } from "@/lib";
 import { formatLocalizedMessage } from "@/utils";
@@ -143,13 +147,13 @@ export const AirTrafficDirectorPanel = memo(function AirTrafficDirectorPanel({
             : null;
 
     const adviseMutation = useMutation({
-        mutationFn: () => intelligenceService.adviseForesight({ conflict }),
+        mutationFn: () => advise({ conflict }),
         meta: { defaultErrorMessage: t("director.adviseFailed") },
     });
 
     const simulateMutation = useMutation({
         mutationFn: ({ option }: { option: ForesightResolutionOption; idx: number }) =>
-            intelligenceService.simulateResolution({
+            simulateResolution({
                 maneuvers: [
                     {
                         objectId: option.objectId ?? conflict.primary?.id,
@@ -178,7 +182,7 @@ export const AirTrafficDirectorPanel = memo(function AirTrafficDirectorPanel({
 
     const applyMutation = useMutation({
         mutationFn: ({ option }: { option: ForesightResolutionOption; idx: number }) =>
-            intelligenceService.applyForesightResolution({
+            applyResolution({
                 maneuver: {
                     objectId: option.objectId ?? conflict.primary?.id,
                     kind: option.kind,

@@ -17,7 +17,11 @@ import {
     type SelectOption,
 } from "@/components/ui";
 import { QUERY_KEYS, useFlightsAll, useMissionExecutions } from "@/hooks";
-import { missionService } from "@/services/missionService";
+import {
+    abortExecution,
+    pauseExecution,
+    resumeExecution,
+} from "@/generated/flight-ops/api/mission-executions/mission-executions";
 import { cn } from "@/lib";
 import { MISSION_EXECUTION_STATUS, type Flight, type MissionFormPayload } from "@/types";
 
@@ -87,7 +91,7 @@ export function MissionDetailsTab({
     };
 
     const pauseMutation = useMutation({
-        mutationFn: (executionId: string) => missionService.pauseExecution(executionId),
+        mutationFn: (executionId: string) => pauseExecution(executionId),
         onSuccess: () => {
             toast.success(t("toasts.executionPaused"));
             invalidateExecutionQueries();
@@ -96,7 +100,7 @@ export function MissionDetailsTab({
     });
 
     const resumeMutation = useMutation({
-        mutationFn: (executionId: string) => missionService.resumeExecution(executionId),
+        mutationFn: (executionId: string) => resumeExecution(executionId),
         onSuccess: () => {
             toast.success(t("toasts.executionResumed"));
             invalidateExecutionQueries();
@@ -105,7 +109,7 @@ export function MissionDetailsTab({
     });
 
     const abortMutation = useMutation({
-        mutationFn: (executionId: string) => missionService.abortExecution(executionId),
+        mutationFn: (executionId: string) => abortExecution(executionId, {}),
         onSuccess: () => {
             toast.success(t("toasts.executionAborted"));
             setConfirmAbortOpen(false);

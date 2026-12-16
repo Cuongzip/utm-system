@@ -1,0 +1,1736 @@
+{
+  "components" : {
+    "schemas" : {
+      "AdsbAircraftVm" : {
+        "properties" : {
+          "aircraftType" : {
+            "type" : "string"
+          },
+          "altitudeFt" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "altitudeM" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "callsign" : {
+            "type" : "string"
+          },
+          "groundSpeedKt" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "groundSpeedMs" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "headingDeg" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "hex" : {
+            "type" : "string"
+          },
+          "latitude" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "longitude" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "onGround" : {
+            "type" : "boolean"
+          },
+          "registration" : {
+            "type" : "string"
+          },
+          "seenSecondsAgo" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "squawk" : {
+            "type" : "string"
+          },
+          "verticalRateFpm" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "verticalSpeedMs" : {
+            "format" : "double",
+            "type" : "number"
+          }
+        },
+        "type" : "object"
+      },
+      "AdsbFeedVm" : {
+        "properties" : {
+          "aircraft" : {
+            "items" : {
+              "$ref" : "#/components/schemas/AdsbAircraftVm"
+            },
+            "type" : "array"
+          },
+          "attribution" : {
+            "type" : "string"
+          },
+          "count" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "source" : {
+            "type" : "string"
+          },
+          "updatedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "AiAssessmentDecisionVm" : {
+        "properties" : {
+          "blockingReasonMessages" : {
+            "items" : {
+              "$ref" : "#/components/schemas/LocalizedMessageVm"
+            },
+            "type" : "array"
+          },
+          "blockingReasons" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "conditionMessages" : {
+            "items" : {
+              "$ref" : "#/components/schemas/LocalizedMessageVm"
+            },
+            "type" : "array"
+          },
+          "conditions" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "confidence" : {
+            "type" : "string"
+          },
+          "decision" : {
+            "type" : "string"
+          },
+          "humanSummary" : {
+            "type" : "string"
+          },
+          "humanSummaryMessage" : {
+            "$ref" : "#/components/schemas/LocalizedMessageVm"
+          }
+        },
+        "type" : "object"
+      },
+      "BriefingRouteVm" : {
+        "properties" : {
+          "altitudeM" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "arrivalHub" : {
+            "type" : "string"
+          },
+          "departureHub" : {
+            "type" : "string"
+          },
+          "points" : {
+            "items" : {
+              "$ref" : "#/components/schemas/RoutePointVm"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "BriefingSectionsVm" : {
+        "properties" : {
+          "airspace" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "notam" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "traffic" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "weather" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          }
+        },
+        "type" : "object"
+      },
+      "ChatMessageVm" : {
+        "properties" : {
+          "content" : { },
+          "role" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "CopilotChatPostVm" : {
+        "properties" : {
+          "messages" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ChatMessageVm"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "CopilotChatResponseVm" : {
+        "properties" : {
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "model" : {
+            "type" : "string"
+          },
+          "proposedActions" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ProposedActionVm"
+            },
+            "type" : "array"
+          },
+          "reply" : {
+            "type" : "string"
+          },
+          "toolTrace" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ToolTraceItemVm"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "CurrentWeatherVm" : {
+        "properties" : {
+          "apparentTemperatureC" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "cloudCoverPct" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "conditionSummary" : {
+            "type" : "string"
+          },
+          "convectiveActivity" : {
+            "type" : "boolean"
+          },
+          "flightCategory" : {
+            "type" : "string"
+          },
+          "flightConditions" : {
+            "type" : "string"
+          },
+          "hubId" : {
+            "type" : "string"
+          },
+          "hubName" : {
+            "type" : "string"
+          },
+          "humidityPct" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "latitude" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "longitude" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "lowestCloudCeilingFtAgl" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "observedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "precipitationMm" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "precipitationType" : {
+            "type" : "string"
+          },
+          "pressureHpa" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "qnhArea" : {
+            "type" : "string"
+          },
+          "qnhHpa" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "temperatureC" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "visibilityM" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "weatherCode" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "windDirectionDeg" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "windGustMs" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "windSpeedMs" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "windVariable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "DagrAdvisoryVm" : {
+        "properties" : {
+          "lat" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "lon" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "pointIndex" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "properties" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "restriction" : {
+            "type" : "string"
+          },
+          "zoneName" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "DagrCheckPointsPostVm" : {
+        "properties" : {
+          "points" : {
+            "items" : {
+              "$ref" : "#/components/schemas/DagrPointVm"
+            },
+            "minItems" : 1,
+            "type" : "array"
+          }
+        },
+        "required" : [
+          "points"
+        ],
+        "type" : "object"
+      },
+      "DagrCheckPointsResponseVm" : {
+        "properties" : {
+          "advisories" : {
+            "items" : {
+              "$ref" : "#/components/schemas/DagrAdvisoryVm"
+            },
+            "type" : "array"
+          },
+          "advisoryCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "checkedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "checkedCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "enabled" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "DagrConfigVm" : {
+        "properties" : {
+          "attribution" : {
+            "type" : "string"
+          },
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "layer" : {
+            "type" : "string"
+          },
+          "version" : {
+            "type" : "string"
+          },
+          "wmsUrl" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "DagrPointVm" : {
+        "properties" : {
+          "lat" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "lon" : {
+            "format" : "double",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "lat",
+          "lon"
+        ],
+        "type" : "object"
+      },
+      "FlightAssessmentVm" : {
+        "properties" : {
+          "ai" : {
+            "$ref" : "#/components/schemas/AiAssessmentDecisionVm"
+          },
+          "briefing" : {
+            "$ref" : "#/components/schemas/FlightBriefingVm"
+          },
+          "deterministicVerdict" : {
+            "type" : "string"
+          },
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "flightId" : {
+            "type" : "string"
+          },
+          "flightNumber" : {
+            "type" : "string"
+          },
+          "generatedAt" : {
+            "type" : "string"
+          },
+          "model" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "FlightBriefingVm" : {
+        "properties" : {
+          "flightId" : {
+            "type" : "string"
+          },
+          "flightNumber" : {
+            "type" : "string"
+          },
+          "generatedAt" : {
+            "type" : "string"
+          },
+          "route" : {
+            "$ref" : "#/components/schemas/BriefingRouteVm"
+          },
+          "sections" : {
+            "$ref" : "#/components/schemas/BriefingSectionsVm"
+          },
+          "verdict" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ForecastHourVm" : {
+        "properties" : {
+          "cloudCoverPct" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "conditionSummary" : {
+            "type" : "string"
+          },
+          "flightConditions" : {
+            "type" : "string"
+          },
+          "humidityPct" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "precipitationMm" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "precipitationProbabilityPct" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "temperatureC" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "time" : {
+            "type" : "string"
+          },
+          "visibilityM" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "weatherCode" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "windDirectionDeg" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "windGustMs" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "windSpeedMs" : {
+            "format" : "double",
+            "type" : "number"
+          }
+        },
+        "type" : "object"
+      },
+      "LocalizedMessageVm" : {
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "defaultMessage" : {
+            "type" : "string"
+          },
+          "params" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          }
+        },
+        "type" : "object"
+      },
+      "MetarReportVm" : {
+        "properties" : {
+          "altimeterHpa" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "clouds" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "convectiveActivity" : {
+            "type" : "boolean"
+          },
+          "dewpointC" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "flightCategory" : {
+            "type" : "string"
+          },
+          "icaoId" : {
+            "type" : "string"
+          },
+          "latitude" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "longitude" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "lowestCloudCeilingFtAgl" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "observationTime" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "precipitationType" : {
+            "type" : "string"
+          },
+          "qnhArea" : {
+            "type" : "string"
+          },
+          "qnhHpa" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "rawOb" : {
+            "type" : "string"
+          },
+          "stationName" : {
+            "type" : "string"
+          },
+          "temperatureC" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "visibilityM" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "windDirectionDeg" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "windGustKt" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "windGustMs" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "windSpeedKt" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "windSpeedMs" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "windVariable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "NotamFeedVm" : {
+        "properties" : {
+          "count" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "icaos" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "notams" : {
+            "items" : {
+              "$ref" : "#/components/schemas/NotamItemVm"
+            },
+            "type" : "array"
+          },
+          "source" : {
+            "type" : "string"
+          },
+          "updatedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "NotamItemVm" : {
+        "properties" : {
+          "icao" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "latitude" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "longitude" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "lowerLimitFt" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "lowerLimitM" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "notamClass" : {
+            "type" : "string"
+          },
+          "qCode" : {
+            "type" : "string"
+          },
+          "radiusM" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "radiusNm" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "seriesNumber" : {
+            "type" : "string"
+          },
+          "severity" : {
+            "type" : "string"
+          },
+          "subject" : {
+            "type" : "string"
+          },
+          "text" : {
+            "type" : "string"
+          },
+          "uasTfr" : {
+            "type" : "boolean"
+          },
+          "upperLimitFt" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "upperLimitM" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "validFrom" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "validTo" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "OpenaipAirspaceVm" : {
+        "properties" : {
+          "country" : {
+            "type" : "string"
+          },
+          "geometry" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "icaoClass" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "lowerLimitM" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "severity" : {
+            "type" : "string"
+          },
+          "type" : {
+            "type" : "string"
+          },
+          "upperLimitM" : {
+            "format" : "double",
+            "type" : "number"
+          }
+        },
+        "type" : "object"
+      },
+      "OpenaipFeedVm" : {
+        "properties" : {
+          "airspaces" : {
+            "items" : {
+              "$ref" : "#/components/schemas/OpenaipAirspaceVm"
+            },
+            "type" : "array"
+          },
+          "attribution" : {
+            "type" : "string"
+          },
+          "count" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "country" : {
+            "type" : "string"
+          },
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "source" : {
+            "type" : "string"
+          },
+          "updatedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ProposedActionVm" : {
+        "properties" : {
+          "body" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "label" : {
+            "type" : "string"
+          },
+          "method" : {
+            "type" : "string"
+          },
+          "path" : {
+            "type" : "string"
+          },
+          "rationale" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "RoutePointVm" : {
+        "properties" : {
+          "alt" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "lat" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "lon" : {
+            "format" : "double",
+            "type" : "number"
+          }
+        },
+        "type" : "object"
+      },
+      "SigmetReportVm" : {
+        "properties" : {
+          "altitudeHighFt" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "altitudeLowFt" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "coordinates" : {
+            "items" : {
+              "additionalProperties" : {
+                "format" : "double",
+                "type" : "number"
+              },
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "firId" : {
+            "type" : "string"
+          },
+          "firName" : {
+            "type" : "string"
+          },
+          "hazard" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "qualifier" : {
+            "type" : "string"
+          },
+          "rawSigmet" : {
+            "type" : "string"
+          },
+          "severity" : {
+            "type" : "string"
+          },
+          "validTimeFrom" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "validTimeTo" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "TafReportVm" : {
+        "properties" : {
+          "icaoId" : {
+            "type" : "string"
+          },
+          "issueTime" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "latitude" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "longitude" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "rawTaf" : {
+            "type" : "string"
+          },
+          "stationName" : {
+            "type" : "string"
+          },
+          "validTimeFrom" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "validTimeTo" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ToolTraceItemVm" : {
+        "properties" : {
+          "input" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "summary" : { },
+          "tool" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "WeatherAlertVm" : {
+        "properties" : {
+          "detailMessage" : {
+            "$ref" : "#/components/schemas/LocalizedMessageVm"
+          },
+          "issuedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "measuredValue" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "severity" : {
+            "type" : "string"
+          },
+          "thresholdValue" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "title" : {
+            "type" : "string"
+          },
+          "titleMessage" : {
+            "$ref" : "#/components/schemas/LocalizedMessageVm"
+          },
+          "type" : {
+            "type" : "string"
+          },
+          "unit" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "WeatherForecastVm" : {
+        "properties" : {
+          "generatedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "hourly" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ForecastHourVm"
+            },
+            "type" : "array"
+          },
+          "hubId" : {
+            "type" : "string"
+          },
+          "hubName" : {
+            "type" : "string"
+          },
+          "latitude" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "longitude" : {
+            "format" : "double",
+            "type" : "number"
+          }
+        },
+        "type" : "object"
+      },
+      "WeatherGoNoGoVm" : {
+        "properties" : {
+          "activeSigmetsCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "convectiveActivity" : {
+            "type" : "boolean"
+          },
+          "currentWeather" : {
+            "$ref" : "#/components/schemas/CurrentWeatherVm"
+          },
+          "evaluatedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "flightCategory" : {
+            "type" : "string"
+          },
+          "hubId" : {
+            "type" : "string"
+          },
+          "hubName" : {
+            "type" : "string"
+          },
+          "lowestCloudCeilingFtAgl" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "metar" : {
+            "$ref" : "#/components/schemas/MetarReportVm"
+          },
+          "nearestStation" : {
+            "type" : "string"
+          },
+          "precipitationType" : {
+            "type" : "string"
+          },
+          "qnhHpa" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "reasonMessages" : {
+            "items" : {
+              "$ref" : "#/components/schemas/LocalizedMessageVm"
+            },
+            "type" : "array"
+          },
+          "reasons" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "stationDistanceKm" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "verdict" : {
+            "type" : "string"
+          },
+          "visibilityM" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "windDirectionDeg" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "windGustMs" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "windSource" : {
+            "type" : "string"
+          },
+          "windSpeedMs" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "windVariable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      }
+    },
+    "securitySchemes" : {
+      "oauth2_bearer" : {
+        "flows" : {
+          "authorizationCode" : {
+            "authorizationUrl" : "http://localhost:8080/realms/UTM/protocol/openid-connect/auth",
+            "scopes" : {
+              "openid" : "openid"
+            },
+            "tokenUrl" : "http://localhost:8080/realms/UTM/protocol/openid-connect/token"
+          }
+        },
+        "type" : "oauth2"
+      }
+    }
+  },
+  "info" : {
+    "description" : "External Ais Ai Service Service API documentation",
+    "title" : "External Ais Ai Service Service API",
+    "version" : "1.0"
+  },
+  "openapi" : "3.1.0",
+  "paths" : {
+    "/api/v1/adsb/aircraft" : {
+      "get" : {
+        "operationId" : "getAircraft",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdsbFeedVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Get live manned-aircraft ADS-B positions",
+        "tags" : [
+          "ADS-B"
+        ]
+      }
+    },
+    "/api/v1/briefing/flight/{id}" : {
+      "get" : {
+        "operationId" : "getFlightBriefing",
+        "parameters" : [
+          {
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/FlightBriefingVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Consolidated pre-flight briefing (weather + airspace + traffic + NOTAM)",
+        "tags" : [
+          "Pre-Flight Briefing"
+        ]
+      }
+    },
+    "/api/v1/briefing/flight/{id}/assess" : {
+      "get" : {
+        "operationId" : "assessFlight",
+        "parameters" : [
+          {
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/FlightAssessmentVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "AI / deterministic pre-flight authorization assessment (GO / GO_WITH_CONDITIONS / NO_GO)",
+        "tags" : [
+          "Pre-Flight Briefing"
+        ]
+      }
+    },
+    "/api/v1/copilot/chat" : {
+      "post" : {
+        "operationId" : "chat",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CopilotChatPostVm"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CopilotChatResponseVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Operations Copilot NL chat over live UTM services",
+        "tags" : [
+          "Operations Copilot"
+        ]
+      }
+    },
+    "/api/v1/dagr/check-points" : {
+      "post" : {
+        "operationId" : "checkPoints",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/DagrCheckPointsPostVm"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DagrCheckPointsResponseVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Check waypoints against OGC WMS drone restriction zones",
+        "tags" : [
+          "DAGR / WMS"
+        ]
+      }
+    },
+    "/api/v1/dagr/config" : {
+      "get" : {
+        "operationId" : "getConfig",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DagrConfigVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Get WMS endpoint and layer configuration",
+        "tags" : [
+          "DAGR / WMS"
+        ]
+      }
+    },
+    "/api/v1/dagr/feature-info" : {
+      "get" : {
+        "operationId" : "getFeatureInfo",
+        "parameters" : [
+          {
+            "in" : "query",
+            "name" : "query",
+            "required" : true,
+            "schema" : {
+              "additionalProperties" : {
+                "type" : "string"
+              },
+              "type" : "object"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "additionalProperties" : { },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Proxy OGC WMS GetFeatureInfo query",
+        "tags" : [
+          "DAGR / WMS"
+        ]
+      }
+    },
+    "/api/v1/notam" : {
+      "get" : {
+        "operationId" : "getNotams",
+        "parameters" : [
+          {
+            "in" : "query",
+            "name" : "icaos",
+            "required" : false,
+            "schema" : {
+              "type" : "string"
+            }
+          },
+          {
+            "in" : "query",
+            "name" : "uasTfrOnly",
+            "required" : false,
+            "schema" : {
+              "type" : "boolean"
+            }
+          },
+          {
+            "in" : "query",
+            "name" : "notamClass",
+            "required" : false,
+            "schema" : {
+              "type" : "string"
+            }
+          },
+          {
+            "in" : "query",
+            "name" : "minAltFt",
+            "required" : false,
+            "schema" : {
+              "format" : "int32",
+              "type" : "integer"
+            }
+          },
+          {
+            "in" : "query",
+            "name" : "maxAltFt",
+            "required" : false,
+            "schema" : {
+              "format" : "int32",
+              "type" : "integer"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/NotamFeedVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Get active NOTAMs for FIRs and aerodromes",
+        "tags" : [
+          "NOTAM"
+        ]
+      }
+    },
+    "/api/v1/openaip/airspaces" : {
+      "get" : {
+        "operationId" : "getAirspaces",
+        "parameters" : [
+          {
+            "in" : "query",
+            "name" : "country",
+            "required" : false,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OpenaipFeedVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Get aeronautical airspace structures from openAIP",
+        "tags" : [
+          "openAIP"
+        ]
+      }
+    },
+    "/api/v1/openaip/tiles/{z}/{x}/{y}" : {
+      "get" : {
+        "operationId" : "getTile",
+        "parameters" : [
+          {
+            "in" : "path",
+            "name" : "z",
+            "required" : true,
+            "schema" : {
+              "format" : "int32",
+              "type" : "integer"
+            }
+          },
+          {
+            "in" : "path",
+            "name" : "x",
+            "required" : true,
+            "schema" : {
+              "format" : "int32",
+              "type" : "integer"
+            }
+          },
+          {
+            "in" : "path",
+            "name" : "y",
+            "required" : true,
+            "schema" : {
+              "format" : "int32",
+              "type" : "integer"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "format" : "byte",
+                  "type" : "string"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Public raster PNG map tile proxy for openAIP",
+        "tags" : [
+          "openAIP"
+        ]
+      }
+    },
+    "/api/v1/weather/alerts/{hubId}" : {
+      "get" : {
+        "operationId" : "getAlerts",
+        "parameters" : [
+          {
+            "in" : "path",
+            "name" : "hubId",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/WeatherAlertVm"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Get active meteorological hazard alerts for a Vertiport Hub",
+        "tags" : [
+          "Weather"
+        ]
+      }
+    },
+    "/api/v1/weather/current/{hubId}" : {
+      "get" : {
+        "operationId" : "getCurrentWeather",
+        "parameters" : [
+          {
+            "in" : "path",
+            "name" : "hubId",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CurrentWeatherVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Get real-time meteorological conditions at a Vertiport Hub",
+        "tags" : [
+          "Weather"
+        ]
+      }
+    },
+    "/api/v1/weather/forecast/{hubId}" : {
+      "get" : {
+        "operationId" : "getForecast",
+        "parameters" : [
+          {
+            "in" : "path",
+            "name" : "hubId",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/WeatherForecastVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Get 48-hour hourly weather forecast at a Vertiport Hub",
+        "tags" : [
+          "Weather"
+        ]
+      }
+    },
+    "/api/v1/weather/go-no-go/{hubId}" : {
+      "get" : {
+        "operationId" : "getGoNoGo",
+        "parameters" : [
+          {
+            "in" : "path",
+            "name" : "hubId",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/WeatherGoNoGoVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Evaluate fused METAR + SIGMET + Open-Meteo GO / CAUTION / NO_GO decision for a Hub",
+        "tags" : [
+          "Weather"
+        ]
+      }
+    },
+    "/api/v1/weather/metar" : {
+      "get" : {
+        "operationId" : "getMetar",
+        "parameters" : [
+          {
+            "in" : "query",
+            "name" : "ids",
+            "required" : false,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/MetarReportVm"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Get live METAR observations for aerodromes (NOAA AWC)",
+        "tags" : [
+          "Weather"
+        ]
+      }
+    },
+    "/api/v1/weather/sigmet" : {
+      "get" : {
+        "operationId" : "getSigmet",
+        "parameters" : [
+          {
+            "in" : "query",
+            "name" : "fir",
+            "required" : false,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/SigmetReportVm"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Get active SIGMET hazardous weather advisories for FIRs (NOAA AWC)",
+        "tags" : [
+          "Weather"
+        ]
+      }
+    },
+    "/api/v1/weather/taf" : {
+      "get" : {
+        "operationId" : "getTaf",
+        "parameters" : [
+          {
+            "in" : "query",
+            "name" : "ids",
+            "required" : false,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/TafReportVm"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Get live TAF forecasts for aerodromes (NOAA AWC)",
+        "tags" : [
+          "Weather"
+        ]
+      }
+    }
+  },
+  "security" : [
+    {
+      "oauth2_bearer" : [ ]
+    }
+  ],
+  "servers" : [
+    {
+      "url" : "/"
+    }
+  ],
+  "tags" : [
+    {
+      "description" : "Live manned-aircraft surveillance feed",
+      "name" : "ADS-B"
+    },
+    {
+      "description" : "OGC WMS 1.3.0 aeronautical drone zone overlay and point checks",
+      "name" : "DAGR / WMS"
+    },
+    {
+      "description" : "Active aeronautical Notices to Air Missions",
+      "name" : "NOTAM"
+    },
+    {
+      "description" : "Natural-language UTM assistant with live read tools and confirm-gated action proposals",
+      "name" : "Operations Copilot"
+    },
+    {
+      "description" : "Consolidated weather, airspace, ADS-B traffic, NOTAM briefing and AI authorization assessment",
+      "name" : "Pre-Flight Briefing"
+    },
+    {
+      "description" : "Aviation METAR, TAF, SIGMET, Hub Open-Meteo telemetry, and Go/No-Go evaluation",
+      "name" : "Weather"
+    },
+    {
+      "description" : "National airspace structure and raster map tile proxy",
+      "name" : "openAIP"
+    }
+  ]
+}

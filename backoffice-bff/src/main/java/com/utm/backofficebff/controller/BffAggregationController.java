@@ -63,7 +63,7 @@ public class BffAggregationController {
     }
 
     @GetMapping(
-            value = {"/api/v1/bff/alerts/live-feed", "/api/api/v1/bff/alerts/live-feed"},
+            value = "/api/v1/bff/alerts/live-feed",
             produces = MediaType.APPLICATION_JSON_VALUE)
     @Operation(
             summary = "Get aggregated live alerts feed",
@@ -84,7 +84,7 @@ public class BffAggregationController {
     }
 
     @GetMapping(
-            value = {"/api/v1/bff/flights/{id}/replay-dossier", "/api/api/v1/bff/flights/{id}/replay-dossier"},
+            value = "/api/v1/bff/flights/{id}/replay-dossier",
             produces = MediaType.APPLICATION_JSON_VALUE)
     @Operation(
             summary = "Get aggregated flight replay dossier",
@@ -109,7 +109,7 @@ public class BffAggregationController {
     }
 
     @GetMapping(
-            value = {"/api/v1/bff/dashboard/snapshot", "/api/api/v1/bff/dashboard/snapshot"},
+            value = "/api/v1/bff/dashboard/snapshot",
             produces = MediaType.APPLICATION_JSON_VALUE)
     @Operation(
             summary = "Get aggregated dashboard snapshot",
@@ -130,7 +130,7 @@ public class BffAggregationController {
     }
 
     @GetMapping(
-            value = {"/api/v1/bff/auth/capabilities", "/api/api/v1/bff/auth/capabilities"},
+            value = "/api/v1/bff/auth/capabilities",
             produces = MediaType.APPLICATION_JSON_VALUE)
     @Operation(
             summary = "Get authenticated user RBAC capabilities",

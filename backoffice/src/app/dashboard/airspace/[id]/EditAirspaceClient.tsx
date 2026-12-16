@@ -6,7 +6,10 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { AlertCircle, ArrowLeft } from "lucide-react";
 import { useHubsAll, useAirspaceAll, useAirspaceDetail, usePermissions, QUERY_KEYS } from "@/hooks";
-import { airspaceService } from "@/services/airspaceService";
+import {
+    deleteZone,
+    updateZone,
+} from "@/generated/registry/api/airspace-geofencing-management/airspace-geofencing-management";
 import { AirspaceEditor } from "@/components/airspace";
 import { EmptyState, PageEditorSkeleton } from "@/components/ui";
 import type { UpdateAirspaceZonePayload } from "@/types";
@@ -29,8 +32,7 @@ export function EditAirspaceClient() {
     const { data: zone, isLoading: zoneLoading, error: zoneError } = useAirspaceDetail(zoneId);
 
     const updateMutation = useMutation({
-        mutationFn: (payload: UpdateAirspaceZonePayload) =>
-            airspaceService.updateZone(zoneId, payload),
+        mutationFn: (payload: UpdateAirspaceZonePayload) => updateZone(zoneId, payload),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.airspace });
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.airspaceDetail(zoneId) });
@@ -40,7 +42,7 @@ export function EditAirspaceClient() {
     });
 
     const deleteMutation = useMutation({
-        mutationFn: () => airspaceService.deleteZone(zoneId),
+        mutationFn: () => deleteZone(zoneId),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.airspace });
             toast.success(t("deactivatedToast"));

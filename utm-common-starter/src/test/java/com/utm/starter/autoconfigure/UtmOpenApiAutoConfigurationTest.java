@@ -1,11 +1,15 @@
 package com.utm.starter.autoconfigure;
 
+import com.utm.starter.openapi.OpenApiSpecExporter;
+import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.Operation;
 import io.swagger.v3.oas.models.PathItem;
 import io.swagger.v3.oas.models.Paths;
 import io.swagger.v3.oas.models.media.Content;
 import io.swagger.v3.oas.models.media.MediaType;
+import io.swagger.v3.oas.models.media.ObjectSchema;
+import io.swagger.v3.oas.models.media.Schema;
 import io.swagger.v3.oas.models.responses.ApiResponse;
 import io.swagger.v3.oas.models.responses.ApiResponses;
 import org.junit.jupiter.api.DisplayName;
@@ -67,6 +71,50 @@ class UtmOpenApiAutoConfigurationTest {
                 .getResponses().get("200").getContent();
         assertThat(normalized).containsKey("application/json");
         assertThat(normalized).doesNotContainKey("*/*");
+    }
+
+    @Test
+    @DisplayName("Should coerce stringified numeric and boolean schema defaults to native JSON types")
+    void jsonMediaTypeCustomizer_stringifiedDefaults_coercedToNativeTypes() {
+        Schema<Object> ceiling = new Schema<>();
+        ceiling.setType("number");
+        ceiling.setDefault("120.0");
+
+        Schema<Object> priority = new Schema<>();
+        priority.setType("integer");
+        priority.setDefault("10");
+
+        Schema<Object> active = new Schema<>();
+        active.setType("boolean");
+        active.setDefault("true");
+
+        ObjectSchema dto = new ObjectSchema();
+        dto.addProperty("altitudeCeiling", ceiling);
+        dto.addProperty("priority", priority);
+        dto.addProperty("active", active);
+
+        OpenAPI openApi = new OpenAPI()
+                .components(new Components().addSchemas("ZonePostVm", dto));
+
+        UtmOpenApiAutoConfiguration.normalizeOpenApiContract(openApi);
+
+        assertThat(ceiling.getDefault()).isEqualTo(120.0d);
+        assertThat(priority.getDefault()).isEqualTo(10L);
+        assertThat(active.getDefault()).isEqualTo(Boolean.TRUE);
+    }
+
+    @Test
+    @DisplayName("Should normalize servers to root slash and deterministically sort JSON with LF line endings")
+    void specExporter_normalizeSpecJson_producesDeterministicSortedLfOutput() throws Exception {
+        String raw = "{\"paths\":{\"/b\":{},\"/a\":{}},\"servers\":[{\"url\":\"http://localhost:54321\"}],\"tags\":[{\"name\":\"Z\"},{\"name\":\"A\"}]}";
+
+        String normalized = OpenApiSpecExporter.normalizeSpecJson(raw);
+
+        assertThat(normalized).doesNotContain("\r\n");
+        assertThat(normalized).doesNotContain("54321");
+        assertThat(normalized).contains("\"url\" : \"/\"");
+        assertThat(normalized.indexOf("\"/a\"")).isLessThan(normalized.indexOf("\"/b\""));
+        assertThat(normalized.indexOf("\"name\" : \"A\"")).isLessThan(normalized.indexOf("\"name\" : \"Z\""));
     }
 
     @Test

@@ -12,7 +12,11 @@ import {
     StatusBadge,
     EmptyState,
 } from "@/components/ui";
-import { API_ENDPOINTS } from "@/constants/apiEndpoints";
+import {
+    getGetStatusUrl,
+    getIngestOemTelemetryUrl,
+    getRegisterDroneUrl,
+} from "@/generated/telemetry-gateway/api/oem-3rd-party-integration/oem-3rd-party-integration";
 import { useDronesAll } from "@/hooks";
 
 type EndpointKey = "status" | "telemetry" | "register";
@@ -38,13 +42,13 @@ export function ApiTesterTab() {
             status: {
                 label: "GET /api/v1/integration/status",
                 method: "GET",
-                url: API_ENDPOINTS.INTEGRATION.STATUS,
+                url: getGetStatusUrl(),
                 defaultBody: "",
             },
             telemetry: {
                 label: "POST /api/v1/integration/telemetry",
                 method: "POST",
-                url: API_ENDPOINTS.INTEGRATION.TELEMETRY,
+                url: getIngestOemTelemetryUrl(),
                 defaultBody: JSON.stringify(
                     {
                         droneId: defaultDroneReg,
@@ -62,7 +66,7 @@ export function ApiTesterTab() {
             register: {
                 label: "POST /api/v1/integration/register",
                 method: "POST",
-                url: API_ENDPOINTS.INTEGRATION.REGISTER,
+                url: getRegisterDroneUrl(),
                 defaultBody: JSON.stringify(
                     {
                         registrationNumber: "OEM-TEST-001",

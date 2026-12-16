@@ -4,7 +4,12 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { QUERY_KEYS } from "@/hooks";
-import { flightService } from "@/services/flightService";
+import {
+    abortFlight,
+    authorizeFlight,
+    completeFlight,
+    startFlight,
+} from "@/generated/flight-ops/api/flights-flight-plans/flights-flight-plans";
 import { parseApiError, showApiError } from "@/utils";
 import type { Flight } from "@/types";
 
@@ -33,7 +38,7 @@ export function useFlightLifecycleActions(options?: UseFlightLifecycleActionsOpt
 
     const authorizeFlightMutation = useMutation({
         mutationFn: ({ flight }: { flight: FlightTarget; label?: string }) =>
-            flightService.authorizeFlight(flight.id),
+            authorizeFlight(flight.id),
         onSuccess: (_data, { flight, label }) => {
             toast.success(t("toasts.authorized", { flight: getLabel(flight, label) }));
             invalidateFlightQueries(flight.id);
@@ -54,7 +59,7 @@ export function useFlightLifecycleActions(options?: UseFlightLifecycleActionsOpt
 
     const startFlightMutation = useMutation({
         mutationFn: ({ flight }: { flight: FlightTarget; label?: string }) =>
-            flightService.startFlight(flight.id),
+            startFlight(flight.id),
         onSuccess: (_data, { flight, label }) => {
             toast.success(t("toasts.started", { flight: getLabel(flight, label) }));
             invalidateFlightQueries(flight.id);
@@ -64,7 +69,7 @@ export function useFlightLifecycleActions(options?: UseFlightLifecycleActionsOpt
 
     const completeFlightMutation = useMutation({
         mutationFn: ({ flight }: { flight: FlightTarget; label?: string }) =>
-            flightService.completeFlight(flight.id),
+            completeFlight(flight.id),
         onSuccess: (_data, { flight, label }) => {
             toast.success(t("toasts.completed", { flight: getLabel(flight, label) }));
             invalidateFlightQueries(flight.id);
@@ -74,7 +79,7 @@ export function useFlightLifecycleActions(options?: UseFlightLifecycleActionsOpt
 
     const abortFlightMutation = useMutation({
         mutationFn: ({ flight }: { flight: FlightTarget; label?: string }) =>
-            flightService.abortFlight(flight.id),
+            abortFlight(flight.id, {}),
         onSuccess: (_data, { flight, label }) => {
             toast.success(t("toasts.aborted", { flight: getLabel(flight, label) }));
             options?.onAborted?.();

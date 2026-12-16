@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { Save } from "lucide-react";
 import { ChamferCard, ChamferButton, CustomSelect } from "@/components/ui";
 import { QUERY_KEYS } from "@/hooks";
-import { emergencyService } from "@/services/emergencyService";
+import { updateRootCause } from "@/generated/safety/api/emergency-incidents/emergency-incidents";
 import { ROOT_CAUSES, ROOT_CAUSE, type EmergencyIncidentVm, type RootCause } from "@/types";
 
 interface RootCauseInvestigationCardProps {
@@ -33,7 +33,7 @@ export function RootCauseInvestigationCard({ incident }: RootCauseInvestigationC
 
     const saveMutation = useMutation({
         mutationFn: () =>
-            emergencyService.updateRootCause(incident.id, {
+            updateRootCause(incident.id, {
                 rootCause,
                 notes: notes.trim() || undefined,
                 lessonsLearned: lessonsLearned.trim() || undefined,

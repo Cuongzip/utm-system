@@ -23,7 +23,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 @RestController
-@RequestMapping({ "/api/v1/emergency/protocols", "/emergency/protocols" })
+@RequestMapping("/api/v1/emergency/protocols")
 @Tag(name = "Emergency Protocols", description = "Endpoints for configuring and querying automated emergency response protocols")
 @RequiredArgsConstructor
 public class EmergencyProtocolController {

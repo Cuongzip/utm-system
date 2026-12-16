@@ -9,7 +9,7 @@ import { useFlightsAll, useDronesAll } from "@/hooks";
 import { parseApiError } from "@/utils";
 import { configureZodErrors } from "@/utils/validation/configureZodErrors";
 import { translateStatusLabel, type AppLocale } from "@/i18n";
-import { createSessionBody } from "@/generated/simulation";
+import { createSessionBody } from "@/generated/simulation/zod/simulation/simulation";
 import {
     DRONE_STATUS,
     FLIGHT_STATUS,

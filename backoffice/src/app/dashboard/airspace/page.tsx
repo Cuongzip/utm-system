@@ -15,7 +15,11 @@ import {
     type SelectOption,
 } from "@/components/ui";
 import { AirspaceTable } from "@/components/airspace/AirspaceTable";
-import { airspaceService } from "@/services/airspaceService";
+import {
+    deleteZone as deleteZoneApi,
+    getAllZones,
+} from "@/generated/registry/api/airspace-geofencing-management/airspace-geofencing-management";
+import { normalizeList } from "@/services/apiClient";
 import { useCrudList, useHubsAll, usePermissions, QUERY_KEYS } from "@/hooks";
 import { createStatusOptions, compareCreatedDesc } from "@/utils";
 import { AIRSPACE_RESTRICTIONS, AIRSPACE_ZONE_STATUSES, type AirspaceZone } from "@/types";
@@ -57,8 +61,14 @@ export default function AirspacePage() {
         [t, locale]
     );
 
-    const fetchZones = useCallback(() => airspaceService.getZones({ limit: 0 }), []);
-    const deleteZone = useCallback((id: string) => airspaceService.deleteZone(id), []);
+    const fetchZones = useCallback(
+        async () =>
+            normalizeList<AirspaceZone>(
+                (await getAllZones({ limit: 0 })) as { items?: AirspaceZone[]; total?: number }
+            ),
+        []
+    );
+    const deleteZone = useCallback((id: string) => deleteZoneApi(id), []);
 
     const {
         items: zones,

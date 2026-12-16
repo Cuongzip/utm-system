@@ -3,17 +3,17 @@ set -euo pipefail
 
 # Check OpenAPI specifications for breaking changes using oasdiff.
 # Modes:
-#   default (baseline): runs oasdiff if OpenAPI specs & baseline exist; skips
-#                       cleanly with an explicit note until OpenAPI snapshots
-#                       are committed in P0.3/P1.
-#   --strict          : requires oasdiff CLI, committed OpenAPI specs, and a valid
-#                       base git ref (different from HEAD), failing on any breaking
-#                       change or missing prerequisite.
+#   default (baseline): runs oasdiff if OpenAPI specs & baseline exist.
+#   --strict          : requires oasdiff CLI (or Docker fallback), committed OpenAPI
+#                       specs under contracts/openapi, and a valid base git ref
+#                       (different from HEAD), failing on any breaking change,
+#                       invalid spec, or missing prerequisite.
 
 STRICT=0
 BASE_REF="${BASE_REF:-}"
-SPEC_DIR="docs/api/openapi"
+SPEC_DIR="contracts/openapi"
 ZERO_SHA="0000000000000000000000000000000000000000"
+OASDIFF_DOCKER_IMAGE="${OASDIFF_DOCKER_IMAGE:-tufin/oasdiff:v1.11.7}"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -40,7 +40,6 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-# Normalize SPEC_DIR (strip leading './' and trailing '/') for git tree path lookups.
 while [[ "$SPEC_DIR" == ./* ]]; do
   SPEC_DIR="${SPEC_DIR#./}"
 done
@@ -63,13 +62,18 @@ if [[ "${#SPECS[@]}" -eq 0 ]]; then
     echo "[FAIL] No OpenAPI spec files found under $SPEC_DIR." >&2
     exit 1
   fi
-  echo "[INFO] Baseline mode: no committed OpenAPI YAML/JSON specs in $SPEC_DIR yet (TODO(P0.3/P1): export OpenAPI snapshots & enable --strict)."
+  echo "[INFO] Baseline mode: no committed OpenAPI YAML/JSON specs in $SPEC_DIR yet."
   exit 0
 fi
 
-if ! command -v oasdiff >/dev/null 2>&1; then
+OASDIFF_RUNNER=""
+if command -v oasdiff >/dev/null 2>&1; then
+  OASDIFF_RUNNER="cli"
+elif command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+  OASDIFF_RUNNER="docker"
+else
   if [[ "$STRICT" -eq 1 ]]; then
-    echo "[FAIL] oasdiff CLI is not installed." >&2
+    echo "[FAIL] oasdiff CLI is not installed and Docker fallback is unavailable." >&2
     exit 1
   fi
   echo "[WARN] oasdiff CLI not installed; skipping breaking-change diff in baseline mode."
@@ -114,26 +118,50 @@ if [[ -z "$BASE_REF" ]]; then
   exit 0
 fi
 
-TMP_DIR="$(mktemp -d)"
-trap 'rm -rf "$TMP_DIR"' EXIT
+TMP_REL=".oasdiff-base-$$"
+mkdir -p "$TMP_REL"
+trap 'rm -rf "$TMP_REL"' EXIT
+
+HOST_PWD="$(pwd -W 2>/dev/null || pwd)"
+
+run_oasdiff_breaking() {
+  local base_rel="$1"
+  local head_rel="$2"
+  if [[ "$OASDIFF_RUNNER" == "cli" ]]; then
+    oasdiff breaking "$base_rel" "$head_rel" --fail-on ERR
+  else
+    MSYS_NO_PATHCONV=1 docker run --rm \
+      -v "${HOST_PWD}:/work:ro" \
+      -w /work \
+      "$OASDIFF_DOCKER_IMAGE" \
+      breaking "$base_rel" "$head_rel" --fail-on ERR
+  fi
+}
+
+echo "[INFO] Runner: ${OASDIFF_RUNNER} (base=${BASE_REF}, specs=${#SPECS[@]})"
 
 BREAKING=0
+NEW_BASELINES=0
 for spec in "${SPECS[@]}"; do
   if git cat-file -e "${BASE_REF}:${spec}" 2>/dev/null; then
-    base_copy="${TMP_DIR}/$(basename "$spec")"
+    base_copy="${TMP_REL}/$(basename "$spec")"
     git show "${BASE_REF}:${spec}" > "$base_copy"
     echo "[INFO] Checking breaking changes: $spec (vs $BASE_REF)"
-    if ! oasdiff breaking "$base_copy" "$spec" --fail-on ERR; then
+    if ! run_oasdiff_breaking "$base_copy" "$spec"; then
       BREAKING=$((BREAKING + 1))
     fi
   else
-    echo "[INFO] New OpenAPI spec (no base in $BASE_REF): $spec"
+    NEW_BASELINES=$((NEW_BASELINES + 1))
+    echo "[INFO] New OpenAPI baseline spec (no base in $BASE_REF); validating spec parse: $spec"
+    if ! run_oasdiff_breaking "$spec" "$spec"; then
+      BREAKING=$((BREAKING + 1))
+    fi
   fi
 done
 
 if [[ "$BREAKING" -gt 0 ]]; then
-  echo "[FAIL] Detected breaking OpenAPI changes in $BREAKING spec(s)." >&2
+  echo "[FAIL] Detected breaking or invalid OpenAPI changes in $BREAKING spec(s)." >&2
   exit 1
 fi
 
-echo "[PASS] No breaking OpenAPI changes detected across ${#SPECS[@]} spec(s)."
+echo "[PASS] OpenAPI contract check passed across ${#SPECS[@]} spec(s) (${NEW_BASELINES} new baseline(s))."

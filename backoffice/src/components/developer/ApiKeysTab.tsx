@@ -22,9 +22,12 @@ import {
     TableCell,
     TableLoading,
 } from "@/components/ui";
-import { connectivityService } from "@/services";
+import {
+    createApiKey,
+    revokeApiKey,
+} from "@/generated/telemetry-gateway/api/oem-3rd-party-integration/oem-3rd-party-integration";
 import { QUERY_KEYS, useCopyFeedback, useIntegrationApiKeys } from "@/hooks";
-import { createApiKeyBody } from "@/generated/connectivity";
+import { createApiKeyBody } from "@/generated/telemetry-gateway/zod/oem-3rd-party-integration/oem-3rd-party-integration";
 import {
     OEM_API_KEY_SCOPES,
     type ApiKeyInfo,
@@ -60,7 +63,7 @@ export function ApiKeysTab() {
     const [keyToRevoke, setKeyToRevoke] = useState<ApiKeyInfo | null>(null);
 
     const createMutation = useMutation({
-        mutationFn: connectivityService.createApiKey,
+        mutationFn: (payload: CreateApiKeyPayload) => createApiKey(payload),
         meta: { defaultErrorMessage: t("createError") },
         onSuccess: (res) => {
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.integrationKeys });
@@ -81,7 +84,7 @@ export function ApiKeysTab() {
     });
 
     const revokeMutation = useMutation({
-        mutationFn: (id: string) => connectivityService.revokeApiKey(id),
+        mutationFn: (id: string) => revokeApiKey(id),
         meta: { defaultErrorMessage: t("revokeError") },
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.integrationKeys });

@@ -6,7 +6,7 @@ import { useTranslations } from "next-intl";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useHubsAll, useDronesAll, QUERY_KEYS } from "@/hooks";
-import { flightService } from "@/services/flightService";
+import { createFlight } from "@/generated/flight-ops/api/flights-flight-plans/flights-flight-plans";
 import { FlightEditor } from "@/components/flights";
 import type { CreateFlightPayload, UpdateFlightPayload } from "@/types";
 
@@ -20,7 +20,7 @@ export default function NewFlightPage() {
     const { data: drones = [], isLoading: dronesLoading } = useDronesAll();
 
     const createMutation = useMutation({
-        mutationFn: (payload: CreateFlightPayload) => flightService.createFlight(payload),
+        mutationFn: (payload: CreateFlightPayload) => createFlight(payload),
         onSuccess: (data) => {
             toast.success(t("toasts.registered", { flight: data.flightNumber || "" }));
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.flights });

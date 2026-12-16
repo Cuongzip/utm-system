@@ -16,7 +16,7 @@ import {
 } from "@/components/ui";
 import { QUERY_KEYS, useEmergencyProtocols } from "@/hooks";
 import { useAppLocale } from "@/i18n";
-import { emergencyService } from "@/services/emergencyService";
+import { updateProtocol } from "@/generated/safety/api/emergency-protocols/emergency-protocols";
 import { localizeResponseAction, localizeServerText } from "@/utils";
 import {
     RESPONSE_ACTION,
@@ -58,7 +58,7 @@ export function ResponseProtocolsModal({
 
     const updateMutation = useMutation({
         mutationFn: ({ id, payload }: { id: string; payload: UpdateEmergencyProtocolPayload }) =>
-            emergencyService.updateProtocol(id, payload),
+            updateProtocol(id, payload),
         onSuccess: () => {
             toast.success(t("updatedToast"));
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.emergencyProtocols });

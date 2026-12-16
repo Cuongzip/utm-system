@@ -1,0 +1,3966 @@
+{
+  "components" : {
+    "schemas" : {
+      "AirspaceCheckPathResultVm" : {
+        "description" : "Result of flight route path airspace conflict check",
+        "properties" : {
+          "safe" : {
+            "description" : "True if entire trajectory path is allowed with no prohibited or restricted conflicts",
+            "example" : true,
+            "type" : "boolean"
+          },
+          "violations" : {
+            "description" : "List of airspace zones / conflicts detected along the trajectory",
+            "items" : {
+              "$ref" : "#/components/schemas/AirspacePathConflictVm"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "AirspaceCheckPathVm" : {
+        "description" : "Payload for multi-waypoint flight path airspace conflict check",
+        "properties" : {
+          "points" : {
+            "description" : "Ordered list of 3D waypoint coordinates representing the flight route",
+            "items" : {
+              "$ref" : "#/components/schemas/AirspaceCheckPointVm"
+            },
+            "maxItems" : 2147483647,
+            "minItems" : 2,
+            "type" : "array"
+          },
+          "spacingM" : {
+            "default" : 200.0,
+            "description" : "Sampling interval step in meters (m) along polyline segments",
+            "example" : 200.0,
+            "format" : "double",
+            "type" : "number"
+          },
+          "windowEnd" : {
+            "description" : "Optional end of flight time window for 4D effective-window checks",
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "windowStart" : {
+            "description" : "Optional start of flight time window for 4D effective-window checks",
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "points"
+        ],
+        "type" : "object"
+      },
+      "AirspaceCheckPointVm" : {
+        "description" : "3D coordinate waypoint point for path checking",
+        "properties" : {
+          "alt" : {
+            "default" : 0.0,
+            "description" : "Altitude in meters (m)",
+            "example" : 85.0,
+            "format" : "double",
+            "type" : "number"
+          },
+          "lat" : {
+            "description" : "Latitude coordinate (WGS84)",
+            "example" : 10.778,
+            "format" : "double",
+            "maximum" : 90.0,
+            "minimum" : -90.0,
+            "type" : "number"
+          },
+          "lon" : {
+            "description" : "Longitude coordinate (WGS84)",
+            "example" : 106.702,
+            "format" : "double",
+            "maximum" : 180.0,
+            "minimum" : -180.0,
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "lat",
+          "lon"
+        ],
+        "type" : "object"
+      },
+      "AirspaceCheckResultVm" : {
+        "description" : "Result of 3D point airspace compliance check",
+        "properties" : {
+          "safe" : {
+            "description" : "True if coordinate point is safe and does not violate restricted or no-fly zones",
+            "example" : true,
+            "type" : "boolean"
+          },
+          "violations" : {
+            "description" : "List of airspace violations detected",
+            "items" : {
+              "$ref" : "#/components/schemas/AirspaceViolationVm"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "AirspaceCheckVm" : {
+        "description" : "Payload for 3D/4D point airspace compliance check",
+        "properties" : {
+          "alt" : {
+            "default" : 0.0,
+            "description" : "Altitude in meters above ground/sea level (m)",
+            "example" : 85.0,
+            "format" : "double",
+            "type" : "number"
+          },
+          "checkTime" : {
+            "description" : "Optional timestamp for 4D effective-window check (defaults to now if omitted)",
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "lat" : {
+            "description" : "Latitude coordinate (WGS84)",
+            "example" : 10.778,
+            "format" : "double",
+            "maximum" : 90.0,
+            "minimum" : -90.0,
+            "type" : "number"
+          },
+          "lon" : {
+            "description" : "Longitude coordinate (WGS84)",
+            "example" : 106.702,
+            "format" : "double",
+            "maximum" : 180.0,
+            "minimum" : -180.0,
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "lat",
+          "lon"
+        ],
+        "type" : "object"
+      },
+      "AirspacePathConflictVm" : {
+        "description" : "Conflict detail along a sampled flight trajectory",
+        "properties" : {
+          "altitudeCeiling" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "altitudeFloor" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "conflictPoint" : {
+            "$ref" : "#/components/schemas/AirspaceCheckPointVm"
+          },
+          "distanceFromStartM" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "restriction" : {
+            "type" : "string"
+          },
+          "segmentIndex" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "severity" : {
+            "type" : "string"
+          },
+          "source" : {
+            "type" : "string"
+          },
+          "verticalReference" : {
+            "type" : "string"
+          },
+          "zoneId" : {
+            "type" : "string"
+          },
+          "zoneReason" : {
+            "type" : "string"
+          },
+          "zoneType" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "AirspaceViolationVm" : {
+        "description" : "Airspace zone violation details",
+        "properties" : {
+          "altitudeCeiling" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "altitudeFloor" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "restriction" : {
+            "type" : "string"
+          },
+          "severity" : {
+            "type" : "string"
+          },
+          "source" : {
+            "type" : "string"
+          },
+          "verticalReference" : {
+            "type" : "string"
+          },
+          "zoneId" : {
+            "type" : "string"
+          },
+          "zoneReason" : {
+            "type" : "string"
+          },
+          "zoneType" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "AirspaceZoneAuthorityVm" : {
+        "description" : "Competent authority metadata for authorization, notification, or information (EUROCAE ED-269 UASZoneAuthority)",
+        "properties" : {
+          "contactName" : {
+            "description" : "Primary contact person or desk",
+            "maxLength" : 200,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "email" : {
+            "description" : "Contact email",
+            "type" : "string"
+          },
+          "intervalBefore" : {
+            "description" : "Minimum advance notice or lead interval (ISO-8601 duration, e.g. PT24H or P7D)",
+            "example" : "P7D",
+            "type" : "string"
+          },
+          "name" : {
+            "description" : "Authority name",
+            "example" : "Air Defence and Air Force Command",
+            "maxLength" : 200,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "phone" : {
+            "description" : "Contact phone number",
+            "maxLength" : 200,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "purpose" : {
+            "description" : "Authority contact purpose: authorization | notification | information",
+            "enum" : [
+              "authorization",
+              "notification",
+              "information"
+            ],
+            "type" : "string"
+          },
+          "service" : {
+            "description" : "Responsible service or unit",
+            "example" : "Airspace Operations Control",
+            "maxLength" : 200,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "siteUrl" : {
+            "description" : "Official portal or guidance URL",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "AirspaceZoneListVm" : {
+        "description" : "Paginated list response of airspace zones and geofences",
+        "properties" : {
+          "items" : {
+            "description" : "List of airspace zone items",
+            "items" : {
+              "$ref" : "#/components/schemas/AirspaceZoneVm"
+            },
+            "type" : "array"
+          },
+          "total" : {
+            "description" : "Total number of airspace zones matching criteria",
+            "example" : 10,
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "AirspaceZonePostVm" : {
+        "description" : "Request payload for creating a new Airspace Zone / Geofence",
+        "properties" : {
+          "altitudeCeiling" : {
+            "default" : 120.0,
+            "description" : "Altitude ceiling limit in meters (m)",
+            "format" : "double",
+            "type" : "number"
+          },
+          "altitudeFloor" : {
+            "default" : 0.0,
+            "description" : "Altitude floor limit in meters (m)",
+            "format" : "double",
+            "type" : "number"
+          },
+          "authority" : {
+            "$ref" : "#/components/schemas/AirspaceZoneAuthorityVm",
+            "description" : "Competent authority metadata for authorization/notification"
+          },
+          "code" : {
+            "description" : "Airspace zone business tracking code (e.g. ASZ-A1B2). If omitted, system auto-generates.",
+            "maxLength" : 50,
+            "minLength" : 3,
+            "pattern" : "^[A-Za-z0-9_-]+$",
+            "type" : "string"
+          },
+          "conditionExpression" : {
+            "description" : "Conditional access rule expression (max 10,000 characters)",
+            "maxLength" : 10000,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "description" : {
+            "description" : "Detailed description or operational constraints",
+            "type" : "string"
+          },
+          "effectiveEnd" : {
+            "description" : "Optional effective end time",
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "effectiveStart" : {
+            "description" : "Optional effective start time",
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "geometry" : {
+            "$ref" : "#/components/schemas/GeoJsonPolygonVm",
+            "description" : "GeoJSON polygon geometry defining spatial boundary"
+          },
+          "hubId" : {
+            "description" : "Associated Hub ID if tied to a vertiport station",
+            "type" : "string"
+          },
+          "name" : {
+            "description" : "Unique name of the airspace zone",
+            "maxLength" : 255,
+            "minLength" : 1,
+            "type" : "string"
+          },
+          "priority" : {
+            "default" : 0,
+            "description" : "Zone precedence priority (higher wins when overlapping)",
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "reason" : {
+            "description" : "EUROCAE ED-269 justification reason (derived from zoneType if omitted)",
+            "enum" : [
+              "air_traffic",
+              "sensitive",
+              "privacy",
+              "population",
+              "nature",
+              "noise",
+              "foreign_territory",
+              "emergency",
+              "other"
+            ],
+            "type" : "string"
+          },
+          "restriction" : {
+            "description" : "EUROCAE ED-269 access restriction level (derived from zoneType if omitted)",
+            "enum" : [
+              "prohibited",
+              "req_authorisation",
+              "conditional",
+              "no_restriction"
+            ],
+            "type" : "string"
+          },
+          "rules" : {
+            "additionalProperties" : { },
+            "description" : "Operational rules JSON (maxSpeed, requiresAuthorization, allowedOrganizations, etc.)",
+            "type" : "object"
+          },
+          "schedule" : {
+            "additionalProperties" : { },
+            "description" : "Recurring active schedule JSON",
+            "type" : "object"
+          },
+          "status" : {
+            "default" : "active",
+            "description" : "Operational status: active | inactive",
+            "enum" : [
+              "active",
+              "inactive"
+            ],
+            "type" : "string"
+          },
+          "verticalReference" : {
+            "default" : "AGL",
+            "description" : "Vertical reference datum for floor/ceiling bounds: AGL | AMSL",
+            "enum" : [
+              "AGL",
+              "AMSL"
+            ],
+            "type" : "string"
+          },
+          "zoneType" : {
+            "description" : "Classification type",
+            "enum" : [
+              "no_fly_zone",
+              "prohibited",
+              "restricted",
+              "controlled",
+              "hub_corridor",
+              "hub_zone",
+              "warning",
+              "temporary_restriction",
+              "emergency_exclusion"
+            ],
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "geometry",
+          "name",
+          "zoneType"
+        ],
+        "type" : "object"
+      },
+      "AirspaceZonePutVm" : {
+        "description" : "Request payload for updating an existing Airspace Zone / Geofence",
+        "properties" : {
+          "altitudeCeiling" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "altitudeFloor" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "authority" : {
+            "$ref" : "#/components/schemas/AirspaceZoneAuthorityVm"
+          },
+          "conditionExpression" : {
+            "maxLength" : 10000,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "effectiveEnd" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "effectiveStart" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "geometry" : {
+            "$ref" : "#/components/schemas/GeoJsonPolygonVm"
+          },
+          "hubId" : {
+            "type" : "string"
+          },
+          "name" : {
+            "maxLength" : 255,
+            "minLength" : 1,
+            "type" : "string"
+          },
+          "priority" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "reason" : {
+            "enum" : [
+              "air_traffic",
+              "sensitive",
+              "privacy",
+              "population",
+              "nature",
+              "noise",
+              "foreign_territory",
+              "emergency",
+              "other"
+            ],
+            "type" : "string"
+          },
+          "restriction" : {
+            "enum" : [
+              "prohibited",
+              "req_authorisation",
+              "conditional",
+              "no_restriction"
+            ],
+            "type" : "string"
+          },
+          "rules" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "schedule" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "status" : {
+            "enum" : [
+              "active",
+              "inactive"
+            ],
+            "type" : "string"
+          },
+          "verticalReference" : {
+            "enum" : [
+              "AGL",
+              "AMSL"
+            ],
+            "type" : "string"
+          },
+          "zoneType" : {
+            "enum" : [
+              "no_fly_zone",
+              "prohibited",
+              "restricted",
+              "controlled",
+              "hub_corridor",
+              "hub_zone",
+              "warning",
+              "temporary_restriction",
+              "emergency_exclusion"
+            ],
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "AirspaceZoneVm" : {
+        "description" : "Detailed profile and spatial parameters of an Airspace Zone / Geofence",
+        "properties" : {
+          "altitudeCeiling" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "altitudeFloor" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "authority" : {
+            "$ref" : "#/components/schemas/AirspaceZoneAuthorityVm"
+          },
+          "code" : {
+            "type" : "string"
+          },
+          "conditionExpression" : {
+            "type" : "string"
+          },
+          "createdBy" : {
+            "type" : "string"
+          },
+          "createdOn" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "effectiveEnd" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "effectiveStart" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "geometry" : {
+            "$ref" : "#/components/schemas/GeoJsonPolygonVm"
+          },
+          "hubId" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "lastModifiedBy" : {
+            "type" : "string"
+          },
+          "lastModifiedOn" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "priority" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "reason" : {
+            "enum" : [
+              "air_traffic",
+              "sensitive",
+              "privacy",
+              "population",
+              "nature",
+              "noise",
+              "foreign_territory",
+              "emergency",
+              "other"
+            ],
+            "type" : "string"
+          },
+          "restriction" : {
+            "enum" : [
+              "prohibited",
+              "req_authorisation",
+              "conditional",
+              "no_restriction"
+            ],
+            "type" : "string"
+          },
+          "rules" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "schedule" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "status" : {
+            "enum" : [
+              "active",
+              "inactive"
+            ],
+            "type" : "string"
+          },
+          "verticalReference" : {
+            "enum" : [
+              "AGL",
+              "AMSL"
+            ],
+            "type" : "string"
+          },
+          "zoneType" : {
+            "enum" : [
+              "no_fly_zone",
+              "prohibited",
+              "restricted",
+              "controlled",
+              "hub_corridor",
+              "hub_zone",
+              "warning",
+              "temporary_restriction",
+              "emergency_exclusion"
+            ],
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "DeviceRegistrationBriefVm" : {
+        "description" : "Brief summary of hardware device registration and connectivity status",
+        "properties" : {
+          "connectionStatus" : {
+            "description" : "Connection status (online, offline, connecting)",
+            "example" : "online",
+            "type" : "string"
+          },
+          "deviceIdentifier" : {
+            "description" : "Unique hardware device identifier (MAC/IMEI)",
+            "example" : "DRONE-MAC-9876543210AB",
+            "type" : "string"
+          },
+          "id" : {
+            "description" : "Device registration record ID",
+            "example" : "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "type" : "string"
+          },
+          "lastSeenAt" : {
+            "description" : "Timestamp of the last received heartbeat",
+            "example" : "2026-10-11T09:20:00Z",
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "DroneCommandListVm" : {
+        "description" : "Paginated list response containing Drone Commands",
+        "properties" : {
+          "items" : {
+            "description" : "List of drone commands for the requested page",
+            "items" : {
+              "$ref" : "#/components/schemas/DroneCommandVm"
+            },
+            "type" : "array"
+          },
+          "total" : {
+            "description" : "Total count of drone command records matching the filter criteria",
+            "example" : 15,
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "DroneCommandPostVm" : {
+        "description" : "Request payload for dispatching a command to a drone",
+        "properties" : {
+          "commandType" : {
+            "description" : "Type of flight / tactical command to issue",
+            "enum" : [
+              "takeoff",
+              "land",
+              "rtl",
+              "emergency_stop",
+              "pause",
+              "hover",
+              "resume",
+              "goto",
+              "set_altitude",
+              "update_mission",
+              "set_home",
+              "configure"
+            ],
+            "example" : "RTL",
+            "type" : "string"
+          },
+          "flightId" : {
+            "description" : "Associated flight UUID if command is issued during a mission flight",
+            "example" : "550e8400-e29b-41d4-a716-446655440000",
+            "type" : "string"
+          },
+          "parameters" : {
+            "description" : "Command parameters in JSON string format (e.g. altitude, speed, coordinates)",
+            "example" : {
+              "returnAltitude" : 80.0,
+              "speed" : 12.0
+            },
+            "type" : "string"
+          },
+          "priority" : {
+            "description" : "Execution priority (0: Critical emergency, 1: High priority, 2: Normal, 3: Background)",
+            "example" : 1,
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "timeoutMs" : {
+            "description" : "Timeout in milliseconds waiting for drone acknowledgment",
+            "example" : 1000,
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "required" : [
+          "commandType"
+        ],
+        "type" : "object"
+      },
+      "DroneCommandVm" : {
+        "description" : "Detailed Drone Command view model",
+        "properties" : {
+          "acknowledgedAt" : {
+            "description" : "Timestamp when the drone acknowledged receipt of command",
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "commandType" : {
+            "description" : "Type of command",
+            "enum" : [
+              "takeoff",
+              "land",
+              "rtl",
+              "emergency_stop",
+              "pause",
+              "hover",
+              "resume",
+              "goto",
+              "set_altitude",
+              "update_mission",
+              "set_home",
+              "configure"
+            ],
+            "example" : "RTL",
+            "type" : "string"
+          },
+          "completedAt" : {
+            "description" : "Timestamp when the command completed or failed",
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "createdBy" : {
+            "description" : "Creator username / ID",
+            "type" : "string"
+          },
+          "createdOn" : {
+            "description" : "Record creation timestamp",
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "droneId" : {
+            "description" : "Target drone UUID",
+            "example" : "96683f5a-769f-44aa-b4d3-16c72f2fe0a4",
+            "type" : "string"
+          },
+          "errorMessage" : {
+            "description" : "Error details if the command failed",
+            "type" : "string"
+          },
+          "flightId" : {
+            "description" : "Associated flight UUID if applicable",
+            "example" : "550e8400-e29b-41d4-a716-446655440000",
+            "type" : "string"
+          },
+          "id" : {
+            "description" : "Unique UUID identifier of the command",
+            "example" : "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "type" : "string"
+          },
+          "issuedAt" : {
+            "description" : "Timestamp when the command was issued",
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "issuedBy" : {
+            "description" : "User ID who issued the command",
+            "example" : "pilot-01",
+            "type" : "string"
+          },
+          "lastModifiedBy" : {
+            "description" : "Last modifier username / ID",
+            "type" : "string"
+          },
+          "lastModifiedOn" : {
+            "description" : "Last modification timestamp",
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "maxRetries" : {
+            "description" : "Maximum retry attempts allowed",
+            "example" : 2,
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "parameters" : {
+            "description" : "Command parameters in JSON string",
+            "example" : {
+              "returnAltitude" : 80.0
+            },
+            "type" : "string"
+          },
+          "priority" : {
+            "description" : "Command execution priority",
+            "example" : 1,
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "retryCount" : {
+            "description" : "Retry attempts executed",
+            "example" : 0,
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "status" : {
+            "description" : "Current lifecycle execution status of the command",
+            "enum" : [
+              "pending",
+              "sent",
+              "acknowledged",
+              "executing",
+              "completed",
+              "failed",
+              "cancelled"
+            ],
+            "example" : "EXECUTING",
+            "type" : "string"
+          },
+          "timeoutMs" : {
+            "description" : "Timeout in milliseconds",
+            "example" : 1000,
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "DroneListVm" : {
+        "description" : "Paginated list response containing Drone / UAS entities and total count",
+        "properties" : {
+          "items" : {
+            "description" : "List of drone entities for the requested page",
+            "items" : {
+              "$ref" : "#/components/schemas/DroneVm"
+            },
+            "type" : "array"
+          },
+          "total" : {
+            "description" : "Total count of drone records matching the filter criteria",
+            "example" : 42,
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "DronePostVm" : {
+        "description" : "Request payload for registering a new Drone / UAS",
+        "properties" : {
+          "batteryCapacityWh" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "batteryHealthPct" : {
+            "format" : "double",
+            "maximum" : 100.0,
+            "type" : "number"
+          },
+          "capabilities" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "communicationProtocol" : {
+            "enum" : [
+              "mavlink",
+              "dji_sdk",
+              "custom_api",
+              "rest_api",
+              "websocket"
+            ],
+            "type" : "string"
+          },
+          "cruisePowerW" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "cruiseSpeedMs" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "cta2063SerialNumber" : {
+            "type" : "string"
+          },
+          "currentBatteryPct" : {
+            "format" : "double",
+            "maximum" : 100.0,
+            "type" : "number"
+          },
+          "currentHubId" : {
+            "type" : "string"
+          },
+          "homeHubId" : {
+            "type" : "string"
+          },
+          "hoverPowerW" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "lastMaintenance" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "manufacturer" : {
+            "maxLength" : 100,
+            "minLength" : 1,
+            "type" : "string"
+          },
+          "maxAltitude" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "maxFlightTimeMin" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "maxPayload" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "maxRangeM" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "maxSpeed" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "model" : {
+            "maxLength" : 100,
+            "minLength" : 1,
+            "type" : "string"
+          },
+          "mtowClass" : {
+            "enum" : [
+              "MICRO_UNDER_250G",
+              "LIGHT_250G_2KG",
+              "MEDIUM_2KG_25KG",
+              "HEAVY_25KG_150KG",
+              "LARGE_OVER_150KG"
+            ],
+            "type" : "string"
+          },
+          "mtowKg" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "nextMaintenance" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "ownerId" : {
+            "type" : "string"
+          },
+          "propulsionType" : {
+            "type" : "string"
+          },
+          "radioFrequencyMhz" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "registrationAuthority" : {
+            "enum" : [
+              "CUC_A05",
+              "PROVINCIAL_POLICE",
+              "COMMUNE_POLICE",
+              "MND_EXEMPT",
+              "MPS_EXEMPT",
+              "FOREIGN_CAA"
+            ],
+            "type" : "string"
+          },
+          "registrationExpiry" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "registrationNumber" : {
+            "maxLength" : 50,
+            "minLength" : 3,
+            "pattern" : "^[A-Za-z0-9_-]+$",
+            "type" : "string"
+          },
+          "remoteId" : {
+            "type" : "string"
+          },
+          "serialNumber" : {
+            "maxLength" : 100,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "specifications" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "telemetryConfig" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "trackingDeviceId" : {
+            "type" : "string"
+          },
+          "vnRegistrationId" : {
+            "type" : "string"
+          },
+          "windToleranceMs" : {
+            "format" : "double",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "batteryCapacityWh",
+          "manufacturer",
+          "maxPayload",
+          "model"
+        ],
+        "type" : "object"
+      },
+      "DronePutVm" : {
+        "description" : "Request payload for updating an existing Drone / UAS",
+        "properties" : {
+          "batteryCapacityWh" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "batteryHealthPct" : {
+            "format" : "double",
+            "maximum" : 100.0,
+            "type" : "number"
+          },
+          "capabilities" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "communicationProtocol" : {
+            "enum" : [
+              "mavlink",
+              "dji_sdk",
+              "custom_api",
+              "rest_api",
+              "websocket"
+            ],
+            "type" : "string"
+          },
+          "cruisePowerW" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "cruiseSpeedMs" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "cta2063SerialNumber" : {
+            "type" : "string"
+          },
+          "currentBatteryPct" : {
+            "format" : "double",
+            "maximum" : 100.0,
+            "type" : "number"
+          },
+          "currentHubId" : {
+            "type" : "string"
+          },
+          "homeHubId" : {
+            "type" : "string"
+          },
+          "hoverPowerW" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "lastMaintenance" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "maxAltitude" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "maxFlightTimeMin" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "maxPayload" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "maxRangeM" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "maxSpeed" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "mtowClass" : {
+            "enum" : [
+              "MICRO_UNDER_250G",
+              "LIGHT_250G_2KG",
+              "MEDIUM_2KG_25KG",
+              "HEAVY_25KG_150KG",
+              "LARGE_OVER_150KG"
+            ],
+            "type" : "string"
+          },
+          "mtowKg" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "nextMaintenance" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "propulsionType" : {
+            "type" : "string"
+          },
+          "radioFrequencyMhz" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "registrationAuthority" : {
+            "enum" : [
+              "CUC_A05",
+              "PROVINCIAL_POLICE",
+              "COMMUNE_POLICE",
+              "MND_EXEMPT",
+              "MPS_EXEMPT",
+              "FOREIGN_CAA"
+            ],
+            "type" : "string"
+          },
+          "registrationExpiry" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "remoteId" : {
+            "type" : "string"
+          },
+          "serialNumber" : {
+            "maxLength" : 100,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "specifications" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "status" : {
+            "enum" : [
+              "available",
+              "standby",
+              "in_flight",
+              "maintenance",
+              "charging",
+              "emergency",
+              "offline",
+              "retired"
+            ],
+            "type" : "string"
+          },
+          "telemetryConfig" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "trackingDeviceId" : {
+            "type" : "string"
+          },
+          "vnRegistrationId" : {
+            "type" : "string"
+          },
+          "windToleranceMs" : {
+            "format" : "double",
+            "type" : "number"
+          }
+        },
+        "type" : "object"
+      },
+      "DroneVm" : {
+        "description" : "Detailed profile and specifications of a Drone / UAS",
+        "properties" : {
+          "batteryCapacityWh" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "batteryHealthPct" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "capabilities" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "communicationProtocol" : {
+            "enum" : [
+              "mavlink",
+              "dji_sdk",
+              "custom_api",
+              "rest_api",
+              "websocket"
+            ],
+            "type" : "string"
+          },
+          "createdBy" : {
+            "type" : "string"
+          },
+          "createdOn" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "cruisePowerW" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "cruiseSpeedMs" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "cta2063Compliant" : {
+            "type" : "boolean"
+          },
+          "cta2063SerialNumber" : {
+            "type" : "string"
+          },
+          "currentBatteryPct" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "currentHubId" : {
+            "type" : "string"
+          },
+          "deviceRegistration" : {
+            "$ref" : "#/components/schemas/DeviceRegistrationBriefVm"
+          },
+          "homeHub" : {
+            "$ref" : "#/components/schemas/HubBriefVm"
+          },
+          "homeHubId" : {
+            "type" : "string"
+          },
+          "hoverPowerW" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "lastMaintenance" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "lastModifiedBy" : {
+            "type" : "string"
+          },
+          "lastModifiedOn" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "manufacturer" : {
+            "type" : "string"
+          },
+          "maxAltitude" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "maxFlightTimeMin" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "maxPayload" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "maxRangeM" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "maxSpeed" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "model" : {
+            "type" : "string"
+          },
+          "mtowClass" : {
+            "enum" : [
+              "MICRO_UNDER_250G",
+              "LIGHT_250G_2KG",
+              "MEDIUM_2KG_25KG",
+              "HEAVY_25KG_150KG",
+              "LARGE_OVER_150KG"
+            ],
+            "type" : "string"
+          },
+          "mtowKg" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "nextMaintenance" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "owner" : {
+            "$ref" : "#/components/schemas/OrganizationBriefVm"
+          },
+          "ownerId" : {
+            "type" : "string"
+          },
+          "propulsionType" : {
+            "type" : "string"
+          },
+          "radioFrequencyMhz" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "registrationAuthority" : {
+            "enum" : [
+              "CUC_A05",
+              "PROVINCIAL_POLICE",
+              "COMMUNE_POLICE",
+              "MND_EXEMPT",
+              "MPS_EXEMPT",
+              "FOREIGN_CAA"
+            ],
+            "type" : "string"
+          },
+          "registrationExpiry" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "registrationNumber" : {
+            "type" : "string"
+          },
+          "remoteId" : {
+            "type" : "string"
+          },
+          "serialNumber" : {
+            "type" : "string"
+          },
+          "specifications" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "status" : {
+            "enum" : [
+              "available",
+              "standby",
+              "in_flight",
+              "maintenance",
+              "charging",
+              "emergency",
+              "offline",
+              "retired"
+            ],
+            "type" : "string"
+          },
+          "telemetryConfig" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "totalFlightHours" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "totalFlights" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "trackingDeviceId" : {
+            "type" : "string"
+          },
+          "vnRegistrationCompliant" : {
+            "type" : "boolean"
+          },
+          "vnRegistrationId" : {
+            "type" : "string"
+          },
+          "windToleranceMs" : {
+            "format" : "double",
+            "type" : "number"
+          }
+        },
+        "type" : "object"
+      },
+      "GeoJsonPolygonVm" : {
+        "description" : "GeoJSON Polygon representation for 2D/3D airspace spatial boundary",
+        "properties" : {
+          "coordinates" : {
+            "description" : "Array of linear ring coordinate arrays, where each coordinate is [longitude, latitude]",
+            "example" : [
+              [
+                [
+                  23.72,
+                  37.965
+                ],
+                [
+                  23.735,
+                  37.965
+                ],
+                [
+                  23.735,
+                  37.975
+                ],
+                [
+                  23.72,
+                  37.975
+                ],
+                [
+                  23.72,
+                  37.965
+                ]
+              ]
+            ],
+            "items" : {
+              "items" : {
+                "items" : {
+                  "format" : "double",
+                  "type" : "number"
+                },
+                "type" : "array"
+              },
+              "type" : "array"
+            },
+            "minItems" : 1,
+            "type" : "array"
+          },
+          "type" : {
+            "description" : "GeoJSON geometry type",
+            "example" : "Polygon",
+            "minLength" : 1,
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "coordinates",
+          "type"
+        ],
+        "type" : "object"
+      },
+      "HubBriefVm" : {
+        "description" : "Brief summary of base hub / vertiport station",
+        "properties" : {
+          "code" : {
+            "description" : "Hub callsign / identification code",
+            "example" : "HUB-SGN-D1",
+            "type" : "string"
+          },
+          "id" : {
+            "description" : "Hub UUID identifier",
+            "example" : "96683f5a-769f-44aa-b4d3-16c72f2fe0a4",
+            "type" : "string"
+          },
+          "name" : {
+            "description" : "Hub display name",
+            "example" : "Central Vertiport Hub D1",
+            "type" : "string"
+          },
+          "status" : {
+            "description" : "Hub operational status",
+            "example" : "active",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "HubListVm" : {
+        "description" : "Paginated list response of hubs / vertiports",
+        "properties" : {
+          "items" : {
+            "description" : "List of hub items",
+            "items" : {
+              "$ref" : "#/components/schemas/HubVm"
+            },
+            "type" : "array"
+          },
+          "total" : {
+            "description" : "Total number of hubs matching criteria",
+            "example" : 10,
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "HubOperationalStatusVm" : {
+        "properties" : {
+          "activeFlightsCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "availableCapacity" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "code" : {
+            "type" : "string"
+          },
+          "evaluatedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "maxSimultaneousDrones" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "stationedDronesCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "status" : {
+            "enum" : [
+              "active",
+              "inactive",
+              "maintenance",
+              "offline"
+            ],
+            "type" : "string"
+          },
+          "utilizationPct" : {
+            "format" : "double",
+            "type" : "number"
+          }
+        },
+        "type" : "object"
+      },
+      "HubPostVm" : {
+        "description" : "Request payload for registering a new Hub / Vertiport",
+        "properties" : {
+          "airspaceCeiling" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "airspaceFloor" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "airspaceRadius" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "altitudeMsl" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "approachBearingDeg" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "capabilities" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "code" : {
+            "maxLength" : 50,
+            "minLength" : 3,
+            "pattern" : "^[A-Za-z0-9_-]+$",
+            "type" : "string"
+          },
+          "contactInfo" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "controllingDimensionDM" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "dcaRadiusM" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "departureBearingDeg" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "emiHazardPresent" : {
+            "type" : "boolean"
+          },
+          "fatoDiameterM" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "location" : {
+            "$ref" : "#/components/schemas/LocationVm"
+          },
+          "maxSimultaneousDrones" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "name" : {
+            "minLength" : 1,
+            "type" : "string"
+          },
+          "organizationId" : {
+            "type" : "string"
+          },
+          "propulsionDimensionRdM" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "safetyAreaWidthM" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "surfaceSlopePct" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "timezone" : {
+            "type" : "string"
+          },
+          "tlofDiameterM" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "turbulenceHazardNotes" : {
+            "type" : "string"
+          },
+          "vertiportClass" : {
+            "enum" : [
+              "GENERAL_AVIATION",
+              "TRANSPORT",
+              "HOSPITAL",
+              "EVTOL_VERTIPORT",
+              "CARGO_UAS"
+            ],
+            "type" : "string"
+          },
+          "windConeInstalled" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [
+          "airspaceRadius",
+          "altitudeMsl",
+          "location",
+          "name"
+        ],
+        "type" : "object"
+      },
+      "HubPutVm" : {
+        "description" : "Request payload for updating an existing Hub / Vertiport",
+        "properties" : {
+          "airspaceCeiling" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "airspaceFloor" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "airspaceRadius" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "altitudeMsl" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "approachBearingDeg" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "capabilities" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "contactInfo" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "controllingDimensionDM" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "dcaRadiusM" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "departureBearingDeg" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "emiHazardPresent" : {
+            "type" : "boolean"
+          },
+          "fatoDiameterM" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "location" : {
+            "$ref" : "#/components/schemas/LocationVm"
+          },
+          "maxSimultaneousDrones" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "name" : {
+            "maxLength" : 255,
+            "minLength" : 1,
+            "type" : "string"
+          },
+          "organizationId" : {
+            "type" : "string"
+          },
+          "propulsionDimensionRdM" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "safetyAreaWidthM" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "status" : {
+            "enum" : [
+              "active",
+              "inactive",
+              "maintenance",
+              "offline"
+            ],
+            "type" : "string"
+          },
+          "surfaceSlopePct" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "timezone" : {
+            "type" : "string"
+          },
+          "tlofDiameterM" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "turbulenceHazardNotes" : {
+            "type" : "string"
+          },
+          "vertiportClass" : {
+            "enum" : [
+              "GENERAL_AVIATION",
+              "TRANSPORT",
+              "HOSPITAL",
+              "EVTOL_VERTIPORT",
+              "CARGO_UAS"
+            ],
+            "type" : "string"
+          },
+          "windConeInstalled" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "HubVm" : {
+        "description" : "Detailed profile and specifications of a Takeoff/Landing Hub or Vertiport",
+        "properties" : {
+          "airspaceCeiling" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "airspaceFloor" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "airspaceRadius" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "altitudeMsl" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "approachBearingDeg" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "capabilities" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "code" : {
+            "type" : "string"
+          },
+          "contactInfo" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "controllingDimensionDM" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "createdBy" : {
+            "type" : "string"
+          },
+          "createdOn" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "dcaRadiusM" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "departureBearingDeg" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "emiHazardPresent" : {
+            "type" : "boolean"
+          },
+          "fatoDiameterM" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "geometryCompliant" : {
+            "type" : "boolean"
+          },
+          "geometryViolations" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "lastModifiedBy" : {
+            "type" : "string"
+          },
+          "lastModifiedOn" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "location" : {
+            "$ref" : "#/components/schemas/LocationVm"
+          },
+          "maxSimultaneousDrones" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "organizationId" : {
+            "type" : "string"
+          },
+          "propulsionDimensionRdM" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "safetyAreaWidthM" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "status" : {
+            "enum" : [
+              "active",
+              "inactive",
+              "maintenance",
+              "offline"
+            ],
+            "type" : "string"
+          },
+          "surfaceSlopePct" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "timezone" : {
+            "type" : "string"
+          },
+          "tlofDiameterM" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "turbulenceHazardNotes" : {
+            "type" : "string"
+          },
+          "vertiportClass" : {
+            "enum" : [
+              "GENERAL_AVIATION",
+              "TRANSPORT",
+              "HOSPITAL",
+              "EVTOL_VERTIPORT",
+              "CARGO_UAS"
+            ],
+            "type" : "string"
+          },
+          "windConeInstalled" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "LocationVm" : {
+        "description" : "WGS84 Geographical coordinates",
+        "properties" : {
+          "latitude" : {
+            "description" : "Latitude (-90 to 90)",
+            "example" : 10.7769,
+            "format" : "double",
+            "maximum" : 90.0,
+            "minimum" : -90.0,
+            "type" : "number"
+          },
+          "longitude" : {
+            "description" : "Longitude (-180 to 180)",
+            "example" : 106.7009,
+            "format" : "double",
+            "maximum" : 180.0,
+            "minimum" : -180.0,
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "latitude",
+          "longitude"
+        ],
+        "type" : "object"
+      },
+      "OrganizationBriefVm" : {
+        "description" : "Brief summary of owner organization",
+        "properties" : {
+          "id" : {
+            "description" : "Organization UUID identifier",
+            "example" : "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "type" : "string"
+          },
+          "name" : {
+            "description" : "Organization name",
+            "example" : "Drone Express Vietnam JSC",
+            "type" : "string"
+          },
+          "registrationNumber" : {
+            "description" : "Business registration number",
+            "example" : "GP-2026-DK01",
+            "type" : "string"
+          },
+          "status" : {
+            "description" : "Operational status",
+            "example" : "active",
+            "type" : "string"
+          },
+          "type" : {
+            "description" : "Organization classification type",
+            "example" : "operator",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "OrganizationListVm" : {
+        "description" : "Paginated list response of organizations",
+        "properties" : {
+          "items" : {
+            "description" : "List of organization items",
+            "items" : {
+              "$ref" : "#/components/schemas/OrganizationVm"
+            },
+            "type" : "array"
+          },
+          "total" : {
+            "description" : "Total number of organizations matching criteria",
+            "example" : 10,
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "OrganizationPostVm" : {
+        "description" : "Request payload for registering a new Organization",
+        "properties" : {
+          "address" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "authorizedAirspace" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "certifications" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "contactInfo" : {
+            "type" : "string"
+          },
+          "insuranceInfo" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "name" : {
+            "maxLength" : 255,
+            "minLength" : 1,
+            "type" : "string"
+          },
+          "registrationNumber" : {
+            "maxLength" : 100,
+            "minLength" : 3,
+            "pattern" : "^[A-Za-z0-9_-]+$",
+            "type" : "string"
+          },
+          "type" : {
+            "enum" : [
+              "operator",
+              "partner",
+              "regulatory",
+              "service_provider",
+              "authority",
+              "enterprise"
+            ],
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "name",
+          "type"
+        ],
+        "type" : "object"
+      },
+      "OrganizationPutVm" : {
+        "description" : "Request payload for updating an existing Organization",
+        "properties" : {
+          "address" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "authorizedAirspace" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "certifications" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "contactInfo" : {
+            "type" : "string"
+          },
+          "insuranceInfo" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "name" : {
+            "maxLength" : 255,
+            "minLength" : 1,
+            "type" : "string"
+          },
+          "status" : {
+            "enum" : [
+              "active",
+              "suspended",
+              "inactive",
+              "pending",
+              "pending_verification"
+            ],
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "OrganizationVm" : {
+        "description" : "Detailed profile and operational data of an Organization",
+        "properties" : {
+          "address" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "authorizedAirspace" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "certifications" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "contactInfo" : {
+            "type" : "string"
+          },
+          "createdBy" : {
+            "type" : "string"
+          },
+          "createdOn" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "insuranceInfo" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "lastModifiedBy" : {
+            "type" : "string"
+          },
+          "lastModifiedOn" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "registrationNumber" : {
+            "type" : "string"
+          },
+          "status" : {
+            "enum" : [
+              "active",
+              "suspended",
+              "inactive",
+              "pending",
+              "pending_verification"
+            ],
+            "type" : "string"
+          },
+          "type" : {
+            "enum" : [
+              "operator",
+              "partner",
+              "regulatory",
+              "service_provider",
+              "authority",
+              "enterprise"
+            ],
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      }
+    },
+    "securitySchemes" : {
+      "oauth2_bearer" : {
+        "flows" : {
+          "authorizationCode" : {
+            "authorizationUrl" : "http://localhost:8080/realms/UTM/protocol/openid-connect/auth",
+            "scopes" : {
+              "openid" : "openid"
+            },
+            "tokenUrl" : "http://localhost:8080/realms/UTM/protocol/openid-connect/token"
+          }
+        },
+        "type" : "oauth2"
+      }
+    }
+  },
+  "info" : {
+    "description" : "Registry Service Service API documentation",
+    "title" : "Registry Service Service API",
+    "version" : "1.0"
+  },
+  "openapi" : "3.1.0",
+  "paths" : {
+    "/api/v1/airspace/check" : {
+      "post" : {
+        "description" : "Verify if a 3D coordinate point (lat, lon, alt) violates any active restricted or prohibited airspace zones.",
+        "operationId" : "checkPoint",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AirspaceCheckVm"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AirspaceCheckResultVm"
+                }
+              }
+            },
+            "description" : "Airspace compliance checked successfully"
+          },
+          "400" : {
+            "description" : "Invalid request payload"
+          },
+          "401" : {
+            "description" : "Unauthorized - JWT authentication required"
+          }
+        },
+        "summary" : "Check 3D point airspace compliance",
+        "tags" : [
+          "Airspace & Geofencing Management"
+        ]
+      }
+    },
+    "/api/v1/airspace/check-path" : {
+      "post" : {
+        "description" : "Validate a multi-waypoint flight path by sampling points along the trajectory at specified intervals to detect intersecting no-fly zones.",
+        "operationId" : "checkPath",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AirspaceCheckPathVm"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AirspaceCheckPathResultVm"
+                }
+              }
+            },
+            "description" : "Path verified successfully"
+          },
+          "400" : {
+            "description" : "Invalid request payload"
+          },
+          "401" : {
+            "description" : "Unauthorized - JWT authentication required"
+          }
+        },
+        "summary" : "Check flight route polyline for airspace conflicts",
+        "tags" : [
+          "Airspace & Geofencing Management"
+        ]
+      }
+    },
+    "/api/v1/airspace/zones" : {
+      "get" : {
+        "description" : "Retrieve a paginated and filtered list of active or configured airspace zones and geofences.",
+        "operationId" : "getAllZones",
+        "parameters" : [
+          {
+            "description" : "Filter by associated Vertiport Hub ID",
+            "in" : "query",
+            "name" : "hubId",
+            "required" : false,
+            "schema" : {
+              "type" : "string"
+            }
+          },
+          {
+            "description" : "Filter by zone classification (no_fly_zone, restricted, hub_corridor, warning)",
+            "in" : "query",
+            "name" : "zoneType",
+            "required" : false,
+            "schema" : {
+              "type" : "string"
+            }
+          },
+          {
+            "description" : "Filter by operational status (active, inactive)",
+            "in" : "query",
+            "name" : "status",
+            "required" : false,
+            "schema" : {
+              "type" : "string"
+            }
+          },
+          {
+            "description" : "Filter by EUROCAE ED-269 restriction (prohibited, req_authorisation, conditional, no_restriction)",
+            "in" : "query",
+            "name" : "restriction",
+            "required" : false,
+            "schema" : {
+              "type" : "string"
+            }
+          },
+          {
+            "description" : "Filter by EUROCAE ED-269 reason (air_traffic, sensitive, privacy, population, nature, noise, foreign_territory, emergency, other)",
+            "in" : "query",
+            "name" : "reason",
+            "required" : false,
+            "schema" : {
+              "type" : "string"
+            }
+          },
+          {
+            "description" : "Page size limit (default: 20, 0 or negative for unpaged)",
+            "in" : "query",
+            "name" : "limit",
+            "required" : false,
+            "schema" : {
+              "default" : 20,
+              "format" : "int32",
+              "type" : "integer"
+            }
+          },
+          {
+            "description" : "Offset index (default: 0)",
+            "in" : "query",
+            "name" : "offset",
+            "required" : false,
+            "schema" : {
+              "default" : 0,
+              "format" : "int32",
+              "type" : "integer"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AirspaceZoneListVm"
+                }
+              }
+            },
+            "description" : "Airspace zones retrieved successfully"
+          },
+          "401" : {
+            "description" : "Unauthorized - JWT authentication required"
+          }
+        },
+        "summary" : "List all Airspace Zones",
+        "tags" : [
+          "Airspace & Geofencing Management"
+        ]
+      },
+      "post" : {
+        "description" : "Establish a new 3D airspace restriction zone, buffer corridor, or temporary flight restriction. Requires admin or atc role.",
+        "operationId" : "createZone",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AirspaceZonePostVm"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AirspaceZoneVm"
+                }
+              }
+            },
+            "description" : "Airspace zone created successfully"
+          },
+          "400" : {
+            "description" : "Invalid request payload or geometry error"
+          },
+          "401" : {
+            "description" : "Unauthorized - JWT authentication required"
+          },
+          "403" : {
+            "description" : "Forbidden - Requires admin or atc role"
+          },
+          "409" : {
+            "description" : "Airspace zone name already exists"
+          }
+        },
+        "summary" : "Create a new Airspace Zone / Geofence",
+        "tags" : [
+          "Airspace & Geofencing Management"
+        ]
+      }
+    },
+    "/api/v1/airspace/zones/{id}" : {
+      "delete" : {
+        "description" : "Soft delete an airspace zone or geofence restriction by marking its status as inactive. Requires admin role.",
+        "operationId" : "deleteZone",
+        "parameters" : [
+          {
+            "description" : "Unique UUID identifier of the airspace zone",
+            "example" : "zone-sgn-palace-01",
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "description" : "Airspace zone deactivated successfully"
+          },
+          "401" : {
+            "description" : "Unauthorized - JWT authentication required"
+          },
+          "403" : {
+            "description" : "Forbidden - Admin role required"
+          },
+          "404" : {
+            "description" : "Airspace zone not found"
+          }
+        },
+        "summary" : "Deactivate Airspace Zone",
+        "tags" : [
+          "Airspace & Geofencing Management"
+        ]
+      },
+      "get" : {
+        "description" : "Retrieve full spatial geometry, vertical limits, and configuration of an airspace zone.",
+        "operationId" : "getZoneById",
+        "parameters" : [
+          {
+            "description" : "Unique UUID identifier of the airspace zone",
+            "example" : "zone-sgn-palace-01",
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AirspaceZoneVm"
+                }
+              }
+            },
+            "description" : "Airspace zone retrieved successfully"
+          },
+          "401" : {
+            "description" : "Unauthorized - JWT authentication required"
+          },
+          "404" : {
+            "description" : "Airspace zone not found"
+          }
+        },
+        "summary" : "Get Airspace Zone by ID",
+        "tags" : [
+          "Airspace & Geofencing Management"
+        ]
+      },
+      "put" : {
+        "description" : "Update spatial boundary coordinates, altitude envelope, or status of an existing airspace zone. Requires admin or atc role.",
+        "operationId" : "updateZone",
+        "parameters" : [
+          {
+            "description" : "Unique UUID identifier of the airspace zone",
+            "example" : "zone-sgn-palace-01",
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AirspaceZonePutVm"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AirspaceZoneVm"
+                }
+              }
+            },
+            "description" : "Airspace zone updated successfully"
+          },
+          "400" : {
+            "description" : "Invalid request payload or geometry error"
+          },
+          "401" : {
+            "description" : "Unauthorized - JWT authentication required"
+          },
+          "403" : {
+            "description" : "Forbidden - Requires admin or atc role"
+          },
+          "404" : {
+            "description" : "Airspace zone not found"
+          },
+          "409" : {
+            "description" : "Airspace zone name already exists"
+          }
+        },
+        "summary" : "Update Airspace Zone",
+        "tags" : [
+          "Airspace & Geofencing Management"
+        ]
+      }
+    },
+    "/api/v1/commands/flight/{flightId}" : {
+      "get" : {
+        "operationId" : "getCommandsByFlightId",
+        "parameters" : [
+          {
+            "in" : "path",
+            "name" : "flightId",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/DroneCommandVm"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Get all commands associated with a Flight ID",
+        "tags" : [
+          "Flight Command History"
+        ]
+      }
+    },
+    "/api/v1/drones" : {
+      "get" : {
+        "description" : "Retrieve a paginated and filtered list of registered drones in the DROPS-UTM system, including operational status and hardware connectivity.",
+        "operationId" : "getDrones",
+        "parameters" : [
+          {
+            "description" : "Filter by drone operational status",
+            "in" : "query",
+            "name" : "status",
+            "required" : false,
+            "schema" : {
+              "enum" : [
+                "available",
+                "standby",
+                "in_flight",
+                "maintenance",
+                "charging",
+                "emergency",
+                "offline",
+                "retired"
+              ],
+              "type" : "string"
+            }
+          },
+          {
+            "description" : "Filter by base / home hub station ID",
+            "in" : "query",
+            "name" : "homeHubId",
+            "required" : false,
+            "schema" : {
+              "type" : "string"
+            }
+          },
+          {
+            "description" : "Filter by current parked hub station ID",
+            "in" : "query",
+            "name" : "currentHubId",
+            "required" : false,
+            "schema" : {
+              "type" : "string"
+            }
+          },
+          {
+            "description" : "Alias for currentHubId",
+            "in" : "query",
+            "name" : "hubId",
+            "required" : false,
+            "schema" : {
+              "type" : "string"
+            }
+          },
+          {
+            "description" : "Filter by owner organization ID",
+            "in" : "query",
+            "name" : "ownerId",
+            "required" : false,
+            "schema" : {
+              "type" : "string"
+            }
+          },
+          {
+            "description" : "Search term for registration number, model, or manufacturer",
+            "in" : "query",
+            "name" : "search",
+            "required" : false,
+            "schema" : {
+              "type" : "string"
+            }
+          },
+          {
+            "description" : "Page size limit (default: 20, 0 or negative for unpaged)",
+            "in" : "query",
+            "name" : "limit",
+            "required" : false,
+            "schema" : {
+              "default" : 20,
+              "format" : "int32",
+              "type" : "integer"
+            }
+          },
+          {
+            "description" : "Offset index (default: 0)",
+            "in" : "query",
+            "name" : "offset",
+            "required" : false,
+            "schema" : {
+              "default" : 0,
+              "format" : "int32",
+              "type" : "integer"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DroneListVm"
+                }
+              }
+            },
+            "description" : "Drones retrieved successfully"
+          },
+          "401" : {
+            "description" : "Unauthorized - JWT authentication required"
+          }
+        },
+        "summary" : "List all Drones",
+        "tags" : [
+          "Drones / UAS Management"
+        ]
+      },
+      "post" : {
+        "description" : "Register a new Unmanned Aircraft System into the DROPS-UTM platform.",
+        "operationId" : "createDrone",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "examples" : {
+                "DronePostSample" : {
+                  "description" : "DronePostSample",
+                  "value" : {
+                    "batteryCapacityWh" : 588.0,
+                    "homeHubId" : "96683f5a-769f-44aa-b4d3-16c72f2fe0a4",
+                    "manufacturer" : "DJI",
+                    "maxPayload" : 2.7,
+                    "model" : "Matrice 350 RTK",
+                    "ownerId" : "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                    "registrationNumber" : "VN-UAV-001"
+                  }
+                }
+              },
+              "schema" : {
+                "$ref" : "#/components/schemas/DronePostVm"
+              }
+            }
+          },
+          "description" : "Drone registration details",
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DroneVm"
+                }
+              }
+            },
+            "description" : "Drone registered successfully"
+          },
+          "400" : {
+            "description" : "Invalid request payload or validation error"
+          },
+          "401" : {
+            "description" : "Unauthorized - JWT authentication required"
+          },
+          "403" : {
+            "description" : "Forbidden - Insufficient permissions"
+          },
+          "404" : {
+            "description" : "Owner organization or Hub station not found"
+          },
+          "409" : {
+            "description" : "Registration number already exists"
+          }
+        },
+        "summary" : "Register new Drone",
+        "tags" : [
+          "Drones / UAS Management"
+        ]
+      }
+    },
+    "/api/v1/drones/{droneId}/commands" : {
+      "get" : {
+        "description" : "Retrieve paginated command execution history for the given drone",
+        "operationId" : "getCommands",
+        "parameters" : [
+          {
+            "description" : "Unique UUID of the target drone",
+            "in" : "path",
+            "name" : "droneId",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          },
+          {
+            "description" : "Filter by command lifecycle status",
+            "in" : "query",
+            "name" : "status",
+            "required" : false,
+            "schema" : {
+              "enum" : [
+                "pending",
+                "sent",
+                "acknowledged",
+                "executing",
+                "completed",
+                "failed",
+                "cancelled"
+              ],
+              "type" : "string"
+            }
+          },
+          {
+            "description" : "Filter by tactical command type",
+            "in" : "query",
+            "name" : "commandType",
+            "required" : false,
+            "schema" : {
+              "enum" : [
+                "takeoff",
+                "land",
+                "rtl",
+                "emergency_stop",
+                "pause",
+                "hover",
+                "resume",
+                "goto",
+                "set_altitude",
+                "update_mission",
+                "set_home",
+                "configure"
+              ],
+              "type" : "string"
+            }
+          },
+          {
+            "description" : "Filter by associated flight ID",
+            "in" : "query",
+            "name" : "flightId",
+            "required" : false,
+            "schema" : {
+              "type" : "string"
+            }
+          },
+          {
+            "description" : "Page size limit (default: 20)",
+            "in" : "query",
+            "name" : "limit",
+            "required" : false,
+            "schema" : {
+              "default" : 20,
+              "format" : "int32",
+              "type" : "integer"
+            }
+          },
+          {
+            "description" : "Offset index (default: 0)",
+            "in" : "query",
+            "name" : "offset",
+            "required" : false,
+            "schema" : {
+              "default" : 0,
+              "format" : "int32",
+              "type" : "integer"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DroneCommandListVm"
+                }
+              }
+            },
+            "description" : "Commands retrieved successfully"
+          },
+          "401" : {
+            "description" : "Unauthorized"
+          },
+          "404" : {
+            "description" : "Drone not found"
+          }
+        },
+        "summary" : "Get command history for Drone",
+        "tags" : [
+          "Drone Command & Control"
+        ]
+      },
+      "post" : {
+        "description" : "Dispatch tactical flight command (takeoff, land, rtl, emergency stop, etc.) to target drone",
+        "operationId" : "sendCommand",
+        "parameters" : [
+          {
+            "description" : "Unique UUID of the target drone",
+            "in" : "path",
+            "name" : "droneId",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/DroneCommandPostVm"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DroneCommandVm"
+                }
+              }
+            },
+            "description" : "Command dispatched and queued successfully"
+          },
+          "400" : {
+            "description" : "Invalid request payload or parameters"
+          },
+          "401" : {
+            "description" : "Unauthorized - JWT authentication required"
+          },
+          "403" : {
+            "description" : "Forbidden - Insufficient role permissions"
+          },
+          "404" : {
+            "description" : "Drone not found"
+          }
+        },
+        "summary" : "Send command to Drone",
+        "tags" : [
+          "Drone Command & Control"
+        ]
+      }
+    },
+    "/api/v1/drones/{droneId}/commands/active" : {
+      "get" : {
+        "description" : "Retrieve commands that are currently in pending, sent, acknowledged, or executing state",
+        "operationId" : "getActiveCommands",
+        "parameters" : [
+          {
+            "description" : "Unique UUID of the target drone",
+            "in" : "path",
+            "name" : "droneId",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/DroneCommandVm"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "Active commands retrieved successfully"
+          },
+          "401" : {
+            "description" : "Unauthorized"
+          },
+          "404" : {
+            "description" : "Drone not found"
+          }
+        },
+        "summary" : "Get active commands for Drone",
+        "tags" : [
+          "Drone Command & Control"
+        ]
+      }
+    },
+    "/api/v1/drones/{droneId}/commands/{commandId}" : {
+      "get" : {
+        "description" : "Retrieve current execution progress and acknowledgment state of a specific command",
+        "operationId" : "getCommandById",
+        "parameters" : [
+          {
+            "description" : "Unique UUID of the target drone",
+            "in" : "path",
+            "name" : "droneId",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          },
+          {
+            "description" : "Unique UUID of the command",
+            "in" : "path",
+            "name" : "commandId",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DroneCommandVm"
+                }
+              }
+            },
+            "description" : "Command details retrieved successfully"
+          },
+          "401" : {
+            "description" : "Unauthorized"
+          },
+          "404" : {
+            "description" : "Drone or Command not found"
+          }
+        },
+        "summary" : "Get command details by ID",
+        "tags" : [
+          "Drone Command & Control"
+        ]
+      }
+    },
+    "/api/v1/drones/{droneId}/commands/{commandId}/cancel" : {
+      "post" : {
+        "description" : "Cancel a command before it enters execution state",
+        "operationId" : "cancelCommand",
+        "parameters" : [
+          {
+            "description" : "Unique UUID of the target drone",
+            "in" : "path",
+            "name" : "droneId",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          },
+          {
+            "description" : "Unique UUID of the command",
+            "in" : "path",
+            "name" : "commandId",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DroneCommandVm"
+                }
+              }
+            },
+            "description" : "Command cancelled successfully"
+          },
+          "400" : {
+            "description" : "Command cannot be cancelled (already executing or completed)"
+          },
+          "401" : {
+            "description" : "Unauthorized"
+          },
+          "403" : {
+            "description" : "Forbidden"
+          },
+          "404" : {
+            "description" : "Drone or Command not found"
+          }
+        },
+        "summary" : "Cancel pending command",
+        "tags" : [
+          "Drone Command & Control"
+        ]
+      }
+    },
+    "/api/v1/drones/{id}" : {
+      "delete" : {
+        "description" : "Safely deactivate an unmanned aircraft from operational service. In-flight drones cannot be removed.",
+        "operationId" : "deleteDrone",
+        "parameters" : [
+          {
+            "description" : "Unique UUID identifier of the drone",
+            "example" : "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "example" : {
+                  "message" : "Drone deleted successfully"
+                }
+              }
+            },
+            "description" : "Drone removed / deactivated successfully"
+          },
+          "400" : {
+            "description" : "Drone currently in flight cannot be deleted"
+          },
+          "401" : {
+            "description" : "Unauthorized - JWT authentication required"
+          },
+          "403" : {
+            "description" : "Forbidden - Insufficient permissions"
+          },
+          "404" : {
+            "description" : "Drone not found by ID"
+          }
+        },
+        "summary" : "Deactivate / Remove Drone",
+        "tags" : [
+          "Drones / UAS Management"
+        ]
+      },
+      "get" : {
+        "description" : "Retrieve complete technical profile, specifications, owner organization, base hub, and device connectivity of a drone.",
+        "operationId" : "getDroneById",
+        "parameters" : [
+          {
+            "description" : "Unique UUID identifier of the drone",
+            "example" : "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          },
+          {
+            "description" : "Include cross-submodule organization, hub, and connectivity enrichment",
+            "in" : "query",
+            "name" : "enrich",
+            "required" : false,
+            "schema" : {
+              "default" : true,
+              "type" : "boolean"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DroneVm"
+                }
+              }
+            },
+            "description" : "Drone details retrieved successfully"
+          },
+          "401" : {
+            "description" : "Unauthorized - JWT authentication required"
+          },
+          "404" : {
+            "description" : "Drone not found by ID"
+          }
+        },
+        "summary" : "Get Drone by ID",
+        "tags" : [
+          "Drones / UAS Management"
+        ]
+      },
+      "put" : {
+        "description" : "Update operational status, assigned hub station, battery capacity, or max payload. In-flight drones cannot change hub or switch to maintenance.",
+        "operationId" : "updateDrone",
+        "parameters" : [
+          {
+            "description" : "Unique UUID identifier of the drone",
+            "example" : "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "examples" : {
+                "DronePutSample" : {
+                  "description" : "DronePutSample",
+                  "value" : {
+                    "batteryCapacityWh" : 588.0,
+                    "homeHubId" : "96683f5a-769f-44aa-b4d3-16c72f2fe0a4",
+                    "maxPayload" : 2.7,
+                    "status" : "maintenance"
+                  }
+                }
+              },
+              "schema" : {
+                "$ref" : "#/components/schemas/DronePutVm"
+              }
+            }
+          },
+          "description" : "Drone update payload",
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DroneVm"
+                }
+              }
+            },
+            "description" : "Drone updated successfully"
+          },
+          "400" : {
+            "description" : "Invalid request payload or drone currently in flight"
+          },
+          "401" : {
+            "description" : "Unauthorized - JWT authentication required"
+          },
+          "403" : {
+            "description" : "Forbidden - Insufficient permissions"
+          },
+          "404" : {
+            "description" : "Drone or Hub not found"
+          }
+        },
+        "summary" : "Update Drone information",
+        "tags" : [
+          "Drones / UAS Management"
+        ]
+      }
+    },
+    "/api/v1/drones/{id}/hub" : {
+      "put" : {
+        "operationId" : "updateDroneHub",
+        "parameters" : [
+          {
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "additionalProperties" : {
+                  "type" : "string"
+                },
+                "type" : "object"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DroneVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Transfer Drone to another Hub",
+        "tags" : [
+          "Drones / UAS Management"
+        ]
+      }
+    },
+    "/api/v1/drones/{id}/status" : {
+      "put" : {
+        "operationId" : "updateDroneStatus",
+        "parameters" : [
+          {
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "additionalProperties" : {
+                  "type" : "string"
+                },
+                "type" : "object"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DroneVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Update Drone operational status",
+        "tags" : [
+          "Drones / UAS Management"
+        ]
+      }
+    },
+    "/api/v1/hubs" : {
+      "get" : {
+        "description" : "Retrieve a paginated and filtered list of registered Takeoff/Landing Hubs / Vertiports.",
+        "operationId" : "getHubs",
+        "parameters" : [
+          {
+            "description" : "Search term for hub name or callsign code",
+            "in" : "query",
+            "name" : "search",
+            "required" : false,
+            "schema" : {
+              "type" : "string"
+            }
+          },
+          {
+            "description" : "Filter by operational status (active, inactive, maintenance)",
+            "in" : "query",
+            "name" : "status",
+            "required" : false,
+            "schema" : {
+              "enum" : [
+                "active",
+                "inactive",
+                "maintenance",
+                "offline"
+              ],
+              "type" : "string"
+            }
+          },
+          {
+            "description" : "Page size limit (default: 20, 0 or negative for unpaged)",
+            "in" : "query",
+            "name" : "limit",
+            "required" : false,
+            "schema" : {
+              "default" : 20,
+              "format" : "int32",
+              "type" : "integer"
+            }
+          },
+          {
+            "description" : "Offset index (default: 0)",
+            "in" : "query",
+            "name" : "offset",
+            "required" : false,
+            "schema" : {
+              "default" : 0,
+              "format" : "int32",
+              "type" : "integer"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HubListVm"
+                }
+              }
+            },
+            "description" : "Hubs retrieved successfully"
+          },
+          "401" : {
+            "description" : "Unauthorized - JWT authentication required"
+          }
+        },
+        "summary" : "List Hubs",
+        "tags" : [
+          "Hubs Management"
+        ]
+      },
+      "post" : {
+        "description" : "Register a new Takeoff/Landing Hub or Vertiport. Requires admin role.",
+        "operationId" : "createHub",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "examples" : {
+                "HubSample" : {
+                  "description" : "HubSample",
+                  "value" : {
+                    "airspaceRadius" : 1500.0,
+                    "altitudeMsl" : 12.5,
+                    "code" : "HUB-SGN-01",
+                    "location" : {
+                      "latitude" : 10.7769,
+                      "longitude" : 106.7009
+                    },
+                    "name" : "Central Vertiport Hub D1"
+                  }
+                }
+              },
+              "schema" : {
+                "$ref" : "#/components/schemas/HubPostVm"
+              }
+            }
+          },
+          "description" : "Hub registration parameters",
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HubVm"
+                }
+              }
+            },
+            "description" : "Hub created successfully"
+          },
+          "400" : {
+            "description" : "Invalid request payload or validation error"
+          },
+          "401" : {
+            "description" : "Unauthorized - JWT authentication required"
+          },
+          "403" : {
+            "description" : "Forbidden - Admin role required"
+          },
+          "409" : {
+            "description" : "Hub code already exists"
+          }
+        },
+        "summary" : "Create a new Hub",
+        "tags" : [
+          "Hubs Management"
+        ]
+      }
+    },
+    "/api/v1/hubs/{id}" : {
+      "delete" : {
+        "description" : "Deactivate a Hub by switching its status to inactive. Requires admin role.",
+        "operationId" : "deleteHub",
+        "parameters" : [
+          {
+            "description" : "Unique UUID of the Hub",
+            "example" : "96683f5a-769f-44aa-b4d3-16c72f2fe0a4",
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "204" : {
+            "description" : "Hub deactivated successfully"
+          },
+          "400" : {
+            "description" : "Cannot deactivate hub with flights currently active"
+          },
+          "401" : {
+            "description" : "Unauthorized - JWT authentication required"
+          },
+          "403" : {
+            "description" : "Forbidden - Admin role required"
+          },
+          "404" : {
+            "description" : "Hub not found"
+          }
+        },
+        "summary" : "Deactivate Hub",
+        "tags" : [
+          "Hubs Management"
+        ]
+      },
+      "get" : {
+        "description" : "Retrieve operational specifications and coordinates of a Hub.",
+        "operationId" : "getHubById",
+        "parameters" : [
+          {
+            "description" : "Unique UUID of the Hub",
+            "example" : "96683f5a-769f-44aa-b4d3-16c72f2fe0a4",
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HubVm"
+                }
+              }
+            },
+            "description" : "Hub details retrieved successfully"
+          },
+          "401" : {
+            "description" : "Unauthorized - JWT authentication required"
+          },
+          "404" : {
+            "description" : "Hub not found with the specified ID"
+          }
+        },
+        "summary" : "Get Hub by ID",
+        "tags" : [
+          "Hubs Management"
+        ]
+      },
+      "put" : {
+        "description" : "Update operational specifications or maintenance status of an existing Hub. Requires admin or hub_operator role.",
+        "operationId" : "updateHub",
+        "parameters" : [
+          {
+            "description" : "Unique UUID of the Hub",
+            "example" : "96683f5a-769f-44aa-b4d3-16c72f2fe0a4",
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "examples" : {
+                "MaintenanceUpdate" : {
+                  "description" : "MaintenanceUpdate",
+                  "value" : {
+                    "airspaceRadius" : 2000.0,
+                    "altitudeMsl" : 15.0,
+                    "name" : "Central Vertiport Hub D1 (Expansion)",
+                    "status" : "maintenance"
+                  }
+                }
+              },
+              "schema" : {
+                "$ref" : "#/components/schemas/HubPutVm"
+              }
+            }
+          },
+          "description" : "Hub update parameters",
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HubVm"
+                }
+              }
+            },
+            "description" : "Hub updated successfully"
+          },
+          "400" : {
+            "description" : "Invalid request parameters"
+          },
+          "401" : {
+            "description" : "Unauthorized - JWT authentication required"
+          },
+          "403" : {
+            "description" : "Forbidden - Insufficient permissions"
+          },
+          "404" : {
+            "description" : "Hub not found"
+          }
+        },
+        "summary" : "Update Hub information",
+        "tags" : [
+          "Hubs Management"
+        ]
+      }
+    },
+    "/api/v1/hubs/{id}/status" : {
+      "get" : {
+        "operationId" : "getHubOperationalStatus",
+        "parameters" : [
+          {
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HubOperationalStatusVm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Get real-time Hub operational status and capacity utilization",
+        "tags" : [
+          "Hubs Management"
+        ]
+      }
+    },
+    "/api/v1/organizations" : {
+      "get" : {
+        "description" : "Retrieve a paginated and filtered list of registered organizations in the DROPS-UTM system.",
+        "operationId" : "getOrganizations",
+        "parameters" : [
+          {
+            "description" : "Search term for company name or registration number",
+            "in" : "query",
+            "name" : "search",
+            "required" : false,
+            "schema" : {
+              "type" : "string"
+            }
+          },
+          {
+            "description" : "Filter by organization type (operator, authority, enterprise)",
+            "in" : "query",
+            "name" : "type",
+            "required" : false,
+            "schema" : {
+              "enum" : [
+                "operator",
+                "partner",
+                "regulatory",
+                "service_provider",
+                "authority",
+                "enterprise"
+              ],
+              "type" : "string"
+            }
+          },
+          {
+            "description" : "Filter by status (active, suspended, inactive)",
+            "in" : "query",
+            "name" : "status",
+            "required" : false,
+            "schema" : {
+              "enum" : [
+                "active",
+                "suspended",
+                "inactive",
+                "pending",
+                "pending_verification"
+              ],
+              "type" : "string"
+            }
+          },
+          {
+            "description" : "Page size limit (default: 20)",
+            "in" : "query",
+            "name" : "limit",
+            "required" : false,
+            "schema" : {
+              "default" : 20,
+              "format" : "int32",
+              "type" : "integer"
+            }
+          },
+          {
+            "description" : "Offset index (default: 0)",
+            "in" : "query",
+            "name" : "offset",
+            "required" : false,
+            "schema" : {
+              "default" : 0,
+              "format" : "int32",
+              "type" : "integer"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OrganizationListVm"
+                }
+              }
+            },
+            "description" : "Organizations retrieved successfully"
+          },
+          "401" : {
+            "description" : "Unauthorized - JWT authentication required"
+          }
+        },
+        "summary" : "List organizations",
+        "tags" : [
+          "Organizations Management"
+        ]
+      },
+      "post" : {
+        "description" : "Register a new enterprise, operator, or authority organization in the system. Requires admin role.",
+        "operationId" : "createOrganization",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "examples" : {
+                "DroneExpressSample" : {
+                  "description" : "DroneExpressSample",
+                  "value" : {
+                    "contactInfo" : "contact@droneexpress.vn | +84-28-3822-9999",
+                    "name" : "Drone Express Vietnam JSC",
+                    "registrationNumber" : "VN-BIZ-0109988776",
+                    "type" : "operator"
+                  }
+                }
+              },
+              "schema" : {
+                "$ref" : "#/components/schemas/OrganizationPostVm"
+              }
+            }
+          },
+          "description" : "Organization registration details",
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OrganizationVm"
+                }
+              }
+            },
+            "description" : "Organization registered successfully"
+          },
+          "400" : {
+            "description" : "Bad request - invalid fields"
+          },
+          "401" : {
+            "description" : "Unauthorized"
+          },
+          "403" : {
+            "description" : "Forbidden - requires admin role"
+          },
+          "409" : {
+            "description" : "Conflict - registration number already exists"
+          }
+        },
+        "summary" : "Register new Organization",
+        "tags" : [
+          "Organizations Management"
+        ]
+      }
+    },
+    "/api/v1/organizations/{id}" : {
+      "delete" : {
+        "description" : "Soft-delete an organization by switching its status to inactive. Requires admin role.",
+        "operationId" : "deleteOrganization",
+        "parameters" : [
+          {
+            "description" : "Organization UUID",
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "204" : {
+            "description" : "Organization soft-deleted successfully"
+          },
+          "401" : {
+            "description" : "Unauthorized"
+          },
+          "403" : {
+            "description" : "Forbidden - requires admin role"
+          },
+          "404" : {
+            "description" : "Organization not found"
+          }
+        },
+        "summary" : "Soft-delete Organization",
+        "tags" : [
+          "Organizations Management"
+        ]
+      },
+      "get" : {
+        "description" : "Retrieve detailed information of a specific organization by its UUID.",
+        "operationId" : "getOrganizationById",
+        "parameters" : [
+          {
+            "description" : "Organization UUID",
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OrganizationVm"
+                }
+              }
+            },
+            "description" : "Organization details found"
+          },
+          "401" : {
+            "description" : "Unauthorized - JWT authentication required"
+          },
+          "404" : {
+            "description" : "Organization not found"
+          }
+        },
+        "summary" : "Get Organization by ID",
+        "tags" : [
+          "Organizations Management"
+        ]
+      },
+      "put" : {
+        "description" : "Update information and operational status of an existing organization. Requires admin role.",
+        "operationId" : "updateOrganization",
+        "parameters" : [
+          {
+            "description" : "Organization UUID",
+            "in" : "path",
+            "name" : "id",
+            "required" : true,
+            "schema" : {
+              "type" : "string"
+            }
+          }
+        ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "examples" : {
+                "OrganizationUpdateSample" : {
+                  "description" : "OrganizationUpdateSample",
+                  "value" : {
+                    "contactInfo" : "support@droneexpress.vn | +84-28-3822-0000",
+                    "name" : "Drone Express Global JSC",
+                    "status" : "active"
+                  }
+                }
+              },
+              "schema" : {
+                "$ref" : "#/components/schemas/OrganizationPutVm"
+              }
+            }
+          },
+          "description" : "Organization update details",
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OrganizationVm"
+                }
+              }
+            },
+            "description" : "Organization updated successfully"
+          },
+          "401" : {
+            "description" : "Unauthorized"
+          },
+          "403" : {
+            "description" : "Forbidden"
+          },
+          "404" : {
+            "description" : "Organization not found"
+          }
+        },
+        "summary" : "Update Organization",
+        "tags" : [
+          "Organizations Management"
+        ]
+      }
+    }
+  },
+  "security" : [
+    {
+      "oauth2_bearer" : [ ]
+    }
+  ],
+  "servers" : [
+    {
+      "url" : "/"
+    }
+  ],
+  "tags" : [
+    {
+      "description" : "Endpoints for managing airspace zones, geofences, no-fly zones, and spatial path validation",
+      "name" : "Airspace & Geofencing Management"
+    },
+    {
+      "description" : "Ground Control Station (GCS / C2) real-time tactical command dispatch and tracking",
+      "name" : "Drone Command & Control"
+    },
+    {
+      "description" : "Management of Unmanned Aircraft Systems (Drones / UAS), payloads, battery, and readiness status",
+      "name" : "Drones / UAS Management"
+    },
+    {
+      "description" : "Lookup tactical commands dispatched during a specific flight",
+      "name" : "Flight Command History"
+    },
+    {
+      "description" : "Takeoff/Landing Vertiport and Hub Station Management",
+      "name" : "Hubs Management"
+    },
+    {
+      "description" : "Management of Multi-tenant Organizations (Operators, Authorities, Enterprises)",
+      "name" : "Organizations Management"
+    }
+  ]
+}
