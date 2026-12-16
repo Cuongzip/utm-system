@@ -15,7 +15,9 @@ import {
     type ForesightPrediction,
 } from "@/types";
 import {
+    DASHBOARD_OPERATIONAL_QUERY_KEYS,
     collectForesightDroneBounds,
+    findNearestForesightFrameIndex,
     isRegionalPoint,
     type CameraFocusRequest,
 } from "./DashboardMapCameraControllers";
@@ -113,16 +115,7 @@ export function useDashboardForesight(onEnsureTrafficVisible: () => void) {
             setIsPlaying(false);
             const frames = (simulatedPrediction ?? foresightData)?.frames ?? [];
             if (frames.length > 0 && typeof conflict.timeToConflictSec === "number") {
-                let bestIdx = 0;
-                let bestDiff = Number.POSITIVE_INFINITY;
-                frames.forEach((fr, idx) => {
-                    const diff = Math.abs((fr.tOffsetSec ?? 0) - conflict.timeToConflictSec!);
-                    if (diff < bestDiff) {
-                        bestDiff = diff;
-                        bestIdx = idx;
-                    }
-                });
-                setFrameIndex(bestIdx);
+                setFrameIndex(findNearestForesightFrameIndex(frames, conflict.timeToConflictSec));
             }
             if (
                 typeof conflict.location?.lat === "number" &&
@@ -173,19 +166,11 @@ export function useDashboardForesight(onEnsureTrafficVisible: () => void) {
     }, [clearDemoFollowUpTimer, clearPreviewSimulation]);
 
     const refreshLiveOperationalState = useCallback(async () => {
-        const keys = [
-            QUERY_KEYS.bffDashboardSnapshot,
-            QUERY_KEYS.bffAlertsLiveFeed,
-            QUERY_KEYS.flights,
-            QUERY_KEYS.drones,
-            QUERY_KEYS.conflicts,
-            QUERY_KEYS.alertsActive,
-            ["emergency"],
-            QUERY_KEYS.simulation,
-            ["telemetry", "flight"],
-            ["intelligence", "foresight"],
-        ];
-        await Promise.all(keys.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
+        await Promise.all(
+            DASHBOARD_OPERATIONAL_QUERY_KEYS.map((queryKey) =>
+                queryClient.invalidateQueries({ queryKey })
+            )
+        );
     }, [queryClient]);
 
     const autoResolveMutation = useMutation({

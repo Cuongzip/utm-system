@@ -10,7 +10,6 @@ import {
     useState,
     type ReactNode,
 } from "react";
-import { usePathname } from "next/navigation";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
@@ -28,15 +27,13 @@ import { isElevatedAlert } from "@/components/alerts/alertUtils";
 import { buildLiveFeedEntityMap, buildLiveFeedFlightStatusMap } from "./liveAlerts/liveFeedMappers";
 import {
     buildAlertLocalizeContext,
-    computeAlertTierStats,
-    hasFreshElevatedAlert,
     mergeLiveAlertsList,
     type LiveAlertsContextValue,
 } from "./liveAlerts/mergeLiveAlerts";
 import { useDismissedAlerts } from "./liveAlerts/useDismissedAlerts";
+import { useLiveAlertsOverlayState } from "./liveAlerts/useLiveAlertsOverlay";
 import { useLiveAlertsRealtime } from "./liveAlerts/useLiveAlertsRealtime";
 
-const TRANSIENT_OVERLAY_MS = 8000;
 const EMPTY_ALERTS: AlertVm[] = [];
 const EMPTY_INCIDENTS: EmergencyIncidentVm[] = [];
 const EMPTY_PENDING: PendingConfirmationVm[] = [];
@@ -45,32 +42,26 @@ const LiveAlertsContext = createContext<LiveAlertsContextValue | null>(null);
 
 export function LiveAlertsProvider({ children }: { children: ReactNode }) {
     const t = useTranslations("alerts");
-    const pathname = usePathname();
     const locale = useAppLocale();
     const queryClient = useQueryClient();
 
     const [realtimeMap, setRealtimeMap] = useState<Map<string, LiveAlertItem>>(() => new Map());
     const [removedIds, setRemovedIds] = useState<Set<string>>(() => new Set());
-    const [currentIndex, setCurrentIndex] = useState(0);
-    const [isOverlayMinimized, setIsOverlayMinimized] = useState(false);
-    const [isOverlayPinned, setIsOverlayPinned] = useState(false);
-    const [transientAlertId, setTransientAlertId] = useState<string | null>(null);
-    const [isOverlayInteracting, setIsOverlayInteracting] = useState(false);
-    const [isDrawerOpen, setIsDrawerOpen] = useState(false);
-    const [prevPathname, setPrevPathname] = useState(pathname);
-
-    if (prevPathname !== pathname) {
-        setPrevPathname(pathname);
-        if (isDrawerOpen) setIsDrawerOpen(false);
-    }
+    const overlayResetRef = useRef<{
+        onSingle: (id: string) => void;
+        onAll: () => void;
+        onRealtime: (item: LiveAlertItem) => void;
+    }>({
+        onSingle: () => {},
+        onAll: () => {},
+        onRealtime: () => {},
+    });
 
     const handleSingleDismissCleanup = useCallback((id: string) => {
-        setTransientAlertId((prev) => (prev === id ? null : prev));
-        setCurrentIndex(0);
+        overlayResetRef.current.onSingle(id);
     }, []);
     const handleAllDismissCleanup = useCallback(() => {
-        setTransientAlertId(null);
-        setCurrentIndex(0);
+        overlayResetRef.current.onAll();
     }, []);
 
     const { dismissedIds, dismissedIdsRef, dismissAlert, dismissAllForList } = useDismissedAlerts(
@@ -104,7 +95,7 @@ export function LiveAlertsProvider({ children }: { children: ReactNode }) {
             next.delete(id);
             return next;
         });
-        setTransientAlertId((prev) => (prev === id ? null : prev));
+        overlayResetRef.current.onSingle(id);
     }, []);
 
     const upsertRealtime = useCallback((normalized: LiveAlertItem) => {
@@ -115,9 +106,7 @@ export function LiveAlertsProvider({ children }: { children: ReactNode }) {
             return next;
         });
         setRealtimeMap((prev) => new Map(prev).set(normalized.id, normalized));
-        setIsOverlayMinimized(false);
-        setCurrentIndex(0);
-        if (!isElevatedAlert(normalized)) setTransientAlertId(normalized.id);
+        overlayResetRef.current.onRealtime(normalized);
     }, []);
 
     const { alertConnected, emergencyConnected } = useLiveAlertsRealtime({
@@ -163,55 +152,26 @@ export function LiveAlertsProvider({ children }: { children: ReactNode }) {
         ]
     );
 
+    const overlay = useLiveAlertsOverlayState(alerts, realtimeMap);
+    const { setCurrentIndex, setIsOverlayMinimized, setTransientAlertId } = overlay;
     useEffect(() => {
-        if (!transientAlertId || isOverlayInteracting) return;
-        const timer = window.setTimeout(() => setTransientAlertId(null), TRANSIENT_OVERLAY_MS);
-        return () => window.clearTimeout(timer);
-    }, [transientAlertId, isOverlayInteracting]);
+        overlayResetRef.current = {
+            onSingle: (id) => {
+                setTransientAlertId((prev) => (prev === id ? null : prev));
+                setCurrentIndex(0);
+            },
+            onAll: () => {
+                setTransientAlertId(null);
+                setCurrentIndex(0);
+            },
+            onRealtime: (normalized) => {
+                setIsOverlayMinimized(false);
+                setCurrentIndex(0);
+                if (!isElevatedAlert(normalized)) setTransientAlertId(normalized.id);
+            },
+        };
+    }, [setCurrentIndex, setIsOverlayMinimized, setTransientAlertId]);
 
-    const totalCount = alerts.length;
-    const { tierCounts, highestTier } = useMemo(() => computeAlertTierStats(alerts), [alerts]);
-    const hasFreshElevated = useMemo(
-        () => hasFreshElevatedAlert(alerts, realtimeMap),
-        [alerts, realtimeMap]
-    );
-    const hasActiveTransient = Boolean(
-        transientAlertId && alerts.some((a) => a.id === transientAlertId)
-    );
-    const isOverlayVisible =
-        totalCount > 0 &&
-        !isOverlayMinimized &&
-        (hasFreshElevated || isOverlayPinned || hasActiveTransient);
-    const safeIndex = totalCount === 0 || currentIndex >= totalCount ? 0 : currentIndex;
-
-    const activeAlert = useMemo(() => {
-        if (totalCount === 0) return null;
-        if (!hasFreshElevated && !isOverlayPinned && transientAlertId) {
-            const found = alerts.find((a) => a.id === transientAlertId);
-            if (found) return found;
-        }
-        return alerts[safeIndex] ?? null;
-    }, [alerts, totalCount, hasFreshElevated, isOverlayPinned, transientAlertId, safeIndex]);
-
-    const nextAlert = useCallback(() => {
-        if (totalCount > 1) setCurrentIndex((prev) => (prev + 1) % totalCount);
-    }, [totalCount]);
-    const prevAlert = useCallback(() => {
-        if (totalCount > 1) setCurrentIndex((prev) => (prev - 1 + totalCount) % totalCount);
-    }, [totalCount]);
-    const minimizeOverlay = useCallback(() => {
-        setIsOverlayMinimized(true);
-        setIsOverlayPinned(false);
-        setTransientAlertId(null);
-    }, []);
-    const restoreOverlay = useCallback(() => {
-        setIsOverlayMinimized(false);
-        setIsOverlayPinned(true);
-        setIsDrawerOpen(false);
-        setCurrentIndex(0);
-    }, []);
-    const openDrawer = useCallback(() => setIsDrawerOpen(true), []);
-    const closeDrawer = useCallback(() => setIsDrawerOpen(false), []);
     const { mutate: acknowledgeMutate } = acknowledgeMutation;
     const acknowledgeAlert = useCallback(
         (id: string) => acknowledgeMutate(id),
@@ -225,50 +185,37 @@ export function LiveAlertsProvider({ children }: { children: ReactNode }) {
     const value = useMemo<LiveAlertsContextValue>(
         () => ({
             alerts,
-            activeAlert,
-            currentIndex: safeIndex,
-            totalCount,
-            highestTier,
-            tierCounts,
+            activeAlert: overlay.activeAlert,
+            currentIndex: overlay.safeIndex,
+            totalCount: overlay.totalCount,
+            highestTier: overlay.highestTier,
+            tierCounts: overlay.tierCounts,
             entityMap,
-            isOverlayVisible,
-            isOverlayMinimized,
-            isDrawerOpen,
+            isOverlayVisible: overlay.isOverlayVisible,
+            isOverlayMinimized: overlay.isOverlayMinimized,
+            isDrawerOpen: overlay.isDrawerOpen,
             acknowledgingId,
             alertConnected,
             emergencyConnected,
-            nextAlert,
-            prevAlert,
-            minimizeOverlay,
-            restoreOverlay,
-            setOverlayInteracting: setIsOverlayInteracting,
-            openDrawer,
-            closeDrawer,
-            setDrawerOpen: setIsDrawerOpen,
+            nextAlert: overlay.nextAlert,
+            prevAlert: overlay.prevAlert,
+            minimizeOverlay: overlay.minimizeOverlay,
+            restoreOverlay: overlay.restoreOverlay,
+            setOverlayInteracting: overlay.setIsOverlayInteracting,
+            openDrawer: overlay.openDrawer,
+            closeDrawer: overlay.closeDrawer,
+            setDrawerOpen: overlay.setIsDrawerOpen,
             acknowledgeAlert,
             dismissAlert,
             dismissAll,
         }),
         [
             alerts,
-            activeAlert,
-            safeIndex,
-            totalCount,
-            highestTier,
-            tierCounts,
+            overlay,
             entityMap,
-            isOverlayVisible,
-            isOverlayMinimized,
-            isDrawerOpen,
             acknowledgingId,
             alertConnected,
             emergencyConnected,
-            nextAlert,
-            prevAlert,
-            minimizeOverlay,
-            restoreOverlay,
-            openDrawer,
-            closeDrawer,
             acknowledgeAlert,
             dismissAlert,
             dismissAll,

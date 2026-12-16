@@ -332,3 +332,15 @@ export function buildLiveAltitudeProgress(
         trace: projected.trace.slice(0, count),
     };
 }
+
+export function withReplayElapsedSec(
+    staticMetrics: Omit<ReplayDebriefMetrics, "elapsedSec">,
+    activeRecord: TelemetryRecord | null
+): ReplayDebriefMetrics {
+    const currentTs = activeRecord ? getRecordTimestampMs(activeRecord) : 0;
+    const elapsedSec =
+        staticMetrics.firstTs > 0 && currentTs >= staticMetrics.firstTs
+            ? (currentTs - staticMetrics.firstTs) / 1000
+            : 0;
+    return { ...staticMetrics, elapsedSec };
+}

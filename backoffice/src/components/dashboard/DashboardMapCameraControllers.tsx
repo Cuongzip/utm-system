@@ -158,3 +158,32 @@ export function ForesightCameraFocusHandler({ request }: { request: CameraFocusR
 
     return null;
 }
+
+export function findNearestForesightFrameIndex(
+    frames: ReadonlyArray<{ tOffsetSec?: number }>,
+    targetOffsetSec: number
+): number {
+    let bestIdx = 0;
+    let bestDiff = Number.POSITIVE_INFINITY;
+    frames.forEach((fr, idx) => {
+        const diff = Math.abs((fr.tOffsetSec ?? 0) - targetOffsetSec);
+        if (diff < bestDiff) {
+            bestDiff = diff;
+            bestIdx = idx;
+        }
+    });
+    return bestIdx;
+}
+
+export const DASHBOARD_OPERATIONAL_QUERY_KEYS = [
+    ["bff", "dashboard", "snapshot"],
+    ["bff", "alerts", "live-feed"],
+    ["flights"],
+    ["drones"],
+    ["conflicts"],
+    ["alerts", "active"],
+    ["emergency"],
+    ["simulation"],
+    ["telemetry", "flight"],
+    ["intelligence", "foresight"],
+] as const;
