@@ -1,5 +1,3 @@
-"use client";
-
 import { useMemo, useCallback, useEffect, useRef } from "react";
 import { useTranslations } from "next-intl";
 import { WAYPOINT_ACTION_TYPE, type Hub, type FlightWaypoint } from "@/types";

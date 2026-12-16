@@ -1,5 +1,3 @@
-"use client";
-
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { getAircraft } from "@/generated/external-ais-ai/api/ads-b/ads-b";
 import { getNotams } from "@/generated/external-ais-ai/api/notam/notam";

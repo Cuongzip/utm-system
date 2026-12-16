@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useRef } from "react";
 import { useCesium } from "@/components/map";
 import { fitCameraToBounds } from "@/components/map/cesiumUtils";

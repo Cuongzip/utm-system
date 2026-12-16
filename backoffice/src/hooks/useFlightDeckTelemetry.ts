@@ -1,5 +1,3 @@
-"use client";
-
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -7,53 +5,27 @@ import {
     getLatestFlightTelemetry,
 } from "@/generated/telemetry-gateway/api/telemetry/telemetry";
 import { ensureArray } from "@/services/apiClient";
+import {
+    EMPTY_BUCKET,
+    appendToSortedBucket,
+    buildHistoryBucket,
+    getRecordDedupKey,
+    getRecordTimestampMs,
+    mergeSortedTelemetryBuckets,
+    type SortedTelemetryBucket,
+} from "@/lib/telemetry/telemetryBuckets";
 import { useStomp, useTelemetryStream } from "./useStomp";
 import { isTelemetryFresh } from "./useLiveTelemetry";
 import { QUERY_KEYS } from "./useQueries";
 import { ACTIVE_FLIGHT_STATUSES, FLIGHT_STATUS, type Flight, type TelemetryRecord } from "@/types";
+
+export { getRecordTimestampMs };
 
 type FlightDeckStreamMode = "live" | "replay";
 export type PlaybackSpeed = 0.5 | 1 | 2 | 4 | 8;
 
 const MAX_LIVE_FRAMES = 800;
 const STOMP_FLUSH_INTERVAL_MS = 150;
-
-interface SortedTelemetryBucket {
-    records: TelemetryRecord[];
-    timestamps: number[];
-    keys: string[];
-}
-
-const EMPTY_BUCKET: SortedTelemetryBucket = {
-    records: [],
-    timestamps: [],
-    keys: [],
-};
-
-export function getRecordTimestampMs(rec: TelemetryRecord): number {
-    if (!rec.timestamp) return 0;
-    const parsed = Date.parse(rec.timestamp);
-    return Number.isNaN(parsed) ? 0 : parsed;
-}
-
-function getRecordDedupKey(rec: TelemetryRecord): string {
-    if (rec.id) return `id:${rec.id}`;
-    return `ts:${rec.timestamp ?? ""}_${rec.latitude ?? ""}_${rec.longitude ?? ""}_${rec.altitude ?? ""}`;
-}
-
-function findInsertIndex(timestamps: number[], ts: number): number {
-    let lo = 0;
-    let hi = timestamps.length;
-    while (lo < hi) {
-        const mid = (lo + hi) >>> 1;
-        if (timestamps[mid] <= ts) {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
-    return lo;
-}
 
 export interface UseFlightDeckTelemetryOptions {
     externalHistory?: TelemetryRecord[];
@@ -122,28 +94,11 @@ export function useFlightDeckTelemetry(
 
     const resolvedHistory = skipHistoryFetch ? externalHistory : historyQuery.data;
 
-    const historyBucket = useMemo<SortedTelemetryBucket>(() => {
-        const raw = resolvedHistory;
-        if (!raw || raw.length === 0) return EMPTY_BUCKET;
-        const entries: Array<{ key: string; ts: number; record: TelemetryRecord }> = [];
-        const seen = new Set<string>();
-        for (const item of raw) {
-            if (!item || item.latitude == null || item.longitude == null) continue;
-            const key = getRecordDedupKey(item);
-            if (seen.has(key)) continue;
-            seen.add(key);
-            entries.push({ key, ts: getRecordTimestampMs(item), record: item });
-        }
-        entries.sort((a, b) => a.ts - b.ts);
-        return {
-            records: entries.map((e) => e.record),
-            timestamps: entries.map((e) => e.ts),
-            keys: entries.map((e) => e.key),
-        };
-    }, [resolvedHistory]);
+    const historyBucket = useMemo<SortedTelemetryBucket>(
+        () => buildHistoryBucket(resolvedHistory),
+        [resolvedHistory]
+    );
 
-    // Incrementally insert live STOMP/poll samples in O(1) when chronological (99.9% of packets)
-    // and O(log N) binary insert otherwise, avoiding per-packet Date.parse() sorting.
     const appendRecords = useCallback((records: TelemetryRecord[]) => {
         if (records.length === 0) return;
         const seen = liveKeySetRef.current;
@@ -158,43 +113,7 @@ export function useFlightDeckTelemetry(
         }
         if (incoming.length === 0) return;
 
-        setLiveBucket((prev) => {
-            const nextRecords = prev.records.slice();
-            const nextTimestamps = prev.timestamps.slice();
-            const nextKeys = prev.keys.slice();
-
-            for (const item of incoming) {
-                const len = nextTimestamps.length;
-                if (len === 0 || item.ts >= nextTimestamps[len - 1]) {
-                    nextRecords.push(item.record);
-                    nextTimestamps.push(item.ts);
-                    nextKeys.push(item.key);
-                } else {
-                    const idx = findInsertIndex(nextTimestamps, item.ts);
-                    nextRecords.splice(idx, 0, item.record);
-                    nextTimestamps.splice(idx, 0, item.ts);
-                    nextKeys.splice(idx, 0, item.key);
-                }
-            }
-
-            if (nextRecords.length > MAX_LIVE_FRAMES) {
-                const trim = nextRecords.length - MAX_LIVE_FRAMES;
-                for (let i = 0; i < trim; i++) {
-                    seen.delete(nextKeys[i]);
-                }
-                return {
-                    records: nextRecords.slice(trim),
-                    timestamps: nextTimestamps.slice(trim),
-                    keys: nextKeys.slice(trim),
-                };
-            }
-
-            return {
-                records: nextRecords,
-                timestamps: nextTimestamps,
-                keys: nextKeys,
-            };
-        });
+        setLiveBucket((prev) => appendToSortedBucket(prev, incoming, seen, MAX_LIVE_FRAMES));
     }, []);
 
     const flushPendingRecords = useCallback(() => {
@@ -294,60 +213,10 @@ export function useFlightDeckTelemetry(
         };
     }, [flightId, enabled, isAirborne, isSocketConnected, appendRecords]);
 
-    // Linear two-pointer merge of pre-sorted history + live buckets (zero Date.parse / sort).
-    const timeline = useMemo<TelemetryRecord[]>(() => {
-        const hLen = historyBucket.records.length;
-        const lLen = liveBucket.records.length;
-        if (hLen === 0) return liveBucket.records;
-        if (lLen === 0) return historyBucket.records;
-
-        if (liveBucket.timestamps[0] > historyBucket.timestamps[hLen - 1]) {
-            const combined = new Array<TelemetryRecord>(hLen + lLen);
-            for (let i = 0; i < hLen; i++) combined[i] = historyBucket.records[i];
-            for (let j = 0; j < lLen; j++) combined[hLen + j] = liveBucket.records[j];
-            return combined;
-        }
-
-        const merged: TelemetryRecord[] = [];
-        const seen = new Set<string>();
-        let i = 0;
-        let j = 0;
-
-        while (i < hLen && j < lLen) {
-            if (historyBucket.timestamps[i] <= liveBucket.timestamps[j]) {
-                const k = historyBucket.keys[i];
-                if (!seen.has(k)) {
-                    seen.add(k);
-                    merged.push(historyBucket.records[i]);
-                }
-                i++;
-            } else {
-                const k = liveBucket.keys[j];
-                if (!seen.has(k)) {
-                    seen.add(k);
-                    merged.push(liveBucket.records[j]);
-                }
-                j++;
-            }
-        }
-        while (i < hLen) {
-            const k = historyBucket.keys[i];
-            if (!seen.has(k)) {
-                seen.add(k);
-                merged.push(historyBucket.records[i]);
-            }
-            i++;
-        }
-        while (j < lLen) {
-            const k = liveBucket.keys[j];
-            if (!seen.has(k)) {
-                seen.add(k);
-                merged.push(liveBucket.records[j]);
-            }
-            j++;
-        }
-        return merged;
-    }, [historyBucket, liveBucket]);
+    const timeline = useMemo<TelemetryRecord[]>(
+        () => mergeSortedTelemetryBuckets(historyBucket, liveBucket),
+        [historyBucket, liveBucket]
+    );
 
     const mode: FlightDeckStreamMode = isTerminal || manualReplay ? "replay" : "live";
     const lastIdx = Math.max(0, timeline.length - 1);

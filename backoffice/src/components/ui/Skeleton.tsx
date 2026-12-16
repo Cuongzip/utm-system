@@ -1,5 +1,3 @@
-"use client";
-
 import { cn } from "@/lib";
 
 interface SkeletonProps {
@@ -67,6 +65,31 @@ export function PageEditorSkeleton() {
                 </div>
             </div>
             <span className="sr-only">Loading workspace...</span>
+        </div>
+    );
+}
+
+export function PageListSkeleton() {
+    return (
+        <div
+            role="status"
+            aria-busy="true"
+            aria-label="Loading page"
+            className="p-4 sm:p-6 lg:p-8 flex flex-col gap-5 w-full"
+        >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+                <Skeleton className="h-7 w-48" />
+                <div className="flex items-center gap-2">
+                    <Skeleton className="h-8 w-24" />
+                    <Skeleton className="h-8 w-28" />
+                </div>
+            </div>
+            <div className="rounded-md border border-[var(--color-border-default)] bg-[var(--color-surface-panel)] p-5 flex flex-col gap-3">
+                {Array.from({ length: 6 }).map((_, idx) => (
+                    <Skeleton key={idx} className="h-10 w-full" />
+                ))}
+            </div>
+            <span className="sr-only">Loading page...</span>
         </div>
     );
 }

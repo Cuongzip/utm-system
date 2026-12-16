@@ -1,5 +1,3 @@
-"use client";
-
 import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { useTranslations } from "next-intl";
 import { ChamferCard, UnderlineTabs, type UnderlineTabItem } from "@/components/ui";

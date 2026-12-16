@@ -1,5 +1,3 @@
-"use client";
-
 import { memo, useState, useMemo, useEffect } from "react";
 import { useTranslations } from "next-intl";
 import { Activity, ShieldAlert, Terminal, X } from "lucide-react";

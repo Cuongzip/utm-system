@@ -1,5 +1,3 @@
-"use client";
-
 import { useCallback, useEffect, useRef, useState } from "react";
 
 export function useCopyFeedback<K extends string = string>(resetMs = 2000) {

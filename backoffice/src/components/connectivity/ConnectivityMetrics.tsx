@@ -1,5 +1,3 @@
-"use client";
-
 import { useTranslations } from "next-intl";
 import { Radio, Wifi, ShieldCheck, Send } from "lucide-react";
 import { KpiStrip, type KpiItem } from "@/components/ui";

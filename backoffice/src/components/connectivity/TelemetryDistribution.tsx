@@ -1,5 +1,3 @@
-"use client";
-
 import { useTranslations } from "next-intl";
 import { ChamferCard } from "@/components/ui";
 import { TELEMETRY_MODES, type TelemetryMode, type TelemetryModeConfig } from "@/types";

@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useRef } from "react";
 import { useCesium, fitCameraToBounds, getCesium } from "@/components/map";
 import { TACTICAL_3D_PITCH_DEG } from "@/components/map/cesiumUtils";

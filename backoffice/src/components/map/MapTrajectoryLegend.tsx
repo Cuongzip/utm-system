@@ -1,5 +1,3 @@
-"use client";
-
 import { useTranslations } from "next-intl";
 import { cn } from "@/lib";
 import { ROUTE_STYLE_TOKENS } from "./mapTokens";

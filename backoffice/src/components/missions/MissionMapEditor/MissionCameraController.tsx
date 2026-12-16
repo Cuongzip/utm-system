@@ -1,5 +1,3 @@
-"use client";
-
 import { RouteCameraController } from "@/components/waypoints/RouteCameraController";
 
 interface MissionCameraControllerProps {

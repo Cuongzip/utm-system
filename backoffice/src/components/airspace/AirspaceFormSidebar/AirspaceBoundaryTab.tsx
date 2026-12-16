@@ -1,5 +1,3 @@
-"use client";
-
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Circle, Pentagon, Trash2, MapPin, AlertCircle } from "lucide-react";

@@ -1,5 +1,3 @@
-"use client";
-
 import { useState, useCallback, useMemo, useEffect, useDeferredValue } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { useSearchParams } from "next/navigation";

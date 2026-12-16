@@ -1,5 +1,3 @@
-"use client";
-
 import { useTranslations } from "next-intl";
 import { Undo2, Trash2 } from "lucide-react";
 

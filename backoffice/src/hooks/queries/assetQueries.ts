@@ -1,5 +1,3 @@
-"use client";
-
 import { useQuery } from "@tanstack/react-query";
 import { user as getCurrentUser } from "@/generated/backoffice-bff/api/bff-authentication/bff-authentication";
 import { getCommands } from "@/generated/registry/api/drone-command-control/drone-command-control";

@@ -1,5 +1,3 @@
-"use client";
-
 import { useTranslations } from "next-intl";
 import { ChamferCard, TacticalCallout } from "@/components/ui";
 import { formatStatusFallback, translateStatusLabel, useAppLocale } from "@/i18n";

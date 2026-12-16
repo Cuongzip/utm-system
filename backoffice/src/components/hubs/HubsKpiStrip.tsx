@@ -1,5 +1,3 @@
-"use client";
-
 import { useTranslations } from "next-intl";
 import { Building2, CheckCircle2, Wrench, Gauge } from "lucide-react";
 import { KpiStrip, type KpiItem } from "@/components/ui";

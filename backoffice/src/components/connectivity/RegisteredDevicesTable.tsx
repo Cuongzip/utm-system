@@ -1,10 +1,7 @@
-"use client";
-
 import { useState, useMemo } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Activity, Trash2, Radio, ShieldCheck, Gauge, Plus } from "lucide-react";
 import {
-    ChamferCard,
     StatusBadge,
     TableFilterBar,
     type SelectOption,
@@ -12,17 +9,7 @@ import {
     ConfirmDialog,
     ActionMenu,
     type ActionMenuItem,
-    Table,
-    TableHeader,
-    TableBody,
-    TableRow,
-    TableHead,
-    TableCell,
-    TableLoading,
-    Pagination,
-    Modal,
-    CustomSelect,
-    FormInput,
+    DataTable,
     ChamferButton,
 } from "@/components/ui";
 import { usePagination } from "@/hooks";
@@ -36,16 +23,9 @@ import {
     type TelemetryMode,
     type TelemetryModeConfig,
 } from "@/types";
-import {
-    formatDateTime,
-    formatRelativeTime,
-    createStatusOptions,
-    compareCreatedDesc,
-} from "@/utils";
-
-function isKnownMode(val: string): val is TelemetryMode {
-    return (TELEMETRY_MODES as readonly string[]).includes(val);
-}
+import { formatRelativeTime, createStatusOptions, compareCreatedDesc } from "@/utils";
+import { buildDeviceColumns, resolveDeviceModeDisplay } from "./deviceColumns";
+import { DeviceTelemetryModeModal } from "./DeviceTelemetryModeModal";
 
 interface RegisteredDevicesTableProps {
     devices: DeviceRegistration[];
@@ -97,17 +77,11 @@ export function RegisteredDevicesTable({
                     label: `${tModes(mode)} (${cfg.rateHz} Hz${cfg.intervalMs ? ` · ${cfg.intervalMs}ms` : ""})`,
                 };
             }
-            return {
-                value: mode,
-                label: tModes(`${mode}Full`),
-            };
+            return { value: mode, label: tModes(`${mode}Full`) };
         });
     }, [modeConfigs, tModes]);
 
-    const sortedDevices = useMemo(() => {
-        return [...devices].sort(compareCreatedDesc);
-    }, [devices]);
-
+    const sortedDevices = useMemo(() => [...devices].sort(compareCreatedDesc), [devices]);
     const hasFilters = Boolean(search.trim()) || statusFilter !== "all";
 
     const filteredDevices = useMemo(() => {
@@ -120,9 +94,7 @@ export function RegisteredDevicesTable({
                 d.droneRegistrationNumber?.toLowerCase().includes(q) ||
                 d.droneModel?.toLowerCase().includes(q) ||
                 d.socketId?.toLowerCase().includes(q);
-
             const matchStatus = statusFilter === "all" || d.connectionStatus === statusFilter;
-
             return Boolean(matchSearch && matchStatus);
         });
     }, [sortedDevices, search, statusFilter]);
@@ -166,6 +138,36 @@ export function RegisteredDevicesTable({
         },
     ];
 
+    const columns = buildDeviceColumns({ t, tModes, tCommon, onManageCertificate, getActions });
+
+    const desktopEmpty = (
+        <EmptyState
+            icon={Radio}
+            title={hasFilters ? t("emptyFilteredTitle") : t("emptyTitle")}
+            description={hasFilters ? t("emptyFilteredDesc") : t("emptyDesc")}
+            action={
+                hasFilters ? (
+                    <ChamferButton variant="outline" size="sm" onClick={clearFilters}>
+                        {t("clearFilters")}
+                    </ChamferButton>
+                ) : onRegisterDevice ? (
+                    <ChamferButton variant="dark" size="sm" onClick={onRegisterDevice}>
+                        <Plus className="w-4 h-4" aria-hidden="true" />
+                        <span>{tConn("registerDevice")}</span>
+                    </ChamferButton>
+                ) : undefined
+            }
+        />
+    );
+
+    const mobileEmpty = (
+        <EmptyState
+            icon={Radio}
+            title={hasFilters ? t("emptyFilteredTitle") : t("emptyTitle")}
+            description={hasFilters ? t("emptyFilteredDesc") : t("emptyDesc")}
+        />
+    );
+
     return (
         <div className="flex flex-col gap-4 w-full">
             <TableFilterBar
@@ -187,289 +189,77 @@ export function RegisteredDevicesTable({
                 itemLabel={t("itemLabel")}
             />
 
-            <ChamferCard size="lg" className="w-full">
-                <div className="hidden lg:block">
-                    <Table fixed={false}>
-                        <TableHeader>
-                            <TableRow>
-                                <TableHead>{t("colDeviceId")}</TableHead>
-                                <TableHead>{t("colDroneModel")}</TableHead>
-                                <TableHead>{t("colStatus")}</TableHead>
-                                <TableHead>{t("colTelemetry")}</TableHead>
-                                <TableHead>{t("colSocket")}</TableHead>
-                                <TableHead>{t("colLastSeen")}</TableHead>
-                                <TableHead align="right">{t("colActions")}</TableHead>
-                            </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                            {loading ? (
-                                <TableLoading colSpan={7} message={t("loading")} />
-                            ) : filteredDevices.length === 0 ? (
-                                <TableRow>
-                                    <TableCell colSpan={7} className="py-10 text-center">
-                                        <EmptyState
-                                            icon={Radio}
-                                            title={
-                                                hasFilters
-                                                    ? t("emptyFilteredTitle")
-                                                    : t("emptyTitle")
-                                            }
-                                            description={
-                                                hasFilters ? t("emptyFilteredDesc") : t("emptyDesc")
-                                            }
-                                            action={
-                                                hasFilters ? (
-                                                    <ChamferButton
-                                                        variant="outline"
-                                                        size="sm"
-                                                        onClick={clearFilters}
-                                                    >
-                                                        {t("clearFilters")}
-                                                    </ChamferButton>
-                                                ) : onRegisterDevice ? (
-                                                    <ChamferButton
-                                                        variant="dark"
-                                                        size="sm"
-                                                        onClick={onRegisterDevice}
-                                                    >
-                                                        <Plus
-                                                            className="w-4 h-4"
-                                                            aria-hidden="true"
-                                                        />
-                                                        <span>{tConn("registerDevice")}</span>
-                                                    </ChamferButton>
-                                                ) : undefined
-                                            }
-                                        />
-                                    </TableCell>
-                                </TableRow>
-                            ) : (
-                                paginatedItems.map((device) => {
-                                    const currentStatus =
-                                        device.connectionStatus ?? OFFLINE_DEVICE_STATUS;
-                                    const activeMode = device.telemetryMode ?? "idle";
-                                    const modeDisplay = isKnownMode(activeMode)
-                                        ? tModes(activeMode)
-                                        : activeMode;
-                                    const droneTooltip =
-                                        [
-                                            device.droneRegistrationNumber,
-                                            device.droneModel,
-                                            device.droneId ? `ID: ${device.droneId}` : null,
-                                        ]
-                                            .filter(Boolean)
-                                            .join(" • ") || undefined;
-
-                                    const socketDisplay = device.socketId
-                                        ? device.socketId.replace(/^wss?:\/\//i, "")
-                                        : "--";
-
-                                    return (
-                                        <TableRow key={device.id}>
-                                            <TableCell
-                                                mono
-                                                bold
-                                                darkText
-                                                truncate
-                                                className="min-w-[165px] max-w-[260px]"
-                                                tooltip={device.deviceIdentifier}
-                                            >
-                                                <button
-                                                    type="button"
-                                                    onClick={() => onManageCertificate(device)}
-                                                    className="font-mono font-bold text-[var(--color-accent-hover)] hover:underline text-left truncate max-w-full block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] rounded"
-                                                >
-                                                    {device.deviceIdentifier || "--"}
-                                                </button>
-                                            </TableCell>
-                                            <TableCell
-                                                truncate
-                                                className="max-w-[260px]"
-                                                tooltip={droneTooltip}
-                                            >
-                                                <div className="flex flex-col min-w-0">
-                                                    <span className="font-semibold text-[var(--color-text-primary)] truncate">
-                                                        {device.droneRegistrationNumber ||
-                                                            t("unlinked")}
-                                                    </span>
-                                                    {device.droneModel && (
-                                                        <span className="text-[11px] text-[var(--color-text-muted)] truncate">
-                                                            {device.droneModel}
-                                                        </span>
-                                                    )}
-                                                </div>
-                                            </TableCell>
-                                            <TableCell>
-                                                <StatusBadge status={currentStatus} />
-                                            </TableCell>
-                                            <TableCell>
-                                                <span className="inline-flex items-center px-2 py-0.5 rounded border border-[var(--color-border-default)] bg-[var(--color-surface-card)] font-mono text-[10px] font-bold uppercase text-[var(--color-text-secondary)]">
-                                                    {modeDisplay}
-                                                </span>
-                                            </TableCell>
-                                            <TableCell
-                                                mono
-                                                subtle
-                                                truncate
-                                                className="max-w-[220px]"
-                                                tooltip={device.socketId || undefined}
-                                            >
-                                                {socketDisplay}
-                                            </TableCell>
-                                            <TableCell
-                                                mono
-                                                subtle
-                                                className="whitespace-nowrap"
-                                                tooltip={
-                                                    device.lastSeenAt
-                                                        ? formatDateTime(
-                                                              device.lastSeenAt,
-                                                              "MMM dd, yyyy HH:mm:ss"
-                                                          )
-                                                        : undefined
-                                                }
-                                            >
-                                                {device.lastSeenAt
-                                                    ? formatRelativeTime(device.lastSeenAt)
-                                                    : tCommon("never")}
-                                            </TableCell>
-                                            <TableCell
-                                                align="right"
-                                                onClick={(e) => e.stopPropagation()}
-                                            >
-                                                <ActionMenu items={getActions(device)} />
-                                            </TableCell>
-                                        </TableRow>
-                                    );
-                                })
-                            )}
-                        </TableBody>
-                    </Table>
-                </div>
-
-                <div className="lg:hidden divide-y divide-[var(--color-border-subtle)]">
-                    {loading ? (
-                        <div className="p-4 text-xs text-[var(--color-text-muted)]">
-                            {t("loading")}
-                        </div>
-                    ) : filteredDevices.length === 0 ? (
-                        <div className="p-4">
-                            <EmptyState
-                                icon={Radio}
-                                title={hasFilters ? t("emptyFilteredTitle") : t("emptyTitle")}
-                                description={hasFilters ? t("emptyFilteredDesc") : t("emptyDesc")}
-                            />
-                        </div>
-                    ) : (
-                        paginatedItems.map((device) => {
-                            const currentStatus = device.connectionStatus ?? OFFLINE_DEVICE_STATUS;
-                            const activeMode = device.telemetryMode ?? "idle";
-                            const modeDisplay = isKnownMode(activeMode)
-                                ? tModes(activeMode)
-                                : activeMode;
-                            return (
-                                <div
-                                    key={device.id}
-                                    className="px-4 py-3 flex items-start justify-between gap-3 bg-white hover:bg-[var(--color-surface-base)] transition-colors"
-                                >
-                                    <button
-                                        type="button"
-                                        onClick={() => onManageCertificate(device)}
-                                        className="min-w-0 flex-1 min-h-11 py-1 text-left space-y-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] rounded group"
-                                    >
-                                        <div className="flex flex-wrap items-center gap-2">
-                                            <span className="font-mono text-sm font-bold text-[var(--color-accent-hover)] group-hover:underline break-all">
-                                                {device.deviceIdentifier || "--"}
-                                            </span>
-                                            <StatusBadge status={currentStatus} />
-                                        </div>
-                                        <div className="text-xs text-[var(--color-text-secondary)] truncate">
-                                            {device.droneRegistrationNumber || t("unlinked")}
-                                            {device.droneModel ? ` · ${device.droneModel}` : ""}
-                                        </div>
-                                        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] font-mono text-[var(--color-text-muted)]">
-                                            <span>{modeDisplay}</span>
-                                            <span>
-                                                {device.lastSeenAt
-                                                    ? formatRelativeTime(device.lastSeenAt)
-                                                    : tCommon("never")}
-                                            </span>
-                                        </div>
-                                    </button>
-                                    <div className="shrink-0">
-                                        <ActionMenu items={getActions(device)} />
-                                    </div>
-                                </div>
-                            );
-                        })
-                    )}
-                </div>
-
-                <Pagination
-                    currentPage={currentPage}
-                    totalPages={totalPages}
-                    totalItems={totalItems}
-                    onPageChange={setCurrentPage}
-                    itemLabel={t("itemLabel")}
-                />
-            </ChamferCard>
-
-            <Modal
-                isOpen={Boolean(modeTargetDevice)}
-                onClose={() => setModeTargetDevice(null)}
-                title={t("modeModalTitle", { id: modeTargetDevice?.deviceIdentifier || "" })}
-                maxWidth={440}
-                footer={
-                    <>
-                        <ChamferButton
-                            variant="outline"
-                            size="sm"
-                            clip="xs"
-                            onClick={() => setModeTargetDevice(null)}
+            <DataTable
+                items={paginatedItems}
+                columns={columns}
+                getRowKey={(d) => d.id}
+                loading={loading}
+                loadingMessage={t("loading")}
+                mobileLayout="divide"
+                emptyState={desktopEmpty}
+                mobileEmptyState={mobileEmpty}
+                renderMobileCard={(device) => (
+                    <div className="px-4 py-3 flex items-start justify-between gap-3 bg-white hover:bg-[var(--color-surface-base)] transition-colors">
+                        <button
+                            type="button"
+                            onClick={() => onManageCertificate(device)}
+                            className="min-w-0 flex-1 min-h-11 py-1 text-left space-y-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] rounded group"
                         >
-                            {tCommon("cancel")}
-                        </ChamferButton>
-                        <ChamferButton
-                            variant="dark"
-                            size="sm"
-                            disabled={isUpdatingMode}
-                            onClick={() => {
-                                if (modeTargetDevice) {
-                                    onSetTelemetryMode(
-                                        modeTargetDevice.id,
-                                        selectedMode,
-                                        modeReason.trim() || undefined
-                                    );
-                                    setModeTargetDevice(null);
-                                }
-                            }}
-                        >
-                            {t("applyMode")}
-                        </ChamferButton>
-                    </>
-                }
-            >
-                <div className="flex flex-col gap-4">
-                    <div className="form-group">
-                        <label htmlFor="deviceTelemetryMode" className="form-label">
-                            {t("rateModeLabel")}
-                        </label>
-                        <CustomSelect
-                            id="deviceTelemetryMode"
-                            value={selectedMode}
-                            onValueChange={(val) => setSelectedMode(val as TelemetryMode)}
-                            options={telemetryModeOptions}
-                        />
+                            <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-mono text-sm font-bold text-[var(--color-accent-hover)] group-hover:underline break-all">
+                                    {device.deviceIdentifier || "--"}
+                                </span>
+                                <StatusBadge
+                                    status={device.connectionStatus ?? OFFLINE_DEVICE_STATUS}
+                                />
+                            </div>
+                            <div className="text-xs text-[var(--color-text-secondary)] truncate">
+                                {device.droneRegistrationNumber || t("unlinked")}
+                                {device.droneModel ? ` · ${device.droneModel}` : ""}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] font-mono text-[var(--color-text-muted)]">
+                                <span>{resolveDeviceModeDisplay(device, tModes)}</span>
+                                <span>
+                                    {device.lastSeenAt
+                                        ? formatRelativeTime(device.lastSeenAt)
+                                        : tCommon("never")}
+                                </span>
+                            </div>
+                        </button>
+                        <div className="shrink-0">
+                            <ActionMenu items={getActions(device)} />
+                        </div>
                     </div>
-                    <FormInput
-                        id="deviceTelemetryModeReason"
-                        label={t("reasonLabel")}
-                        value={modeReason}
-                        onChange={(e) => setModeReason(e.target.value)}
-                        placeholder={t("reasonPlaceholder")}
-                    />
-                </div>
-            </Modal>
+                )}
+                pagination={{
+                    currentPage,
+                    totalPages,
+                    totalItems,
+                    onPageChange: setCurrentPage,
+                    itemLabel: t("itemLabel"),
+                }}
+            />
+
+            <DeviceTelemetryModeModal
+                device={modeTargetDevice}
+                selectedMode={selectedMode}
+                modeReason={modeReason}
+                modeOptions={telemetryModeOptions}
+                isUpdatingMode={isUpdatingMode}
+                onSelectMode={setSelectedMode}
+                onChangeReason={setModeReason}
+                onClose={() => setModeTargetDevice(null)}
+                onApply={() => {
+                    if (modeTargetDevice) {
+                        onSetTelemetryMode(
+                            modeTargetDevice.id,
+                            selectedMode,
+                            modeReason.trim() || undefined
+                        );
+                        setModeTargetDevice(null);
+                    }
+                }}
+            />
 
             <ConfirmDialog
                 isOpen={Boolean(deviceToRevoke)}

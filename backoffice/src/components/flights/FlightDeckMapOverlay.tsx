@@ -1,5 +1,3 @@
-"use client";
-
 import { memo, useRef } from "react";
 import { useCesium } from "@/components/map/CesiumContext";
 import type { TelemetryRecord } from "@/types";

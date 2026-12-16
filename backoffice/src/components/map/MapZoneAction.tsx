@@ -1,5 +1,3 @@
-"use client";
-
 import { useTranslations } from "next-intl";
 import { Layers } from "lucide-react";
 import { cn } from "@/lib";

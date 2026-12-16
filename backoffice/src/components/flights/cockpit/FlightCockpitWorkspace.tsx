@@ -1,5 +1,3 @@
-"use client";
-
 import { useState, useMemo, useCallback, useEffect, useRef } from "react";
 import { useTranslations } from "next-intl";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -26,6 +24,7 @@ import { CockpitTopBar } from "./CockpitTopBar";
 import { CockpitTelemetryHud } from "./CockpitTelemetryHud";
 import { CockpitCommandDock, type VectorPopoverType } from "./CockpitCommandDock";
 import { CockpitSideDrawer } from "./CockpitSideDrawer";
+import { parseActiveC2Target, parseContingencyRouteCoords } from "./cockpitTargetUtils";
 import {
     QUERY_KEYS,
     useAdsbAircraft,
@@ -36,11 +35,8 @@ import {
     usePermissions,
 } from "@/hooks";
 import { evaluateConformance as evaluateFlightConformance } from "@/generated/flight-ops/api/flight-conformance-monitoring/flight-conformance-monitoring";
-import { isValidGeoPoint } from "@/utils";
 import {
     AIRSPACE_ZONE_STATUS,
-    FLIGHT_STATUS,
-    IN_PROGRESS_COMMAND_STATUSES,
     type AdsbAircraft,
     type Drone,
     type Flight,
@@ -81,113 +77,18 @@ export function FlightCockpitWorkspace({ flight, hubs, drones }: FlightCockpitWo
 
     const { timeline, visibleTrail, activeRecord, isFresh } = useFlightDeckTelemetry(flight, true);
 
-    const activeC2Target = useMemo<GotoDraftTarget | null>(() => {
-        const latestCmd = flightCommands[0];
-        if (!latestCmd || !latestCmd.commandType) return null;
-        const cmdUpper = latestCmd.commandType.toUpperCase();
-        if (cmdUpper !== "GOTO" && cmdUpper !== "RTL" && cmdUpper !== "RTH") return null;
-
-        const cmdStatus = (latestCmd.status ?? "").toLowerCase();
-        const isInProgress = IN_PROGRESS_COMMAND_STATUSES.includes(cmdStatus);
-        const isHoldingDiverted =
-            cmdStatus === "completed" && flight.status === FLIGHT_STATUS.DIVERTED;
-        if (!isInProgress && !isHoldingDiverted) return null;
-
-        let parsedLat = Number.NaN;
-        let parsedLng = Number.NaN;
-        let parsedAlt = Number.NaN;
-        let parsedTargetHubId = "";
-        const rawParams = latestCmd.parameters;
-        if (rawParams) {
-            try {
-                const parsed =
-                    typeof rawParams === "string"
-                        ? (JSON.parse(rawParams) as Record<string, unknown>)
-                        : (rawParams as Record<string, unknown>);
-                parsedLat = Number(parsed.latitude ?? parsed.lat);
-                parsedLng = Number(parsed.longitude ?? parsed.lon ?? parsed.lng);
-                parsedAlt = Number(parsed.altitude ?? parsed.alt);
-                if (typeof parsed.targetHubId === "string") {
-                    parsedTargetHubId = parsed.targetHubId.trim();
-                }
-            } catch {
-                // Ignore malformed JSON parameters and fall back to hub metadata
-            }
-        }
-
-        const defaultAlt = flight.cruisingAltitudeM ?? 80;
-        const resolvedAlt = Number.isFinite(parsedAlt) ? parsedAlt : defaultAlt;
-
-        if (cmdUpper === "RTL" || cmdUpper === "RTH") {
-            const depHub =
-                hubs.find((h) => h.id === (parsedTargetHubId || flight.departureHubId)) ?? null;
-            const lat = isValidGeoPoint(parsedLat, parsedLng)
-                ? parsedLat
-                : depHub?.location?.latitude;
-            const lng = isValidGeoPoint(parsedLat, parsedLng)
-                ? parsedLng
-                : depHub?.location?.longitude;
-            if (lat !== undefined && lng !== undefined && isValidGeoPoint(lat, lng)) {
-                return {
-                    latitude: lat,
-                    longitude: lng,
-                    altitude: Math.min(20, resolvedAlt),
-                    label: `RTH • ${depHub?.code || depHub?.name || "HOME"}`,
-                };
-            }
-            return null;
-        }
-
-        if (parsedTargetHubId.length > 0) {
-            const divertHub = hubs.find((h) => h.id === parsedTargetHubId) ?? null;
-            const lat = isValidGeoPoint(parsedLat, parsedLng)
-                ? parsedLat
-                : divertHub?.location?.latitude;
-            const lng = isValidGeoPoint(parsedLat, parsedLng)
-                ? parsedLng
-                : divertHub?.location?.longitude;
-            if (lat !== undefined && lng !== undefined && isValidGeoPoint(lat, lng)) {
-                return {
-                    latitude: lat,
-                    longitude: lng,
-                    altitude: Math.min(20, resolvedAlt),
-                    label: `DIVERT • ${divertHub?.code || divertHub?.name || "HUB"}`,
-                };
-            }
-            return null;
-        }
-
-        if (isValidGeoPoint(parsedLat, parsedLng)) {
-            return {
-                latitude: parsedLat,
-                longitude: parsedLng,
-                altitude: Number.isFinite(parsedAlt) ? parsedAlt : 80,
-            };
-        }
-        return null;
-    }, [flightCommands, flight.status, flight.cruisingAltitudeM, flight.departureHubId, hubs]);
-
-    const contingencyRouteCoords = useMemo<[number, number, number][] | null>(() => {
-        const raw = (flight.contingencyRoute as { coordinates?: number[][] } | null | undefined)
-            ?.coordinates;
-        if (!Array.isArray(raw) || raw.length < 2) return null;
-        const defaultAlt = flight.cruisingAltitudeM ?? 80;
-        const parsed: [number, number, number][] = [];
-        for (const pt of raw) {
-            if (Array.isArray(pt) && pt.length >= 2 && isValidGeoPoint(pt[1], pt[0])) {
-                const alt =
-                    typeof pt[2] === "number" && Number.isFinite(pt[2]) ? pt[2] : defaultAlt;
-                parsed.push([pt[0], pt[1], alt]);
-            }
-        }
-        return parsed.length >= 2 ? parsed : null;
-    }, [flight.contingencyRoute, flight.cruisingAltitudeM]);
-
+    const activeC2Target = useMemo(
+        () => parseActiveC2Target(flightCommands, flight, hubs),
+        [flightCommands, flight, hubs]
+    );
+    const contingencyRouteCoords = useMemo(
+        () => parseContingencyRouteCoords(flight.contingencyRoute, flight.cruisingAltitudeM),
+        [flight.contingencyRoute, flight.cruisingAltitudeM]
+    );
     const activeZones = useMemo(
         () => airspaceZones.filter((z) => z.status === AIRSPACE_ZONE_STATUS.ACTIVE),
         [airspaceZones]
     );
-
     const drone = useMemo(
         () => drones.find((d) => d.id === flight.droneId) ?? null,
         [drones, flight.droneId]
@@ -200,7 +101,6 @@ export function FlightCockpitWorkspace({ flight, hubs, drones }: FlightCockpitWo
         () => hubs.find((h) => h.id === flight.arrivalHubId) ?? null,
         [hubs, flight.arrivalHubId]
     );
-
     const relevantHubs = useMemo(() => {
         const ids = new Set<string>();
         if (flight.departureHubId) ids.add(flight.departureHubId);
@@ -220,10 +120,10 @@ export function FlightCockpitWorkspace({ flight, hubs, drones }: FlightCockpitWo
         activeRecordRef.current = activeRecord;
     }, [activeRecord]);
 
-    const telemetryMap = useMemo<Record<string, TelemetryRecord>>(() => {
-        if (!activeRecord) return {};
-        return { [flight.id]: activeRecord };
-    }, [flight.id, activeRecord]);
+    const telemetryMap = useMemo<Record<string, TelemetryRecord>>(
+        () => (activeRecord ? { [flight.id]: activeRecord } : {}),
+        [flight.id, activeRecord]
+    );
 
     const firstValidSample = timeline[0] ?? null;
     const fitBoundsPoints = useMemo(() => {
@@ -236,7 +136,6 @@ export function FlightCockpitWorkspace({ flight, hubs, drones }: FlightCockpitWo
         () => buildRouteDistanceNodes(flight, departureHub, arrivalHub),
         [flight, departureHub, arrivalHub]
     );
-
     const legProgress = useMemo(
         () => computeLegEtaProgress(routeDistanceNodes, activeRecord, drone),
         [routeDistanceNodes, activeRecord, drone]
@@ -340,7 +239,6 @@ export function FlightCockpitWorkspace({ flight, hubs, drones }: FlightCockpitWo
                             conformance={conformance}
                             legProgress={legProgress}
                         />
-
                         <CockpitSideDrawer
                             flight={flight}
                             hubs={hubs}
@@ -352,7 +250,6 @@ export function FlightCockpitWorkspace({ flight, hubs, drones }: FlightCockpitWo
                             visibleTrail={visibleTrail}
                             routeDistanceNodes={routeDistanceNodes}
                         />
-
                         <CockpitCommandDock
                             flight={flight}
                             drone={drone}
@@ -365,7 +262,6 @@ export function FlightCockpitWorkspace({ flight, hubs, drones }: FlightCockpitWo
                             activePopover={activePopover}
                             onChangeActivePopover={setActivePopover}
                         />
-
                         <div className="hidden xl:flex absolute bottom-3.5 left-3.5 z-20 items-center px-2.5 py-1 rounded-md bg-[#0B1220] text-slate-100 border border-[#64748B]/75 text-[10px] font-sans shadow-md pointer-events-none">
                             <MapTrajectoryLegend
                                 items={

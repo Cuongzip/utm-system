@@ -1,5 +1,3 @@
-"use client";
-
 import { useQuery } from "@tanstack/react-query";
 import { getFlightBriefing } from "@/generated/external-ais-ai/api/pre-flight-briefing/pre-flight-briefing";
 import { getConformance } from "@/generated/flight-ops/api/flight-conformance-monitoring/flight-conformance-monitoring";

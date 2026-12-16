@@ -1,5 +1,3 @@
-"use client";
-
 import { type MouseEvent, useRef } from "react";
 import { useTranslations } from "next-intl";
 import { DEFAULT_VERTICAL_REFERENCE, type Hub, type ProfilePoint } from "@/types";

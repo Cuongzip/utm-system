@@ -1,5 +1,3 @@
-"use client";
-
 import { useCallback, useRef, useState, useSyncExternalStore } from "react";
 
 const FLOATING_EDGE_MARGIN_PX = 12;

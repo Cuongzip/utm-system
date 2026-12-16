@@ -1,5 +1,3 @@
-"use client";
-
 import { useLocale, useTranslations } from "next-intl";
 import { CloudSun } from "lucide-react";
 import { StatusBadge } from "@/components/ui";

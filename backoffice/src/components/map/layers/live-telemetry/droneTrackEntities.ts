@@ -1,12 +1,13 @@
 import type * as CesiumType from "cesium";
 import type { EntityCollection, PolylineCollection, Viewer } from "cesium";
 import type { Flight, TelemetryRecord } from "@/types";
-import { formatSpeed, isValidGeoPoint } from "@/utils";
+import { isValidGeoPoint } from "@/utils";
 import { getDroneIconUri, type DroneIconVariant } from "../../mapIcons";
 import { ROUTE_STYLE_TOKENS } from "../../mapTokens";
 import { resolveFlightColor, type FlightColorPair } from "../../flightPalette";
 import { deleteLiveInterpolatedPosition } from "../../livePositionRegistry";
 import { createDroneTrackEntities, type ResolvedDroneVisuals } from "./createDroneEntities";
+import { formatDroneLabelText } from "./droneLabelFormatter";
 import type { DroneTrackState } from "./types";
 import { updateDroneTrackEntities } from "./updateDroneEntities";
 
@@ -161,10 +162,13 @@ export function reconcileDroneTracks({
             const iconSize = isSelected ? 44 : 36;
             const showFullLabel = isSelected || (!hasSelectedTarget && stackIdx === 0);
             const maxDistance = isSelected ? 250000 : hasSelectedTarget ? 10000 : 18000;
-            const clusterSuffix = !isSelected && sectorCount > 1 ? ` (+${sectorCount - 1})` : "";
-            const labelText = isSelected
-                ? `${flight.flightNumber || "DRONE"} • ${Math.round(droneAlt)}m • ${formatSpeed(telemetry.speed)}`
-                : `${flight.flightNumber || "DRONE"} • ${Math.round(droneAlt)}m${clusterSuffix}`;
+            const labelText = formatDroneLabelText(
+                flight.flightNumber,
+                droneAlt,
+                telemetry.speed,
+                isSelected,
+                sectorCount
+            );
 
             const historyRecords = trailHistoryMap?.[flight.id];
             const historySignature = buildHistorySignature(historyRecords);

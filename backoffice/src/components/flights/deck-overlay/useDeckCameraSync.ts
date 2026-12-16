@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useRef, useState } from "react";
 import type { Viewer } from "cesium";
 import { fitCameraToBounds, syncViewerTrackedEntity } from "@/components/map/cesiumUtils";

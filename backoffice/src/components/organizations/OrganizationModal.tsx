@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { useForm, Controller, type Resolver, type Path } from "react-hook-form";

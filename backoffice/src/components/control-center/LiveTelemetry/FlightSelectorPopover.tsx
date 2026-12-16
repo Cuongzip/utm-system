@@ -1,5 +1,3 @@
-"use client";
-
 import React, { useId, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Check, ChevronDown, Search, X } from "lucide-react";

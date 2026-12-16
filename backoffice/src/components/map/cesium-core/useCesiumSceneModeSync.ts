@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect } from "react";
 import type * as CesiumType from "cesium";
 import type { Viewer } from "cesium";

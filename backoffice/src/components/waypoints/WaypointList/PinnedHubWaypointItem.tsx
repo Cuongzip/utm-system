@@ -1,5 +1,3 @@
-"use client";
-
 import { useTranslations } from "next-intl";
 import { PlaneTakeoff, PlaneLanding } from "lucide-react";
 import type { Hub } from "@/types";

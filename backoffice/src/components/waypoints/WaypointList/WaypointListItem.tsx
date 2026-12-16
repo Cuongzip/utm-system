@@ -1,5 +1,3 @@
-"use client";
-
 import { useTranslations } from "next-intl";
 import { AlertCircle, ChevronUp, ChevronDown, Trash2 } from "lucide-react";
 import { cn } from "@/lib";

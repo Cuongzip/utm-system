@@ -1,5 +1,3 @@
-"use client";
-
 import { useState, useMemo } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { CloudSun } from "lucide-react";

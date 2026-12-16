@@ -1,31 +1,15 @@
-"use client";
-
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { useMutation } from "@tanstack/react-query";
-import {
-    CloudSun,
-    Shield,
-    Plane,
-    FileWarning,
-    ClipboardCheck,
-    Loader2,
-    CheckCircle2,
-    AlertTriangle,
-} from "lucide-react";
-import {
-    Modal,
-    ChamferButton,
-    StatusBadge,
-    Skeleton,
-    ErrorState,
-    TacticalCallout,
-} from "@/components/ui";
+import { ClipboardCheck, Loader2 } from "lucide-react";
+import { Modal, ChamferButton, StatusBadge, Skeleton, ErrorState } from "@/components/ui";
 import { useFlightBriefing } from "@/hooks";
 import { assessFlight } from "@/generated/external-ais-ai/api/pre-flight-briefing/pre-flight-briefing";
 import { translateStatusLabel, useAppLocale } from "@/i18n";
 import type { Flight, FlightAssessment } from "@/types";
-import { formatDateTime, formatLocalizedMessage } from "@/utils";
+import { formatDateTime } from "@/utils";
+import { BriefingSectionsGrid } from "./BriefingSectionsGrid";
+import { BriefingAssessmentCallout } from "./BriefingAssessmentCallout";
 
 interface PreFlightBriefingModalProps {
     isOpen: boolean;
@@ -33,16 +17,6 @@ interface PreFlightBriefingModalProps {
     flightNumber?: string | null;
     flight?: Flight | null;
     onClose: () => void;
-}
-
-function readNum(rec: Record<string, unknown> | undefined, key: string): number | undefined {
-    const v = rec?.[key];
-    return typeof v === "number" && Number.isFinite(v) ? v : undefined;
-}
-
-function readStr(rec: Record<string, unknown> | undefined, key: string): string | undefined {
-    const v = rec?.[key];
-    return typeof v === "string" && v.trim() ? v.trim() : undefined;
 }
 
 export function PreFlightBriefingModal({
@@ -74,40 +48,7 @@ export function PreFlightBriefingModal({
         onClose();
     };
 
-    const sections = briefing?.sections;
     const verdict = briefing?.verdict ?? "UNKNOWN";
-
-    const wx = sections?.weather;
-    const wxVerdict = readStr(wx, "verdict");
-    const wxCat = readStr(wx, "flightCategory");
-    const wxWind = readNum(wx, "windMs") ?? readNum(wx, "windSpeedMs");
-    const wxIcao = readStr(wx, "icao") ?? readStr(wx, "nearestStation");
-
-    const air = sections?.airspace;
-    const airSafe = typeof air?.safe === "boolean" ? air.safe : undefined;
-    const breachCount =
-        readNum(air, "breachCount") ?? (Array.isArray(air?.violations) ? air.violations.length : 0);
-
-    const tr = sections?.traffic;
-    const nearbyAircraft = readNum(tr, "nearbyCount") ?? readNum(tr, "total") ?? 0;
-    const warningContacts = readNum(tr, "warningCount") ?? 0;
-    const cautionContacts = readNum(tr, "cautionCount") ?? 0;
-
-    const nt = sections?.notam;
-    const notamRelevant = readNum(nt, "relevantCount") ?? readNum(nt, "total") ?? 0;
-    const notamCritical = readNum(nt, "criticalCount") ?? 0;
-
-    const rawDecisionCode =
-        assessment?.ai?.decision ?? assessment?.deterministicVerdict ?? "UNKNOWN";
-    const decisionCodeNorm = rawDecisionCode.replace(/_/g, " ");
-    const decisionLabel = translateStatusLabel(rawDecisionCode, locale);
-
-    const assessmentTone =
-        decisionCodeNorm.includes("NO GO") || decisionCodeNorm.includes("REJECT")
-            ? "critical"
-            : decisionCodeNorm.includes("CAUTION") || decisionCodeNorm.includes("MARGINAL")
-              ? "warning"
-              : "success";
 
     return (
         <Modal
@@ -251,211 +192,10 @@ export function PreFlightBriefingModal({
                             </div>
                         )}
 
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-px bg-[var(--color-border-default)] border border-[var(--color-border-default)] rounded-md overflow-hidden">
-                        <div className="bg-white p-3.5 flex flex-col gap-2">
-                            <div className="flex items-center justify-between gap-2">
-                                <span className="inline-flex items-center gap-1.5 text-xs font-sans font-bold text-slate-800 uppercase">
-                                    <CloudSun className="w-3.5 h-3.5 text-slate-600" />
-                                    {t("weather")}
-                                </span>
-                                {wxVerdict && <StatusBadge status={wxVerdict} />}
-                            </div>
-                            <div className="text-xs font-sans text-slate-700 space-y-0.5">
-                                <div>
-                                    {t("category")}{" "}
-                                    <strong className="font-mono text-slate-900">
-                                        {wxCat || "VFR"}
-                                    </strong>
-                                    {wxIcao ? ` · ${t("station", { icao: wxIcao })}` : ""}
-                                </div>
-                                <div className="text-[11px] text-slate-600 tabular-nums">
-                                    {wxWind != null
-                                        ? t("sustainedWind", { speed: wxWind.toFixed(1) })
-                                        : t("weatherNominal")}
-                                </div>
-                            </div>
-                        </div>
-
-                        <div className="bg-white p-3.5 flex flex-col gap-2">
-                            <div className="flex items-center justify-between gap-2">
-                                <span className="inline-flex items-center gap-1.5 text-xs font-sans font-bold text-slate-800 uppercase">
-                                    <Shield className="w-3.5 h-3.5 text-slate-600" />
-                                    {t("airspaceSectors")}
-                                </span>
-                                {airSafe !== undefined && (
-                                    <StatusBadge
-                                        status={airSafe ? "go" : "no_go"}
-                                        label={airSafe ? t("clear") : t("violation")}
-                                    />
-                                )}
-                            </div>
-                            <div className="text-xs font-sans text-slate-700 space-y-0.5">
-                                <div>
-                                    {t("zoneIntersections")}{" "}
-                                    <strong className="font-mono text-slate-900 tabular-nums">
-                                        {breachCount}
-                                    </strong>
-                                </div>
-                                <div className="text-[11px] text-slate-600">
-                                    {breachCount === 0
-                                        ? t("trajectoryClear")
-                                        : t("sectorConflicts", { count: breachCount })}
-                                </div>
-                            </div>
-                        </div>
-
-                        <div className="bg-white p-3.5 flex flex-col gap-2">
-                            <div className="flex items-center justify-between gap-2">
-                                <span className="inline-flex items-center gap-1.5 text-xs font-sans font-bold text-slate-800 uppercase">
-                                    <Plane className="w-3.5 h-3.5 text-slate-600" />
-                                    {t("adsbTraffic")}
-                                </span>
-                                <StatusBadge
-                                    status={
-                                        warningContacts > 0
-                                            ? "no_go"
-                                            : cautionContacts > 0
-                                              ? "warning"
-                                              : "go"
-                                    }
-                                    label={t("nearbyBadge", { count: nearbyAircraft })}
-                                />
-                            </div>
-                            <div className="text-xs font-sans text-slate-700 space-y-0.5 tabular-nums">
-                                <div>
-                                    {t("warningContacts")}{" "}
-                                    <strong className="font-mono text-slate-900">
-                                        {warningContacts}
-                                    </strong>{" "}
-                                    · {t("cautionContacts")}{" "}
-                                    <strong className="font-mono text-slate-900">
-                                        {cautionContacts}
-                                    </strong>
-                                </div>
-                                <div className="text-[11px] text-slate-600">
-                                    {t("adsbSubtitle")}
-                                </div>
-                            </div>
-                        </div>
-
-                        <div className="bg-white p-3.5 flex flex-col gap-2">
-                            <div className="flex items-center justify-between gap-2">
-                                <span className="inline-flex items-center gap-1.5 text-xs font-sans font-bold text-slate-800 uppercase">
-                                    <FileWarning className="w-3.5 h-3.5 text-slate-600" />
-                                    {t("notamAdvisories")}
-                                </span>
-                                <StatusBadge
-                                    status={notamCritical > 0 ? "warning" : "info"}
-                                    label={t("activeBadge", { count: notamRelevant })}
-                                />
-                            </div>
-                            <div className="text-xs font-sans text-slate-700 space-y-0.5 tabular-nums">
-                                <div>
-                                    {t("criticalNotices")}{" "}
-                                    <strong className="font-mono text-slate-900">
-                                        {notamCritical}
-                                    </strong>
-                                </div>
-                                <div className="text-[11px] text-slate-600">
-                                    {readStr(nt, "messageKey")
-                                        ? formatLocalizedMessage(
-                                              {
-                                                  code: readStr(nt, "messageKey"),
-                                                  params: nt?.messageParams as
-                                                      Record<string, unknown> | undefined,
-                                                  defaultMessage: readStr(nt, "message"),
-                                              },
-                                              locale
-                                          )
-                                        : notamRelevant === 0
-                                          ? t("noNotams")
-                                          : t("activeNotams", { count: notamRelevant })}
-                                </div>
-                            </div>
-                        </div>
-                    </div>
+                    <BriefingSectionsGrid sections={briefing.sections} locale={locale} />
 
                     {assessment && (
-                        <TacticalCallout
-                            tone={assessmentTone}
-                            icon={ClipboardCheck}
-                            title={
-                                <span className="inline-flex items-center gap-2">
-                                    <span>{t("assessmentTitle")}</span>
-                                    {assessment.model && (
-                                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-200/80 text-slate-600">
-                                            {assessment.model}
-                                        </span>
-                                    )}
-                                </span>
-                            }
-                            description={
-                                assessment.ai?.humanSummaryMessage || assessment.ai?.humanSummary
-                                    ? formatLocalizedMessage(
-                                          assessment.ai.humanSummaryMessage,
-                                          locale,
-                                          { fallbackText: assessment.ai.humanSummary }
-                                      )
-                                    : undefined
-                            }
-                            rightSlot={
-                                <StatusBadge status={rawDecisionCode} label={decisionLabel} />
-                            }
-                        >
-                            {((assessment.ai?.blockingReasonMessages?.length ?? 0) > 0 ||
-                                (assessment.ai?.blockingReasons?.length ?? 0) > 0) && (
-                                <div className="flex flex-col gap-1 pt-1">
-                                    <span className="text-[10px] font-sans font-bold uppercase text-red-700 flex items-center gap-1">
-                                        <AlertTriangle className="w-3 h-3" />
-                                        {t("blockingReasons")}
-                                    </span>
-                                    <ul className="list-disc list-inside text-xs text-red-800 space-y-0.5">
-                                        {assessment.ai?.blockingReasonMessages &&
-                                        assessment.ai.blockingReasonMessages.length > 0
-                                            ? assessment.ai.blockingReasonMessages.map((m, i) => (
-                                                  <li key={i}>
-                                                      {formatLocalizedMessage(m, locale)}
-                                                  </li>
-                                              ))
-                                            : assessment.ai?.blockingReasons?.map((r, i) => (
-                                                  <li key={i}>
-                                                      {formatLocalizedMessage(
-                                                          { defaultMessage: r },
-                                                          locale
-                                                      )}
-                                                  </li>
-                                              ))}
-                                    </ul>
-                                </div>
-                            )}
-
-                            {((assessment.ai?.conditionMessages?.length ?? 0) > 0 ||
-                                (assessment.ai?.conditions?.length ?? 0) > 0) && (
-                                <div className="flex flex-col gap-1 pt-1">
-                                    <span className="text-[10px] font-sans font-bold uppercase text-amber-700 flex items-center gap-1">
-                                        <CheckCircle2 className="w-3 h-3" />
-                                        {t("operatingConditions")}
-                                    </span>
-                                    <ul className="list-disc list-inside text-xs text-slate-700 space-y-0.5">
-                                        {assessment.ai?.conditionMessages &&
-                                        assessment.ai.conditionMessages.length > 0
-                                            ? assessment.ai.conditionMessages.map((m, i) => (
-                                                  <li key={i}>
-                                                      {formatLocalizedMessage(m, locale)}
-                                                  </li>
-                                              ))
-                                            : assessment.ai?.conditions?.map((c, i) => (
-                                                  <li key={i}>
-                                                      {formatLocalizedMessage(
-                                                          { defaultMessage: c },
-                                                          locale
-                                                      )}
-                                                  </li>
-                                              ))}
-                                    </ul>
-                                </div>
-                            )}
-                        </TacticalCallout>
+                        <BriefingAssessmentCallout assessment={assessment} locale={locale} />
                     )}
                 </div>
             )}

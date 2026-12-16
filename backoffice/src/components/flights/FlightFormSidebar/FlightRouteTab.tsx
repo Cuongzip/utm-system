@@ -1,5 +1,3 @@
-"use client";
-
 import { useTranslations } from "next-intl";
 import type { FlightWaypoint, Hub } from "@/types";
 import { WaypointRouteTab } from "@/components/waypoints";

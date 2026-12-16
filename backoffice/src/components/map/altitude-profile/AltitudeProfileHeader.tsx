@@ -1,5 +1,3 @@
-"use client";
-
 import { useTranslations } from "next-intl";
 import { formatAltitude, formatDistance } from "@/utils";
 import { cn } from "@/lib";

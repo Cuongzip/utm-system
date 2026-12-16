@@ -1,5 +1,3 @@
-"use client";
-
 import { useMemo, useState } from "react";
 import { flushSync } from "react-dom";
 import { useLocale, useTranslations } from "next-intl";

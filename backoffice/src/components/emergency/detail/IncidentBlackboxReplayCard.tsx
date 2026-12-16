@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import { useTranslations } from "next-intl";
 import {

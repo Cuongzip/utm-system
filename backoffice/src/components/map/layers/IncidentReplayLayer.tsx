@@ -1,5 +1,3 @@
-"use client";
-
 import { memo, useEffect, useRef } from "react";
 import type { Entity } from "cesium";
 import { useCesium } from "../CesiumContext";

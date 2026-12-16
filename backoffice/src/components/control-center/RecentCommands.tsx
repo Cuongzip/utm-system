@@ -1,5 +1,3 @@
-"use client";
-
 import { memo, useMemo } from "react";
 import { useTranslations } from "next-intl";
 import { Clock, Terminal } from "lucide-react";

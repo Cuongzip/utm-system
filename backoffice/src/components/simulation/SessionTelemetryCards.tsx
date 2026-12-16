@@ -1,5 +1,3 @@
-"use client";
-
 import { useTranslations } from "next-intl";
 import { BatteryCharging, Gauge, Compass, Navigation } from "lucide-react";
 import { KpiStrip } from "@/components/ui";

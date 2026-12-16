@@ -1,5 +1,3 @@
-"use client";
-
 import type { MouseEventHandler, ReactNode, Ref } from "react";
 import { cn } from "@/lib";
 

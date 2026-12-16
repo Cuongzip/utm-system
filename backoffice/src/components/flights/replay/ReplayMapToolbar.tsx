@@ -1,5 +1,3 @@
-"use client";
-
 import { useTranslations } from "next-intl";
 import { Radio } from "lucide-react";
 import { MapCameraButton, MapLayerToggle } from "@/components/map";
