@@ -204,6 +204,14 @@ public final class PolygonSpatialEngine {
     }
 
     public boolean isPointInRing(double lat, double lon, FlattenedRing ring) {
+        return containsPointInRing(lat, lon, ring);
+    }
+
+    public boolean isPointInPolygon(double lat, double lon, FlattenedPolygon polygon) {
+        return containsPoint(lat, lon, polygon);
+    }
+
+    static boolean containsPointInRing(double lat, double lon, FlattenedRing ring) {
         if (ring == null || lat < ring.minLat() || lat > ring.maxLat()
                 || lon < ring.minLon() || lon > ring.maxLon()) {
             return false;
@@ -224,12 +232,12 @@ public final class PolygonSpatialEngine {
         return inside;
     }
 
-    public boolean isPointInPolygon(double lat, double lon, FlattenedPolygon polygon) {
-        if (polygon == null || !isPointInRing(lat, lon, polygon.exterior())) {
+    static boolean containsPoint(double lat, double lon, FlattenedPolygon polygon) {
+        if (polygon == null || !containsPointInRing(lat, lon, polygon.exterior())) {
             return false;
         }
         for (FlattenedRing hole : polygon.holes()) {
-            if (isPointInRing(lat, lon, hole)) {
+            if (containsPointInRing(lat, lon, hole)) {
                 return false;
             }
         }
@@ -274,111 +282,7 @@ public final class PolygonSpatialEngine {
     public List<ParametricInterval> clipSegmentToPolygon(
             double lat1, double lon1, double lat2, double lon2,
             double tMin, double tMax, FlattenedPolygon polygon) {
-        if (polygon == null || tMin > tMax) {
-            return List.of();
-        }
-        double dLat = lat2 - lat1;
-        double dLon = lon2 - lon1;
-        double latA = lat1 + tMin * dLat;
-        double lonA = lon1 + tMin * dLon;
-        double latB = lat1 + tMax * dLat;
-        double lonB = lon1 + tMax * dLon;
-        double[] bbox = polygon.bbox();
-        double segMinLat = Math.min(latA, latB);
-        double segMaxLat = Math.max(latA, latB);
-        double segMinLon = Math.min(lonA, lonB);
-        double segMaxLon = Math.max(lonA, lonB);
-        if (segMaxLat < bbox[0] - EPS || segMinLat > bbox[1] + EPS
-                || segMaxLon < bbox[2] - EPS || segMinLon > bbox[3] + EPS) {
-            return List.of();
-        }
-        if (tMax - tMin <= 1e-11 || (Math.abs(dLat) <= 1e-14 && Math.abs(dLon) <= 1e-14)) {
-            double midT = 0.5 * (tMin + tMax);
-            return isPointInPolygon(lat1 + midT * dLat, lon1 + midT * dLon, polygon)
-                    ? List.of(new ParametricInterval(tMin, tMax)) : List.of();
-        }
-        double[] ts = new double[16];
-        int[] countBox = new int[]{2};
-        ts[0] = tMin;
-        ts[1] = tMax;
-        ts = collectRingCrossings(lat1, lon1, dLat, dLon, tMin, tMax,
-                segMinLat, segMaxLat, segMinLon, segMaxLon, polygon.exterior(), ts, countBox);
-        for (FlattenedRing hole : polygon.holes()) {
-            ts = collectRingCrossings(lat1, lon1, dLat, dLon, tMin, tMax,
-                    segMinLat, segMaxLat, segMinLon, segMaxLon, hole, ts, countBox);
-        }
-        int count = countBox[0];
-        Arrays.sort(ts, 0, count);
-        List<ParametricInterval> result = new ArrayList<>(2);
-        double prevT = ts[0];
-        for (int k = 1; k < count; k++) {
-            double nextT = ts[k];
-            if (nextT - prevT <= 1e-11) {
-                continue;
-            }
-            double midT = 0.5 * (prevT + nextT);
-            if (isPointInPolygon(lat1 + midT * dLat, lon1 + midT * dLon, polygon)) {
-                if (!result.isEmpty() && Math.abs(result.getLast().end() - prevT) <= 1e-9) {
-                    ParametricInterval last = result.removeLast();
-                    result.add(new ParametricInterval(last.start(), nextT));
-                } else {
-                    result.add(new ParametricInterval(prevT, nextT));
-                }
-            }
-            prevT = nextT;
-        }
-        return result;
-    }
-
-    private double[] collectRingCrossings(
-            double lat1, double lon1, double dLat, double dLon, double tMin, double tMax,
-            double segMinLat, double segMaxLat, double segMinLon, double segMaxLon,
-            FlattenedRing ring, double[] ts, int[] countBox) {
-        if (ring == null || segMaxLat < ring.minLat() - EPS || segMinLat > ring.maxLat() + EPS
-                || segMaxLon < ring.minLon() - EPS || segMinLon > ring.maxLon() + EPS) {
-            return ts;
-        }
-        double[] xs = ring.lons();
-        double[] ys = ring.lats();
-        int n = xs.length;
-        double segLenSq = dLon * dLon + dLat * dLat;
-        for (int i = 0; i < n; i++) {
-            int next = (i + 1 == n) ? 0 : i + 1;
-            double cx = xs[i];
-            double cy = ys[i];
-            double ex = xs[next] - cx;
-            double ey = ys[next] - cy;
-            double rxs = dLon * ey - dLat * ex;
-            double qpx = cx - lon1;
-            double qpy = cy - lat1;
-            if (Math.abs(rxs) > 1e-15) {
-                double t = (qpx * ey - qpy * ex) / rxs;
-                if (t < tMin - 1e-11 || t > tMax + 1e-11) continue;
-                double u = (qpx * dLat - qpy * dLon) / rxs;
-                if (u < -1e-11 || u > 1.0 + 1e-11) continue;
-                ts = appendT(ts, countBox, Math.max(tMin, Math.min(tMax, t)));
-            } else if (segLenSq > 1e-24 && Math.abs(qpx * dLat - qpy * dLon) <= 1e-12 * Math.sqrt(segLenSq)) {
-                double tC = ((cx - lon1) * dLon + (cy - lat1) * dLat) / segLenSq;
-                double tD = ((xs[next] - lon1) * dLon + (ys[next] - lat1) * dLat) / segLenSq;
-                double lo = Math.max(tMin, Math.min(tC, tD));
-                double hi = Math.min(tMax, Math.max(tC, tD));
-                if (lo <= hi) {
-                    ts = appendT(ts, countBox, lo);
-                    ts = appendT(ts, countBox, hi);
-                }
-            }
-        }
-        return ts;
-    }
-
-    private double[] appendT(double[] ts, int[] countBox, double val) {
-        int c = countBox[0];
-        if (c == ts.length) {
-            ts = Arrays.copyOf(ts, ts.length * 2);
-        }
-        ts[c] = val;
-        countBox[0] = c + 1;
-        return ts;
+        return SegmentPolygonClipper.clip(lat1, lon1, lat2, lon2, tMin, tMax, polygon);
     }
 
     public List<ParametricInterval> subtractIntervals(List<ParametricInterval> base, List<ParametricInterval> remove) {

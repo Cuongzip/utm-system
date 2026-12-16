@@ -177,25 +177,25 @@ public class FlightEnergyCalculator {
                 targetWhForGo, distanceM, cruiseWh, hoverWh, climbWh, explicit3dClimb,
                 cruisePowerW, cruiseSpeedMs, payloadFactor, windFactor);
 
-        List<EnergySolutionSpec> solutions = new ArrayList<>();
+        List<EnergySolutionSpec> solutions = new ArrayList<>(4);
         if (payloadKg > 0) {
             double targetPayloadKg = Math.max(0.0, Math.min(maxPayloadKg,
                     maxFeasiblePayloadKg < payloadKg ? maxFeasiblePayloadKg : payloadKg * 0.7));
-            String detail = String.format(Locale.ROOT,
-                    "Reduce payload from %.1f kg to below %.1f kg to meet energy margin threshold",
-                    payloadKg, targetPayloadKg);
+            String currentKgStr = fmt1(payloadKg);
+            String targetKgStr = fmt1(targetPayloadKg);
+            String detail = "Reduce payload from " + currentKgStr + " kg to below " + targetKgStr
+                    + " kg to meet energy margin threshold";
             solutions.add(new EnergySolutionSpec(
                     SolutionKind.REDUCE_PAYLOAD, "Reduce Payload", detail,
                     new EnergyMessageSpec("ENERGY_SOLUTION_REDUCE_PAYLOAD_LABEL", "Reduce Payload"),
                     new EnergyMessageSpec("ENERGY_SOLUTION_REDUCE_PAYLOAD_DETAIL",
-                            Map.of("currentKg", fmt1(payloadKg), "targetKg", fmt1(targetPayloadKg)), detail)));
+                            Map.of("currentKg", currentKgStr, "targetKg", targetKgStr), detail)));
         }
         if (distanceM > 3000.0 || (maxSingleChargeDistanceM > 0.0 && distanceM > maxSingleChargeDistanceM)) {
             String label = "Plan Intermediate Charging Stop";
             String detail = maxSingleChargeDistanceM > 0.0 && distanceM > maxSingleChargeDistanceM
-                    ? String.format(Locale.ROOT,
-                            "Insert an intermediate vertiport waypoint for mid-mission battery recharging (max single-charge range %.1f km)",
-                            maxSingleChargeDistanceM / 1000.0)
+                    ? "Insert an intermediate vertiport waypoint for mid-mission battery recharging (max single-charge range "
+                            + fmt1(maxSingleChargeDistanceM / 1000.0) + " km)"
                     : "Insert an intermediate vertiport waypoint for mid-mission battery recharging";
             solutions.add(new EnergySolutionSpec(
                     SolutionKind.CHARGING_STOP, label, detail,
@@ -211,14 +211,15 @@ public class FlightEnergyCalculator {
         if (windSpeedMs != null
                 && (windExceeded || windSpeedMs > (windToleranceMs * 0.7) || windSpeedMs > maxFeasibleWindMs)) {
             double targetWindMs = Math.max(0.0, Math.min(windToleranceMs * 0.7, maxFeasibleWindMs));
-            String detail = String.format(Locale.ROOT,
-                    "Postpone mission until sustained wind drops below %.1f m/s (currently %.1f m/s)",
-                    targetWindMs, windSpeedMs);
+            String targetMsStr = fmt1(targetWindMs);
+            String currentMsStr = fmt1(windSpeedMs);
+            String detail = "Postpone mission until sustained wind drops below " + targetMsStr
+                    + " m/s (currently " + currentMsStr + " m/s)";
             solutions.add(new EnergySolutionSpec(
                     SolutionKind.AWAIT_WIND, "Await Favorable Wind Conditions", detail,
                     new EnergyMessageSpec("ENERGY_SOLUTION_AWAIT_WIND_LABEL", "Await Favorable Wind Conditions"),
                     new EnergyMessageSpec("ENERGY_SOLUTION_AWAIT_WIND_DETAIL",
-                            Map.of("targetMs", fmt1(targetWindMs), "currentMs", fmt1(windSpeedMs)), detail)));
+                            Map.of("targetMs", targetMsStr, "currentMs", currentMsStr), detail)));
         }
         return solutions;
     }
@@ -230,43 +231,48 @@ public class FlightEnergyCalculator {
             boolean payloadExceeded, double payloadKg, double maxPayloadKg,
             boolean enduranceExceeded, double totalFlightTimeMin, double maxAllowedFlightTimeMin,
             List<EnergyMessageSpec> messages) {
-        String baseSummary = String.format(Locale.ROOT,
-                "Usable battery: %.1f Wh (reserve 20%%), Required: %.1f Wh (cruise: %.1f Wh, hover: %.1f Wh, climb: %.1f Wh). Net margin: %.1f%%. Verdict: %s.",
-                usableWh, requiredWh, cruiseWh, hoverWh, climbWh, marginPct, verdict.name());
+        String usableStr = fmt1(usableWh), requiredStr = fmt1(requiredWh), cruiseStr = fmt1(cruiseWh);
+        String hoverStr = fmt1(hoverWh), climbStr = fmt1(climbWh), marginStr = fmt1(marginPct);
+        String verdictName = verdict.name();
+        String baseSummary = "Usable battery: " + usableStr + " Wh (reserve 20%), Required: " + requiredStr
+                + " Wh (cruise: " + cruiseStr + " Wh, hover: " + hoverStr + " Wh, climb: " + climbStr
+                + " Wh). Net margin: " + marginStr + "%. Verdict: " + verdictName + ".";
         messages.add(new EnergyMessageSpec("ENERGY_EXPLANATION_SUMMARY",
-                Map.of("usableWh", fmt1(usableWh), "requiredWh", fmt1(requiredWh), "cruiseWh", fmt1(cruiseWh),
-                        "hoverWh", fmt1(hoverWh), "climbWh", fmt1(climbWh), "marginPct", fmt1(marginPct),
-                        "verdict", verdict.name()),
+                Map.of("usableWh", usableStr, "requiredWh", requiredStr, "cruiseWh", cruiseStr,
+                        "hoverWh", hoverStr, "climbWh", climbStr, "marginPct", marginStr,
+                        "verdict", verdictName),
                 baseSummary));
-        StringBuilder sb = new StringBuilder(baseSummary);
+        if (!windExceeded && !payloadExceeded && !enduranceExceeded) {
+            return baseSummary;
+        }
+        StringBuilder sb = new StringBuilder(baseSummary.length() + 192).append(baseSummary);
         if (windExceeded) {
             double reportedWindMs = windSpeedMs != null ? windSpeedMs : (windGustMs != null ? windGustMs : 0.0);
+            String windStr = fmt1(reportedWindMs), limitStr = fmt1(windToleranceMs);
             String windText = vectorWindUnflyable
-                    ? String.format(Locale.ROOT,
-                            "Vector headwind/crosswind of %.1f m/s prevents safe forward groundspeed along planned heading (airspeed %.1f m/s).",
-                            reportedWindMs, cruiseSpeedMs)
-                    : String.format(Locale.ROOT,
-                            "Sustained wind speed of %.1f m/s exceeds airframe limit (%.1f m/s).",
-                            reportedWindMs, windToleranceMs);
-            sb.append(" ").append(windText);
+                    ? "Vector headwind/crosswind of " + windStr
+                            + " m/s prevents safe forward groundspeed along planned heading (airspeed "
+                            + fmt1(cruiseSpeedMs) + " m/s)."
+                    : "Sustained wind speed of " + windStr + " m/s exceeds airframe limit (" + limitStr + " m/s).";
+            sb.append(' ').append(windText);
             messages.add(new EnergyMessageSpec("ENERGY_EXPLANATION_WIND_EXCEEDED",
-                    Map.of("windMs", fmt1(reportedWindMs), "limitMs", fmt1(windToleranceMs)), windText));
+                    Map.of("windMs", windStr, "limitMs", limitStr), windText));
         }
         if (payloadExceeded) {
-            String payloadText = String.format(Locale.ROOT,
-                    "Payload weight %.1f kg exceeds max airframe payload (%.1f kg).", payloadKg, maxPayloadKg);
-            sb.append(" ").append(payloadText);
+            String payloadStr = fmt1(payloadKg), maxPayloadStr = fmt1(maxPayloadKg);
+            String payloadText = "Payload weight " + payloadStr + " kg exceeds max airframe payload ("
+                    + maxPayloadStr + " kg).";
+            sb.append(' ').append(payloadText);
             messages.add(new EnergyMessageSpec("ENERGY_EXPLANATION_PAYLOAD_EXCEEDED",
-                    Map.of("payloadKg", fmt1(payloadKg), "maxPayloadKg", fmt1(maxPayloadKg)), payloadText));
+                    Map.of("payloadKg", payloadStr, "maxPayloadKg", maxPayloadStr), payloadText));
         }
         if (enduranceExceeded) {
-            String enduranceText = String.format(Locale.ROOT,
-                    "Estimated flight time %.1f min exceeds safe endurance limit (%.1f min with 20%% reserve).",
-                    totalFlightTimeMin, maxAllowedFlightTimeMin);
-            sb.append(" ").append(enduranceText);
+            String timeStr = fmt1(totalFlightTimeMin), allowedStr = fmt1(maxAllowedFlightTimeMin);
+            String enduranceText = "Estimated flight time " + timeStr + " min exceeds safe endurance limit ("
+                    + allowedStr + " min with 20% reserve).";
+            sb.append(' ').append(enduranceText);
             messages.add(new EnergyMessageSpec("ENERGY_EXPLANATION_ENDURANCE_EXCEEDED",
-                    Map.of("flightTimeMin", fmt1(totalFlightTimeMin), "maxAllowedMin", fmt1(maxAllowedFlightTimeMin)),
-                    enduranceText));
+                    Map.of("flightTimeMin", timeStr, "maxAllowedMin", allowedStr), enduranceText));
         }
         return sb.toString();
     }
@@ -375,6 +381,17 @@ public class FlightEnergyCalculator {
     }
 
     private static String fmt1(double value) {
+        if (Double.doubleToRawLongBits(value) == 0L) {
+            return "0.0";
+        }
+        double abs = Math.abs(value);
+        if (abs > 0.0 && abs < 1.0e10) {
+            double scaled = abs * 10.0;
+            if (Math.abs((scaled - Math.floor(scaled)) - 0.5) > 1.0e-3) {
+                long rounded = Math.round(scaled);
+                return (value < 0.0 ? "-" : "") + (rounded / 10L) + "." + (rounded % 10L);
+            }
+        }
         return String.format(Locale.ROOT, "%.1f", value);
     }
 }

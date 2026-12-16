@@ -10,13 +10,13 @@ import com.utm.flightops.fleet.domain.model.ScoringWeights;
 import com.utm.starter.math.EnergyMath;
 import com.utm.starter.math.GeoMath;
 
-import java.time.Duration;
+import java.time.Instant;
 import java.time.ZonedDateTime;
-import java.util.Comparator;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -41,16 +41,53 @@ public final class UnifiedDroneScoringEngine {
             Map<String, Double> batteryOverrides,
             double fleetAverageFlightHours,
             Set<String> reservedDroneIds) {
+        int count = drones.size();
+        if (count == 0) {
+            return List.of();
+        }
         double effectiveAvgHours = fleetAverageFlightHours > 0 ? fleetAverageFlightHours : 150.0;
+        ScoringWeights effectiveWeights = weights != null ? weights : ScoringWeights.balancedDefault();
         Map<String, Double> hubDistances = computeHubDistances(requirements, hubMap);
-        Set<String> normalizedRequiredCaps = normalizeCapabilities(
-                requirements != null ? requirements.requiredCapabilities() : null);
-        return drones.stream()
-                .map(d -> scoreInternal(
-                        d, requirements, weights, hubDistances, normalizedRequiredCaps, reservedDroneIds,
-                        batteryOverrides != null ? batteryOverrides.get(d.id()) : null, effectiveAvgHours))
-                .sorted(Comparator.comparingDouble(ScoredDroneCandidate::finalScore).reversed())
-                .toList();
+        String[] requiredCaps = requirements != null
+                ? ScoringSupport.normalizeCapabilitiesToArray(requirements.requiredCapabilities())
+                : ScoringSupport.EMPTY_STRINGS;
+        boolean hasReserved = reservedDroneIds != null && !reservedDroneIds.isEmpty();
+        boolean hasOverrides = batteryOverrides != null && !batteryOverrides.isEmpty();
+        Instant now = Instant.now();
+        long nowEpochSec = now.getEpochSecond();
+        int nowNano = now.getNano();
+        String[] formattedReqPayload = new String[1];
+        Set<String> effectiveReserved = hasReserved ? reservedDroneIds : null;
+        double missionDistM = (requirements != null && requirements.estimatedDistanceM() != null
+                && requirements.estimatedDistanceM() > 0) ? requirements.estimatedDistanceM() : 0.0;
+        String depHubId = requirements != null ? requirements.departureHubId() : null;
+        boolean hasHubDistances = !hubDistances.isEmpty();
+        ZonedDateTime lastMaint = null;
+        double lastMaintScore = 0.0;
+
+        ScoredDroneCandidate[] results = new ScoredDroneCandidate[count];
+        for (int i = 0; i < count; i++) {
+            DroneCandidateProfile drone = drones.get(i);
+            Double liveBatteryPct = hasOverrides ? batteryOverrides.get(drone.id()) : null;
+            ZonedDateTime nextMaint = drone.nextMaintenance();
+            double maintScore;
+            if (nextMaint == null) {
+                double health = drone.batteryHealthPct() != null ? drone.batteryHealthPct() : 90.0;
+                maintScore = health >= 85.0 ? 85.0 : Math.max(40.0, Math.round(health));
+            } else if (nextMaint == lastMaint) {
+                maintScore = lastMaintScore;
+            } else {
+                maintScore = ScoringSupport.maintenanceScoreFromDays(
+                        ScoringSupport.daysUntil(nextMaint, nowEpochSec, nowNano));
+                lastMaint = nextMaint;
+                lastMaintScore = maintScore;
+            }
+            results[i] = scoreInternal(
+                    drone, requirements, depHubId, missionDistM, effectiveWeights,
+                    hasHubDistances ? hubDistances : null, requiredCaps, effectiveReserved,
+                    liveBatteryPct, effectiveAvgHours, maintScore, formattedReqPayload);
+        }
+        return Collections.unmodifiableList(Arrays.asList(ScoringSupport.sortByScoreDesc(results)));
     }
 
     public ScoredDroneCandidate scoreCandidate(
@@ -61,31 +98,40 @@ public final class UnifiedDroneScoringEngine {
             Double liveBatteryPct,
             double fleetAverageFlightHours) {
         double effectiveAvgHours = fleetAverageFlightHours > 0 ? fleetAverageFlightHours : 150.0;
+        ScoringWeights effectiveWeights = weights != null ? weights : ScoringWeights.balancedDefault();
         Map<String, Double> hubDistances = computeHubDistances(requirements, hubMap);
-        Set<String> normalizedRequiredCaps = normalizeCapabilities(
-                requirements != null ? requirements.requiredCapabilities() : null);
+        String[] requiredCaps = requirements != null
+                ? ScoringSupport.normalizeCapabilitiesToArray(requirements.requiredCapabilities())
+                : ScoringSupport.EMPTY_STRINGS;
+        Instant now = Instant.now();
+        double missionDistM = (requirements != null && requirements.estimatedDistanceM() != null
+                && requirements.estimatedDistanceM() > 0) ? requirements.estimatedDistanceM() : 0.0;
+        String depHubId = requirements != null ? requirements.departureHubId() : null;
+        double maintScore = calculateMaintenanceScore(drone, now.getEpochSecond(), now.getNano());
         return scoreInternal(
-                drone, requirements, weights, hubDistances, normalizedRequiredCaps, Set.of(),
-                liveBatteryPct, effectiveAvgHours);
+                drone, requirements, depHubId, missionDistM, effectiveWeights,
+                hubDistances.isEmpty() ? null : hubDistances, requiredCaps, null,
+                liveBatteryPct, effectiveAvgHours, maintScore, null);
     }
 
     public Map<String, Double> computeHubDistances(MissionScoringRequest req, Map<String, HubProfile> hubMap) {
-        Map<String, Double> distances = new HashMap<>();
         if (req == null || hubMap == null || hubMap.isEmpty()) {
-            return distances;
+            return new HashMap<>(0);
         }
+        Map<String, Double> distances = HashMap.newHashMap(hubMap.size());
+        String depHubId = req.departureHubId();
+        Double depLat = req.departureLatitude();
+        Double depLon = req.departureLongitude();
         for (Map.Entry<String, HubProfile> entry : hubMap.entrySet()) {
             String hubId = entry.getKey();
             HubProfile hub = entry.getValue();
             if (hubId == null || hub == null) {
                 continue;
             }
-            if (hubId.equals(req.departureHubId())) {
+            if (hubId.equals(depHubId)) {
                 distances.put(hubId, 0.0);
-            } else if (hub.latitude() != null && hub.longitude() != null
-                    && req.departureLatitude() != null && req.departureLongitude() != null) {
-                distances.put(hubId, GeoMath.haversineMeters(
-                        hub.latitude(), hub.longitude(), req.departureLatitude(), req.departureLongitude()));
+            } else if (hub.latitude() != null && hub.longitude() != null && depLat != null && depLon != null) {
+                distances.put(hubId, GeoMath.haversineMeters(hub.latitude(), hub.longitude(), depLat, depLon));
             }
         }
         return distances;
@@ -95,10 +141,11 @@ public final class UnifiedDroneScoringEngine {
         if (capabilities == null || capabilities.isEmpty()) {
             return Set.of();
         }
-        Set<String> normalized = new HashSet<>(capabilities.size());
-        for (String c : capabilities) {
+        Set<String> normalized = HashSet.newHashSet(capabilities.size());
+        for (int i = 0, n = capabilities.size(); i < n; i++) {
+            String c = capabilities.get(i);
             if (c != null && !c.isBlank()) {
-                normalized.add(c.trim().toLowerCase(Locale.ROOT));
+                normalized.add(ScoringSupport.normalizeSingle(c));
             }
         }
         return normalized;
@@ -107,48 +154,17 @@ public final class UnifiedDroneScoringEngine {
     public IneligibilityReason checkStaticIneligibility(
             DroneCandidateProfile drone, MissionScoringRequest req, Map<String, Double> hubDistances,
             Set<String> normalizedRequiredCaps, Set<String> reservedDroneIds) {
-        String status = drone.status() != null ? drone.status().toLowerCase(Locale.ROOT) : "";
-        if (!"available".equals(status) && !"standby".equals(status)) {
-            String rawStatus = drone.status() != null ? drone.status() : "";
-            return new IneligibilityReason("FLEET_INELIGIBLE_STATUS", Map.of("status", rawStatus),
-                    "Drone status is " + rawStatus);
-        }
-        if (reservedDroneIds != null && drone.id() != null && reservedDroneIds.contains(drone.id())) {
-            return new IneligibilityReason("FLEET_INELIGIBLE_REBALANCING", "Drone is reserved for a rebalancing task");
-        }
+        String[] requiredCaps = (normalizedRequiredCaps == null || normalizedRequiredCaps.isEmpty())
+                ? ScoringSupport.EMPTY_STRINGS
+                : normalizedRequiredCaps.toArray(String[]::new);
         String hubId = drone.effectiveHubId();
-        if (hubId == null || hubId.isBlank()) {
-            return new IneligibilityReason("FLEET_INELIGIBLE_NO_HUB", "Drone is not stationed at a hub");
-        }
-        if (req.requiredPayloadKg() != null && req.requiredPayloadKg() > 0) {
-            double maxPayload = drone.maxPayloadKg() != null ? drone.maxPayloadKg() : 0.0;
-            if (maxPayload < req.requiredPayloadKg()) {
-                String msg = String.format(Locale.US, "Insufficient payload capacity (%.2fkg < %.2fkg)",
-                        maxPayload, req.requiredPayloadKg());
-                return new IneligibilityReason(
-                        "FLEET_INELIGIBLE_PAYLOAD",
-                        Map.of("maxPayloadKg", String.format(Locale.US, "%.2f", maxPayload),
-                                "requiredPayloadKg", String.format(Locale.US, "%.2f", req.requiredPayloadKg())),
-                        msg);
-            }
-        }
-        double ferryDistM = resolveFerryDistanceMeters(hubId, req, hubDistances);
-        double missionDistM = req.estimatedDistanceM() != null && req.estimatedDistanceM() > 0
-                ? req.estimatedDistanceM() : 0.0;
-        double totalDistM = ferryDistM + missionDistM;
-        if (totalDistM > 0 && drone.maxRangeM() != null && drone.maxRangeM() > 0 && drone.maxRangeM() < totalDistM) {
-            String msg = String.format(Locale.US, "Insufficient range (%.0fm < %.0fm)", drone.maxRangeM(), totalDistM);
-            return new IneligibilityReason(
-                    "FLEET_INELIGIBLE_RANGE",
-                    Map.of("maxRangeM", String.format(Locale.US, "%.0f", drone.maxRangeM()),
-                            "requiredRangeM", String.format(Locale.US, "%.0f", totalDistM)),
-                    msg);
-        }
-        if (normalizedRequiredCaps != null && !normalizedRequiredCaps.isEmpty()
-                && !hasAllRequiredCapabilities(drone, normalizedRequiredCaps)) {
-            return new IneligibilityReason("FLEET_INELIGIBLE_CAPABILITIES", "Missing required drone capabilities");
-        }
-        return null;
+        boolean hasHub = hubId != null && !hubId.isBlank();
+        Double cachedFerryDistM = (hasHub && req != null && hubDistances != null && !hubDistances.isEmpty()
+                && !hubId.equals(req.departureHubId()))
+                ? hubDistances.get(hubId)
+                : null;
+        return checkStaticIneligibilityInternal(
+                drone, req, hubId, hasHub, cachedFerryDistM, requiredCaps, reservedDroneIds, null);
     }
 
     public double estimateRequiredBatteryPct(
@@ -191,47 +207,26 @@ public final class UnifiedDroneScoringEngine {
     }
 
     public String validateWeights(ScoringWeights w) {
-        double[] values = {w.proximity(), w.battery(), w.capability(), w.utilization(), w.maintenance()};
-        double sum = 0.0;
-        for (double v : values) {
-            if (!Double.isFinite(v) || v < 0.0) {
-                return "Scoring weights must be finite and non-negative";
-            }
-            sum += v;
-        }
-        if (Math.abs(sum - 1.0) > 0.01) {
-            return "Scoring weights must sum to 1.0";
-        }
-        return null;
+        return ScoringSupport.validateWeights(w);
     }
 
     public int[] countDroneStatuses(List<DroneCandidateProfile> drones) {
-        int available = 0;
-        int busy = 0;
-        int charging = 0;
-        int maintenance = 0;
-        int offline = 0;
-        for (DroneCandidateProfile d : drones) {
-            String s = d.status() != null ? d.status().toLowerCase(Locale.ROOT) : "";
-            switch (s) {
-                case "available" -> available++;
-                case "in_flight", "flying", "executing", "busy", "standby" -> busy++;
-                case "charging" -> charging++;
-                case "maintenance" -> maintenance++;
-                default -> offline++;
-            }
-        }
-        return new int[]{available, busy, charging, maintenance, offline};
+        return ScoringSupport.countDroneStatuses(drones);
     }
 
     public double calculateAverageFlightHours(List<DroneCandidateProfile> drones) {
         if (drones == null || drones.isEmpty()) {
             return 0.0;
         }
-        double total = drones.stream()
-                .mapToDouble(d -> d.totalFlightHours() != null ? d.totalFlightHours() : 0.0)
-                .sum();
-        return Math.round((total / drones.size()) * 100.0) / 100.0;
+        double total = 0.0;
+        int n = drones.size();
+        for (int i = 0; i < n; i++) {
+            Double hours = drones.get(i).totalFlightHours();
+            if (hours != null) {
+                total += hours;
+            }
+        }
+        return Math.round((total / n) * 100.0) / 100.0;
     }
 
     public int calculateFleetHealth(List<DroneCandidateProfile> drones, ZonedDateTime now) {
@@ -239,7 +234,9 @@ public final class UnifiedDroneScoringEngine {
             return 100;
         }
         double sum = 0.0;
-        for (DroneCandidateProfile d : drones) {
+        int n = drones.size();
+        for (int i = 0; i < n; i++) {
+            DroneCandidateProfile d = drones.get(i);
             double score = d.batteryHealthPct() != null ? d.batteryHealthPct() : 100.0;
             if (d.status() != null && "maintenance".equalsIgnoreCase(d.status())) {
                 score -= 50.0;
@@ -253,120 +250,141 @@ public final class UnifiedDroneScoringEngine {
             }
             sum += Math.max(0.0, Math.min(100.0, score));
         }
-        return (int) Math.round(sum / drones.size());
+        return (int) Math.round(sum / n);
     }
 
     private ScoredDroneCandidate scoreInternal(
-            DroneCandidateProfile drone, MissionScoringRequest requirements, ScoringWeights weights,
-            Map<String, Double> hubDistances, Set<String> normalizedRequiredCaps, Set<String> reservedDroneIds,
-            Double liveBatteryPct, double fleetAverageFlightHours) {
-        IneligibilityReason ineligibility = checkStaticIneligibility(
-                drone, requirements, hubDistances, normalizedRequiredCaps, reservedDroneIds);
+            DroneCandidateProfile drone, MissionScoringRequest requirements, String depHubId, double missionDistM,
+            ScoringWeights w, Map<String, Double> hubDistances, String[] requiredCaps, Set<String> reservedDroneIds,
+            Double liveBatteryPct, double fleetAverageFlightHours, double maintenance, String[] formattedReqPayload) {
+        String droneHubId = drone.effectiveHubId();
+        boolean hasHub = droneHubId != null && !droneHubId.isBlank();
+        boolean atDepartureHub = hasHub && droneHubId.equals(depHubId);
+        Double cachedFerryDistM = (hasHub && !atDepartureHub && hubDistances != null)
+                ? hubDistances.get(droneHubId)
+                : null;
+        IneligibilityReason ineligibility = checkStaticIneligibilityInternal(
+                drone, requirements, droneHubId, hasHub, cachedFerryDistM,
+                requiredCaps, reservedDroneIds, formattedReqPayload);
         if (ineligibility != null) {
             return new ScoredDroneCandidate(drone, DroneScoreBreakdown.ZERO, 0.0, false, ineligibility);
         }
-        String droneHubId = drone.effectiveHubId();
-        Double cachedFerryDistM = hubDistances != null ? hubDistances.get(droneHubId) : null;
-        double ferryDistM = resolveFerryDistanceMeters(droneHubId, requirements, hubDistances);
-        double proximity = calculateProximityScore(drone, requirements, droneHubId, cachedFerryDistM);
-        double battery = calculateBatteryScore(drone, requirements, ferryDistM, liveBatteryPct);
-        double capability = calculateCapabilityScore(drone, requirements, normalizedRequiredCaps);
+        double ferryDistM = atDepartureHub ? 0.0 : (cachedFerryDistM != null ? cachedFerryDistM : 0.0);
+        double proximity = calculateProximityScore(drone, atDepartureHub, cachedFerryDistM);
+        double battery = calculateBatteryScore(drone, requirements, ferryDistM, missionDistM, liveBatteryPct);
+        double capability = calculateCapabilityScoreVerified(drone, requirements);
         double utilization = calculateUtilizationScore(drone, fleetAverageFlightHours);
-        double maintenance = calculateMaintenanceScore(drone);
         DroneScoreBreakdown scores = new DroneScoreBreakdown(proximity, battery, capability, utilization, maintenance);
-        ScoringWeights w = weights != null ? weights : ScoringWeights.balancedDefault();
         double finalScore = round2(
                 proximity * w.proximity() + battery * w.battery() + capability * w.capability()
                         + utilization * w.utilization() + maintenance * w.maintenance());
         if (battery <= 0 || capability <= 0) {
             IneligibilityReason reason = battery <= 0
-                    ? new IneligibilityReason("FLEET_INELIGIBLE_BATTERY", "Insufficient battery level for mission reserve")
-                    : new IneligibilityReason("FLEET_INELIGIBLE_CAPABILITIES", "Missing required drone capabilities");
+                    ? ScoringSupport.REASON_BATTERY : ScoringSupport.REASON_CAPABILITIES;
             return new ScoredDroneCandidate(drone, scores, 0.0, false, reason);
         }
         return new ScoredDroneCandidate(drone, scores, finalScore, true, null);
     }
 
-    private double resolveFerryDistanceMeters(
-            String droneHubId, MissionScoringRequest req, Map<String, Double> hubDistances) {
-        if (droneHubId != null && droneHubId.equals(req.departureHubId())) return 0.0;
-        if (droneHubId != null && hubDistances != null && hubDistances.containsKey(droneHubId)) {
-            return hubDistances.get(droneHubId);
+    private IneligibilityReason checkStaticIneligibilityInternal(
+            DroneCandidateProfile drone, MissionScoringRequest req, String hubId, boolean hasHub,
+            Double cachedFerryDistM, String[] requiredCaps, Set<String> reservedDroneIds,
+            String[] formattedReqPayload) {
+        if (!ScoringSupport.isAvailableOrStandby(drone.status())) {
+            return ScoringSupport.statusReason(drone.status());
         }
-        return 0.0;
+        if (reservedDroneIds != null && drone.id() != null && reservedDroneIds.contains(drone.id())) {
+            return ScoringSupport.REASON_REBALANCING;
+        }
+        if (!hasHub) {
+            return ScoringSupport.REASON_NO_HUB;
+        }
+        Double reqPayload = req.requiredPayloadKg();
+        if (reqPayload != null && reqPayload > 0) {
+            double maxPayload = drone.maxPayloadKg() != null ? drone.maxPayloadKg() : 0.0;
+            if (maxPayload < reqPayload) {
+                return ScoringSupport.payloadReason(maxPayload, reqPayload, formattedReqPayload);
+            }
+        }
+        double ferryDistM = hubId.equals(req.departureHubId())
+                ? 0.0 : (cachedFerryDistM != null ? cachedFerryDistM : 0.0);
+        double missionDistM = req.estimatedDistanceM() != null && req.estimatedDistanceM() > 0
+                ? req.estimatedDistanceM() : 0.0;
+        double totalDistM = ferryDistM + missionDistM;
+        Double maxRangeM = drone.maxRangeM();
+        if (totalDistM > 0 && maxRangeM != null && maxRangeM > 0 && maxRangeM < totalDistM) {
+            return ScoringSupport.rangeReason(maxRangeM, totalDistM);
+        }
+        if (requiredCaps.length > 0 && !ScoringSupport.hasAllRequiredCapabilities(drone.capabilities(), requiredCaps)) {
+            return ScoringSupport.REASON_CAPABILITIES;
+        }
+        return null;
     }
 
-    private double calculateProximityScore(
-            DroneCandidateProfile drone, MissionScoringRequest req, String droneHubId, Double cachedFerryDistM) {
-        if (droneHubId != null && droneHubId.equals(req.departureHubId())) return 100.0;
-        if (cachedFerryDistM == null) return 50.0;
+    private static double calculateProximityScore(
+            DroneCandidateProfile drone, boolean atDepartureHub, Double cachedFerryDistM) {
+        if (atDepartureHub) {
+            return 100.0;
+        }
+        if (cachedFerryDistM == null) {
+            return 50.0;
+        }
         double maxRange = drone.maxRangeM() != null && drone.maxRangeM() > 0 ? drone.maxRangeM() : 50000.0;
         return Math.round(Math.max(0.0, 100.0 - (cachedFerryDistM / maxRange) * 100.0));
     }
 
     private double calculateBatteryScore(
-            DroneCandidateProfile drone, MissionScoringRequest req, double ferryDistM, Double liveBatteryPct) {
-        double missionDistM = req.estimatedDistanceM() != null && req.estimatedDistanceM() > 0
-                ? req.estimatedDistanceM() : 0.0;
+            DroneCandidateProfile drone, MissionScoringRequest req, double ferryDistM,
+            double missionDistM, Double liveBatteryPct) {
         double requiredBattery = estimateRequiredBatteryPct(
                 drone, ferryDistM, missionDistM, req.estimatedDurationSec(), req.requiredPayloadKg());
         double currentBattery = liveBatteryPct != null ? liveBatteryPct : UNKNOWN_LIVE_SOC_PCT;
-        if (currentBattery < requiredBattery) return 0.0;
+        if (currentBattery < requiredBattery) {
+            return 0.0;
+        }
         double maxExcess = Math.max(1.0, 100.0 - requiredBattery);
         return Math.round(Math.min(100.0, ((currentBattery - requiredBattery) / maxExcess) * 100.0));
     }
 
-    private boolean hasAllRequiredCapabilities(DroneCandidateProfile drone, Set<String> normalizedRequiredCaps) {
-        if (normalizedRequiredCaps.isEmpty()) return true;
-        if (drone.capabilities() == null || drone.capabilities().isEmpty()) return false;
-        Set<String> have = new HashSet<>(drone.capabilities().size());
-        for (String c : drone.capabilities()) {
-            if (c != null && !c.isBlank()) have.add(c.trim().toLowerCase(Locale.ROOT));
-        }
-        for (String required : normalizedRequiredCaps) {
-            if (!have.contains(required)) return false;
-        }
-        return true;
-    }
-
-    private double calculateCapabilityScore(
-            DroneCandidateProfile drone, MissionScoringRequest req, Set<String> normalizedRequiredCaps) {
+    private static double calculateCapabilityScoreVerified(DroneCandidateProfile drone, MissionScoringRequest req) {
         double score = 100.0;
-        if (req.requiredPayloadKg() != null && req.requiredPayloadKg() > 0 && drone.maxPayloadKg() != null) {
-            double ratio = drone.maxPayloadKg() / req.requiredPayloadKg();
-            if (ratio < 1.0) return 0.0;
-            if (ratio > 2.0) score -= 10.0;
-        }
-        if (normalizedRequiredCaps != null && !normalizedRequiredCaps.isEmpty()
-                && !hasAllRequiredCapabilities(drone, normalizedRequiredCaps)) {
-            return 0.0;
+        Double reqPayload = req.requiredPayloadKg();
+        Double maxPayload = drone.maxPayloadKg();
+        if (reqPayload != null && reqPayload > 0 && maxPayload != null) {
+            double ratio = maxPayload / reqPayload;
+            if (ratio < 1.0) {
+                return 0.0;
+            }
+            if (ratio > 2.0) {
+                score -= 10.0;
+            }
         }
         return Math.round(score);
     }
 
-    private double calculateUtilizationScore(DroneCandidateProfile drone, double fleetAvgHours) {
+    private static double calculateUtilizationScore(DroneCandidateProfile drone, double fleetAvgHours) {
         double hours = drone.totalFlightHours() != null ? drone.totalFlightHours() : 0.0;
         double ratio = hours / Math.max(1.0, fleetAvgHours);
-        if (ratio <= 0.5) return 100.0;
-        if (ratio >= 1.5) return 0.0;
+        if (ratio <= 0.5) {
+            return 100.0;
+        }
+        if (ratio >= 1.5) {
+            return 0.0;
+        }
         return Math.round(Math.max(0.0, Math.min(100.0, 100.0 - ((ratio - 0.5) * 100.0))));
     }
 
-    private double calculateMaintenanceScore(DroneCandidateProfile drone) {
-        if (drone.nextMaintenance() == null) {
+    private static double calculateMaintenanceScore(
+            DroneCandidateProfile drone, long nowEpochSec, int nowNano) {
+        ZonedDateTime nextMaint = drone.nextMaintenance();
+        if (nextMaint == null) {
             double health = drone.batteryHealthPct() != null ? drone.batteryHealthPct() : 90.0;
             return health >= 85.0 ? 85.0 : Math.max(40.0, Math.round(health));
         }
-        long daysUntil = Duration.between(ZonedDateTime.now(), drone.nextMaintenance()).toDays();
-        if (daysUntil < 0) return 0.0;
-        if (daysUntil < 3) return 20.0;
-        if (daysUntil < 7) return 50.0;
-        if (daysUntil < 14) return 70.0;
-        if (daysUntil < 30) return 90.0;
-        return 100.0;
+        return ScoringSupport.maintenanceScoreFromDays(ScoringSupport.daysUntil(nextMaint, nowEpochSec, nowNano));
     }
 
-    private double round2(double val) {
+    private static double round2(double val) {
         return Math.round(val * 100.0) / 100.0;
     }
 }
