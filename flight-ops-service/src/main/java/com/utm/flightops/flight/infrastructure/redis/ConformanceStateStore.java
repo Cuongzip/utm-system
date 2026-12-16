@@ -8,6 +8,7 @@ import com.utm.flightops.flight.domain.model.ConformanceStateModels.ExcursionWin
 import com.utm.flightops.flight.domain.model.ConformanceStateModels.RouteFingerprint;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 
@@ -78,6 +79,10 @@ public interface ConformanceStateStore {
     CompiledRoute getCompiledRoute(String flightId, RouteFingerprint fingerprint);
 
     void putCompiledRoute(String flightId, CompiledRoute compiledRoute);
+
+    default ConformanceStateSession openBatch(Collection<String> flightIds) {
+        return ConformanceStateSession.NOOP;
+    }
 
     void retainOnlyActiveFlights(Set<String> activeFlightIds);
 

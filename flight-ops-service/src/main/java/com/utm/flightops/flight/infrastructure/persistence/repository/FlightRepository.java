@@ -33,6 +33,55 @@ public interface FlightRepository extends JpaRepository<Flight, String>, JpaSpec
 
     List<Flight> findByStatusIn(Collection<FlightStatus> statuses);
 
+    default List<Flight> findStrategic4dCandidates(
+            Collection<FlightStatus> statuses,
+            ZonedDateTime windowStart,
+            ZonedDateTime windowEnd,
+            double minLat,
+            double maxLat,
+            Double minLon,
+            Double maxLon,
+            double maxIndexedCorridorRadiusM,
+            String excludeId
+    ) {
+        if (statuses == null || statuses.isEmpty()) {
+            return List.of();
+        }
+        Specification<Flight> spec = (root, query, cb) -> {
+            List<Predicate> predicates = new ArrayList<>();
+            predicates.add(root.get("status").in(statuses));
+            predicates.add(cb.lessThan(root.get("scheduledDeparture"), windowEnd));
+            predicates.add(cb.or(
+                    cb.greaterThan(root.get("scheduledArrival"), windowStart),
+                    cb.lessThanOrEqualTo(root.get("scheduledArrival"), root.get("scheduledDeparture")),
+                    cb.and(cb.isNotNull(root.get("actualDeparture")),
+                            cb.greaterThanOrEqualTo(root.get("actualDeparture"), root.get("scheduledArrival")))));
+            if (excludeId != null && !excludeId.isBlank()) {
+                predicates.add(cb.notEqual(root.get("id"), excludeId));
+            }
+            Predicate bboxNull = cb.or(
+                    cb.isNull(root.get("routeMinLat")),
+                    cb.isNull(root.get("routeMaxLat")),
+                    cb.isNull(root.get("routeMinLon")),
+                    cb.isNull(root.get("routeMaxLon")));
+            Predicate largeCorridor = cb.greaterThan(root.get("corridorRadiusM"), maxIndexedCorridorRadiusM);
+            Predicate latOverlap = cb.and(
+                    cb.greaterThanOrEqualTo(root.get("routeMaxLat"), minLat),
+                    cb.lessThanOrEqualTo(root.get("routeMinLat"), maxLat));
+            if (minLon != null && maxLon != null) {
+                Predicate lonOverlap = cb.or(
+                        cb.and(cb.greaterThanOrEqualTo(root.get("routeMaxLon"), minLon),
+                                cb.lessThanOrEqualTo(root.get("routeMinLon"), maxLon)),
+                        cb.greaterThan(cb.diff(root.<Double>get("routeMaxLon"), root.<Double>get("routeMinLon")), 180.0));
+                predicates.add(cb.or(bboxNull, largeCorridor, cb.and(latOverlap, lonOverlap)));
+            } else {
+                predicates.add(cb.or(bboxNull, largeCorridor, latOverlap));
+            }
+            return cb.and(predicates.toArray(Predicate[]::new));
+        };
+        return findAll(spec);
+    }
+
     List<Flight> findByDroneId(String droneId);
 
     boolean existsByDroneIdAndStatusInAndIdNot(String droneId, Collection<FlightStatus> statuses, String id);

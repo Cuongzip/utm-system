@@ -8,6 +8,7 @@ import com.utm.flightops.flight.infrastructure.persistence.entity.FlightConforma
 import com.utm.flightops.flight.domain.model.GeoJsonLineString;
 import com.utm.flightops.flight.domain.model.ConformanceStatus;
 import com.utm.flightops.flight.domain.model.FlightStatus;
+import com.utm.flightops.flight.domain.model.OperationalIntentState;
 import com.utm.flightops.flight.infrastructure.persistence.repository.FlightConformanceRepository;
 import com.utm.flightops.flight.infrastructure.persistence.repository.FlightRepository;
 import com.utm.flightops.flight.infrastructure.client.TelemetryClientService;
@@ -28,6 +29,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
@@ -338,34 +340,39 @@ class FlightConformanceServiceImplTest {
     @Test
     @DisplayName("checkActiveFlightsConformance - when active flights exist triggers evaluation for each")
     void checkActiveFlightsConformance_whenActiveFlightsExist_evaluatesEachFlight() {
+        testFlight.setOperationalIntentState(OperationalIntentState.ACTIVATED);
+        testConformance.setLastTelemetryTime(ZonedDateTime.now());
         when(flightRepository.findByStatusIn(List.of(FlightStatus.ACTIVE, FlightStatus.DIVERTED)))
                 .thenReturn(List.of(testFlight));
-        when(conformanceRepository.findByFlightId(FLIGHT_ID)).thenReturn(Optional.of(testConformance));
+        when(conformanceRepository.findByFlightIdIn(anyCollection())).thenReturn(List.of(testConformance));
         when(telemetryClientService.getLatestFlightTelemetry(FLIGHT_ID)).thenReturn(Optional.empty());
-        when(conformanceRepository.save(testConformance)).thenReturn(testConformance);
+        when(conformanceRepository.saveAll(anyCollection())).thenReturn(List.of(testConformance));
 
         conformanceService.checkActiveFlightsConformance();
 
         verify(telemetryClientService).getLatestFlightTelemetry(FLIGHT_ID);
-        verify(conformanceRepository).save(testConformance);
+        verify(conformanceRepository).saveAll(List.of(testConformance));
+        verify(flightRepository, never()).findByIdForUpdate(anyString());
     }
 
     @Test
     @DisplayName("checkActiveFlightsConformance - uses batch active telemetry map without per-flight HTTP fallback when present")
     void checkActiveFlightsConformance_whenBatchActiveTelemetryPresent_skipsPerFlightCalls() {
+        testFlight.setOperationalIntentState(OperationalIntentState.ACTIVATED);
         TelemetryBriefVm batchTelemetry = new TelemetryBriefVm(
-                10.7769, 106.7009, 100.0, 15.0, 45.0, 85.0, ZonedDateTime.now());
+                10.76615, 106.68035, 100.0, 15.0, 45.0, 85.0, ZonedDateTime.now());
         when(flightRepository.findByStatusIn(List.of(FlightStatus.ACTIVE, FlightStatus.DIVERTED)))
                 .thenReturn(List.of(testFlight));
         when(telemetryClientService.getActiveTelemetryByFlight()).thenReturn(java.util.Map.of(FLIGHT_ID, batchTelemetry));
-        when(conformanceRepository.findByFlightId(FLIGHT_ID)).thenReturn(Optional.of(testConformance));
-        when(conformanceRepository.save(testConformance)).thenReturn(testConformance);
+        when(conformanceRepository.findByFlightIdIn(anyCollection())).thenReturn(List.of(testConformance));
+        when(conformanceRepository.saveAll(anyCollection())).thenReturn(List.of(testConformance));
 
         conformanceService.checkActiveFlightsConformance();
 
         verify(telemetryClientService).getActiveTelemetryByFlight();
         verify(telemetryClientService, never()).getLatestFlightTelemetry(FLIGHT_ID);
-        verify(conformanceRepository).save(testConformance);
+        verify(conformanceRepository).saveAll(List.of(testConformance));
+        verify(flightRepository, never()).findByIdForUpdate(anyString());
     }
 
     @Test

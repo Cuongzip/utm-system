@@ -9,6 +9,7 @@ import com.utm.flightops.flight.domain.model.ConformanceStateModels.ExcursionWin
 import lombok.extern.slf4j.Slf4j;
 
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -33,6 +34,46 @@ final class ConformanceStateCodec {
 
     ConformanceStateCodec(ObjectMapper objectMapper) {
         this.objectMapper = objectMapper;
+    }
+
+    ObjectMapper objectMapper() {
+        return objectMapper;
+    }
+
+    Map<String, String> encodeStateFields(ConformanceFlightState state) {
+        Map<String, String> fields = new LinkedHashMap<>();
+        if (state == null || state.hasNoState()) {
+            return fields;
+        }
+        if (state.lastReachedWaypointIndex() != null) {
+            fields.put(FIELD_LAST_REACHED_WAYPOINT_INDEX, Integer.toString(state.lastReachedWaypointIndex()));
+        }
+        if (state.lastKnownBatteryPct() != null) {
+            fields.put(FIELD_LAST_KNOWN_BATTERY_PCT, Double.toString(state.lastKnownBatteryPct()));
+        }
+        putIfNonNull(fields, FIELD_ALTITUDE_OVERRIDE, encodeAltitudeOverride(state.altitudeOverride()));
+        putIfNonNull(fields, FIELD_CONTINGENCY_CORRIDOR, encodeCorridor(state.contingencyCorridor()));
+        if (state.contingencyTransitionGraceUntil() != null) {
+            fields.put(FIELD_CONTINGENCY_GRACE_UNTIL, state.contingencyTransitionGraceUntil().toString());
+        }
+        if (state.lastMatchedSegmentIndex() != null) {
+            fields.put(FIELD_LAST_MATCHED_SEGMENT_INDEX, Integer.toString(state.lastMatchedSegmentIndex()));
+        }
+        putIfNonNull(fields, FIELD_BREACH_HYSTERESIS, encodeBreachHysteresis(state.breachHysteresis()));
+        putIfNonNull(fields, FIELD_EXCURSION_WINDOW, encodeExcursionWindow(state.excursionWindow()));
+        if (state.airborneObserved()) {
+            fields.put(FIELD_AIRBORNE_OBSERVED, Boolean.TRUE.toString());
+        }
+        if (state.externalTouchdownSince() != null) {
+            fields.put(FIELD_EXTERNAL_TOUCHDOWN_SINCE, state.externalTouchdownSince().toString());
+        }
+        return fields;
+    }
+
+    private static void putIfNonNull(Map<String, String> fields, String key, String value) {
+        if (value != null) {
+            fields.put(key, value);
+        }
     }
 
     ConformanceFlightState decodeState(Map<Object, Object> entries, Set<String> reportedEmergencies) {

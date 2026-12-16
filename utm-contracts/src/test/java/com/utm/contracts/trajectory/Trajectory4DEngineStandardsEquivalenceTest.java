@@ -56,10 +56,27 @@ class Trajectory4DEngineStandardsEquivalenceTest {
     void evaluatePair_randomizedMultiLeg_matchesBruteForceOracle() {
         Random rng = new Random(20261216L);
         for (int i = 0; i < SAMPLES; i++) {
-            double spreadDeg = (i % 5 == 0) ? 0.05 : 0.004;
-            Trajectory4D candidate = randomTrajectory(rng, "cand-" + i, 10.77, 106.70, 0.004, 0, 120, 120, 600);
+            double baseLat;
+            double baseLon;
+            double spreadDeg;
+            int bucket = i % 10;
+            if (bucket == 8) {
+                baseLat = (rng.nextBoolean() ? 1.0 : -1.0) * (60.0 + rng.nextDouble() * 29.8);
+                baseLon = -170.0 + rng.nextDouble() * 340.0;
+                spreadDeg = 0.02;
+            } else if (bucket == 9) {
+                baseLat = -30.0 + rng.nextDouble() * 60.0;
+                baseLon = rng.nextBoolean() ? 179.998 : -179.998;
+                spreadDeg = 0.006;
+            } else {
+                baseLat = 10.77;
+                baseLon = 106.70;
+                spreadDeg = (bucket == 0) ? 0.05 : 0.004;
+            }
+            Trajectory4D candidate = randomTrajectory(rng, "cand-" + i, baseLat, baseLon, Math.min(spreadDeg, 0.004), 0, 120, 120, 600);
             int timeOffset = (i % 7 == 0) ? 900 : rng.nextInt(240) - 60;
-            Trajectory4D other = randomTrajectory(rng, "peer-" + i, 10.77, 106.70, spreadDeg, timeOffset, 120, 120, 600);
+            double peerLon = (bucket == 9 && rng.nextBoolean()) ? (baseLon > 0 ? -179.998 : 179.998) : baseLon;
+            Trajectory4D other = randomTrajectory(rng, "peer-" + i, baseLat, peerLon, spreadDeg, timeOffset, 120, 120, 600);
             Optional<TrajectoryConflict> actual = engine.evaluatePair(candidate, other, SeparationThresholds.DEFAULT);
             Optional<TrajectoryConflict> expected = bruteForcePair(candidate, other, SeparationThresholds.DEFAULT);
             assertConflictEquals(i, actual, expected);
@@ -67,12 +84,52 @@ class Trajectory4DEngineStandardsEquivalenceTest {
     }
 
     @Test
+    @DisplayName("Exact horizontal/vertical boundary touches, high latitudes, antimeridian, and single-waypoint hovers match oracle")
+    void evaluatePair_exactBoundariesAndExtremeCoordinates_matchesBruteForceOracle() {
+        double lat150m = 150.0 / (Math.toRadians(1.0) * EARTH_RADIUS_M);
+        double[] deltas = { -1e-6, -1e-9, 0.0, 1e-9, 1e-6 };
+        for (double d : deltas) {
+            Trajectory4D a = Trajectory4D.of("a",
+                    List.of(new Waypoint3D(10.77, 106.70, 50.0), new Waypoint3D(10.77, 106.71, 50.0)),
+                    BASE_TIME, BASE_TIME.plusSeconds(120));
+            Trajectory4D bLat = Trajectory4D.of("b-lat",
+                    List.of(new Waypoint3D(10.77 + lat150m + d, 106.70, 50.0), new Waypoint3D(10.77 + lat150m + d, 106.71, 50.0)),
+                    BASE_TIME, BASE_TIME.plusSeconds(120));
+            assertConflictEquals(1, engine.evaluatePair(a, bLat, SeparationThresholds.DEFAULT),
+                    bruteForcePair(a, bLat, SeparationThresholds.DEFAULT));
+
+            Trajectory4D bAlt = Trajectory4D.of("b-alt",
+                    List.of(new Waypoint3D(10.77, 106.70, 80.0 + d * 1000.0), new Waypoint3D(10.77, 106.71, 80.0 + d * 1000.0)),
+                    BASE_TIME, BASE_TIME.plusSeconds(120));
+            assertConflictEquals(2, engine.evaluatePair(a, bAlt, SeparationThresholds.DEFAULT),
+                    bruteForcePair(a, bAlt, SeparationThresholds.DEFAULT));
+        }
+
+        Trajectory4D polarA = Trajectory4D.of("p-a", List.of(new Waypoint3D(89.999, 10.0, 60.0)),
+                BASE_TIME, BASE_TIME.plusSeconds(60));
+        Trajectory4D polarB = Trajectory4D.of("p-b", List.of(new Waypoint3D(89.999, -170.0, 60.0)),
+                BASE_TIME, BASE_TIME.plusSeconds(60));
+        assertConflictEquals(3, engine.evaluatePair(polarA, polarB, SeparationThresholds.DEFAULT),
+                bruteForcePair(polarA, polarB, SeparationThresholds.DEFAULT));
+
+        Trajectory4D amA = Trajectory4D.of("am-a",
+                List.of(new Waypoint3D(0.0, 179.9995, 60.0), new Waypoint3D(0.0, -179.9995, 60.0)),
+                BASE_TIME, BASE_TIME.plusSeconds(60));
+        Trajectory4D amB = Trajectory4D.of("am-b",
+                List.of(new Waypoint3D(0.0, -179.9995, 60.0), new Waypoint3D(0.0, 179.9995, 60.0)),
+                BASE_TIME, BASE_TIME.plusSeconds(60));
+        assertConflictEquals(4, engine.evaluatePair(amA, amB, SeparationThresholds.DEFAULT),
+                bruteForcePair(amA, amB, SeparationThresholds.DEFAULT));
+    }
+
+    @Test
     @DisplayName("evaluateAgainstMany excludes self, skips invalid entries, and matches brute-force over same-hour spatially disjoint fleets")
     void evaluateAgainstMany_sameHourDisjointFleet_matchesBruteForceOracle() {
         Random rng = new Random(20261216L + 99L);
         Trajectory4D candidate = randomTrajectory(rng, "self-flight", 10.77, 106.70, 0.005, 0, 10, 600, 600);
-        int fleetSize = Math.min(200, Math.max(40, SAMPLES / 5));
-        List<Trajectory4D> peers = new ArrayList<>(fleetSize + 2);
+        int fleetSize = 500;
+        List<Trajectory4D> peers = new ArrayList<>(fleetSize + 3);
+        peers.add(null);
         peers.add(candidate);
         peers.add(new Trajectory4D("empty", List.of(), BASE_TIME, BASE_TIME.plusSeconds(60), 15.0, 10.0));
         for (int i = 0; i < fleetSize; i++) {
@@ -120,15 +177,15 @@ class Trajectory4DEngineStandardsEquivalenceTest {
     private static Trajectory4D randomTrajectory(
             Random rng, String id, double baseLat, double baseLon, double spreadDeg,
             int baseStartSec, int startJitterSec, int minDurSec, int maxDurSec) {
-        int count = 2 + rng.nextInt(5);
+        int count = 1 + rng.nextInt(6);
         List<Waypoint3D> wps = new ArrayList<>(count);
-        double lat = baseLat + (rng.nextDouble() - 0.5) * spreadDeg;
-        double lon = baseLon + (rng.nextDouble() - 0.5) * spreadDeg;
+        double lat = clampLat(baseLat + (rng.nextDouble() - 0.5) * spreadDeg);
+        double lon = wrapLon(baseLon + (rng.nextDouble() - 0.5) * spreadDeg);
         double alt = 30.0 + rng.nextDouble() * 80.0;
         wps.add(new Waypoint3D(lat, lon, alt));
         for (int i = 1; i < count; i++) {
-            lat += (rng.nextDouble() - 0.5) * 0.0025;
-            lon += (rng.nextDouble() - 0.5) * 0.0025;
+            lat = clampLat(lat + (rng.nextDouble() - 0.5) * 0.0025);
+            lon = wrapLon(lon + (rng.nextDouble() - 0.5) * 0.0025);
             alt = Math.max(10.0, Math.min(180.0, alt + (rng.nextDouble() - 0.5) * 20.0));
             wps.add(new Waypoint3D(lat, lon, alt));
         }
@@ -198,7 +255,7 @@ class Trajectory4DEngineStandardsEquivalenceTest {
         double dur = e - s;
         if (pts.size() == 1) {
             Waypoint3D p = pts.getFirst();
-            return List.of(new Seg(s, e, (p.lon() - refLon) * mLon, (p.lat() - refLat) * mLat, p.altitudeM(),
+            return List.of(new Seg(s, e, wrapLon(p.lon() - refLon) * mLon, (p.lat() - refLat) * mLat, p.altitudeM(),
                     0, 0, 0, p.lat(), p.lon(), 0, 0));
         }
         double[] cum = new double[pts.size()];
@@ -214,7 +271,7 @@ class Trajectory4DEngineStandardsEquivalenceTest {
             }
             if (totalV <= 0.001) {
                 Waypoint3D p = pts.getFirst();
-                return List.of(new Seg(s, e, (p.lon() - refLon) * mLon, (p.lat() - refLat) * mLat, p.altitudeM(),
+                return List.of(new Seg(s, e, wrapLon(p.lon() - refLon) * mLon, (p.lat() - refLat) * mLat, p.altitudeM(),
                         0, 0, 0, p.lat(), p.lon(), 0, 0));
             }
             double acc = 0.0;
@@ -228,7 +285,7 @@ class Trajectory4DEngineStandardsEquivalenceTest {
                 double t1 = s + dur * (acc / totalV);
                 double dt = t1 - t0;
                 if (dt <= 1e-9) continue;
-                out.add(new Seg(t0, t1, (p1.lon() - refLon) * mLon, (p1.lat() - refLat) * mLat, p1.altitudeM(),
+                out.add(new Seg(t0, t1, wrapLon(p1.lon() - refLon) * mLon, (p1.lat() - refLat) * mLat, p1.altitudeM(),
                         0, 0, (p2.altitudeM() - p1.altitudeM()) / dt, p1.lat(), p1.lon(), 0, 0));
             }
             return out;
@@ -242,11 +299,12 @@ class Trajectory4DEngineStandardsEquivalenceTest {
             if (dt <= 1e-9) continue;
             Waypoint3D p1 = pts.get(i);
             Waypoint3D p2 = pts.get(i + 1);
-            double x0 = (p1.lon() - refLon) * mLon;
+            double x0 = wrapLon(p1.lon() - refLon) * mLon;
             double y0 = (p1.lat() - refLat) * mLat;
-            double dLon = p2.lon() - p1.lon();
+            double dLon = wrapLon(p2.lon() - p1.lon());
+            double x1 = x0 + dLon * mLon;
             out.add(new Seg(t0, t1, x0, y0, p1.altitudeM(),
-                    (dLon * mLon) / dt, ((p2.lat() - refLat) * mLat - y0) / dt, (p2.altitudeM() - p1.altitudeM()) / dt,
+                    (x1 - x0) / dt, ((p2.lat() - refLat) * mLat - y0) / dt, (p2.altitudeM() - p1.altitudeM()) / dt,
                     p1.lat(), p1.lon(), (p2.lat() - p1.lat()) / dt, dLon / dt));
         }
         return out;
@@ -327,8 +385,20 @@ class Trajectory4DEngineStandardsEquivalenceTest {
             assertThat(a.conflictTime()).isEqualTo(e.conflictTime());
             assertThat(a.horizontalDistanceM()).isEqualTo(e.horizontalDistanceM());
             assertThat(a.verticalDistanceM()).isEqualTo(e.verticalDistanceM());
+            assertThat(a.midLat()).isEqualTo(e.midLat());
+            assertThat(a.midLon()).isEqualTo(e.midLon());
+            assertThat(a.midAltitudeM()).isEqualTo(e.midAltitudeM());
             assertThat(a.severity()).isEqualTo(e.severity());
         }
+    }
+
+    private static double clampLat(double lat) { return Math.max(-90.0, Math.min(90.0, lat)); }
+
+    private static double wrapLon(double lon) {
+        double d = lon;
+        while (d > 180.0) d -= 360.0;
+        while (d < -180.0) d += 360.0;
+        return d;
     }
 
     private static double sec(Instant a, Instant b) { return Duration.between(a, b).toNanos() / 1_000_000_000.0; }

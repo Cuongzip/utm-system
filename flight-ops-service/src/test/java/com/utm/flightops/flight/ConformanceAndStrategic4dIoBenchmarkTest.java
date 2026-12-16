@@ -96,7 +96,8 @@ class ConformanceAndStrategic4dIoBenchmarkTest {
         redis.start();
 
         HikariConfig hc = new HikariConfig();
-        hc.setJdbcUrl(postgres.getJdbcUrl());
+        String baseUrl = postgres.getJdbcUrl();
+        hc.setJdbcUrl(baseUrl + (baseUrl.contains("?") ? "&" : "?") + "reWriteBatchedInserts=true");
         hc.setUsername(postgres.getUsername());
         hc.setPassword(postgres.getPassword());
         hc.setMaximumPoolSize(4);
@@ -177,20 +178,123 @@ class ConformanceAndStrategic4dIoBenchmarkTest {
         }
         when(telemetryClient.getActiveTelemetryByFlight()).thenReturn(activeTel);
 
-        conformanceUseCase.checkActiveFlightsConformance();
+        conformanceUseCase.checkActiveFlightsConformanceAt(now);
         sqlCounter.reset();
         redisCounter.reset();
 
         long t0 = System.nanoTime();
-        conformanceUseCase.checkActiveFlightsConformance();
+        conformanceUseCase.checkActiveFlightsConformanceAt(now);
         double confMs = (System.nanoTime() - t0) / 1_000_000.0;
         SqlStatementCounter.Snapshot confSql = sqlCounter.snapshot();
         RedisCommandCounter.Snapshot confRedis = redisCounter.snapshot();
 
         System.out.printf(Locale.US,
-                "[IO-BENCH] flight-ops-service ConformanceWatchdog(N=50 active) => %.3f ms, redis=%s, sql=%s%n",
+                "[IO-BENCH] flight-ops-service ConformanceWatchdog(N=50 active, steady cold) => %.3f ms, redis=%s, sql=%s%n",
                 confMs, confRedis.formatSummary(), confSql.formatSummary());
-        assertThat(confSql.selectForUpdateCount()).isGreaterThanOrEqualTo(50L);
+        assertThat(confRedis.totalCommands()).isLessThanOrEqualTo(10L);
+        assertThat(confSql.selectForUpdateCount()).isZero();
+        assertThat(confSql.totalStatements()).isLessThanOrEqualTo(10L);
+
+        double[] steadyWarm = new double[10];
+        for (int r = 0; r < steadyWarm.length; r++) {
+            sqlCounter.reset();
+            redisCounter.reset();
+            long s0 = System.nanoTime();
+            conformanceUseCase.checkActiveFlightsConformanceAt(now);
+            steadyWarm[r] = (System.nanoTime() - s0) / 1_000_000.0;
+        }
+        java.util.Arrays.sort(steadyWarm);
+        double steadyMean = java.util.Arrays.stream(steadyWarm).average().orElse(0.0);
+        System.out.printf(Locale.US,
+                "[IO-BENCH] flight-ops-service ConformanceWatchdog(N=50 active, steady warm n=10) => median=%.3f ms, mean=%.3f ms, redis=%s, sql=%s%n",
+                steadyWarm[steadyWarm.length / 2], steadyMean, redisCounter.snapshot().formatSummary(), sqlCounter.snapshot().formatSummary());
+
+        long d0 = System.nanoTime();
+        flightRepo.findByStatusIn(List.of(FlightStatus.ACTIVE, FlightStatus.DIVERTED));
+        double dFlightsMs = (System.nanoTime() - d0) / 1_000_000.0;
+        List<String> actIds = savedActive.stream().map(Flight::getId).toList();
+        long d1 = System.nanoTime();
+        try (var s = ctx.getBean(ConformanceStateStore.class).openBatch(actIds)) {
+            s.flush();
+        }
+        double dRedisMs = (System.nanoTime() - d1) / 1_000_000.0;
+        long d2 = System.nanoTime();
+        ctx.getBean(FlightConformanceRepository.class).findByFlightIdIn(actIds);
+        double dConfMs = (System.nanoTime() - d2) / 1_000_000.0;
+        System.out.printf(Locale.US,
+                "[IO-BENCH] breakdown: findFlights=%.3f ms, redisBatchRead=%.3f ms, findConf=%.3f ms%n",
+                dFlightsMs, dRedisMs, dConfMs);
+
+        Map<String, TelemetryBriefVm> movingTel = new LinkedHashMap<>(128);
+        for (int i = 0; i < savedActive.size(); i++) {
+            double lat = 10.75 + (i % 10) * 0.004 + 0.0025;
+            double lon = 106.68 + (i / 10) * 0.004 + 0.0025;
+            movingTel.put(savedActive.get(i).getId(), new TelemetryBriefVm(
+                    lat, lon, 60.0, 14.0, 45.0, 83.5 - (i * 0.01), now.plusSeconds(5)));
+        }
+        when(telemetryClient.getActiveTelemetryByFlight()).thenReturn(movingTel);
+        sqlCounter.reset();
+        redisCounter.reset();
+        long tm0 = System.nanoTime();
+        conformanceUseCase.checkActiveFlightsConformanceAt(now.plusSeconds(5));
+        double movingMs = (System.nanoTime() - tm0) / 1_000_000.0;
+        SqlStatementCounter.Snapshot movingSql = sqlCounter.snapshot();
+        RedisCommandCounter.Snapshot movingRedis = redisCounter.snapshot();
+        double[] movingWarm = new double[10];
+        for (int r = 0; r < movingWarm.length; r++) {
+            Map<String, TelemetryBriefVm> stepTel = new LinkedHashMap<>(128);
+            ZonedDateTime stepNow = now.plusSeconds(6 + r);
+            for (int i = 0; i < savedActive.size(); i++) {
+                double lat = 10.75 + (i % 10) * 0.004 + 0.0026 + r * 0.0001;
+                double lon = 106.68 + (i / 10) * 0.004 + 0.0026 + r * 0.0001;
+                stepTel.put(savedActive.get(i).getId(), new TelemetryBriefVm(
+                        lat, lon, 60.0, 14.0, 45.0, 83.0 - r * 0.1 - i * 0.01, stepNow));
+            }
+            when(telemetryClient.getActiveTelemetryByFlight()).thenReturn(stepTel);
+            sqlCounter.reset();
+            redisCounter.reset();
+            long m0 = System.nanoTime();
+            conformanceUseCase.checkActiveFlightsConformanceAt(stepNow);
+            movingWarm[r] = (System.nanoTime() - m0) / 1_000_000.0;
+        }
+        java.util.Arrays.sort(movingWarm);
+        double movingMean = java.util.Arrays.stream(movingWarm).average().orElse(0.0);
+        System.out.printf(Locale.US,
+                "[IO-BENCH] flight-ops-service ConformanceWatchdog(N=50 active, moving+dirty) => first=%.3f ms, warm median=%.3f ms, mean=%.3f ms, redis=%s, sql=%s%n",
+                movingMs, movingWarm[movingWarm.length / 2], movingMean, movingRedis.formatSummary(), movingSql.formatSummary());
+        assertThat(movingRedis.totalCommands()).isLessThanOrEqualTo(10L);
+        assertThat(movingSql.selectForUpdateCount()).isZero();
+        assertThat(movingSql.totalStatements()).isLessThanOrEqualTo(10L);
+
+        String singleId = savedActive.getFirst().getId();
+        when(telemetryClient.getLatestFlightTelemetry(singleId)).thenReturn(Optional.of(
+                new TelemetryBriefVm(10.753, 106.683, 60.0, 14.0, 45.0, 81.5, now.plusSeconds(20))));
+        sqlCounter.reset();
+        redisCounter.reset();
+        conformanceUseCase.evaluateFlightConformanceAt(singleId, now.plusSeconds(20));
+        RedisCommandCounter.Snapshot singleRedis = redisCounter.snapshot();
+        System.out.printf(Locale.US,
+                "[IO-BENCH] flight-ops-service evaluateFlightConformance(single) => redis=%s%n",
+                singleRedis.formatSummary());
+        assertThat(singleRedis.totalCommands()).isLessThanOrEqualTo(2L);
+
+        Map<String, TelemetryBriefVm> mixedTel = new LinkedHashMap<>(movingTel);
+        for (int i = 0; i < savedActive.size(); i++) {
+            double lat = 10.75 + (i % 10) * 0.004 + (i < 2 ? 0.01 : 0.0036);
+            double lon = 106.68 + (i / 10) * 0.004 + (i < 2 ? 0.0 : 0.0036);
+            mixedTel.put(savedActive.get(i).getId(), new TelemetryBriefVm(
+                    lat, lon, 60.0, 14.0, 45.0, 81.0, now.plusSeconds(25)));
+        }
+        when(telemetryClient.getActiveTelemetryByFlight()).thenReturn(mixedTel);
+        sqlCounter.reset();
+        redisCounter.reset();
+        conformanceUseCase.checkActiveFlightsConformanceAt(now.plusSeconds(25));
+        SqlStatementCounter.Snapshot mixedSql = sqlCounter.snapshot();
+        RedisCommandCounter.Snapshot mixedRedis = redisCounter.snapshot();
+        System.out.printf(Locale.US,
+                "[IO-BENCH] flight-ops-service ConformanceWatchdog(N=50 active, 48 steady + 2 breaching) => redis=%s, sql=%s%n",
+                mixedRedis.formatSummary(), mixedSql.formatSummary());
+        assertThat(mixedSql.selectForUpdateCount()).isEqualTo(2L);
 
         List<Flight> scheduled = new ArrayList<>(150);
         for (int i = 0; i < 150; i++) {
@@ -233,9 +337,48 @@ class ConformanceAndStrategic4dIoBenchmarkTest {
         SqlStatementCounter.Snapshot checkSql = sqlCounter.snapshot();
 
         assertThat(res).isPresent();
+        assertThat(res.get().evaluatedFlightsCount()).isLessThanOrEqualTo(15);
+        double[] checkWarm = new double[10];
+        for (int r = 0; r < checkWarm.length; r++) {
+            long c0 = System.nanoTime();
+            trajectoryChecker.checkTrajectory4D(candidate);
+            checkWarm[r] = (System.nanoTime() - c0) / 1_000_000.0;
+        }
+        java.util.Arrays.sort(checkWarm);
+        double checkMean = java.util.Arrays.stream(checkWarm).average().orElse(0.0);
         System.out.printf(Locale.US,
-                "[IO-BENCH] flight-ops-service LocalTrajectory4DChecker(200 seeded, 10 overlapping) => %.3f ms, evaluated=%d, sql=%s%n",
-                checkMs, res.get().evaluatedFlightsCount(), checkSql.formatSummary());
+                "[IO-BENCH] flight-ops-service LocalTrajectory4DChecker(200 seeded, 10 time-overlapping, disjoint bbox) => first=%.3f ms, warm median=%.3f ms, mean=%.3f ms, evaluated=%d, sql=%s%n",
+                checkMs, checkWarm[checkWarm.length / 2], checkMean, res.get().evaluatedFlightsCount(), checkSql.formatSummary());
+
+        Flight nullBboxFlight = Flight.builder()
+                .flightNumber("FL-SCH-NULL-BBOX")
+                .droneId("drone-s-null")
+                .departureHubId("hub-1")
+                .arrivalHubId("hub-2")
+                .scheduledDeparture(now.plusHours(1))
+                .scheduledArrival(now.plusHours(1).plusMinutes(20))
+                .cruisingAltitudeM(70.0)
+                .plannedRoute(GeoJsonLineString.of(List.of(
+                        List.of(106.50, 10.60, 90.0), List.of(106.52, 10.62, 90.0))))
+                .actualRoute(GeoJsonLineString.empty())
+                .status(FlightStatus.SCHEDULED)
+                .build();
+        Flight savedNull = flightRepo.save(nullBboxFlight);
+        try (var conn = rawDataSource.getConnection();
+             var ps = conn.prepareStatement("UPDATE flight.flight SET route_min_lat = NULL, route_max_lat = NULL, route_min_lon = NULL, route_max_lon = NULL WHERE id = ?")) {
+            ps.setString(1, savedNull.getId());
+            ps.executeUpdate();
+        } catch (Exception ex) {
+            throw new RuntimeException(ex);
+        }
+        sqlCounter.reset();
+        Optional<TrajectoryDeconflictionResult> nullRes = trajectoryChecker.checkTrajectory4D(candidate);
+        assertThat(nullRes).isPresent();
+        assertThat(nullRes.get().clear()).isFalse();
+        assertThat(nullRes.get().evaluatedFlightsCount()).isLessThanOrEqualTo(15);
+        System.out.printf(Locale.US,
+                "[IO-BENCH] flight-ops-service LocalTrajectory4DChecker(+1 NULL bbox conflict) => evaluated=%d, clear=%s, sql=%s%n",
+                nullRes.get().evaluatedFlightsCount(), nullRes.get().clear(), sqlCounter.snapshot().formatSummary());
     }
 
     @Configuration
@@ -251,6 +394,9 @@ class ConformanceAndStrategic4dIoBenchmarkTest {
             emf.setJpaVendorAdapter(new HibernateJpaVendorAdapter());
             Properties props = new Properties();
             props.setProperty("hibernate.hbm2ddl.auto", "none");
+            props.setProperty("hibernate.jdbc.batch_size", "50");
+            props.setProperty("hibernate.order_inserts", "true");
+            props.setProperty("hibernate.order_updates", "true");
             emf.setJpaProperties(props);
             return emf;
         }

@@ -28,6 +28,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.PrePersist;
+import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import jakarta.persistence.Transient;
 import jakarta.persistence.Version;
@@ -281,6 +282,18 @@ public class Flight extends AbstractAuditEntity {
     @Column(name = "contingency_route", columnDefinition = "jsonb")
     private GeoJsonLineString contingencyRoute;
 
+    @Column(name = "route_min_lat")
+    private Double routeMinLat;
+
+    @Column(name = "route_max_lat")
+    private Double routeMaxLat;
+
+    @Column(name = "route_min_lon")
+    private Double routeMinLon;
+
+    @Column(name = "route_max_lon")
+    private Double routeMaxLon;
+
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "actual_route", columnDefinition = "jsonb", nullable = false)
     @Builder.Default
@@ -359,5 +372,21 @@ public class Flight extends AbstractAuditEntity {
         if (arcStrategicMitigation == null) {
             arcStrategicMitigation = 0;
         }
+        FlightRouteBounds.applyTo(this);
+    }
+
+    @PreUpdate
+    void refreshRouteBoundsBeforeUpdate() {
+        FlightRouteBounds.applyTo(this);
+    }
+
+    public void setPlannedRoute(GeoJsonLineString plannedRoute) {
+        this.plannedRoute = plannedRoute;
+        FlightRouteBounds.applyTo(this);
+    }
+
+    public void setContingencyRoute(GeoJsonLineString contingencyRoute) {
+        this.contingencyRoute = contingencyRoute;
+        FlightRouteBounds.applyTo(this);
     }
 }

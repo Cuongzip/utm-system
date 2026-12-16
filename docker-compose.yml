@@ -133,7 +133,7 @@ services:
       JAVA_TOOL_OPTIONS: "-XX:+UseG1GC -XX:MaxGCPauseMillis=50 -Xms64m -Xmx288m -XX:MaxMetaspaceSize=224m -Xss512k -XX:ReservedCodeCacheSize=64m"
       SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "12"
       SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE: "2"
-      DB_URL: jdbc:postgresql://postgres:5432/utm_flight_ops
+      DB_URL: jdbc:postgresql://postgres:5432/utm_flight_ops?reWriteBatchedInserts=true
       POSTGRES_DB: utm_flight_ops
       UTM_AI_API_KEY: ${UTM_AI_API_KEY:-}
     depends_on: { <<: *core-deps, registry-service: { condition: service_started }, telemetry-gateway-service: { condition: service_started } }

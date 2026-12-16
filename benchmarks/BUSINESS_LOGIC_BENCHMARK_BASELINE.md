@@ -212,3 +212,40 @@ Recorded on `2026-12-16` on branch `perf/wave1-conflict-spatial-redis-batch` (sa
 
 ### Differential Equivalence Verification
 - `ConflictStandardsEquivalenceTest` passed at `-Dequivalence.samples=10000` (`0` failures): `10,000` randomized `N=2..150` snapshots (clustered/distributed, high-latitude `±60°..±89.5°`, antimeridian `±180°`, varying `hAcc`/`vAcc` SUM padding, altitude/ground phases) plus `1,000` multi-tick trajectories × `14` ticks (`14,000` full `ConflictScanUseCase` ticks covering `0.25–2.0 s` steps, `>5 km` separation jumps, re-entry, `2/4` persistence decay, and `5.0 s` hysteresis) matched the brute-force `O(N²)` oracle identically.
+
+---
+
+## Wave 2 Before -> After Measured Results (`utm-contracts`, `flight-ops-service`)
+
+Recorded on `2026-12-16` on branch `perf/wave2-conformance-pipeline-strategic-4d` (same host, JDK `25.0.2+10-LTS --release 21`, Maven `3.9.15`, JMH `1.37`, Testcontainers `2.0.3`, `redis:7-alpine`, `postgres:16-alpine`).
+
+### Changes Included
+- **Lossless raw-AABB pruning & single candidate precomputation (`Trajectory4DEngine`, `TrajectoryAabbBounds`, `TrajectorySegmentScratch`)**: Zero-allocation primitive lat/lon/alt AABB scan using conservative `110,000 m/deg` with `1.05×` horizontal safety factor, `>= 89.0°` polar and `> 180°` antimeridian longitude bypass, and `+1e-6 m` vertical epsilon before calling `precomputeRoute` / Haversine. Lazy single-shot candidate precomputation and flat reusable primitive segment buffers in `evaluateAgainstMany` (`Trajectory4DEngine.java` reduced from `581` to `416` LOC).
+- **Indexed schedule + `NULL`-safe route bbox SQL pruning (`15-add-flight-schedule-and-route-bbox-index.yaml`, `Flight`, `FlightRouteBounds`, `FlightRepository`, `LocalTrajectory4DChecker`, `Trajectory4DCheckSupport`)**: Added composite index `idx_flight_status_schedule_window (status, scheduled_departure, scheduled_arrival)`, nullable `route_min_lat`/`route_max_lat`/`route_min_lon`/`route_max_lon` columns (with PostgreSQL JSONB backfill and automatic `@PrePersist`/`@PreUpdate`/setter maintenance covering `plannedRoute ∪ contingencyRoute`), and `Specification`-based padded-window + `NULL`-safe / large-corridor-safe (`> 500 m`) / polar-antimeridian-safe SQL candidate filtering.
+- **Lua-batched Redis conformance state & lock-on-transition DB strategy (`ConformanceStateSession`, `ConformanceStateBatchBuffer`, `ConformanceStateBatchScripts`, `ConformanceBatchCoordinator`, `ConformanceEvaluationUseCase`)**: Enabled PostgreSQL/Hibernate JDBC batching (`reWriteBatchedInserts=true`, `hibernate.jdbc.batch_size=50`, `order_inserts=true`, `order_updates=true`). Replaced per-field Redis `HGET`/`HSET`/`PEXPIRE`/`HDEL`/`DEL` calls with thread-scoped Lua `EVALSHA` batch read (`HGETALL` + `SMEMBERS`) and dirty-only batch write (`HSET`/`HSETNX`/`EXPIRE`/`HDEL`/`DEL`). Batch-loaded existing `FlightConformance` records via `findByFlightIdIn`, skipped no-op DB writes on unchanged steady-state conformant ticks (microsecond-safe `timestamptz` comparison), batched dirty steady-state updates via `saveAll`, and reserved `SELECT ... FOR UPDATE` strictly for state transitions, breaches, new rows, waypoints, or external landings (with speculative Redis rollback prior to locked re-evaluation).
+
+### JMH Comparison (`Trajectory4DJmhBenchmark` — `forks=2`, `warmup=3×400ms`, `measure=5×400ms`, `GCProfiler`)
+
+| Benchmark | Params | Wave 0 (µs/op) | Wave 2 (µs/op) | Speedup | Wave 0 Alloc (B/op) | Wave 2 Alloc (B/op) | Alloc Reduction |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `evaluateAgainstManyOverlap` | `peerCount=100` | 130.347 | 1.654 ± 0.100 | `78.81×` | 7,731.0 | 88.0 | `87.85×` |
+| `evaluateAgainstManyOverlap` | `peerCount=500` | 1,162.228 | 22.229 ± 1.070 | `52.28×` | 56,458.8 | 5,600.4 | `10.08×` |
+| `evaluateAgainstManyOverlap` | `peerCount=1000` | 1,593.614 | 57.300 ± 2.701 | `27.81×` | 146,100.9 | 5,601.0 | `26.08×` |
+| `evaluateAgainstManySameHourDisjoint500` | `N=500, 90% disjoint` | 6,028.492 | 99.991 ± 8.845 | **`60.29×`** | 322,930.3 | 6,553.8 | **`49.27×`** |
+
+### Wire I/O Comparison (`ConformanceAndStrategic4dIoBenchmarkTest` — Real Testcontainers `redis:7-alpine` + `postgres:16-alpine`)
+
+| Scenario | Wave 0 Wall Time | Wave 0 Wire I/O | Wave 2 Wall Time | Wave 2 Wire I/O | Reduction |
+| :--- | ---: | :--- | ---: | :--- | :--- |
+| `ConformanceWatchdog` (`N=50` steady, unchanged tick) | 1,647.355 ms | `550` Redis, `151` SQL (`FOR_UPDATE=50`, `UPDATE=50`) | `59.211` / `64.997` ms (warm med/mean, `n=10`; cold `99.695` ms) | **`1` Redis** (`EVALSHA=1`), **`2` SQL** (`SELECT=2`, **`FOR_UPDATE=0`**, `UPDATE=0`) | **`550×` Redis** / **`75.5×` SQL** / **`27.82×` time** |
+| `ConformanceWatchdog` (`N=50` moving + dirty telemetry) | — | — | `104.362` / `102.205` ms* (warm med/mean, `n=10`) | **`2` Redis** (`EVALSHA=2`), **`3` SQL** (`SELECT=2`, **`FOR_UPDATE=0`**, `UPDATE=1`, `BATCH=1`) | **`275×` Redis** / **`50.3×` SQL** (vs W0) |
+| `evaluateFlightConformance` (single flight, dirty battery) | — | `11–18` Redis | — | **`2` Redis** (`EVALSHA=2`) | `5.5–9×` Redis |
+| `ConformanceWatchdog` (`N=50`, `48` steady + `2` breaching) | — | — | — | `6` Redis (`EVALSHA=2`, `SADD=2`, `PEXPIRE=2`), `11` SQL (**`FOR_UPDATE=2`**) | Lock-on-transition only |
+| `LocalTrajectory4DChecker` (200 seeded, 10 time-overlap, disjoint bbox) | 111.868 ms | `1` SQL, `evaluated=200` | `9.956` / `10.531` ms (warm med/mean, `n=10`; cold `70.531` ms) | `1` SQL, **`evaluated=0`** | **`200 -> 0` evaluated** / **`11.24×` time** |
+| `LocalTrajectory4DChecker` (+1 legacy `NULL` bbox conflict) | — | — | — | `1` SQL, `evaluated=1`, `clear=false` | Lossless `NULL`-safe |
+
+> **\*Windows Docker Desktop TCP bridge floor:** On the moving+dirty tick, all 50 flights execute a single batched 25-column JDBC `UPDATE` (`~25–30 KB` payload) plus `COMMIT` across the Windows host ↔ WSL2 Docker Desktop port-forward (subject to the same `~45 ms` multi-KB transfer floor measured in Wave 1). On steady unchanged ticks (`0` `UPDATE`s), the breakdown was `findFlights=12.9–51.7 ms`, `redisBatchRead=4.7–10.3 ms`, `findConf=8.2–13.3 ms`. `ConformanceAndStrategic4dIoBenchmarkTest` enforces the deterministic wire-command regression gates (`redis <= 10`, `FOR_UPDATE == 0`, `sql <= 10`, single-flight `redis <= 2`, mixed `FOR_UPDATE == 2`, strategic `evaluated <= 15`).
+
+### Differential Equivalence Verification
+- `Trajectory4DEngineStandardsEquivalenceTest` passed at `-Dequivalence.samples=20000` (`5/5` tests, `0` failures, `0.382 s`): `20,000` randomized pair cases (mid-latitude, high-latitude `±60°..±89.8°`, antimeridian `±180°`, single/multi-segment legs), exact horizontal/vertical boundary touches (`±1e-9..±1e-6`), and a `500`-flight mixed overlapping/disjoint fleet matched the unpruned brute-force `O(S1*S2)` oracle across all conflict fields.
+- `FlightStandardsEquivalenceTest` passed at `-Dequivalence.samples=20000` (`5/5` tests, `0` failures): `20,000` cross-track evaluations plus `1,000` randomized multi-tick conformance traces (`100` batches × `10` flights × `16` ticks = `16,000` flight-ticks covering steady-state `0` `FOR UPDATE`, `<10s` vs `>10s` lateral/vertical excursions, `0.85` hysteresis recovery, `>18/hr` excursion rate, `60s NON_CONFORMING -> CONTINGENT`, `10s/25s` signal loss, low/critical battery, and concurrent flight completion before lock) matched per-flight evaluation identically on all entity fields, Redis state, and published outbox events.

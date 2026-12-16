@@ -46,12 +46,23 @@ public class ConformanceSampleEvaluator {
     private final ConformanceTrackingHelper trackingHelper;
 
     EvaluationOutcome evaluateAndPersistState(
-            Flight flight, Optional<TelemetryBriefVm> telemetryOpt, ConformanceTuningConfig tuning) {
+            Flight flight, Optional<TelemetryBriefVm> telemetryOpt, ConformanceTuningConfig tuning, ZonedDateTime now) {
         FlightConformance conformance = conformanceRepository.findByFlightId(flight.getId())
-                .orElseGet(() -> conformanceMapper.toEntity(flight));
+                .orElseGet(() -> {
+                    FlightConformance created = conformanceMapper.toEntity(flight);
+                    if (created != null && created.getId() == null) {
+                        created.setLastEvaluatedAt(now);
+                    }
+                    return created;
+                });
+        return evaluateState(flight, conformance, telemetryOpt, tuning, now, true);
+    }
+
+    EvaluationOutcome evaluateState(
+            Flight flight, FlightConformance conformance, Optional<TelemetryBriefVm> telemetryOpt,
+            ConformanceTuningConfig tuning, ZonedDateTime now, boolean persist) {
         List<ConflictNotice> conflictNotices = new ArrayList<>();
         List<EmergencyNotice> emergencyNotices = new ArrayList<>();
-        ZonedDateTime now = ZonedDateTime.now();
         long evalDeltaSec = hysteresisPolicy.computeEvalDeltaSeconds(conformance.getLastEvaluatedAt(), now);
         conformance.setLastEvaluatedAt(now);
         slaCoordinator.syncPerFlightThresholds(flight, conformance);
@@ -59,7 +70,7 @@ public class ConformanceSampleEvaluator {
         if (telemetryOpt.isEmpty()) {
             slaCoordinator.handleMissingTelemetry(
                     flight, conformance, now, evalDeltaSec, tuning, conflictNotices, emergencyNotices);
-            return saveOutcome(flight, conformance, conflictNotices, emergencyNotices);
+            return saveOutcome(flight, conformance, conflictNotices, emergencyNotices, persist);
         }
         TelemetryBriefVm telemetry = telemetryOpt.get();
         if (telemetry.batteryPercentage() != null && flight.getId() != null) {
@@ -83,19 +94,20 @@ public class ConformanceSampleEvaluator {
         EvaluationOutcome earlyOutcome = ConformancePreCheckEvaluator.evaluateCriticalPreChecks(
                 conformanceRepository, stateStore, envelopeEvaluator, slaCoordinator,
                 flight, conformance, telemetry, effectiveTel, normalizedOpStatus, effectiveAlt,
-                prevAlt, prevTime, evalDeltaSec, now, tuning, conflictNotices, emergencyNotices);
+                prevAlt, prevTime, evalDeltaSec, now, tuning, conflictNotices, emergencyNotices, persist);
         if (earlyOutcome != null) {
             return earlyOutcome;
         }
         return evaluateSpatialAndFinalize(
                 flight, conformance, telemetry, effectiveTel, normalizedOpStatus, effectiveAlt,
-                rawDriftSec, evalDeltaSec, now, tuning, conflictNotices, emergencyNotices);
+                rawDriftSec, evalDeltaSec, now, tuning, conflictNotices, emergencyNotices, persist);
     }
 
     private EvaluationOutcome evaluateSpatialAndFinalize(
             Flight flight, FlightConformance conformance, TelemetryBriefVm telemetry, TelemetryBriefVm effectiveTel,
             String normalizedOpStatus, Double effectiveAlt, Double rawDriftSec, long evalDeltaSec, ZonedDateTime now,
-            ConformanceTuningConfig tuning, List<ConflictNotice> conflictNotices, List<EmergencyNotice> emergencyNotices) {
+            ConformanceTuningConfig tuning, List<ConflictNotice> conflictNotices, List<EmergencyNotice> emergencyNotices,
+            boolean persist) {
         String modeUpper = telemetry.flightMode() != null ? telemetry.flightMode().trim().toUpperCase() : "";
         List<List<Double>> activeContingency = trackingHelper.resolveActiveContingencyCorridor(flight);
         boolean executingDivergence = flight.getStatus() == FlightStatus.DIVERTED && activeContingency != null && activeContingency.size() >= 2;
@@ -109,7 +121,8 @@ public class ConformanceSampleEvaluator {
 
         if (telemetry.latitude() == null || telemetry.longitude() == null || effectiveAlt == null) {
             return handleNonSpatialSample(flight, conformance, effectiveTel, isRidFailure, isTimeSyncBreached,
-                    rawDriftSec, isScheduleOverrun, isLowBattery, battery, evalDeltaSec, now, conflictNotices, emergencyNotices);
+                    rawDriftSec, isScheduleOverrun, isLowBattery, battery, evalDeltaSec, now,
+                    conflictNotices, emergencyNotices, persist);
         }
 
         List<List<Double>> routeCoords = FlightRouteAndTelemetrySupport.parseRouteCoordinates(flight.getPlannedRoute());
@@ -124,7 +137,7 @@ public class ConformanceSampleEvaluator {
         CrossTrackResult result = trackingHelper.evaluateCrossTrack(flight.getId(), telemetry.latitude(),
                 telemetry.longitude(), effectiveAlt, corridorCoords, flight.getCruisingAltitudeM(), corridorRadiusM, altitudeBufferM);
 
-        boolean inContingencyTransition = executingDivergence && trackingHelper.isInContingencyTransitionGrace(flight.getId());
+        boolean inContingencyTransition = executingDivergence && trackingHelper.isInContingencyTransitionGrace(flight.getId(), now.toInstant());
         if (inContingencyTransition && !routeCoords.isEmpty() && result.crossTrackDistanceM() > corridorRadiusM) {
             CrossTrackResult plannedResult = trackingHelper.evaluateCrossTrack(null, telemetry.latitude(),
                     telemetry.longitude(), effectiveAlt, routeCoords, flight.getCruisingAltitudeM(), corridorRadiusM, altitudeBufferM);
@@ -136,7 +149,7 @@ public class ConformanceSampleEvaluator {
         boolean takeoffOrLanding = envelopeEvaluator.isTakeoffOrLandingPhase(normalizedOpStatus, modeUpper);
         boolean commandedVert = envelopeEvaluator.isCommandedVerticalPhase(normalizedOpStatus, modeUpper);
         double effectiveVertErrM = trackingHelper.computeEffectiveVerticalErrorM(
-                flight, effectiveAlt, takeoffOrLanding, tuning.minSafeAltitudeM(), result, altitudeBufferM);
+                flight, effectiveAlt, takeoffOrLanding, tuning.minSafeAltitudeM(), result, altitudeBufferM, now.toInstant());
         conformance.setCrossTrackErrorM(Math.round(result.crossTrackDistanceM() * 10.0) / 10.0);
         conformance.setVerticalErrorM(Math.round(effectiveVertErrM * 10.0) / 10.0);
 
@@ -166,8 +179,11 @@ public class ConformanceSampleEvaluator {
 
         ExternalLandingCompletion landing = trackingHelper.evaluateExternalTouchdownCompletion(
                 flight, telemetry, normalizedOpStatus, modeUpper, effectiveAlt, routeCoords, activeContingency, now, tuning);
-        slaCoordinator.updateFlightStatusAndSave(flight, conformance);
-        FlightConformance saved = conformanceRepository.save(conformance);
+        FlightConformance saved = conformance;
+        if (persist) {
+            slaCoordinator.updateFlightStatusAndSave(flight, conformance);
+            saved = conformanceRepository.save(conformance);
+        }
         return new EvaluationOutcome(flight, saved, conflictNotices, emergencyNotices,
                 reachedInfo != null ? reachedInfo.waypointSequence() : null,
                 reachedInfo != null && reachedInfo.waitForConfirmation(), recovered, landing);
@@ -177,7 +193,7 @@ public class ConformanceSampleEvaluator {
             Flight flight, FlightConformance conformance, TelemetryBriefVm effectiveTel,
             boolean isRidFailure, boolean isTimeSyncBreached, Double rawDriftSec, boolean isScheduleOverrun,
             boolean isLowBattery, Double battery, long evalDeltaSec, ZonedDateTime now,
-            List<ConflictNotice> conflictNotices, List<EmergencyNotice> emergencyNotices) {
+            List<ConflictNotice> conflictNotices, List<EmergencyNotice> emergencyNotices, boolean persist) {
         List<String> violations = new ArrayList<>();
         envelopeEvaluator.appendRegulatoryViolations(violations, isRidFailure, isTimeSyncBreached, rawDriftSec, isScheduleOverrun);
         if (isLowBattery) {
@@ -207,7 +223,7 @@ public class ConformanceSampleEvaluator {
                 slaCoordinator.recordNominalSla(conformance, evalDeltaSec, false);
             }
         }
-        return saveOutcome(flight, conformance, conflictNotices, emergencyNotices);
+        return saveOutcome(flight, conformance, conflictNotices, emergencyNotices, persist);
     }
 
     private boolean applySpatialStatusTransition(
@@ -246,9 +262,13 @@ public class ConformanceSampleEvaluator {
     }
 
     private EvaluationOutcome saveOutcome(
-            Flight flight, FlightConformance conformance, List<ConflictNotice> conflicts, List<EmergencyNotice> emergencies) {
-        slaCoordinator.updateFlightStatusAndSave(flight, conformance);
-        FlightConformance saved = conformanceRepository.save(conformance);
+            Flight flight, FlightConformance conformance, List<ConflictNotice> conflicts,
+            List<EmergencyNotice> emergencies, boolean persist) {
+        FlightConformance saved = conformance;
+        if (persist) {
+            slaCoordinator.updateFlightStatusAndSave(flight, conformance);
+            saved = conformanceRepository.save(conformance);
+        }
         return new EvaluationOutcome(flight, saved, conflicts, emergencies, null);
     }
 }
