@@ -87,6 +87,7 @@ export const viCore: typeof enCore = {
             conflicts: "Xung đột",
             emergency: "Khẩn cấp",
             developer: "Nhà phát triển",
+            guide: "Hướng dẫn vận hành",
             settings: "Cài đặt",
         },
         copilot: "Trợ lý Copilot",

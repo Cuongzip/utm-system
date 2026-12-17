@@ -85,6 +85,7 @@ export const enCore = {
             conflicts: "Conflicts",
             emergency: "Emergency",
             developer: "Developer",
+            guide: "Operations Guide",
             settings: "Settings",
         },
         copilot: "Operations Copilot",

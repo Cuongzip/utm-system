@@ -61,6 +61,7 @@ export const QUERY_KEYS = {
     bffFlightReplayDossier: (id: string) => ["bff", "flights", id, "replay-dossier"] as const,
     bffDashboardSnapshot: ["bff", "dashboard", "snapshot"] as const,
     bffAuthCapabilities: ["bff", "auth", "capabilities"] as const,
+    authSession: ["auth", "session"] as const,
     emergencyIncidents: (params?: IncidentQueryParams) =>
         params
             ? (["emergency", "incidents", params] as const)

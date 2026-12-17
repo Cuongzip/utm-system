@@ -59,6 +59,7 @@ class BackofficeBffOpenApiExportTest {
 
         assertThat(content).contains("\"openapi\" : \"3.");
         assertThat(content).contains("\"/authentication/user\"");
+        assertThat(content).contains("\"/authentication/session\"");
         assertThat(content).contains("\"/api/v1/bff/alerts/live-feed\"");
         assertThat(content).contains("\"/api/v1/bff/flights/{id}/replay-dossier\"");
         assertThat(content).contains("\"/api/v1/bff/dashboard/snapshot\"");

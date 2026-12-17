@@ -21,6 +21,7 @@ import {
     Layers,
     CloudSun,
     Code2,
+    BookOpen,
     Settings,
     Menu,
     X,
@@ -35,6 +36,7 @@ import {
 } from "@/hooks";
 import { CLOSED_INCIDENT_STATUSES } from "@/types";
 import { AlertCenterTrigger } from "@/components/alerts/AlertCenterTrigger";
+import { ContextualHelpTrigger } from "@/components/guide/ContextualHelpTrigger";
 import { AuthenticationInfo } from "./AuthenticationInfo";
 
 const COPILOT_TOGGLE_EVENT = "utm:copilot-toggle";
@@ -55,6 +57,7 @@ type SidebarTabId =
     | "simulation"
     | "emergency"
     | "developer"
+    | "guide"
     | "settings";
 
 type SectionKey = "operations" | "planningAssets" | "safetyWeather" | "platform";
@@ -115,6 +118,7 @@ const NAV_SECTIONS: NavSectionConfig[] = [
                 icon: Code2,
                 isVisible: (p) => p.canManageApiKeys,
             },
+            { id: "guide", href: "/guide", icon: BookOpen },
             { id: "settings", href: "/dashboard/settings", icon: Settings },
         ],
     },
@@ -216,6 +220,7 @@ function SidebarContent({ pathname }: { pathname: string }) {
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
+                    <ContextualHelpTrigger className="min-h-11 min-w-11" />
                     <AlertCenterTrigger variant="icon" className="min-h-11 min-w-11" />
                     <button
                         type="button"

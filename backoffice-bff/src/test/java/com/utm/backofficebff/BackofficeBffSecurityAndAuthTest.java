@@ -3,6 +3,7 @@ package com.utm.backofficebff;
 import com.utm.backofficebff.config.AuthExceptionHandler;
 import com.utm.backofficebff.config.SecurityConfig;
 import com.utm.backofficebff.controller.AuthenticationController;
+import com.utm.backofficebff.viewmodel.AuthSessionVm;
 import com.utm.backofficebff.viewmodel.AuthenticatedUser;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -206,5 +207,35 @@ class BackofficeBffSecurityAndAuthTest {
         assertThat(anonymous).isNotNull();
         assertThat(anonymous.username()).isEqualTo("anonymous");
         assertThat(anonymous.roles()).isEmpty();
+
+        AuthSessionVm authenticatedSession = authenticationController.session(user).getBody();
+        assertThat(authenticatedSession).isNotNull();
+        assertThat(authenticatedSession.authenticated()).isTrue();
+        assertThat(authenticatedSession.user()).isNotNull();
+        assertThat(authenticatedSession.user().username()).isEqualTo("atc_hanoi");
+        assertThat(authenticatedSession.roles()).containsExactly("atc");
+        assertThat(authenticatedSession.capabilities()).containsEntry("canAuthorizeFlight", true);
+        assertThat(authenticatedSession.capabilities()).containsEntry("canDeleteAirspaceZone", false);
+
+        AuthSessionVm anonymousSession = authenticationController.session(null).getBody();
+        assertThat(anonymousSession).isNotNull();
+        assertThat(anonymousSession.authenticated()).isFalse();
+        assertThat(anonymousSession.user()).isNull();
+        assertThat(anonymousSession.roles()).isEmpty();
+        assertThat(anonymousSession.capabilities()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Should return 200 OK unauthenticated session payload on /authentication/session without OAuth2 redirect")
+    void unauthenticatedAuthenticationSession_returns200UnauthenticatedWithoutRedirect() {
+        webTestClient.get()
+                .uri("/authentication/session")
+                .header(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON_VALUE)
+                .exchange()
+                .expectStatus().isOk()
+                .expectHeader().doesNotExist(HttpHeaders.LOCATION)
+                .expectBody()
+                .jsonPath("$.authenticated").isEqualTo(false)
+                .jsonPath("$.roles").isEmpty();
     }
 }

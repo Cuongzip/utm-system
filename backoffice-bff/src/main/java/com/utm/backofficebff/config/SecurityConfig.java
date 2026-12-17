@@ -65,7 +65,20 @@ public class SecurityConfig {
     public SecurityWebFilterChain springSecurityFilterChain(ServerHttpSecurity http) {
         return http
                 .authorizeExchange(auth -> auth
-                        .pathMatchers("/actuator/**", "/error", "/_next/static/**", "/cesium/**", "/favicon.ico", "/icon.svg").permitAll()
+                        .pathMatchers(
+                                "/actuator/**",
+                                "/error",
+                                "/_next/static/**",
+                                "/_next/image",
+                                "/cesium/**",
+                                "/images/**",
+                                "/favicon.ico",
+                                "/icon.svg",
+                                "/icon.png",
+                                "/guide",
+                                "/guide/**",
+                                "/authentication/session")
+                        .permitAll()
                         .anyExchange().authenticated())
                 .oauth2Login(oauth2 -> oauth2
                         .authenticationFailureHandler(authenticationFailureHandler()))

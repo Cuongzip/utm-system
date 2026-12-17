@@ -7,6 +7,7 @@ import { enServerEvents } from "./serverEvents";
 import { enErrors } from "./errors";
 import { enEnums } from "./enums";
 import { enDomainLabels } from "./domainLabels";
+import { enGuide } from "./guide";
 
 export const enMessages = {
     ...enCore,
@@ -18,4 +19,5 @@ export const enMessages = {
     ...enErrors,
     ...enEnums,
     ...enDomainLabels,
+    ...enGuide,
 };

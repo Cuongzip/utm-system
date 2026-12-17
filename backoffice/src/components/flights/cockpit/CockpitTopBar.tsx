@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { StatusBadge } from "@/components/ui";
 import { AlertCenterTrigger } from "@/components/alerts/AlertCenterTrigger";
+import { ContextualHelpTrigger } from "@/components/guide/ContextualHelpTrigger";
 import { cn } from "@/lib";
 import type { LegEtaProgress } from "../routeProgressUtils";
 import {
@@ -298,6 +299,7 @@ export const CockpitTopBar = memo(function CockpitTopBar({
                 </div>
 
                 <div className="inline-flex items-center gap-1.5 pl-1 border-l border-slate-700">
+                    <ContextualHelpTrigger tone="dark" />
                     <AlertCenterTrigger tone="dark" />
 
                     <button
