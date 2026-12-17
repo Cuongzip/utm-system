@@ -30,6 +30,34 @@
         },
         "type" : "object"
       },
+      "AuthSessionVm" : {
+        "description" : "Optional operator session status, identity, canonical roles, and RBAC capabilities",
+        "properties" : {
+          "authenticated" : {
+            "description" : "Whether the request carries an active authenticated BFF session",
+            "type" : "boolean"
+          },
+          "capabilities" : {
+            "additionalProperties" : {
+              "type" : "boolean"
+            },
+            "description" : "Authoritative capability flags evaluated against backend RBAC rules",
+            "type" : "object"
+          },
+          "roles" : {
+            "description" : "Canonical UTM roles assigned to this operator (admin, atc, hub_operator, pilot)",
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "user" : {
+            "$ref" : "#/components/schemas/AuthenticatedUser",
+            "description" : "Authenticated operator profile when signed in"
+          }
+        },
+        "type" : "object"
+      },
       "AuthenticatedUser" : {
         "description" : "Authenticated operator profile returned by the BFF session",
         "properties" : {
@@ -493,6 +521,28 @@
         "summary" : "Get aggregated flight replay dossier",
         "tags" : [
           "BFF Aggregation & Capabilities"
+        ]
+      }
+    },
+    "/authentication/session" : {
+      "get" : {
+        "description" : "Returns whether an active operator session exists along with sanitized identity, canonical UTM roles, and RBAC capabilities without redirecting or returning 401 when unauthenticated.",
+        "operationId" : "session",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AuthSessionVm"
+                }
+              }
+            },
+            "description" : "Session status returned"
+          }
+        },
+        "summary" : "Get optional session status and capabilities",
+        "tags" : [
+          "BFF Authentication"
         ]
       }
     },

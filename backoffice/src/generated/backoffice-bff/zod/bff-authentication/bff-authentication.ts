@@ -8,6 +8,42 @@
 import zod from "zod";
 
 /**
+ * Returns whether an active operator session exists along with sanitized identity, canonical UTM roles, and RBAC capabilities without redirecting or returning 401 when unauthenticated.
+ * @summary Get optional session status and capabilities
+ */
+export const sessionResponse = zod
+    .object({
+        authenticated: zod
+            .boolean()
+            .optional()
+            .describe("Whether the request carries an active authenticated BFF session"),
+        capabilities: zod
+            .record(zod.string(), zod.boolean())
+            .optional()
+            .describe("Authoritative capability flags evaluated against backend RBAC rules"),
+        roles: zod
+            .array(zod.string())
+            .optional()
+            .describe(
+                "Canonical UTM roles assigned to this operator (admin, atc, hub_operator, pilot)"
+            ),
+        user: zod
+            .object({
+                email: zod.string().optional().describe("Operator email address"),
+                fullName: zod.string().optional().describe("Operator display full name"),
+                orgId: zod
+                    .string()
+                    .optional()
+                    .describe("Associated organization UUID when present"),
+                roles: zod.array(zod.string()).optional().describe("Assigned realm roles"),
+                username: zod.string().optional().describe("Keycloak preferred username"),
+            })
+            .optional()
+            .describe("Authenticated operator profile returned by the BFF session"),
+    })
+    .describe("Optional operator session status, identity, canonical roles, and RBAC capabilities");
+
+/**
  * Return the sanitized operator profile derived from the current Redis WebSession without exposing OAuth2 tokens.
  * @summary Get authenticated session user
  */

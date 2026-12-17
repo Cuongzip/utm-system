@@ -8,6 +8,7 @@ import { viServerEvents } from "./serverEvents";
 import { viErrors } from "./errors";
 import { viEnums } from "./enums";
 import { viDomainLabels } from "./domainLabels";
+import { viGuide } from "./guide";
 
 export const viMessages: typeof enMessages = {
     ...viCore,
@@ -19,4 +20,5 @@ export const viMessages: typeof enMessages = {
     ...viErrors,
     ...viEnums,
     ...viDomainLabels,
+    ...viGuide,
 };

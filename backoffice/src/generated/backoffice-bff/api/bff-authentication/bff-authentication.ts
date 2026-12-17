@@ -18,11 +18,113 @@ import type {
     UseQueryResult,
 } from "@tanstack/react-query";
 
-import type { AuthenticatedUser } from "../../model";
+import type { AuthSessionVm, AuthenticatedUser } from "../../model";
 
 import { apiClient } from "../../../../services/apiClient";
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+/**
+ * Returns whether an active operator session exists along with sanitized identity, canonical UTM roles, and RBAC capabilities without redirecting or returning 401 when unauthenticated.
+ * @summary Get optional session status and capabilities
+ */
+export const getSessionUrl = () => {
+    return `/authentication/session`;
+};
+
+export const session = async (options?: RequestInit): Promise<AuthSessionVm> => {
+    return apiClient<AuthSessionVm>(getSessionUrl(), {
+        ...options,
+        method: "GET",
+    });
+};
+
+export const getSessionQueryKey = () => {
+    return [`/authentication/session`] as const;
+};
+
+export const getSessionQueryOptions = <
+    TData = Awaited<ReturnType<typeof session>>,
+    TError = unknown,
+>(options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof session>>, TError, TData>>;
+    request?: SecondParameter<typeof apiClient>;
+}) => {
+    const { query: queryOptions, request: requestOptions } = options ?? {};
+
+    const queryKey = queryOptions?.queryKey ?? getSessionQueryKey();
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof session>>> = ({ signal }) =>
+        session({ signal, ...requestOptions });
+
+    return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+        Awaited<ReturnType<typeof session>>,
+        TError,
+        TData
+    > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type SessionQueryResult = NonNullable<Awaited<ReturnType<typeof session>>>;
+export type SessionQueryError = unknown;
+
+export function useSession<TData = Awaited<ReturnType<typeof session>>, TError = unknown>(
+    options: {
+        query: Partial<UseQueryOptions<Awaited<ReturnType<typeof session>>, TError, TData>> &
+            Pick<
+                DefinedInitialDataOptions<
+                    Awaited<ReturnType<typeof session>>,
+                    TError,
+                    Awaited<ReturnType<typeof session>>
+                >,
+                "initialData"
+            >;
+        request?: SecondParameter<typeof apiClient>;
+    },
+    queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+export function useSession<TData = Awaited<ReturnType<typeof session>>, TError = unknown>(
+    options?: {
+        query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof session>>, TError, TData>> &
+            Pick<
+                UndefinedInitialDataOptions<
+                    Awaited<ReturnType<typeof session>>,
+                    TError,
+                    Awaited<ReturnType<typeof session>>
+                >,
+                "initialData"
+            >;
+        request?: SecondParameter<typeof apiClient>;
+    },
+    queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+export function useSession<TData = Awaited<ReturnType<typeof session>>, TError = unknown>(
+    options?: {
+        query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof session>>, TError, TData>>;
+        request?: SecondParameter<typeof apiClient>;
+    },
+    queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/**
+ * @summary Get optional session status and capabilities
+ */
+
+export function useSession<TData = Awaited<ReturnType<typeof session>>, TError = unknown>(
+    options?: {
+        query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof session>>, TError, TData>>;
+        request?: SecondParameter<typeof apiClient>;
+    },
+    queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+    const queryOptions = getSessionQueryOptions(options);
+
+    const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+        queryKey: DataTag<QueryKey, TData, TError>;
+    };
+
+    query.queryKey = queryOptions.queryKey;
+
+    return query;
+}
 
 /**
  * Return the sanitized operator profile derived from the current Redis WebSession without exposing OAuth2 tokens.

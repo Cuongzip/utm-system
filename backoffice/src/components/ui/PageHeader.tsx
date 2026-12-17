@@ -4,6 +4,8 @@ import React from "react";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { cn } from "@/lib";
+import { ContextualHelpTrigger } from "@/components/guide/ContextualHelpTrigger";
+import { useContextualHelpOptional } from "@/providers/ContextualHelpProvider";
 import { Tooltip } from "./Tooltip";
 
 export interface PageHeaderBackAction {
@@ -24,6 +26,9 @@ const BACK_BTN_CLASS =
     "-ml-1.5 min-h-11 min-w-11 lg:min-h-0 lg:min-w-0 lg:w-8 lg:h-8 inline-flex items-center justify-center shrink-0 chamfer-xs bg-transparent hover:bg-slate-200/75 active:bg-slate-300/80 text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] transition-colors cursor-pointer no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]";
 
 export function PageHeader({ title, badges, backAction, children }: PageHeaderProps) {
+    const helpContext = useContextualHelpOptional();
+    const showRightActions = Boolean(children) || Boolean(helpContext);
+
     return (
         <div className="flex flex-wrap items-center justify-between gap-3 w-full">
             <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 min-w-0">
@@ -59,8 +64,11 @@ export function PageHeader({ title, badges, backAction, children }: PageHeaderPr
                 {badges && <div className="flex items-center gap-2 flex-wrap">{badges}</div>}
             </div>
 
-            {children && (
-                <div className="flex flex-wrap items-center gap-2 sm:gap-3">{children}</div>
+            {showRightActions && (
+                <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+                    {children}
+                    <ContextualHelpTrigger className="hidden lg:inline-flex" />
+                </div>
             )}
         </div>
     );

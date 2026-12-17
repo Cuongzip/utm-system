@@ -407,4 +407,38 @@ class BackofficeBffDirectRoutingIntegrationTest {
 
         assertThat(nextjsUiServer.requests()).isEmpty();
     }
+
+    @Test
+    @DisplayName("Should permit unauthenticated public /guide and static image routes without OAuth2 redirect")
+    void routePublicGuideAndImages_unauthenticated_proxiesWithoutRedirect() {
+        for (String path : List.of("/guide", "/guide/quickstart", "/images/utm-logo.webp", "/icon.png")) {
+            webTestClient.get()
+                    .uri(path)
+                    .header("Accept", "text/html,application/xhtml+xml")
+                    .exchange()
+                    .expectStatus().isOk()
+                    .expectHeader().doesNotExist("Location")
+                    .expectBody()
+                    .jsonPath("$.service").isEqualTo("backoffice-ui")
+                    .jsonPath("$.path").isEqualTo(path);
+        }
+    }
+
+    @Test
+    @DisplayName("Should serve authenticated /authentication/session from local BFF controller with canonical roles and capabilities")
+    void localAuthenticationSession_authenticatedSession_returnsRolesAndCapabilities() {
+        webTestClient.get()
+                .uri("/authentication/session")
+                .cookie("SESSION", sessionId)
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.authenticated").isEqualTo(true)
+                .jsonPath("$.user.username").isEqualTo("admin")
+                .jsonPath("$.roles[0]").isEqualTo("admin")
+                .jsonPath("$.capabilities.canManageOrganizations").isEqualTo(true)
+                .jsonPath("$.accessToken").doesNotExist();
+
+        assertThat(nextjsUiServer.requests()).isEmpty();
+    }
 }

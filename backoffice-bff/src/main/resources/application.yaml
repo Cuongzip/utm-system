@@ -124,7 +124,11 @@ spring:
             - id: nextjs-static
               uri: ${BACKOFFICE_UI_URL:http://backoffice:3000}
               predicates:
-                - Path=/_next/static/**, /cesium/**, /favicon.ico, /icon.svg
+                - Path=/_next/static/**, /_next/image, /cesium/**, /images/**, /favicon.ico, /icon.svg, /icon.png
+            - id: nextjs-public-pages
+              uri: ${BACKOFFICE_UI_URL:http://backoffice:3000}
+              predicates:
+                - Path=/guide, /guide/**
             - id: nextjs-ui
               uri: ${BACKOFFICE_UI_URL:http://backoffice:3000}
               predicates:

@@ -8,6 +8,8 @@
 
 export * from "./authCapabilitiesVm";
 export * from "./authCapabilitiesVmCapabilities";
+export * from "./authSessionVm";
+export * from "./authSessionVmCapabilities";
 export * from "./authenticatedUser";
 export * from "./dashboardSnapshotVm";
 export * from "./dashboardSnapshotVmActiveAlertsItem";

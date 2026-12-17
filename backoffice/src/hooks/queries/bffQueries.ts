@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
     getAuthCapabilities,
@@ -5,6 +6,9 @@ import {
     getFlightReplayDossier,
     getLiveAlertsFeed,
 } from "@/generated/backoffice-bff/api/bff-aggregation-capabilities/bff-aggregation-capabilities";
+import { session } from "@/generated/backoffice-bff/api/bff-authentication/bff-authentication";
+import type { AuthSessionVm } from "@/generated/backoffice-bff/model";
+import { STANDARD_ROLES, type StandardRole } from "@/utils/auth/rbac";
 import type {
     AuthCapabilitiesResponse,
     DashboardSnapshotResponse,
@@ -65,4 +69,41 @@ export function useBffAuthCapabilities(enabled = true) {
         enabled,
         staleTime: 1000 * 60 * 5,
     });
+}
+
+function extractStandardRoles(rawRoles?: string[]): StandardRole[] {
+    if (!rawRoles || rawRoles.length === 0) {
+        return [];
+    }
+    const allowed = new Set<string>(STANDARD_ROLES);
+    const seen = new Set<StandardRole>();
+    for (const role of rawRoles) {
+        if (allowed.has(role) && !seen.has(role as StandardRole)) {
+            seen.add(role as StandardRole);
+        }
+    }
+    return Array.from(seen);
+}
+
+export function useAuthSession(enabled = true) {
+    const query = useHydratedQuery<AuthSessionVm>({
+        queryKey: QUERY_KEYS.authSession,
+        queryFn: async () => await session(),
+        enabled,
+        staleTime: 1000 * 60 * 2,
+        retry: false,
+    });
+
+    const authenticated = Boolean(query.data?.authenticated);
+    const roles = useMemo(() => extractStandardRoles(query.data?.roles), [query.data?.roles]);
+    const capabilities = useMemo(() => query.data?.capabilities ?? {}, [query.data?.capabilities]);
+
+    return {
+        ...query,
+        isLoading: enabled && (query.isLoading || (query.isPending && !query.isFetched)),
+        authenticated,
+        user: authenticated ? (query.data?.user ?? null) : null,
+        roles,
+        capabilities,
+    };
 }
