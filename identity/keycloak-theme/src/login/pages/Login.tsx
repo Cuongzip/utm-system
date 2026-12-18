@@ -1,20 +1,27 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { PageProps } from "keycloakify/login/pages/PageProps";
 import type { KcContext } from "../KcContext";
 import type { I18n } from "../i18n";
-import { Mail, Lock, Eye, EyeOff, ArrowRight } from "lucide-react";
 import {
   AuthCardLayout,
   UtmCornerDecorationsTopLeft,
   UtmCornerDecorationsBottomRight,
+  type AuthAlertBannerProps,
 } from "../components/AuthCardLayout";
+import { AuthFormField } from "../components/AuthFormField";
+import { useAuthLocale } from "../utils/authLocale";
+import {
+  getAuthMessages,
+  isCombinedCredentialError,
+  translateServerMessage,
+} from "../utils/authMessages";
 
 export { UtmCornerDecorationsTopLeft, UtmCornerDecorationsBottomRight };
 
 export default function Login(
   props: PageProps<Extract<KcContext, { pageId: "login.ftl" }>, I18n>
 ) {
-  const { kcContext } = props;
+  const { kcContext, i18n } = props;
   const {
     realm,
     url,
@@ -24,39 +31,153 @@ export default function Login(
     messagesPerField,
     message,
     registrationDisabled,
+    enableWebAuthnConditionalUI,
   } = kcContext;
 
+  const { locale, setLocale } = useAuthLocale(kcContext, i18n);
+  const m = getAuthMessages(locale);
+
+  const [username, setUsername] = useState(login.username ?? "");
+  const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [clientRequired, setClientRequired] = useState<{
+    username: boolean;
+    password: boolean;
+  }>({ username: false, password: false });
+  const [serverDirty, setServerDirty] = useState<{
+    username: boolean;
+    password: boolean;
+  }>({ username: false, password: false });
+
+  const usernameRef = useRef<HTMLInputElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    document.title = "Sign In | UTM System";
-  }, []);
+    document.title = m.login.docTitle;
+  }, [m.login.docTitle]);
 
-  const hasFieldError = messagesPerField.existsError("username", "password");
-  const fieldErrorMessage = hasFieldError
+  const serverHasUsernameOrPassword = messagesPerField.existsError(
+    "username",
+    "password"
+  );
+  const serverUsernameRaw = messagesPerField.existsError("username")
+    ? messagesPerField.get("username")
+    : "";
+  const serverPasswordRaw = messagesPerField.existsError("password")
+    ? messagesPerField.get("password")
+    : "";
+  const firstServerFieldErr = serverHasUsernameOrPassword
     ? messagesPerField.getFirstError("username", "password")
-    : undefined;
+    : "";
 
-  const displayMessage =
-    message !== undefined && message.summary
-      ? message.summary
-      : fieldErrorMessage;
+  const isCombinedServerError =
+    serverHasUsernameOrPassword &&
+    ((Boolean(serverUsernameRaw) &&
+      Boolean(serverPasswordRaw) &&
+      serverUsernameRaw === serverPasswordRaw) ||
+      isCombinedCredentialError(firstServerFieldErr));
 
-  const alertType: "error" | "success" | "warning" | "info" =
-    (message && message.type === "error") || Boolean(fieldErrorMessage)
-      ? "error"
-      : message?.type ?? "info";
+  const usernameServerError =
+    !isCombinedServerError && !serverDirty.username && serverUsernameRaw
+      ? translateServerMessage(serverUsernameRaw, locale)
+      : undefined;
+
+  const passwordServerError =
+    !isCombinedServerError && !serverDirty.password
+      ? serverPasswordRaw
+        ? translateServerMessage(serverPasswordRaw, locale)
+        : usernameHidden && serverUsernameRaw
+          ? translateServerMessage(serverUsernameRaw, locale)
+          : undefined
+      : undefined;
+
+  const usernameErrors = clientRequired.username
+    ? [m.validation.required]
+    : usernameServerError
+      ? [usernameServerError]
+      : [];
+
+  const passwordErrors = clientRequired.password
+    ? [m.validation.required]
+    : passwordServerError
+      ? [passwordServerError]
+      : [];
+
+  let alertBanner: AuthAlertBannerProps | undefined;
+  if (isCombinedServerError) {
+    const rawCombined = firstServerFieldErr || message?.summary || "";
+    if (rawCombined) {
+      const translated = translateServerMessage(rawCombined, locale);
+      alertBanner = {
+        id: "kc-auth-alert",
+        type: "error",
+        text: translated.text,
+        isHtml: translated.isHtml,
+      };
+    }
+  } else if (!serverHasUsernameOrPassword && message?.summary) {
+    const translated = translateServerMessage(message.summary, locale);
+    alertBanner = {
+      id: "kc-auth-alert",
+      type: message.type ?? "info",
+      text: translated.text,
+      isHtml: translated.isHtml,
+    };
+  }
+
+  const usernameInvalid =
+    clientRequired.username ||
+    Boolean(usernameServerError) ||
+    (isCombinedServerError && !serverDirty.username && !usernameHidden);
+
+  const passwordInvalid =
+    clientRequired.password ||
+    Boolean(passwordServerError) ||
+    (isCombinedServerError && !serverDirty.password);
+
+  const usernameLabel = !realm.loginWithEmailAllowed
+    ? m.login.usernameLabel
+    : !realm.registrationEmailAsUsername
+      ? m.login.usernameOrEmailLabel
+      : m.login.emailLabel;
+
+  const usernamePlaceholder = !realm.loginWithEmailAllowed
+    ? m.login.usernamePlaceholder
+    : !realm.registrationEmailAsUsername
+      ? m.login.usernameOrEmailPlaceholder
+      : m.login.emailPlaceholder;
+
+  function handleSubmit(e: FormEvent<HTMLFormElement>) {
+    const missingUsername = !usernameHidden && username.trim().length === 0;
+    const missingPassword = password.length === 0;
+
+    if (missingUsername || missingPassword) {
+      e.preventDefault();
+      setClientRequired({
+        username: missingUsername,
+        password: missingPassword,
+      });
+      if (missingUsername) {
+        usernameRef.current?.focus();
+      } else {
+        passwordRef.current?.focus();
+      }
+      return;
+    }
+
+    setIsSubmitting(true);
+  }
 
   const footer =
     realm.registrationAllowed && !registrationDisabled ? (
       <p>
-        Don&apos;t have an account?{" "}
+        {m.login.noAccount}{" "}
         <a
           href={url.registrationUrl}
-          className="font-semibold text-[var(--utm-primary)] hover:text-[var(--utm-primary-hover)] underline underline-offset-2 transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500"
+          className="font-semibold text-[var(--color-accent)] hover:text-[var(--color-accent-hover)] underline underline-offset-2 transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]"
         >
-          Create account
+          {m.login.createAccount}
         </a>
       </p>
     ) : undefined;
@@ -64,17 +185,21 @@ export default function Login(
   return (
     <AuthCardLayout
       resourcesPath={url.resourcesPath}
-      title="Welcome Back"
+      locale={locale}
+      onLocaleChange={setLocale}
+      title={m.login.title}
+      subtitle={m.login.subtitle}
       maxWidthClass="max-w-[480px]"
-      alert={displayMessage ? { type: alertType, html: displayMessage } : undefined}
+      alert={alertBanner}
       footer={footer}
     >
       <form
         id="kc-form-login"
         action={url.loginAction}
         method="post"
-        onSubmit={() => setIsSubmitting(true)}
-        className="flex flex-col gap-5"
+        onSubmit={handleSubmit}
+        noValidate
+        className="flex flex-col gap-4"
       >
         {auth?.selectedCredential && (
           <input
@@ -85,91 +210,89 @@ export default function Login(
         )}
 
         {!usernameHidden && (
-          <div className="flex flex-col gap-1.5">
-            <label
-              htmlFor="username"
-              className="text-[12px] font-semibold text-[#374151] leading-none"
-            >
-              Email or Username
-            </label>
-            <div className="relative flex items-center">
-              <span className="absolute left-3.5 text-[#6b7280] pointer-events-none">
-                <Mail className="w-4 h-4" strokeWidth={1.75} />
-              </span>
-              <input
-                id="username"
-                name="username"
-                type="text"
-                defaultValue={login.username ?? ""}
-                placeholder="name@company.com"
-                autoFocus
-                autoComplete="username"
-                required
-                className="w-full bg-white border border-[#d1d5db] rounded-[4px] pl-10 pr-3.5 py-2.5 text-[14px] text-[#111827] placeholder-[#9ca3af] outline-none transition-all shadow-[0px_1px_2px_0px_rgba(0,0,0,0.05)] focus:border-[var(--utm-primary)] focus:ring-1 focus:ring-[var(--utm-primary)]"
-              />
-            </div>
-          </div>
+          <AuthFormField
+            inputRef={usernameRef}
+            id="username"
+            name="username"
+            type="text"
+            label={usernameLabel}
+            value={username}
+            placeholder={usernamePlaceholder}
+            autoFocus
+            autoComplete={enableWebAuthnConditionalUI ? "username webauthn" : "username"}
+            required
+            invalid={usernameInvalid}
+            errors={usernameErrors}
+            externalDescribedBy={
+              isCombinedServerError && !serverDirty.username ? "kc-auth-alert" : undefined
+            }
+            onChange={(e) => {
+              setUsername(e.target.value);
+              if (clientRequired.username && e.target.value.trim().length > 0) {
+                setClientRequired((prev) => ({ ...prev, username: false }));
+              }
+              if (!serverDirty.username) {
+                setServerDirty((prev) => ({ ...prev, username: true }));
+              }
+            }}
+          />
         )}
 
-        <div className="flex flex-col gap-1.5">
-          <div className="flex items-center justify-between">
-            <label
-              htmlFor="password"
-              className="text-[12px] font-semibold text-[#374151] leading-none"
-            >
-              Password
-            </label>
-            {realm.resetPasswordAllowed && (
+        <AuthFormField
+          inputRef={passwordRef}
+          id="password"
+          name="password"
+          type={showPassword ? "text" : "password"}
+          label={m.login.passwordLabel}
+          value={password}
+          placeholder={m.login.passwordPlaceholder}
+          autoComplete="current-password"
+          required
+          invalid={passwordInvalid}
+          errors={passwordErrors}
+          externalDescribedBy={
+            isCombinedServerError && !serverDirty.password ? "kc-auth-alert" : undefined
+          }
+          showPasswordToggle
+          isPasswordRevealed={showPassword}
+          onTogglePassword={() => setShowPassword((prev) => !prev)}
+          showPasswordLabel={m.login.showPassword}
+          hidePasswordLabel={m.login.hidePassword}
+          labelRight={
+            realm.resetPasswordAllowed ? (
               <a
                 href={url.loginResetCredentialsUrl}
-                className="text-[12px] font-medium text-[var(--utm-primary)] hover:opacity-80 transition-opacity leading-none rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500"
+                className="text-xs font-medium text-[var(--color-accent)] hover:text-[var(--color-accent-hover)] transition-colors leading-none rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]"
               >
-                Forgot password?
+                {m.login.forgotPassword}
               </a>
-            )}
-          </div>
-          <div className="relative flex items-center">
-            <span className="absolute left-3.5 text-[#6b7280] pointer-events-none">
-              <Lock className="w-4 h-4" strokeWidth={1.75} />
-            </span>
-            <input
-              id="password"
-              name="password"
-              type={showPassword ? "text" : "password"}
-              placeholder="Enter your password"
-              autoComplete="current-password"
-              required
-              className="w-full bg-white border border-[#d1d5db] rounded-[4px] pl-10 pr-10 py-2.5 text-[14px] text-[#111827] placeholder-[#9ca3af] outline-none transition-all shadow-[0px_1px_2px_0px_rgba(0,0,0,0.05)] focus:border-[var(--utm-primary)] focus:ring-1 focus:ring-[var(--utm-primary)]"
-            />
-            <button
-              type="button"
-              onClick={() => setShowPassword(!showPassword)}
-              className="absolute right-2 w-8 h-8 rounded flex items-center justify-center text-[#6b7280] hover:text-[var(--utm-primary)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500"
-              aria-label={showPassword ? "Hide password" : "Show password"}
-            >
-              {showPassword ? (
-                <EyeOff className="w-4 h-4" strokeWidth={1.75} />
-              ) : (
-                <Eye className="w-4 h-4" strokeWidth={1.75} />
-              )}
-            </button>
-          </div>
-        </div>
+            ) : undefined
+          }
+          onChange={(e) => {
+            setPassword(e.target.value);
+            if (clientRequired.password && e.target.value.length > 0) {
+              setClientRequired((prev) => ({ ...prev, password: false }));
+            }
+            if (!serverDirty.password) {
+              setServerDirty((prev) => ({ ...prev, password: true }));
+            }
+          }}
+        />
 
         {realm.rememberMe && !usernameHidden && (
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 pt-0.5">
             <input
               id="rememberMe"
               name="rememberMe"
               type="checkbox"
               defaultChecked={!!login.rememberMe}
-              className="w-4 h-4 rounded border-gray-300 text-[var(--utm-primary)] focus:ring-[var(--utm-primary)]"
+              className="form-checkbox"
             />
             <label
               htmlFor="rememberMe"
-              className="text-[12px] font-medium text-[#4b5563] cursor-pointer"
+              className="text-[13px] font-medium text-[var(--color-text-secondary)] cursor-pointer select-none"
             >
-              Remember me
+              {m.login.rememberMe}
             </label>
           </div>
         )}
@@ -180,19 +303,9 @@ export default function Login(
             name="login"
             id="kc-login"
             disabled={isSubmitting}
-            className="group relative w-full h-[44px] bg-[var(--utm-primary)] hover:bg-[var(--utm-primary-hover)] active:bg-[var(--utm-primary-active)] text-white flex items-center justify-center gap-2 font-semibold text-[14px] tracking-[0.35px] transition-colors cursor-pointer disabled:opacity-75 disabled:cursor-not-allowed shadow-[0px_1px_3px_0px_rgba(0,0,0,0.1),0px_1px_2px_-1px_rgba(0,0,0,0.1)]"
-            style={{
-              clipPath:
-                "polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px))",
-            }}
+            className="chamfer-sm w-full min-h-[44px] lg:min-h-[40px] lg:h-[40px] bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] active:bg-[var(--color-accent-active)] text-white flex items-center justify-center font-semibold text-sm transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white focus-visible:bg-[var(--color-accent-hover)]"
           >
-            <span>{isSubmitting ? "Signing In..." : "Sign In"}</span>
-            {!isSubmitting && (
-              <ArrowRight
-                className="w-4 h-4 transition-transform group-hover:translate-x-0.5"
-                strokeWidth={2}
-              />
-            )}
+            <span>{isSubmitting ? m.login.submitting : m.login.submit}</span>
           </button>
         </div>
       </form>

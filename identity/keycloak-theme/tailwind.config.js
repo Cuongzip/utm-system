@@ -6,14 +6,18 @@ export default {
   ],
   theme: {
     extend: {
+      fontFamily: {
+        sans: ["var(--font-sans)"],
+        mono: ["var(--font-mono)"],
+      },
       colors: {
         utm: {
-          primary: "#64748B",
-          primaryHover: "#475569",
-          primaryActive: "#334155"
-        }
-      }
+          primary: "#334155",
+          primaryHover: "#1E293B",
+          primaryActive: "#0F172A",
+        },
+      },
     },
   },
   plugins: [],
-}
+};
