@@ -6,6 +6,8 @@ import {
   CheckCircle2,
   Info,
 } from "lucide-react";
+import type { AuthLocale } from "../utils/authLocale";
+import { getAuthMessages } from "../utils/authMessages";
 
 interface CornerDecorationsProps {
   color?: string;
@@ -13,7 +15,7 @@ interface CornerDecorationsProps {
 }
 
 export function UtmCornerDecorationsTopLeft({
-  color = "var(--utm-primary, #334155)",
+  color = "var(--color-accent, #334155)",
   scale = 1,
 }: CornerDecorationsProps) {
   const width = 185 * scale;
@@ -50,7 +52,7 @@ export function UtmCornerDecorationsTopLeft({
 }
 
 export function UtmCornerDecorationsBottomRight({
-  color = "var(--utm-primary, #334155)",
+  color = "var(--color-accent, #334155)",
   scale = 1,
 }: CornerDecorationsProps) {
   const width = 185 * scale;
@@ -99,60 +101,81 @@ export function UtmCornerDecorationsBottomRight({
 }
 
 export interface AuthAlertBannerProps {
+  id?: string;
   type: "error" | "success" | "warning" | "info";
-  html: string;
+  text: string;
+  isHtml?: boolean;
 }
 
-export function AuthAlertBanner({ type, html }: AuthAlertBannerProps) {
+const ALERT_TONE_CLASSES: Record<AuthAlertBannerProps["type"], string> = {
+  error:
+    "bg-[var(--color-status-alert-bg)] text-[var(--color-status-alert-text)] border-[var(--color-status-alert-border)]",
+  warning:
+    "bg-[var(--color-status-connecting-bg)] text-[var(--color-status-connecting-text)] border-[var(--color-status-connecting-border)]",
+  success:
+    "bg-[var(--color-status-online-bg)] text-[var(--color-status-online-text)] border-[var(--color-status-online-border)]",
+  info: "bg-[var(--color-status-offline-bg)] text-[var(--color-status-offline-text)] border-[var(--color-status-offline-border)]",
+};
+
+export function AuthAlertBanner({
+  id,
+  type,
+  text,
+  isHtml = false,
+}: AuthAlertBannerProps) {
   const isError = type === "error";
-  const isSuccess = type === "success";
   const isWarning = type === "warning";
+  const isSuccess = type === "success";
 
   return (
     <div
-      className={`flex items-start gap-2.5 p-3 rounded text-[13px] leading-snug border ${
-        isError
-          ? "bg-red-50 text-red-700 border-red-200"
-          : isSuccess
-          ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-          : isWarning
-          ? "bg-amber-50 text-amber-700 border-amber-200"
-          : "bg-blue-50 text-blue-700 border-blue-200"
-      }`}
-      role="alert"
+      id={id}
+      className={`flex items-start gap-2.5 px-3.5 py-2.5 rounded-[6px] border text-xs font-medium leading-relaxed ${ALERT_TONE_CLASSES[type]}`}
+      role={isError || isWarning ? "alert" : "status"}
+      aria-live={isError ? "assertive" : "polite"}
     >
       {isError ? (
         <AlertCircle
-          className="w-4 h-4 shrink-0 mt-0.5 text-red-600"
+          className="w-4 h-4 shrink-0 mt-0.5"
           strokeWidth={1.75}
+          aria-hidden="true"
         />
       ) : isSuccess ? (
         <CheckCircle2
-          className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600"
+          className="w-4 h-4 shrink-0 mt-0.5"
           strokeWidth={1.75}
+          aria-hidden="true"
         />
       ) : isWarning ? (
         <AlertTriangle
-          className="w-4 h-4 shrink-0 mt-0.5 text-amber-600"
+          className="w-4 h-4 shrink-0 mt-0.5"
           strokeWidth={1.75}
+          aria-hidden="true"
         />
       ) : (
         <Info
-          className="w-4 h-4 shrink-0 mt-0.5 text-blue-600"
+          className="w-4 h-4 shrink-0 mt-0.5"
           strokeWidth={1.75}
+          aria-hidden="true"
         />
       )}
-      <span
-        dangerouslySetInnerHTML={{
-          __html: kcSanitize(html),
-        }}
-      />
+      {isHtml ? (
+        <span
+          className="min-w-0 flex-1"
+          dangerouslySetInnerHTML={{
+            __html: kcSanitize(text),
+          }}
+        />
+      ) : (
+        <span className="min-w-0 flex-1">{text}</span>
+      )}
     </div>
   );
 }
 
 interface AuthCardLayoutProps {
   resourcesPath: string;
+  locale: AuthLocale;
   title: string;
   subtitle?: string;
   maxWidthClass?: string;
@@ -163,6 +186,7 @@ interface AuthCardLayoutProps {
 
 export function AuthCardLayout({
   resourcesPath,
+  locale,
   title,
   subtitle,
   maxWidthClass = "max-w-[480px]",
@@ -172,6 +196,7 @@ export function AuthCardLayout({
 }: AuthCardLayoutProps) {
   const cardRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0.72);
+  const m = getAuthMessages(locale);
 
   useEffect(() => {
     if (!cardRef.current) return;
@@ -201,20 +226,18 @@ export function AuthCardLayout({
   const innerClipPath = `polygon(${innerCutX}px 0, calc(100% - ${innerCutX}px) 0, 100% ${innerCutY}px, 100% calc(100% - ${innerCutY}px), calc(100% - ${innerCutX}px) 100%, ${innerCutX}px 100%, 0 calc(100% - ${innerCutY}px), 0 ${innerCutY}px)`;
 
   return (
-    <main className="relative min-h-screen w-full flex flex-col items-center justify-center px-4 py-10 sm:py-12 bg-[#f8fafc] overflow-x-hidden">
-      <div className="absolute inset-0 pointer-events-none bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-slate-200/50 via-slate-100/20 to-transparent" />
-
+    <main className="relative min-h-screen w-full flex flex-col items-center justify-center px-4 py-10 sm:py-12 bg-[var(--color-surface-base)] overflow-x-hidden">
       <div className="relative z-10 w-full flex items-center justify-center">
         <div ref={cardRef} className={`relative w-full ${maxWidthClass}`}>
           <UtmCornerDecorationsTopLeft scale={scale} />
           <UtmCornerDecorationsBottomRight scale={scale} />
 
           <div
-            className="relative w-full bg-[#d1d5db] p-[1.5px] drop-shadow-[0px_8px_25px_rgba(0,0,0,0.06)]"
+            className="relative w-full bg-[var(--color-border-strong)] p-[1.5px]"
             style={{ clipPath: outerClipPath }}
           >
             <div
-              className="relative w-full bg-white px-6 py-8 sm:px-10 sm:py-10 flex flex-col gap-6 sm:gap-7"
+              className="relative w-full bg-[var(--color-surface-panel)] px-6 py-8 sm:px-9 sm:py-9 flex flex-col gap-5 sm:gap-6"
               style={{ clipPath: innerClipPath }}
             >
               <div className="flex items-center justify-start gap-3">
@@ -223,35 +246,40 @@ export function AuthCardLayout({
                   alt="UTM System"
                   className="w-10 h-10 object-contain shrink-0 select-none pointer-events-none"
                 />
-                <div className="flex flex-col">
-                  <span className="text-[14px] font-bold tracking-[2.24px] uppercase text-[#111827] leading-tight">
-                    UTM SYSTEM
+                <div className="flex flex-col min-w-0">
+                  <span className="text-[14px] font-bold tracking-[2.24px] uppercase text-[var(--color-text-primary)] leading-tight truncate">
+                    {m.brand.title}
                   </span>
-                  <span className="text-[11px] font-medium tracking-[-0.275px] text-[#4b5563] leading-tight">
-                    Unmanned Traffic Management
+                  <span className="text-[11px] font-medium text-[var(--color-text-muted)] leading-tight truncate">
+                    {m.brand.subtitle}
                   </span>
                 </div>
               </div>
 
               <div className="flex flex-col pt-0.5">
-                <h1 className="text-[26px] font-bold tracking-[-0.65px] text-[#111827] leading-tight">
+                <h1 className="text-[24px] font-bold tracking-[-0.02em] text-[var(--color-text-primary)] leading-tight">
                   {title}
                 </h1>
                 {subtitle && (
-                  <p className="text-[13px] text-[#4b5563] mt-1 leading-snug">
+                  <p className="text-[13px] text-[var(--color-text-secondary)] mt-1 leading-snug">
                     {subtitle}
                   </p>
                 )}
               </div>
 
               {alert && (
-                <AuthAlertBanner type={alert.type} html={alert.html} />
+                <AuthAlertBanner
+                  id={alert.id}
+                  type={alert.type}
+                  text={alert.text}
+                  isHtml={alert.isHtml}
+                />
               )}
 
               {children}
 
               {footer && (
-                <div className="border-t border-[#e5e7eb] pt-5 text-center text-[13px] text-[#4b5563]">
+                <div className="border-t border-[var(--color-border-subtle)] pt-5 text-center text-[13px] text-[var(--color-text-secondary)]">
                   {footer}
                 </div>
               )}
