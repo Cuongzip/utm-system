@@ -10,9 +10,6 @@ export const enAuthMessages = {
   brand: {
     title: "UTM SYSTEM",
     subtitle: "Unmanned Traffic Management",
-    languageSwitchAria: "Select language",
-    langEn: "EN",
-    langVi: "VI",
   },
   login: {
     docTitle: "Sign in | UTM System",
@@ -56,16 +53,6 @@ export const enAuthMessages = {
       pilotLicense: { label: "Pilot license", placeholder: "e.g. VN-RPAS-00123" },
       password: { label: "Password", placeholder: "Create a strong password" },
       passwordConfirm: { label: "Confirm password", placeholder: "Re-enter your password" },
-    },
-    passwordPolicy: {
-      minPrefix: "Minimum {min} characters",
-      requirementsPrefix: "Password requirements",
-      uppercase: "uppercase",
-      lowercase: "lowercase",
-      digit: "number",
-      symbol: "symbol",
-      joinSingle: "{prefix}, including {item}.",
-      joinMultiple: "{prefix}, including {head}, and {tail}.",
     },
   },
   validation: {
@@ -134,9 +121,6 @@ export const viAuthMessages: typeof enAuthMessages = {
   brand: {
     title: "UTM SYSTEM",
     subtitle: "Hệ thống quản lý không lưu UAV",
-    languageSwitchAria: "Chọn ngôn ngữ",
-    langEn: "EN",
-    langVi: "VI",
   },
   login: {
     docTitle: "Đăng nhập | UTM System",
@@ -180,16 +164,6 @@ export const viAuthMessages: typeof enAuthMessages = {
       pilotLicense: { label: "Giấy phép phi công", placeholder: "VD: VN-RPAS-00123" },
       password: { label: "Mật khẩu", placeholder: "Tạo mật khẩu mạnh" },
       passwordConfirm: { label: "Xác nhận mật khẩu", placeholder: "Nhập lại mật khẩu" },
-    },
-    passwordPolicy: {
-      minPrefix: "Tối thiểu {min} ký tự",
-      requirementsPrefix: "Yêu cầu mật khẩu",
-      uppercase: "chữ hoa",
-      lowercase: "chữ thường",
-      digit: "chữ số",
-      symbol: "ký tự đặc biệt",
-      joinSingle: "{prefix}, gồm {item}.",
-      joinMultiple: "{prefix}, gồm {head} và {tail}.",
     },
   },
   validation: {
@@ -517,35 +491,6 @@ export function getRegisterFieldMeta(
         placeholder: "",
       };
   }
-}
-
-export function formatPasswordPolicyHint(
-  policies: PasswordPolicies | undefined,
-  locale: AuthLocale
-): string | undefined {
-  if (!policies) return undefined;
-  const p = getAuthMessages(locale).register.passwordPolicy;
-
-  const requirements: string[] = [];
-  if (policies.upperCase) requirements.push(p.uppercase);
-  if (policies.lowerCase) requirements.push(p.lowercase);
-  if (policies.digits) requirements.push(p.digit);
-  if (policies.specialChars) requirements.push(p.symbol);
-
-  if (!policies.length && requirements.length === 0) return undefined;
-
-  const prefix = policies.length
-    ? interpolate(p.minPrefix, { min: policies.length })
-    : p.requirementsPrefix;
-
-  if (requirements.length === 0) return `${prefix}.`;
-  if (requirements.length === 1) {
-    return interpolate(p.joinSingle, { prefix, item: requirements[0] });
-  }
-
-  const head = requirements.slice(0, -1).join(", ");
-  const tail = requirements[requirements.length - 1];
-  return interpolate(p.joinMultiple, { prefix, head, tail });
 }
 
 export function formatUserProfileFieldError(

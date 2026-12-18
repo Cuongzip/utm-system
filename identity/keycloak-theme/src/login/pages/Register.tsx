@@ -6,14 +6,14 @@ import {
 } from "keycloakify/login/lib/useUserProfileForm";
 import type { KcContext } from "../KcContext";
 import type { I18n } from "../i18n";
+import { ArrowRight } from "lucide-react";
 import {
   AuthCardLayout,
   type AuthAlertBannerProps,
 } from "../components/AuthCardLayout";
 import { AuthFormField } from "../components/AuthFormField";
-import { useAuthLocale } from "../utils/authLocale";
+import { useAuthLocale, type AuthLocale } from "../utils/authLocale";
 import {
-  formatPasswordPolicyHint,
   formatUserProfileFieldError,
   getAuthMessages,
   getRegisterFieldMeta,
@@ -43,7 +43,7 @@ function getFieldAutocomplete(attribute: FormFieldState["attribute"]): string {
 
 function getFieldDisplayErrors(
   field: FormFieldState,
-  locale: ReturnType<typeof useAuthLocale>["locale"],
+  locale: AuthLocale,
   passwordPolicies: RegisterKcContext["passwordPolicies"]
 ): string[] {
   const { attribute, displayableErrors, valueOrValues } = field;
@@ -98,7 +98,7 @@ export default function Register(
     termsAcceptanceRequired,
   } = kcContext;
 
-  const { locale, setLocale } = useAuthLocale(kcContext, i18n);
+  const locale = useAuthLocale(kcContext, i18n);
   const m = getAuthMessages(locale);
 
   const {
@@ -201,8 +201,6 @@ export default function Register(
         }
       : undefined;
 
-  const passwordPolicyHint = formatPasswordPolicyHint(passwordPolicies, locale);
-
   function handleSubmit(e: FormEvent<HTMLFormElement>) {
     if (!isFormSubmittable || (termsAcceptanceRequired && !areTermsAccepted)) {
       e.preventDefault();
@@ -275,7 +273,6 @@ export default function Register(
         readOnly={Boolean(attribute.readOnly)}
         placeholder={isSelect ? m.register.selectPlaceholder : placeholder}
         autoComplete={getFieldAutocomplete(attribute)}
-        hint={isPassword ? passwordPolicyHint : undefined}
         errors={translatedErrors}
         showPasswordToggle={isPasswordField}
         isPasswordRevealed={isRevealed}
@@ -320,20 +317,33 @@ export default function Register(
     ? translateServerMessage(termsServerErrorRaw, locale).text
     : m.register.termsRequired;
 
+  const submitButtonClipStyle = {
+    clipPath:
+      "polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px))",
+  };
+
   const submitButtonContent = (
-    <span>
-      {isSubmitting ? m.register.submitting : m.register.submit}
-    </span>
+    <>
+      <span>
+        {isSubmitting ? m.register.submitting : m.register.submit}
+      </span>
+      {!isSubmitting && (
+        <ArrowRight
+          className="w-4 h-4 transition-transform group-hover:translate-x-0.5"
+          strokeWidth={2}
+          aria-hidden="true"
+        />
+      )}
+    </>
   );
 
   const submitButtonClass =
-    "chamfer-sm w-full min-h-[44px] lg:min-h-[40px] lg:h-[40px] bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] active:bg-[var(--color-accent-active)] text-white flex items-center justify-center font-semibold text-sm transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white focus-visible:bg-[var(--color-accent-hover)]";
+    "group relative w-full h-[44px] bg-[var(--utm-primary)] hover:bg-[var(--utm-primary-hover)] active:bg-[var(--utm-primary-active)] text-white flex items-center justify-center gap-2 font-semibold text-[14px] tracking-[0.35px] transition-colors cursor-pointer disabled:opacity-75 disabled:cursor-not-allowed shadow-[0px_1px_3px_0px_rgba(0,0,0,0.1),0px_1px_2px_-1px_rgba(0,0,0,0.1)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white focus-visible:bg-[var(--utm-primary-hover)]";
 
   return (
     <AuthCardLayout
       resourcesPath={url.resourcesPath}
       locale={locale}
-      onLocaleChange={setLocale}
       title={m.register.title}
       subtitle={m.register.subtitle}
       maxWidthClass="max-w-[520px]"
@@ -447,6 +457,7 @@ export default function Register(
               data-callback="onSubmitRecaptcha"
               data-action={recaptchaAction}
               className={`g-recaptcha ${submitButtonClass}`}
+              style={submitButtonClipStyle}
             >
               {submitButtonContent}
             </button>
@@ -456,6 +467,7 @@ export default function Register(
               id="kc-register"
               disabled={isSubmitting}
               className={submitButtonClass}
+              style={submitButtonClipStyle}
             >
               {submitButtonContent}
             </button>

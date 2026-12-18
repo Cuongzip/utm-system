@@ -98,27 +98,6 @@
   --color-text-secondary: #334155;
   --color-text-muted: #526071;
   --color-text-light: #ffffff;
-
-  --chamfer-clip-xs: polygon(
-    4px 0,
-    calc(100% - 4px) 0,
-    100% 4px,
-    100% calc(100% - 4px),
-    calc(100% - 4px) 100%,
-    4px 100%,
-    0 calc(100% - 4px),
-    0 4px
-  );
-  --chamfer-clip-sm: polygon(
-    8px 0,
-    calc(100% - 8px) 0,
-    100% 8px,
-    100% calc(100% - 8px),
-    calc(100% - 8px) 100%,
-    8px 100%,
-    0 calc(100% - 8px),
-    0 8px
-  );
 }
 
 @layer base {
@@ -154,38 +133,6 @@
 html[lang="vi"] .uppercase {
   line-height: 1.35;
   letter-spacing: 0.025em;
-}
-
-.chamfer-xs {
-  clip-path: var(--chamfer-clip-xs);
-}
-
-.chamfer-sm {
-  clip-path: var(--chamfer-clip-sm);
-}
-
-@layer components {
-  .chamfer-border-xs {
-    position: relative;
-    isolation: isolate;
-    border: 0;
-    background: var(--chamfer-border, var(--color-border-control));
-    clip-path: var(--chamfer-clip-xs);
-    transition:
-      background-color 0.15s ease,
-      color 0.15s ease;
-  }
-
-  .chamfer-border-xs::before {
-    content: "";
-    position: absolute;
-    z-index: -1;
-    inset: 1px;
-    pointer-events: none;
-    background: var(--chamfer-bg, var(--color-surface-panel));
-    clip-path: var(--chamfer-clip-xs);
-    transition: background-color 0.15s ease;
-  }
 }
 
 .form-group {
@@ -225,10 +172,11 @@ html[lang="vi"] .uppercase {
   border: 1px solid var(--color-border-control);
   background-color: var(--color-surface-panel);
   color: var(--color-text-primary);
+  outline: none;
+  box-shadow: none;
   transition:
     border-color 0.15s ease,
-    background-color 0.15s ease,
-    box-shadow 0.15s ease;
+    background-color 0.15s ease;
 }
 
 .form-select {
@@ -247,8 +195,8 @@ html[lang="vi"] .uppercase {
   }
 }
 
-.form-input:not(:disabled):not([readonly]):not(.form-input-error):hover,
-.form-select:not(:disabled):not(.form-input-error):hover {
+.form-input:hover:where(:not(:disabled):not([readonly]):not(.form-input-error)),
+.form-select:hover:where(:not(:disabled):not(.form-input-error)) {
   border-color: var(--color-border-dark);
 }
 
@@ -266,53 +214,57 @@ html[lang="vi"] .uppercase {
   color: var(--color-text-secondary);
 }
 
-.form-input:focus:not(:focus-visible),
-.form-select:focus:not(:focus-visible) {
-  outline: none;
-  border-color: var(--color-accent);
-  box-shadow: 0 0 0 1px var(--color-accent);
-}
-
+.form-input:focus,
 .form-input:focus-visible,
+.form-select:focus,
 .form-select:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 1px;
-  border-color: var(--color-accent);
-}
-
-.form-input-error,
-.form-select.form-input-error {
-  border-color: var(--color-status-alert-text) !important;
-  background-color: var(--color-status-alert-bg) !important;
-}
-
-.form-input-error:focus:not(:focus-visible),
-.form-select.form-input-error:focus:not(:focus-visible) {
   outline: none;
-  border-color: var(--color-status-alert-text) !important;
-  box-shadow: 0 0 0 1px var(--color-status-alert-text);
+  outline-offset: 0;
+  box-shadow: none;
+  border: 2px solid var(--color-accent);
+  padding: 7px 11px;
 }
 
-.form-input-error:focus-visible,
+.form-select:focus,
+.form-select:focus-visible {
+  padding-right: 35px;
+}
+
+.form-input-with-toggle:focus,
+.form-input-with-toggle:focus-visible {
+  padding-right: 39px;
+}
+
+.form-input.form-input-error,
+.form-select.form-input-error {
+  border-color: var(--color-status-alert-text);
+  background-color: var(--color-status-alert-bg);
+  outline: none;
+  box-shadow: none;
+}
+
+.form-input.form-input-error:focus,
+.form-input.form-input-error:focus-visible,
+.form-select.form-input-error:focus,
 .form-select.form-input-error:focus-visible {
-  outline: 2px solid var(--color-status-alert-text) !important;
-  outline-offset: 1px;
-  border-color: var(--color-status-alert-text) !important;
+  outline: none;
+  outline-offset: 0;
+  box-shadow: none;
+  border: 2px solid var(--color-status-alert-text);
+}
+
+@media (forced-colors: active) {
+  .form-input:focus-visible,
+  .form-select:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 0;
+  }
 }
 
 .form-error-msg {
   font-size: 11px;
   font-weight: 500;
   color: var(--color-status-alert-text);
-  display: block;
-  margin-top: 2px;
-  line-height: 1.35;
-}
-
-.form-hint-msg {
-  font-size: 11px;
-  font-weight: 400;
-  color: var(--color-text-muted);
   display: block;
   margin-top: 2px;
   line-height: 1.35;

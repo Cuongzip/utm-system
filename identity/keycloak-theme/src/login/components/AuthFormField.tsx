@@ -32,7 +32,6 @@ export interface AuthFormFieldProps {
   autoFocus?: boolean;
   readOnly?: boolean;
   disabled?: boolean;
-  hint?: string;
   errors?: FieldErrorItem[];
   invalid?: boolean;
   externalDescribedBy?: string;
@@ -64,7 +63,6 @@ export function AuthFormField({
   autoFocus = false,
   readOnly = false,
   disabled = false,
-  hint,
   errors,
   invalid = false,
   externalDescribedBy,
@@ -84,9 +82,8 @@ export function AuthFormField({
   const hasInlineErrors = normalizedErrors.length > 0;
   const isInvalid = Boolean(invalid || hasInlineErrors);
   const errorId = hasInlineErrors ? `input-error-${id}` : undefined;
-  const hintId = hint ? `${id}-hint` : undefined;
   const describedBy =
-    [errorId, externalDescribedBy, hintId].filter(Boolean).join(" ") || undefined;
+    [errorId, externalDescribedBy].filter(Boolean).join(" ") || undefined;
 
   const fieldName = name ?? id;
 
@@ -184,12 +181,6 @@ export function AuthFormField({
           </>
         )}
       </div>
-
-      {hint && (
-        <p id={hintId} className="form-hint-msg">
-          {hint}
-        </p>
-      )}
 
       {hasInlineErrors && (
         <p id={errorId} role="alert" aria-live="polite" className="form-error-msg">

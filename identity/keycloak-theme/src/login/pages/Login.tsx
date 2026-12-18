@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { PageProps } from "keycloakify/login/pages/PageProps";
 import type { KcContext } from "../KcContext";
 import type { I18n } from "../i18n";
+import { ArrowRight } from "lucide-react";
 import {
   AuthCardLayout,
   UtmCornerDecorationsTopLeft,
@@ -34,7 +35,7 @@ export default function Login(
     enableWebAuthnConditionalUI,
   } = kcContext;
 
-  const { locale, setLocale } = useAuthLocale(kcContext, i18n);
+  const locale = useAuthLocale(kcContext, i18n);
   const m = getAuthMessages(locale);
 
   const [username, setUsername] = useState(login.username ?? "");
@@ -186,7 +187,6 @@ export default function Login(
     <AuthCardLayout
       resourcesPath={url.resourcesPath}
       locale={locale}
-      onLocaleChange={setLocale}
       title={m.login.title}
       subtitle={m.login.subtitle}
       maxWidthClass="max-w-[480px]"
@@ -303,9 +303,20 @@ export default function Login(
             name="login"
             id="kc-login"
             disabled={isSubmitting}
-            className="chamfer-sm w-full min-h-[44px] lg:min-h-[40px] lg:h-[40px] bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] active:bg-[var(--color-accent-active)] text-white flex items-center justify-center font-semibold text-sm transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white focus-visible:bg-[var(--color-accent-hover)]"
+            className="group relative w-full h-[44px] bg-[var(--utm-primary)] hover:bg-[var(--utm-primary-hover)] active:bg-[var(--utm-primary-active)] text-white flex items-center justify-center gap-2 font-semibold text-[14px] tracking-[0.35px] transition-colors cursor-pointer disabled:opacity-75 disabled:cursor-not-allowed shadow-[0px_1px_3px_0px_rgba(0,0,0,0.1),0px_1px_2px_-1px_rgba(0,0,0,0.1)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white focus-visible:bg-[var(--utm-primary-hover)]"
+            style={{
+              clipPath:
+                "polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px))",
+            }}
           >
             <span>{isSubmitting ? m.login.submitting : m.login.submit}</span>
+            {!isSubmitting && (
+              <ArrowRight
+                className="w-4 h-4 transition-transform group-hover:translate-x-0.5"
+                strokeWidth={2}
+                aria-hidden="true"
+              />
+            )}
           </button>
         </div>
       </form>

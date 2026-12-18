@@ -1,11 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo } from "react";
 import type { KcContext } from "../KcContext";
 import type { I18n } from "../i18n";
 
 export type AuthLocale = "en" | "vi";
 
 const LOCALE_STORAGE_KEY = "utm_locale";
-const LOCALE_COOKIE_NAME = "NEXT_LOCALE";
 
 function parseAuthLocale(raw?: string | null): AuthLocale | null {
   if (!raw) return null;
@@ -44,54 +43,22 @@ function resolveInitialLocale(kcContext: KcContext, i18n: I18n): AuthLocale {
     }
   }
 
-  return readCookieLocale() ?? "en";
+  return (
+    readCookieLocale() ??
+    (typeof navigator !== "undefined" ? parseAuthLocale(navigator.language) : null) ??
+    "en"
+  );
 }
 
-function persistLocalePreference(next: AuthLocale): void {
-  if (typeof window !== "undefined") {
-    try {
-      window.localStorage.setItem(LOCALE_STORAGE_KEY, next);
-    } catch {
-      // ignore storage errors
-    }
-  }
-
-  if (typeof document !== "undefined") {
-    try {
-      document.cookie = `${LOCALE_COOKIE_NAME}=${next}; path=/; max-age=31536000; SameSite=Lax`;
-      document.documentElement.lang = next;
-    } catch {
-      // ignore DOM write errors
-    }
-  }
-}
-
-export function useAuthLocale(kcContext: KcContext, i18n: I18n) {
-  const [locale, setLocaleState] = useState<AuthLocale>(() =>
-    resolveInitialLocale(kcContext, i18n)
+export function useAuthLocale(kcContext: KcContext, i18n: I18n): AuthLocale {
+  const locale = useMemo(
+    () => resolveInitialLocale(kcContext, i18n),
+    [kcContext, i18n]
   );
 
   useEffect(() => {
     document.documentElement.lang = locale;
   }, [locale]);
 
-  function setLocale(next: AuthLocale) {
-    persistLocalePreference(next);
-    setLocaleState(next);
-
-    if (kcContext.realm.internationalizationEnabled) {
-      const targetLang = i18n.enabledLanguages.find(
-        (entry) => parseAuthLocale(entry.languageTag) === next
-      );
-      if (
-        targetLang?.href &&
-        targetLang.href !== "#" &&
-        !targetLang.href.startsWith("https://gist.github.com/")
-      ) {
-        window.location.href = targetLang.href;
-      }
-    }
-  }
-
-  return { locale, setLocale };
+  return locale;
 }

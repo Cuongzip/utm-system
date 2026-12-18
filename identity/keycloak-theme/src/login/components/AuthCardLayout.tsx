@@ -176,7 +176,6 @@ export function AuthAlertBanner({
 interface AuthCardLayoutProps {
   resourcesPath: string;
   locale: AuthLocale;
-  onLocaleChange: (next: AuthLocale) => void;
   title: string;
   subtitle?: string;
   maxWidthClass?: string;
@@ -188,7 +187,6 @@ interface AuthCardLayoutProps {
 export function AuthCardLayout({
   resourcesPath,
   locale,
-  onLocaleChange,
   title,
   subtitle,
   maxWidthClass = "max-w-[480px]",
@@ -242,46 +240,19 @@ export function AuthCardLayout({
               className="relative w-full bg-[var(--color-surface-panel)] px-6 py-8 sm:px-9 sm:py-9 flex flex-col gap-5 sm:gap-6"
               style={{ clipPath: innerClipPath }}
             >
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <img
-                    src={`${resourcesPath}/dist/images/utm-logo.webp`}
-                    alt="UTM System"
-                    className="w-10 h-10 object-contain shrink-0 select-none pointer-events-none"
-                  />
-                  <div className="flex flex-col min-w-0">
-                    <span className="text-[14px] font-bold tracking-[2.24px] uppercase text-[var(--color-text-primary)] leading-tight truncate">
-                      {m.brand.title}
-                    </span>
-                    <span className="text-[11px] font-medium text-[var(--color-text-muted)] leading-tight truncate">
-                      {m.brand.subtitle}
-                    </span>
-                  </div>
-                </div>
-
-                <div
-                  role="group"
-                  aria-label={m.brand.languageSwitchAria}
-                  className="inline-flex items-center gap-1 shrink-0"
-                >
-                  {(["en", "vi"] as const).map((lang) => {
-                    const active = locale === lang;
-                    return (
-                      <button
-                        key={lang}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => onLocaleChange(lang)}
-                        className={`min-h-11 min-w-11 lg:min-h-0 lg:min-w-0 lg:h-8 px-2.5 font-mono text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset ${
-                          active
-                            ? "chamfer-xs bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] text-white focus-visible:ring-white"
-                            : "chamfer-border-xs [--chamfer-border:var(--color-border-control)] [--chamfer-bg:#ffffff] hover:[--chamfer-bg:var(--color-surface-card)] hover:[--chamfer-border:var(--color-border-dark)] text-[var(--color-text-secondary)] focus-visible:ring-[var(--color-accent)]"
-                        }`}
-                      >
-                        {lang === "en" ? m.brand.langEn : m.brand.langVi}
-                      </button>
-                    );
-                  })}
+              <div className="flex items-center justify-start gap-3">
+                <img
+                  src={`${resourcesPath}/dist/images/utm-logo.webp`}
+                  alt="UTM System"
+                  className="w-10 h-10 object-contain shrink-0 select-none pointer-events-none"
+                />
+                <div className="flex flex-col min-w-0">
+                  <span className="text-[14px] font-bold tracking-[2.24px] uppercase text-[var(--color-text-primary)] leading-tight truncate">
+                    {m.brand.title}
+                  </span>
+                  <span className="text-[11px] font-medium text-[var(--color-text-muted)] leading-tight truncate">
+                    {m.brand.subtitle}
+                  </span>
                 </div>
               </div>
 
