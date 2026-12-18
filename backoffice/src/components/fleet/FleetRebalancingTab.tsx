@@ -233,6 +233,7 @@ export function FleetRebalancingTab({
 
             <ConfirmDialog
                 isOpen={Boolean(taskToCancel)}
+                tone="danger"
                 onClose={() => setTaskToCancel(null)}
                 onConfirm={() => {
                     if (taskToCancel?.id) cancelMutation.mutate(taskToCancel.id);

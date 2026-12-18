@@ -26,7 +26,7 @@ export function AvailableProfilesGrid({
 
     return (
         <div className="flex flex-col gap-2.5">
-            <h2 className="text-[11px] font-mono font-bold uppercase tracking-wider text-[var(--color-text-muted)]">
+            <h2 className="text-[11px] font-sans font-bold uppercase tracking-wider text-[var(--color-text-muted)]">
                 {t("availableProfiles", { count: otherConfigs.length })}
             </h2>
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
@@ -54,7 +54,7 @@ export function AvailableProfilesGrid({
                                           <h3 className="text-sm font-bold text-slate-900 truncate">
                                               {cfg.name}
                                           </h3>
-                                          <span className="text-[10px] font-mono font-bold uppercase px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200 shrink-0">
+                                          <span className="text-[10px] font-sans font-bold uppercase px-1.5 py-0.5 rounded-[2px] bg-slate-100 text-slate-600 border border-slate-200 shrink-0">
                                               {cfg.isPreset ? t("presetBadge") : t("customBadge")}
                                           </span>
                                       </div>

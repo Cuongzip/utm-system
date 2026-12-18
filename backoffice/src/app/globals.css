@@ -16,10 +16,13 @@
     --color-accent-tint: #f1f5f9;
     --color-accent-border: rgba(51, 65, 85, 0.35);
 
+    --color-danger: #b91c1c;
+    --color-danger-hover: #991b1b;
+    --color-danger-active: #7f1d1d;
+
     --color-tech-cyan: #334155;
     --color-tech-cyan-hover: #1e293b;
     --color-tech-cyan-light: #f1f5f9;
-    --color-tech-cyan-glow: #38bdf8;
     --color-tech-cyan-border: rgba(51, 65, 85, 0.35);
 
     --color-tech-amber: #d97706;
@@ -66,12 +69,27 @@
     --color-tactical-panel: rgba(11, 18, 32, 0.94);
     --color-tactical-panel-solid: #0b1220;
     --color-tactical-border: rgba(100, 116, 139, 0.72);
-    --color-tactical-grid: rgba(56, 189, 248, 0.1);
 
     --color-text-primary: #0f172a;
     --color-text-secondary: #334155;
     --color-text-muted: #526071;
     --color-text-light: #ffffff;
+
+    --z-sticky-header: 10;
+    --z-map-hud-base: 20;
+    --z-map-hud-active: 30;
+    --z-map-panel: 35;
+    --z-map-fullscreen: 45;
+    --z-floating-utility: 50;
+    --z-drawer: 55;
+    --z-modal: 60;
+    --z-confirm: 65;
+    --z-popover: 70;
+    --z-tooltip: 75;
+    --z-system-banner: 80;
+    --z-emergency-modal: 85;
+    --z-toast: 90;
+    --z-skip-link: 100;
 
     --chamfer-clip-xs: polygon(
         4px 0,
@@ -126,10 +144,13 @@
     --color-accent-active: var(--color-accent-active);
     --color-accent-tint: var(--color-accent-tint);
 
+    --color-danger: var(--color-danger);
+    --color-danger-hover: var(--color-danger-hover);
+    --color-danger-active: var(--color-danger-active);
+
     --color-tech-cyan: var(--color-tech-cyan);
     --color-tech-cyan-hover: var(--color-tech-cyan-hover);
     --color-tech-cyan-light: var(--color-tech-cyan-light);
-    --color-tech-cyan-glow: var(--color-tech-cyan-glow);
 
     --color-tech-amber: var(--color-tech-amber);
     --color-tech-amber-hover: var(--color-tech-amber-hover);
@@ -172,7 +193,6 @@
     --color-tactical-panel: var(--color-tactical-panel);
     --color-tactical-panel-solid: var(--color-tactical-panel-solid);
     --color-tactical-border: var(--color-tactical-border);
-    --color-tactical-grid: var(--color-tactical-grid);
 }
 
 @layer base {
@@ -209,7 +229,7 @@
     position: fixed;
     top: -100px;
     left: 12px;
-    z-index: 100;
+    z-index: var(--z-skip-link);
     padding: 10px 16px;
     font-size: 13px;
     font-weight: 600;
@@ -453,6 +473,15 @@ html[lang="vi"] .uppercase {
     line-height: 1.3;
 }
 
+.form-hint-msg {
+    font-size: 11px;
+    font-weight: 400;
+    color: var(--color-text-muted);
+    display: block;
+    margin-top: 2px;
+    line-height: 1.3;
+}
+
 .form-section-title {
     font-size: 14px;
     font-weight: 700;
@@ -500,17 +529,31 @@ html[lang="vi"] .uppercase {
 }
 
 [data-sonner-toaster] {
-    filter: drop-shadow(0 8px 18px rgba(15, 23, 42, 0.1));
+    z-index: var(--z-toast) !important;
+    font-family: var(--font-sans) !important;
+    filter: drop-shadow(0 8px 18px rgba(15, 23, 42, 0.12));
+}
+
+[data-sonner-toaster] [data-sonner-toast][data-expanded="false"][data-front="false"] {
+    --scale: calc(1 - var(--toasts-before) * 0.05);
+    --y: translateY(calc(var(--lift-amount) * var(--toasts-before))) scale(var(--scale));
 }
 
 [data-sonner-toaster] [data-sonner-toast].utm-chamfer-toast {
     isolation: isolate;
-    padding: 12px 44px 12px 12px !important;
+    padding: 12px 44px 12px 14px !important;
     border: none !important;
     border-radius: 0 !important;
     background: var(--color-border-strong) !important;
     clip-path: var(--chamfer-clip-sm);
     box-shadow: none !important;
+}
+
+[data-sonner-toaster] [data-sonner-toast].utm-chamfer-toast [data-icon] {
+    width: auto !important;
+    height: auto !important;
+    margin-left: 0 !important;
+    margin-right: 2px !important;
 }
 
 [data-sonner-toaster] [data-sonner-toast].utm-chamfer-toast [data-content] {
@@ -554,6 +597,20 @@ html[lang="vi"] .uppercase {
     background: var(--color-surface-card) !important;
     color: var(--color-text-primary) !important;
     border-color: var(--color-border-strong) !important;
+}
+
+@media (max-width: 1023px) {
+    [data-sonner-toaster] [data-sonner-toast].utm-chamfer-toast {
+        padding-right: 60px !important;
+    }
+
+    [data-sonner-toast] [data-close-button] {
+        right: 8px !important;
+        width: 44px !important;
+        height: 44px !important;
+        min-width: 44px !important;
+        min-height: 44px !important;
+    }
 }
 
 .utm-scroll::-webkit-scrollbar,

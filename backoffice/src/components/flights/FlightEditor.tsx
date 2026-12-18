@@ -238,6 +238,7 @@ export function FlightEditor({
 
             <ConfirmDialog
                 isOpen={confirmAbortOpen}
+                tone="danger"
                 onClose={() => setConfirmAbortOpen(false)}
                 onConfirm={() =>
                     abortFlightMutation.mutate({ flight: initialData!, label: flightLabel })

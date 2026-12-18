@@ -152,7 +152,6 @@ export function OrganizationsTable({
                                                 bold
                                                 truncate
                                                 className="px-3 whitespace-nowrap"
-                                                tooltip={regText}
                                             >
                                                 {canManage ? (
                                                     <button
@@ -161,7 +160,7 @@ export function OrganizationsTable({
                                                             e.stopPropagation();
                                                             onEditOrganization(org);
                                                         }}
-                                                        className="font-mono font-bold text-[var(--color-accent-hover)] hover:underline text-left truncate max-w-full block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] rounded"
+                                                        className="font-mono font-bold text-[var(--color-accent-hover)] hover:underline text-left truncate max-w-full block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] rounded-[2px]"
                                                     >
                                                         {regText}
                                                     </button>
@@ -169,45 +168,22 @@ export function OrganizationsTable({
                                                     regText
                                                 )}
                                             </TableCell>
-                                            <TableCell
-                                                darkText
-                                                bold
-                                                truncate
-                                                className="px-3"
-                                                tooltip={org.name}
-                                            >
+                                            <TableCell darkText bold truncate className="px-3">
                                                 {org.name}
                                             </TableCell>
-                                            <TableCell
-                                                muted
-                                                truncate
-                                                className="px-3"
-                                                tooltip={typeLabel}
-                                            >
+                                            <TableCell muted truncate className="px-3">
                                                 {typeLabel}
                                             </TableCell>
                                             <TableCell className="px-3">
-                                                <StatusBadge
-                                                    status={currentStatus}
-                                                    label={
-                                                        currentStatus ===
-                                                        ORGANIZATION_STATUS.PENDING_VERIFICATION
-                                                            ? tOrg("statusPendingVerification")
-                                                            : undefined
-                                                    }
-                                                />
+                                                <StatusBadge status={currentStatus} />
                                             </TableCell>
-                                            <TableCell
-                                                truncate
-                                                tooltip={contactText}
-                                                className="px-3"
-                                            >
+                                            <TableCell truncate className="px-3">
                                                 {contactParts.length > 1 ? (
                                                     <div className="flex flex-col min-w-0">
                                                         <span className="text-xs font-medium text-[var(--color-text-secondary)] truncate">
                                                             {contactParts[0]}
                                                         </span>
-                                                        <span className="text-[11px] font-mono text-[var(--color-text-muted)] truncate">
+                                                        <span className="text-[11px] font-sans text-[var(--color-text-muted)] truncate">
                                                             {contactParts.slice(1).join(" · ")}
                                                         </span>
                                                     </div>
@@ -285,8 +261,11 @@ export function OrganizationsTable({
                                             <div className="text-xs font-semibold text-[var(--color-text-primary)] truncate">
                                                 {org.name}
                                             </div>
-                                            <div className="text-[11px] font-mono text-[var(--color-text-muted)] truncate">
-                                                {typeLabel} · {formatDate(org.createdOn)}
+                                            <div className="text-[11px] font-sans text-[var(--color-text-muted)] truncate">
+                                                {typeLabel} ·{" "}
+                                                <span className="font-mono tabular-nums">
+                                                    {formatDate(org.createdOn)}
+                                                </span>
                                             </div>
                                         </div>
                                         {canManage && (
@@ -312,6 +291,7 @@ export function OrganizationsTable({
 
             <ConfirmDialog
                 isOpen={Boolean(orgToDelete)}
+                tone="danger"
                 title={t("deactivateTitle")}
                 description={t("deactivateDesc", { name: orgToDelete?.name ?? "" })}
                 confirmText={t("deactivate")}

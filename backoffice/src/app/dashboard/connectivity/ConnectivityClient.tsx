@@ -124,7 +124,7 @@ export function ConnectivityClient() {
         }) => setDeviceTelemetryMode(deviceId, { mode, reason }),
         onSuccess: (res) => {
             const modeLabel = res.telemetryMode
-                ? t(`modes.${res.telemetryMode}`).toUpperCase()
+                ? t(`modes.${res.telemetryMode}`)
                 : t("modeUpdatedFallback");
             const rateLabel = res.rateHz ? ` (${res.rateHz} Hz)` : "";
             toast.success(t("modeSwitchedToast", { mode: modeLabel, rate: rateLabel }));

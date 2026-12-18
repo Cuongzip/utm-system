@@ -24,7 +24,7 @@ export function ActiveProfileCard({ activeConfig, weightFields, onEdit }: Active
                                 {activeConfig.name}
                             </h3>
                             <StatusBadge status="active" label={t("activeProfileBadge")} />
-                            <span className="text-[10px] font-mono font-bold uppercase px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200">
+                            <span className="text-[10px] font-sans font-bold uppercase px-1.5 py-0.5 rounded-[2px] bg-slate-100 text-slate-600 border border-slate-200">
                                 {activeConfig.isPreset ? t("presetBadge") : t("customBadge")}
                             </span>
                         </div>
@@ -48,16 +48,16 @@ export function ActiveProfileCard({ activeConfig, weightFields, onEdit }: Active
 
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                     <div className="flex flex-col gap-2.5">
-                        <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-500">
+                        <span className="text-[11px] font-sans font-bold uppercase tracking-wider text-slate-500">
                             {t("weightsHeading")}
                         </span>
                         {weightFields.map(({ key, label }) => {
                             const pct = toPct(activeConfig.weights?.[key]);
                             return (
                                 <div key={key} className="flex flex-col gap-1">
-                                    <div className="flex justify-between text-xs font-mono">
+                                    <div className="flex justify-between text-xs font-sans">
                                         <span className="text-slate-700">{label}</span>
-                                        <span className="font-bold text-slate-900 tabular-nums">
+                                        <span className="font-mono font-bold text-slate-900 tabular-nums">
                                             {pct}%
                                         </span>
                                     </div>
@@ -73,12 +73,12 @@ export function ActiveProfileCard({ activeConfig, weightFields, onEdit }: Active
                     </div>
 
                     <div className="flex flex-col gap-2.5">
-                        <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-500">
+                        <span className="text-[11px] font-sans font-bold uppercase tracking-wider text-slate-500">
                             {t("thresholdsHeading")}
                         </span>
                         <dl className="grid grid-cols-2 gap-x-6 text-xs">
                             <div className="py-2 border-b border-slate-100">
-                                <dt className="text-[10px] font-mono uppercase text-[var(--color-text-muted)]">
+                                <dt className="text-[10px] font-sans font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
                                     {t("minDronesPerHub")}
                                 </dt>
                                 <dd className="font-mono text-sm font-bold text-slate-900 tabular-nums mt-0.5">
@@ -86,7 +86,7 @@ export function ActiveProfileCard({ activeConfig, weightFields, onEdit }: Active
                                 </dd>
                             </div>
                             <div className="py-2 border-b border-slate-100">
-                                <dt className="text-[10px] font-mono uppercase text-[var(--color-text-muted)]">
+                                <dt className="text-[10px] font-sans font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
                                     {t("minDonorReserve")}
                                 </dt>
                                 <dd className="font-mono text-sm font-bold text-slate-900 tabular-nums mt-0.5">
@@ -94,7 +94,7 @@ export function ActiveProfileCard({ activeConfig, weightFields, onEdit }: Active
                                 </dd>
                             </div>
                             <div className="py-2 border-b border-slate-100">
-                                <dt className="text-[10px] font-mono uppercase text-[var(--color-text-muted)]">
+                                <dt className="text-[10px] font-sans font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
                                     {t("minBattery")}
                                 </dt>
                                 <dd className="font-mono text-sm font-bold text-slate-900 tabular-nums mt-0.5">
@@ -102,7 +102,7 @@ export function ActiveProfileCard({ activeConfig, weightFields, onEdit }: Active
                                 </dd>
                             </div>
                             <div className="py-2 border-b border-slate-100">
-                                <dt className="text-[10px] font-mono uppercase text-[var(--color-text-muted)]">
+                                <dt className="text-[10px] font-sans font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
                                     {t("maxConcurrent")}
                                 </dt>
                                 <dd className="font-mono text-sm font-bold text-slate-900 tabular-nums mt-0.5">
@@ -110,7 +110,7 @@ export function ActiveProfileCard({ activeConfig, weightFields, onEdit }: Active
                                 </dd>
                             </div>
                             <div className="py-2">
-                                <dt className="text-[10px] font-mono uppercase text-[var(--color-text-muted)]">
+                                <dt className="text-[10px] font-sans font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
                                     {t("cooldown")}
                                 </dt>
                                 <dd className="font-mono text-sm font-bold text-slate-900 tabular-nums mt-0.5">
@@ -119,10 +119,10 @@ export function ActiveProfileCard({ activeConfig, weightFields, onEdit }: Active
                                 </dd>
                             </div>
                             <div className="py-2">
-                                <dt className="text-[10px] font-mono uppercase text-slate-500">
+                                <dt className="text-[10px] font-sans font-semibold uppercase tracking-wider text-slate-500">
                                     {t("quietHoursOnly")}
                                 </dt>
-                                <dd className="font-mono text-sm font-bold text-slate-900 mt-0.5">
+                                <dd className="font-sans text-sm font-bold text-slate-900 mt-0.5">
                                     {activeConfig.thresholds?.quietHoursOnly
                                         ? t("enabled")
                                         : t("disabled")}

@@ -2,7 +2,9 @@ import { memo, useEffect, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 import { useMutation } from "@tanstack/react-query";
 import { AlertTriangle } from "lucide-react";
-import { ChamferCard } from "@/components/ui";
+import { ChamferCard, ConfirmDialog } from "@/components/ui";
+import { useAppLocale } from "@/i18n";
+import { formatLocalizedMessage } from "@/utils";
 import {
     advise,
     applyResolution,
@@ -50,8 +52,13 @@ export const AirTrafficDirectorPanel = memo(function AirTrafficDirectorPanel({
     onClose,
 }: AirTrafficDirectorPanelProps) {
     const t = useTranslations("foresight");
+    const locale = useAppLocale();
     const [applyingIndex, setApplyingIndex] = useState<number | null>(null);
     const [previewingIndex, setPreviewingIndex] = useState<number | null>(null);
+    const [pendingApply, setPendingApply] = useState<{
+        option: ForesightResolutionOption;
+        idx: number;
+    } | null>(null);
     const [statusNoteState, setStatusNoteState] = useState<{
         conflictId: string | undefined;
         message: string;
@@ -132,6 +139,23 @@ export const AirTrafficDirectorPanel = memo(function AirTrafficDirectorPanel({
         adviseTrigger();
     }, [conflict.id, adviseTrigger]);
 
+    useEffect(() => {
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key !== "Escape") return;
+            if (
+                pendingApply ||
+                document.querySelector(
+                    '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]'
+                )
+            ) {
+                return;
+            }
+            onClose();
+        };
+        document.addEventListener("keydown", onKeyDown);
+        return () => document.removeEventListener("keydown", onKeyDown);
+    }, [pendingApply, onClose]);
+
     const advice = adviseMutation.data;
     const isMutating = simulateMutation.isPending || applyMutation.isPending;
     const primaryLabel = conflict.primary?.label || "UAV-1";
@@ -153,66 +177,106 @@ export const AirTrafficDirectorPanel = memo(function AirTrafficDirectorPanel({
     const highlightedOriginalIdx =
         activePreviewIndex !== null ? activePreviewIndex : advice?.recommendedIndex;
 
-    return (
-        <div className="absolute top-14 right-3 bottom-3 z-30 flex flex-col justify-start pointer-events-none max-w-[calc(100%-1.5rem)]">
-            <ChamferCard
-                size="sm"
-                className="pointer-events-auto w-[348px] max-w-full max-h-full bg-slate-500/80 p-[1px] drop-shadow-[0_12px_24px_rgba(15,23,42,0.38)]"
-                innerClassName="bg-[#1E293B]/96 text-slate-100 overflow-hidden"
-            >
-                <AutoAtcControls
-                    conflict={conflict}
-                    primaryLabel={primaryLabel}
-                    secondaryLabel={secondaryLabel}
-                    autoResolveEnabled={autoResolveEnabled}
-                    isUpdatingAutoResolve={isUpdatingAutoResolve}
-                    onToggleAutoResolve={onToggleAutoResolve}
-                    simulatedPrediction={simulatedPrediction}
-                    activePreviewIndex={activePreviewIndex}
-                    isPreviewClear={isPreviewClear}
-                    previewRemainingCount={previewRemainingCount}
-                    onClearPreview={onClearPreview}
-                    onFocusCpa={onFocusCpa}
-                    onClose={onClose}
-                />
+    const pendingApplyAircraft = pendingApply
+        ? pendingApply.option.objectId === conflict.secondary?.id
+            ? secondaryLabel
+            : primaryLabel
+        : primaryLabel;
+    const pendingApplyLabel = pendingApply
+        ? formatLocalizedMessage(pendingApply.option.labelMessage, locale, {
+              fallbackText: pendingApply.option.label,
+          }) ||
+          pendingApply.option.kind ||
+          t("director.optionFallback", { index: pendingApply.idx + 1 })
+        : "";
 
-                <div className="overflow-y-auto utm-scroll-dark flex flex-col text-xs min-h-0">
-                    <DeconflictionAdvisorCard
+    return (
+        <>
+            <div
+                role="region"
+                aria-label={t("director.title")}
+                className="absolute top-14 right-3 bottom-3 z-[var(--z-map-panel)] flex flex-col justify-start pointer-events-none max-w-[calc(100%-1.5rem)]"
+            >
+                <ChamferCard
+                    size="sm"
+                    className="pointer-events-auto w-[348px] max-w-full max-h-full bg-slate-500/80 p-[1px] drop-shadow-[0_12px_24px_rgba(15,23,42,0.38)]"
+                    innerClassName="bg-[#1E293B]/96 text-slate-100 overflow-hidden"
+                >
+                    <AutoAtcControls
                         conflict={conflict}
                         primaryLabel={primaryLabel}
                         secondaryLabel={secondaryLabel}
-                        advice={advice}
-                        isAdvisePending={adviseMutation.isPending}
-                        orderedOptions={orderedOptions}
+                        autoResolveEnabled={autoResolveEnabled}
+                        isUpdatingAutoResolve={isUpdatingAutoResolve}
+                        onToggleAutoResolve={onToggleAutoResolve}
                         simulatedPrediction={simulatedPrediction}
                         activePreviewIndex={activePreviewIndex}
                         isPreviewClear={isPreviewClear}
-                        highlightedOriginalIdx={highlightedOriginalIdx}
-                        previewingIndex={previewingIndex}
-                        applyingIndex={applyingIndex}
-                        isMutating={isMutating}
-                        onRetryAdvise={() => adviseMutation.mutate()}
+                        previewRemainingCount={previewRemainingCount}
                         onClearPreview={onClearPreview}
-                        onSimulateOption={(option, idx) => simulateMutation.mutate({ option, idx })}
-                        onApplyOption={(option, idx) => applyMutation.mutate({ option, idx })}
+                        onFocusCpa={onFocusCpa}
+                        onClose={onClose}
                     />
 
-                    {statusNote && (
-                        <div className="p-3 border-t border-slate-700/80">
-                            <div
-                                role="status"
-                                className="rounded-[4px] bg-[#0F172A]/70 border border-rose-400/45 px-2.5 py-1.5 text-[11px] text-rose-200 flex items-center gap-1.5"
-                            >
-                                <AlertTriangle
-                                    className="w-3.5 h-3.5 shrink-0 text-rose-300"
-                                    aria-hidden="true"
-                                />
-                                <span>{statusNote}</span>
+                    <div className="overflow-y-auto utm-scroll-dark flex flex-col text-xs min-h-0">
+                        <DeconflictionAdvisorCard
+                            conflict={conflict}
+                            primaryLabel={primaryLabel}
+                            secondaryLabel={secondaryLabel}
+                            advice={advice}
+                            isAdvisePending={adviseMutation.isPending}
+                            orderedOptions={orderedOptions}
+                            simulatedPrediction={simulatedPrediction}
+                            activePreviewIndex={activePreviewIndex}
+                            isPreviewClear={isPreviewClear}
+                            highlightedOriginalIdx={highlightedOriginalIdx}
+                            previewingIndex={previewingIndex}
+                            applyingIndex={applyingIndex}
+                            isMutating={isMutating}
+                            onRetryAdvise={() => adviseMutation.mutate()}
+                            onClearPreview={onClearPreview}
+                            onSimulateOption={(option, idx) =>
+                                simulateMutation.mutate({ option, idx })
+                            }
+                            onApplyOption={(option, idx) => setPendingApply({ option, idx })}
+                        />
+
+                        {statusNote && (
+                            <div className="p-3 border-t border-slate-700/80">
+                                <div
+                                    role="status"
+                                    className="rounded-[4px] bg-[#0F172A]/70 border border-rose-400/45 px-2.5 py-1.5 text-[11px] text-rose-200 flex items-center gap-1.5"
+                                >
+                                    <AlertTriangle
+                                        className="w-3.5 h-3.5 shrink-0 text-rose-300"
+                                        aria-hidden="true"
+                                    />
+                                    <span>{statusNote}</span>
+                                </div>
                             </div>
-                        </div>
-                    )}
-                </div>
-            </ChamferCard>
-        </div>
+                        )}
+                    </div>
+                </ChamferCard>
+            </div>
+
+            <ConfirmDialog
+                isOpen={Boolean(pendingApply)}
+                tone="danger"
+                onClose={() => setPendingApply(null)}
+                onConfirm={() => {
+                    if (!pendingApply) return;
+                    const target = pendingApply;
+                    setPendingApply(null);
+                    applyMutation.mutate(target);
+                }}
+                title={t("director.confirmApplyTitle")}
+                description={t("director.confirmApplyDesc", {
+                    maneuver: pendingApplyLabel,
+                    aircraft: pendingApplyAircraft,
+                })}
+                confirmText={t("director.confirmApplyBtn")}
+                loading={applyMutation.isPending}
+            />
+        </>
     );
 });

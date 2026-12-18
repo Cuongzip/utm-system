@@ -1,6 +1,5 @@
 import { useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
-import { toast } from "sonner";
 import { Modal, CustomSelect, Switch } from "@/components/ui";
 import type { CreateRebalancingPayload, Drone, Hub } from "@/types";
 
@@ -28,6 +27,11 @@ export function ManualRebalanceModal({
     const [targetHubId, setTargetHubId] = useState("");
     const [droneId, setDroneId] = useState("");
     const [autoApprove, setAutoApprove] = useState(false);
+    const [fieldErrors, setFieldErrors] = useState<{
+        sourceHubId?: string;
+        targetHubId?: string;
+        droneId?: string;
+    }>({});
 
     const hubOptions = useMemo(
         () =>
@@ -55,26 +59,34 @@ export function ManualRebalanceModal({
 
     const handleManualSubmit = (e: React.FormEvent) => {
         e.preventDefault();
-        if (!sourceHubId || !targetHubId || !droneId) {
-            toast.error(t("selectRequiredToast"));
+        const nextErrors: { sourceHubId?: string; targetHubId?: string; droneId?: string } = {};
+        if (!sourceHubId) nextErrors.sourceHubId = t("selectRequiredToast");
+        if (!targetHubId) nextErrors.targetHubId = t("selectRequiredToast");
+        if (!droneId) nextErrors.droneId = t("selectRequiredToast");
+        if (sourceHubId && targetHubId && sourceHubId === targetHubId) {
+            nextErrors.targetHubId = t("differentHubsToast");
+        }
+        if (Object.keys(nextErrors).length > 0) {
+            setFieldErrors(nextErrors);
             return;
         }
-        if (sourceHubId === targetHubId) {
-            toast.error(t("differentHubsToast"));
-            return;
-        }
+        setFieldErrors({});
         onSubmitTask({ sourceHubId, targetHubId, droneId, autoApprove }, () => {
             setSourceHubId("");
             setTargetHubId("");
             setDroneId("");
             setAutoApprove(false);
+            setFieldErrors({});
         });
     };
 
     return (
         <Modal
             isOpen={isOpen}
-            onClose={onClose}
+            onClose={() => {
+                setFieldErrors({});
+                onClose();
+            }}
             title={t("modalTitle")}
             onSubmit={handleManualSubmit}
             loading={loading}
@@ -83,49 +95,79 @@ export function ManualRebalanceModal({
         >
             <div className="form-group">
                 <label className="form-label" htmlFor="rebalance-source-hub">
-                    {t("sourceHubLabel")} <span className="text-red-500">*</span>
+                    {t("sourceHubLabel")}{" "}
+                    <span className="text-[var(--color-status-alert-text)]">*</span>
                 </label>
                 <CustomSelect
                     id="rebalance-source-hub"
                     value={sourceHubId}
+                    error={Boolean(fieldErrors.sourceHubId)}
                     onValueChange={(val) => {
                         setSourceHubId(val);
                         setDroneId("");
+                        setFieldErrors((prev) => ({ ...prev, sourceHubId: undefined }));
                     }}
                     options={hubOptions}
                     placeholder={t("sourceHubPlaceholder")}
                 />
+                {fieldErrors.sourceHubId && (
+                    <span role="alert" className="form-error-msg">
+                        {fieldErrors.sourceHubId}
+                    </span>
+                )}
             </div>
             <div className="form-group">
                 <label className="form-label" htmlFor="rebalance-target-hub">
-                    {t("targetHubLabel")} <span className="text-red-500">*</span>
+                    {t("targetHubLabel")}{" "}
+                    <span className="text-[var(--color-status-alert-text)]">*</span>
                 </label>
                 <CustomSelect
                     id="rebalance-target-hub"
                     value={targetHubId}
-                    onValueChange={setTargetHubId}
+                    error={Boolean(fieldErrors.targetHubId)}
+                    onValueChange={(val) => {
+                        setTargetHubId(val);
+                        setFieldErrors((prev) => ({ ...prev, targetHubId: undefined }));
+                    }}
                     options={hubOptions.filter((o) => o.value !== sourceHubId)}
                     placeholder={t("targetHubPlaceholder")}
                 />
+                {fieldErrors.targetHubId && (
+                    <span role="alert" className="form-error-msg">
+                        {fieldErrors.targetHubId}
+                    </span>
+                )}
             </div>
             <div className="form-group">
                 <label className="form-label" htmlFor="rebalance-drone">
-                    {t("droneLabel")} <span className="text-red-500">*</span>
+                    {t("droneLabel")}{" "}
+                    <span className="text-[var(--color-status-alert-text)]">*</span>
                 </label>
                 <CustomSelect
                     id="rebalance-drone"
                     value={droneId}
-                    onValueChange={setDroneId}
+                    error={Boolean(fieldErrors.droneId)}
+                    onValueChange={(val) => {
+                        setDroneId(val);
+                        setFieldErrors((prev) => ({ ...prev, droneId: undefined }));
+                    }}
                     options={droneOptions}
                     placeholder={t("dronePlaceholder")}
                 />
+                {fieldErrors.droneId && (
+                    <span role="alert" className="form-error-msg">
+                        {fieldErrors.droneId}
+                    </span>
+                )}
             </div>
-            <div className="flex items-center justify-between rounded border border-slate-200 bg-slate-50 px-3 py-2.5">
+            <div className="flex items-center justify-between pt-3 border-t border-[var(--color-border-subtle)]">
                 <div>
-                    <div className="text-xs font-semibold text-slate-800">
+                    <div className="text-xs font-semibold text-[var(--color-text-primary)]">
                         {t("autoApproveTitle")}
                     </div>
-                    <div className="text-[11px] text-slate-500">{t("autoApproveDesc")}</div>
+                    <div className="text-[11px] text-[var(--color-text-muted)]">
+                        {t("autoApproveDesc")}
+                    </div>
                 </div>
                 <Switch
                     label={t("autoApproveAria")}

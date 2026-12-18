@@ -110,12 +110,19 @@ export function FlightSoraCard({ flightId, flight, isReadOnly = false }: FlightS
     const permitDisplay = formatSoraCode(permitAuthority, authorityMap) ?? "--";
     const supervisionDisplay = formatSoraCode(supervisionAuthority, authorityMap) ?? "--";
 
+    const bufferAdjacentParts = [
+        groundRiskBufferM != null ? `${groundRiskBufferM} m` : null,
+        adjacentAreaRadiusKm != null ? `${adjacentAreaRadiusKm} km` : null,
+    ].filter((part): part is string => Boolean(part));
+    const bufferAdjacentDisplay =
+        bufferAdjacentParts.length > 0 ? bufferAdjacentParts.join(" · ") : "--";
+
     return (
-        <div className="rounded-md border border-[var(--color-border-default)] bg-white overflow-hidden">
-            <div className="px-3 py-2 bg-[var(--color-surface-panel)] border-b border-[var(--color-border-subtle)] flex items-center justify-between gap-2">
-                <span className="font-sans text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-primary)]">
+        <section className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+                <h3 className="font-sans text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">
                     {t("title")}
-                </span>
+                </h3>
                 <div className="flex items-center gap-2 shrink-0">
                     {sailLevel && <StatusBadge status={sailLevel} />}
                     {flightId && !isReadOnly && (
@@ -140,69 +147,60 @@ export function FlightSoraCard({ flightId, flight, isReadOnly = false }: FlightS
             </div>
 
             {assessMutation.isError && (
-                <div
-                    role="alert"
-                    className="px-3 py-2 border-b border-[var(--color-border-subtle)] bg-[var(--color-status-alert-bg)] text-[11px] font-sans text-[var(--color-status-alert-text)]"
-                >
+                <p role="alert" className="text-xs font-sans text-[var(--color-status-alert-text)]">
                     {t("recomputeError")}
-                </div>
+                </p>
             )}
 
             {!hasSoraData ? (
-                <div className="px-3 py-3 text-xs font-sans text-[var(--color-text-muted)]">
+                <p className="text-xs font-sans text-[var(--color-text-muted)]">
                     {t("emptyState")}
-                </div>
+                </p>
             ) : (
-                <>
-                    <div className="grid grid-cols-2 gap-px bg-[var(--color-border-subtle)] border-b border-[var(--color-border-subtle)]">
-                        <div className="bg-white px-3 py-2.5">
-                            <span className="text-[11px] font-sans font-medium text-[var(--color-text-muted)] block">
+                <div className="space-y-3">
+                    <div className="grid grid-cols-2 gap-x-4 py-2.5 border-y border-[var(--color-border-subtle)]">
+                        <div className="pr-4 border-r border-[var(--color-border-subtle)]">
+                            <span className="text-xs font-sans text-[var(--color-text-muted)] block">
                                 {t("grcLabel")}
                             </span>
-                            <span className="font-mono text-[13px] font-bold text-[var(--color-text-primary)] tabular-nums mt-0.5 block">
+                            <span className="font-mono text-[13px] font-bold text-[var(--color-text-primary)] tabular-nums mt-1 block">
                                 {initialGrc ?? "--"} → {finalGrc ?? "--"}
                             </span>
                         </div>
 
-                        <div className="bg-white px-3 py-2.5">
-                            <span className="text-[11px] font-sans font-medium text-[var(--color-text-muted)] block">
+                        <div>
+                            <span className="text-xs font-sans text-[var(--color-text-muted)] block">
                                 {t("arcLabel")}
                             </span>
-                            <span className="font-mono text-[13px] font-bold text-[var(--color-text-primary)] uppercase mt-0.5 block break-words">
+                            <span className="font-mono text-[13px] font-bold text-[var(--color-text-primary)] uppercase mt-1 block break-words">
                                 {(initialArc ?? "--").replace(/_/g, "-")} →{" "}
                                 {(residualArc ?? "--").replace(/_/g, "-")}
                             </span>
                         </div>
-
-                        <div className="bg-white px-3 py-2.5">
-                            <span className="text-[11px] font-sans font-medium text-[var(--color-text-muted)] block">
-                                {t("groundBufferLabel")}
-                            </span>
-                            <span className="font-mono text-[13px] font-bold text-[var(--color-text-primary)] tabular-nums mt-0.5 block">
-                                {groundRiskBufferM != null ? `${groundRiskBufferM} m` : "--"}
-                            </span>
-                        </div>
-
-                        <div className="bg-white px-3 py-2.5">
-                            <span className="text-[11px] font-sans font-medium text-[var(--color-text-muted)] block">
-                                {t("adjacentAreaLabel")}
-                            </span>
-                            <span className="font-mono text-[13px] font-bold text-[var(--color-text-primary)] tabular-nums mt-0.5 block">
-                                {adjacentAreaRadiusKm != null ? `${adjacentAreaRadiusKm} km` : "--"}
-                            </span>
-                        </div>
                     </div>
 
-                    <dl className="px-3 py-2.5 space-y-1.5 text-xs font-sans bg-white">
-                        <div className="flex items-baseline justify-between gap-2">
+                    <dl className="space-y-2 text-xs font-sans">
+                        <div className="flex items-baseline justify-between gap-4">
                             <dt className="text-[var(--color-text-muted)] shrink-0">
-                                {t("tmprLabel")}
+                                {t("groundBufferLabel")} / {t("adjacentAreaLabel")}
                             </dt>
-                            <dd className="font-medium text-[var(--color-text-primary)] text-right break-words">
-                                {tmprDisplay}
+                            <dd className="font-mono font-semibold text-[var(--color-text-primary)] tabular-nums text-right">
+                                {bufferAdjacentDisplay}
                             </dd>
                         </div>
-                        <div className="flex items-baseline justify-between gap-2">
+
+                        {tmprDisplay !== "--" && (
+                            <div className="flex items-baseline justify-between gap-4">
+                                <dt className="text-[var(--color-text-muted)] shrink-0">
+                                    {t("tmprLabel")}
+                                </dt>
+                                <dd className="font-medium text-[var(--color-text-primary)] text-right break-words">
+                                    {tmprDisplay}
+                                </dd>
+                            </div>
+                        )}
+
+                        <div className="flex items-baseline justify-between gap-4">
                             <dt className="text-[var(--color-text-muted)] shrink-0">
                                 {t("mtowLicenseLabel")}
                             </dt>
@@ -210,7 +208,8 @@ export function FlightSoraCard({ flightId, flight, isReadOnly = false }: FlightS
                                 {mtowLicenseDisplay}
                             </dd>
                         </div>
-                        <div className="flex items-baseline justify-between gap-2">
+
+                        <div className="flex items-baseline justify-between gap-4">
                             <dt className="text-[var(--color-text-muted)] shrink-0">
                                 {t("permitLabel")}
                             </dt>
@@ -218,17 +217,20 @@ export function FlightSoraCard({ flightId, flight, isReadOnly = false }: FlightS
                                 {permitDisplay}
                             </dd>
                         </div>
-                        <div className="flex items-baseline justify-between gap-2">
-                            <dt className="text-[var(--color-text-muted)] shrink-0">
-                                {t("supervisionLabel")}
-                            </dt>
-                            <dd className="font-medium text-[var(--color-text-primary)] text-right break-words">
-                                {supervisionDisplay}
-                            </dd>
-                        </div>
+
+                        {supervisionDisplay !== "--" && supervisionDisplay !== permitDisplay && (
+                            <div className="flex items-baseline justify-between gap-4">
+                                <dt className="text-[var(--color-text-muted)] shrink-0">
+                                    {t("supervisionLabel")}
+                                </dt>
+                                <dd className="font-medium text-[var(--color-text-primary)] text-right break-words">
+                                    {supervisionDisplay}
+                                </dd>
+                            </div>
+                        )}
                     </dl>
-                </>
+                </div>
             )}
-        </div>
+        </section>
     );
 }

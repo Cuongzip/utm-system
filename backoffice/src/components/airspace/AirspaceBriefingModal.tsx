@@ -147,11 +147,11 @@ export function AirspaceBriefingModal({ isOpen, onClose }: AirspaceBriefingModal
             title={t("briefing.title")}
             maxWidth="620px"
             footer={
-                <div className="flex items-center justify-end w-full gap-2.5">
+                <div className="flex flex-wrap items-center justify-end w-full gap-2.5">
                     <ChamferButton
                         variant="outline"
                         size="sm"
-                        clip="xs"
+                        clip="sm"
                         type="button"
                         onClick={handleClose}
                     >
@@ -167,9 +167,12 @@ export function AirspaceBriefingModal({ isOpen, onClose }: AirspaceBriefingModal
                         disabled={checkMutation.isPending}
                     >
                         {checkMutation.isPending ? (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin text-white" />
+                            <Loader2
+                                className="w-3.5 h-3.5 animate-spin text-white"
+                                aria-hidden="true"
+                            />
                         ) : (
-                            <Play className="w-3.5 h-3.5 text-white" />
+                            <Play className="w-3.5 h-3.5 text-white" aria-hidden="true" />
                         )}
                         <span>
                             {checkMutation.isPending
@@ -253,8 +256,8 @@ export function AirspaceBriefingModal({ isOpen, onClose }: AirspaceBriefingModal
                     </div>
                 </div>
 
-                <div className="rounded-md border border-slate-200 bg-slate-50/80 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[11px] font-mono text-slate-600 tabular-nums">
+                <div className="-mx-4 sm:-mx-6 px-4 sm:px-6 py-2.5 border-y border-[var(--color-border-subtle)] flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-mono text-[var(--color-text-secondary)] tabular-nums">
                         {formatCoordinates({ latitude: start.lat, longitude: start.lon }, 4)} →{" "}
                         {formatCoordinates({ latitude: end.lat, longitude: end.lon }, 4)} ·{" "}
                         {formatAltitude(end.alt)}
@@ -263,88 +266,103 @@ export function AirspaceBriefingModal({ isOpen, onClose }: AirspaceBriefingModal
                         type="button"
                         aria-expanded={showAdvanced}
                         onClick={() => setShowAdvanced((prev) => !prev)}
-                        className="inline-flex items-center gap-1 text-[11px] font-sans font-semibold text-slate-700 hover:text-slate-950 cursor-pointer"
+                        className="inline-flex items-center gap-1 text-[11px] font-sans font-semibold text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] cursor-pointer"
                     >
-                        <SlidersHorizontal className="w-3 h-3 text-slate-500" />
+                        <SlidersHorizontal
+                            className="w-3 h-3 text-[var(--color-text-muted)]"
+                            aria-hidden="true"
+                        />
                         <span>{t("briefing.customCoords")}</span>
                         {showAdvanced ? (
-                            <ChevronDown className="w-3.5 h-3.5" />
+                            <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
                         ) : (
-                            <ChevronRight className="w-3.5 h-3.5" />
+                            <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
                         )}
                     </button>
                 </div>
 
                 {showAdvanced && (
-                    <div className="flex flex-col gap-3 pt-1">
-                        <BriefingWaypointInputs
-                            key={`start-${coordVersion}`}
-                            idPrefix="origin-waypoint"
-                            title={t("briefing.originWaypoint")}
-                            labels={waypointLabels}
-                            point={start}
-                            onChange={updateWaypoint(setStart)}
-                        />
-
-                        <BriefingWaypointInputs
-                            key={`end-${coordVersion}`}
-                            idPrefix="dest-waypoint"
-                            title={t("briefing.destWaypoint")}
-                            labels={waypointLabels}
-                            point={end}
-                            onChange={updateWaypoint(setEnd)}
-                        />
-
-                        <div className="form-row-2">
-                            <div className="form-group">
-                                <label className="form-label">{t("briefing.windowStart")}</label>
-                                <DateTimePicker
-                                    value={windowStart}
-                                    onChange={(val) => {
-                                        setWindowStart(val);
-                                        setValidationError(null);
-                                    }}
-                                    placeholder={t("briefing.windowStartPlaceholder")}
-                                />
-                            </div>
-
-                            <div className="form-group">
-                                <label className="form-label">{t("briefing.windowEnd")}</label>
-                                <DateTimePicker
-                                    value={windowEnd}
-                                    onChange={(val) => {
-                                        setWindowEnd(val);
-                                        setValidationError(null);
-                                    }}
-                                    placeholder={t("briefing.windowEndPlaceholder")}
-                                />
-                            </div>
+                    <div className="-mx-4 sm:-mx-6 divide-y divide-[var(--color-border-subtle)]">
+                        <div className="px-4 sm:px-6 pb-3.5">
+                            <BriefingWaypointInputs
+                                key={`start-${coordVersion}`}
+                                idPrefix="origin-waypoint"
+                                title={t("briefing.originWaypoint")}
+                                labels={waypointLabels}
+                                point={start}
+                                onChange={updateWaypoint(setStart)}
+                            />
                         </div>
 
-                        <div className="w-48">
-                            <FormInput
-                                id="briefing-sample-spacing"
-                                label={t("briefing.sampleSpacing")}
-                                type="number"
-                                min="10"
-                                max="5000"
-                                value={spacingStr}
-                                onChange={(e) => {
-                                    const val = e.target.value;
-                                    setSpacingStr(val);
-                                    const parsed = parseInt(val, 10);
-                                    if (!isNaN(parsed) && parsed > 0) {
-                                        setSpacingM(parsed);
-                                    }
-                                }}
-                                onBlur={() => {
-                                    const parsed = parseInt(spacingStr, 10);
-                                    if (isNaN(parsed) || parsed <= 0) {
-                                        setSpacingStr(String(spacingM ?? 200));
-                                    }
-                                }}
-                                className="font-mono text-xs"
+                        <div className="px-4 sm:px-6 py-3.5">
+                            <BriefingWaypointInputs
+                                key={`end-${coordVersion}`}
+                                idPrefix="dest-waypoint"
+                                title={t("briefing.destWaypoint")}
+                                labels={waypointLabels}
+                                point={end}
+                                onChange={updateWaypoint(setEnd)}
                             />
+                        </div>
+
+                        <div className="px-4 sm:px-6 pt-3.5 space-y-3">
+                            <div className="form-row-2">
+                                <div className="form-group">
+                                    <label className="form-label" htmlFor="briefing-window-start">
+                                        {t("briefing.windowStart")}
+                                    </label>
+                                    <DateTimePicker
+                                        id="briefing-window-start"
+                                        value={windowStart}
+                                        onChange={(val) => {
+                                            setWindowStart(val);
+                                            setValidationError(null);
+                                        }}
+                                        placeholder={t("briefing.windowStartPlaceholder")}
+                                    />
+                                </div>
+
+                                <div className="form-group">
+                                    <label className="form-label" htmlFor="briefing-window-end">
+                                        {t("briefing.windowEnd")}
+                                    </label>
+                                    <DateTimePicker
+                                        id="briefing-window-end"
+                                        value={windowEnd}
+                                        onChange={(val) => {
+                                            setWindowEnd(val);
+                                            setValidationError(null);
+                                        }}
+                                        placeholder={t("briefing.windowEndPlaceholder")}
+                                    />
+                                </div>
+                            </div>
+
+                            <div className="w-48">
+                                <FormInput
+                                    id="briefing-sample-spacing"
+                                    label={t("briefing.sampleSpacing")}
+                                    type="number"
+                                    min="10"
+                                    max="5000"
+                                    value={spacingStr}
+                                    onChange={(e) => {
+                                        const val = e.target.value;
+                                        setSpacingStr(val);
+                                        const parsed = parseInt(val, 10);
+                                        if (!isNaN(parsed) && parsed > 0) {
+                                            setSpacingM(parsed);
+                                        }
+                                    }}
+                                    onBlur={() => {
+                                        const parsed = parseInt(spacingStr, 10);
+                                        if (isNaN(parsed) || parsed <= 0) {
+                                            setSpacingStr(String(spacingM ?? 200));
+                                        }
+                                    }}
+                                    className="font-mono text-xs"
+                                />
+                            </div>
                         </div>
                     </div>
                 )}

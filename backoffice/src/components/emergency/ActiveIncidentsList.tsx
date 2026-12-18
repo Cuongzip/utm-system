@@ -83,18 +83,10 @@ export function ActiveIncidentsList({
 
     return (
         <ChamferCard size="lg" className="w-full">
-            <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2">
-                <h2 className="text-xs font-bold font-sans tracking-wide text-slate-900 uppercase">
+            <div className="h-11 px-4 border-b border-[var(--color-border-subtle)] flex items-center justify-between gap-2">
+                <h2 className="text-xs font-bold font-sans tracking-wide text-[var(--color-text-primary)] uppercase">
                     {t("activeList.heading", { count: incidents.length })}
                 </h2>
-                <StatusBadge
-                    status={incidents.length > 0 ? "critical" : "nominal"}
-                    label={
-                        incidents.length > 0
-                            ? t("activeList.activeBadge", { count: incidents.length })
-                            : undefined
-                    }
-                />
             </div>
 
             {incidents.length === 0 ? (
@@ -154,43 +146,31 @@ export function ActiveIncidentsList({
                                 <button
                                     type="button"
                                     onClick={() => onSelectIncident(incident)}
-                                    className="flex flex-col min-w-0 flex-1 text-left cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]"
+                                    className="flex flex-col min-w-0 flex-1 text-left cursor-pointer rounded-[2px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]"
                                 >
-                                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 min-w-0">
+                                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0">
                                         <span className="font-sans text-xs font-bold uppercase tracking-wide text-slate-900">
                                             {typeTitle}
                                         </span>
                                         <StatusBadge status={incident.severity} />
-                                        {incident.operationalIntentState && (
-                                            <StatusBadge
-                                                status={incident.operationalIntentState}
-                                                dotShape="circle"
-                                            />
-                                        )}
-                                        {incident.vnAuthorityTier && (
-                                            <StatusBadge status={incident.vnAuthorityTier} />
-                                        )}
-                                        {incident.erpNotified && (
-                                            <span className="px-1.5 py-0.5 rounded bg-[var(--color-surface-card)] border border-[var(--color-border-default)] font-sans text-[10px] font-semibold text-[var(--color-text-secondary)] leading-tight uppercase">
-                                                {t("activeList.erpBadge")}
-                                            </span>
-                                        )}
                                         {incident.estopSafetyGateTriggered && (
                                             <StatusBadge
                                                 status="critical"
                                                 label={t("activeList.estopGateBadge")}
                                             />
                                         )}
-                                        <span className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 font-mono text-[11px] font-semibold text-slate-700 leading-tight">
+                                        <span className="font-mono text-xs font-semibold text-[var(--color-text-primary)]">
                                             {droneRegText}
+                                            {flightNumText ? ` · ${flightNumText}` : ""}
                                         </span>
-                                        {flightNumText && (
-                                            <span className="px-1.5 py-0.5 rounded bg-slate-50 border border-slate-200 font-mono text-[11px] text-[var(--color-text-secondary)] leading-tight">
-                                                {flightNumText}
+                                        {incident.erpNotified && (
+                                            <span className="text-[11px] font-sans font-medium text-[var(--color-text-muted)]">
+                                                · {t("activeList.erpBadge")}
                                             </span>
                                         )}
                                         {incident.diversionEnergyMarginPct != null && (
                                             <span className="text-[11px] font-sans tabular-nums text-[var(--color-text-muted)]">
+                                                ·{" "}
                                                 {t("activeList.energyMarginChip", {
                                                     pct: incident.diversionEnergyMarginPct.toFixed(
                                                         1
@@ -210,7 +190,7 @@ export function ActiveIncidentsList({
                                 <div className="flex items-center flex-wrap gap-2.5 self-end sm:self-center shrink-0">
                                     {incident.responseAction &&
                                         incident.responseAction !== RESPONSE_ACTION.NONE && (
-                                            <span className="px-2 py-0.5 text-[10px] font-sans font-semibold uppercase tracking-wider rounded bg-slate-100 text-slate-700 border border-slate-200">
+                                            <span className="text-xs font-sans font-semibold text-[var(--color-text-secondary)]">
                                                 {localizeResponseAction(
                                                     incident.responseAction,
                                                     locale,
@@ -220,7 +200,7 @@ export function ActiveIncidentsList({
                                         )}
 
                                     {secondsLeft !== null && (
-                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-mono font-bold rounded bg-slate-100 text-slate-800 border border-slate-300 tabular-nums">
+                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-mono font-bold rounded-[2px] bg-slate-100 text-slate-800 border border-slate-300 tabular-nums">
                                             <Clock
                                                 className="w-3 h-3 text-slate-600"
                                                 aria-hidden="true"

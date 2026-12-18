@@ -3,9 +3,11 @@
 import React from "react";
 import { useTranslations } from "next-intl";
 import * as AlertDialogPrimitive from "@radix-ui/react-alert-dialog";
-import { AlertTriangle, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { ChamferCard } from "./ChamferCard";
 import { ChamferButton } from "./ChamferButton";
+
+type ConfirmDialogTone = "default" | "danger";
 
 interface ConfirmDialogProps {
     isOpen: boolean;
@@ -15,6 +17,8 @@ interface ConfirmDialogProps {
     description: React.ReactNode;
     confirmText: string;
     loading?: boolean;
+    tone?: ConfirmDialogTone;
+    children?: React.ReactNode;
 }
 
 export function ConfirmDialog({
@@ -25,14 +29,16 @@ export function ConfirmDialog({
     description,
     confirmText,
     loading = false,
+    tone = "default",
+    children,
 }: ConfirmDialogProps) {
     const t = useTranslations("common");
 
     return (
         <AlertDialogPrimitive.Root open={isOpen} onOpenChange={(open) => !open && onClose()}>
             <AlertDialogPrimitive.Portal>
-                <AlertDialogPrimitive.Overlay className="fixed inset-0 bg-[#0F172A]/50 z-50 transition-opacity" />
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 pointer-events-none">
+                <AlertDialogPrimitive.Overlay className="fixed inset-0 bg-[#0F172A]/50 z-[var(--z-confirm)] transition-opacity" />
+                <div className="fixed inset-0 z-[var(--z-confirm)] flex items-center justify-center p-4 pointer-events-none">
                     <AlertDialogPrimitive.Content asChild>
                         <div
                             className="w-full max-w-md pointer-events-auto filter drop-shadow-xl"
@@ -40,27 +46,25 @@ export function ConfirmDialog({
                         >
                             <ChamferCard size="lg" className="w-full">
                                 <div className="p-5 flex flex-col gap-4">
-                                    <div className="flex items-start gap-3.5">
-                                        <div className="w-10 h-10 rounded-md flex items-center justify-center shrink-0 bg-slate-100 text-slate-700 border border-slate-200">
-                                            <AlertTriangle className="w-5 h-5" />
-                                        </div>
-
-                                        <div className="flex flex-col gap-1 text-left">
-                                            <AlertDialogPrimitive.Title className="text-base font-bold text-slate-900 leading-snug">
-                                                {title}
-                                            </AlertDialogPrimitive.Title>
-                                            <AlertDialogPrimitive.Description className="text-xs text-slate-600 leading-relaxed">
-                                                {description}
-                                            </AlertDialogPrimitive.Description>
-                                        </div>
+                                    <div className="flex flex-col gap-1.5 text-left">
+                                        <AlertDialogPrimitive.Title className="text-base font-bold text-[var(--color-text-primary)] leading-snug">
+                                            {title}
+                                        </AlertDialogPrimitive.Title>
+                                        <AlertDialogPrimitive.Description className="text-xs text-[var(--color-text-secondary)] leading-relaxed">
+                                            {description}
+                                        </AlertDialogPrimitive.Description>
                                     </div>
 
-                                    <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                                    {children && (
+                                        <div className="flex flex-col gap-3">{children}</div>
+                                    )}
+
+                                    <div className="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-[var(--color-border-subtle)]">
                                         <AlertDialogPrimitive.Cancel asChild>
                                             <ChamferButton
                                                 variant="outline"
                                                 size="sm"
-                                                clip="xs"
+                                                clip="sm"
                                                 onClick={onClose}
                                                 disabled={loading}
                                             >
@@ -70,7 +74,7 @@ export function ConfirmDialog({
 
                                         <AlertDialogPrimitive.Action asChild>
                                             <ChamferButton
-                                                variant="dark"
+                                                variant={tone === "danger" ? "danger" : "dark"}
                                                 size="sm"
                                                 clip="sm"
                                                 onClick={async (e) => {
@@ -81,7 +85,10 @@ export function ConfirmDialog({
                                             >
                                                 {loading ? (
                                                     <>
-                                                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                                        <Loader2
+                                                            className="w-3.5 h-3.5 animate-spin"
+                                                            aria-hidden="true"
+                                                        />
                                                         <span>{t("processing")}</span>
                                                     </>
                                                 ) : (

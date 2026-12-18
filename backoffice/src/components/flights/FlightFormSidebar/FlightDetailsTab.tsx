@@ -136,7 +136,7 @@ export function FlightDetailsTab({
     );
 
     return (
-        <div className="space-y-4">
+        <div className="min-h-full flex flex-col gap-5">
             <FlightIdentitySection
                 mode={mode}
                 formData={formData}
@@ -178,9 +178,7 @@ export function FlightDetailsTab({
                 />
             </CollapsibleFormSection>
 
-            {mode === "edit" && flight && <FlightAuthorizationSummary flight={flight} />}
-
-            <div className="form-group">
+            <div className="form-group pb-1">
                 <label className="form-label" htmlFor="flightNotes">
                     {t("details.notesLabel")}
                 </label>
@@ -191,30 +189,34 @@ export function FlightDetailsTab({
                     value={formData.notes || ""}
                     disabled={isReadOnly}
                     onChange={(e) => onFormChange("notes", e.target.value)}
-                    className="w-full rounded-md border border-[var(--color-border-default)] bg-[var(--color-surface-panel)] p-2.5 text-xs text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)] focus:outline-hidden focus:border-[var(--color-border-dark)] font-sans utm-scroll resize-none disabled:opacity-70"
+                    className="form-input utm-scroll resize-none"
                 />
             </div>
 
-            {mode === "edit" && (
-                <FlightSoraCard flightId={flightId} flight={flight} isReadOnly={isReadOnly} />
-            )}
+            <div className="empty:hidden -mx-5 px-5 pt-5 border-t border-[var(--color-border-subtle)] divide-y divide-[var(--color-border-subtle)] [&>*+*]:pt-4 [&>*:not(:last-child)]:pb-4">
+                {mode === "edit" && flight && <FlightAuthorizationSummary flight={flight} />}
 
-            <FlightFeasibilityCard
-                flightId={flightId}
-                distanceM={totalDistanceM}
-                drone={selectedDrone}
-                localEstimate={localEstimate}
-                liveResult={useLiveFeasibility ? liveFeasibility : undefined}
-                windSpeedMs={previewWindSpeedMs}
-                useLiveResult={useLiveFeasibility}
-                overrideReason={formData.feasibilityOverride}
-            />
+                {mode === "edit" && (
+                    <FlightSoraCard flightId={flightId} flight={flight} isReadOnly={isReadOnly} />
+                )}
 
-            <FlightConformanceCard
-                conformance={conformance}
-                fallbackLateralLimit={formData.corridorRadiusM ?? 15}
-                fallbackVerticalLimit={formData.altitudeBufferM ?? 10}
-            />
+                <FlightFeasibilityCard
+                    flightId={flightId}
+                    distanceM={totalDistanceM}
+                    drone={selectedDrone}
+                    localEstimate={localEstimate}
+                    liveResult={useLiveFeasibility ? liveFeasibility : undefined}
+                    windSpeedMs={previewWindSpeedMs}
+                    useLiveResult={useLiveFeasibility}
+                    overrideReason={formData.feasibilityOverride}
+                />
+
+                <FlightConformanceCard
+                    conformance={conformance}
+                    fallbackLateralLimit={formData.corridorRadiusM ?? 15}
+                    fallbackVerticalLimit={formData.altitudeBufferM ?? 10}
+                />
+            </div>
         </div>
     );
 }

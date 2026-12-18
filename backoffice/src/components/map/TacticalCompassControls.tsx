@@ -139,7 +139,7 @@ export function TacticalCompassControls({ viewer, is3D }: TacticalCompassControl
                 onClick={handleResetNorth}
                 aria-label={t("resetNorthAria")}
                 title={t("resetNorthTitle")}
-                className="min-h-11 min-w-11 lg:min-h-0 lg:min-w-0 lg:h-8 lg:w-8 inline-flex items-center justify-center rounded-md bg-[#1E293B]/95 border border-slate-500/75 text-slate-200 hover:text-white hover:bg-[#334155] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300 transition-colors shadow-sm"
+                className="min-h-11 min-w-11 lg:min-h-0 lg:min-w-0 lg:h-8 lg:w-8 inline-flex items-center justify-center chamfer-border-xs [--chamfer-border:rgba(100,116,139,0.75)] [--chamfer-bg:rgba(30,41,59,0.95)] hover:[--chamfer-bg:#334155] text-slate-200 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-slate-300 transition-colors shadow-sm"
             >
                 <svg
                     ref={needleRef}
@@ -169,10 +169,10 @@ export function TacticalCompassControls({ viewer, is3D }: TacticalCompassControl
                     aria-pressed={isTilted}
                     aria-label={t("toggleTiltAria")}
                     title={isTilted ? t("topDownTitle") : t("tilt3dTitle")}
-                    className={`hidden sm:inline-flex min-h-11 min-w-11 lg:min-h-0 lg:min-w-0 lg:h-8 px-2.5 items-center justify-center rounded-md border text-[11px] leading-none font-mono font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300 shadow-sm ${
+                    className={`hidden sm:inline-flex min-h-11 min-w-11 lg:min-h-0 lg:min-w-0 lg:h-8 px-2.5 items-center justify-center chamfer-border-xs text-[11px] leading-none font-mono font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-slate-300 shadow-sm ${
                         isTilted
-                            ? "bg-[var(--color-accent)] border-slate-400/80 text-white"
-                            : "bg-[#1E293B]/95 border-slate-500/75 text-slate-200 hover:text-white hover:bg-[#334155]"
+                            ? "[--chamfer-bg:var(--color-accent)] [--chamfer-border:rgba(148,163,184,0.85)] text-white"
+                            : "[--chamfer-bg:rgba(30,41,59,0.95)] hover:[--chamfer-bg:#334155] [--chamfer-border:rgba(100,116,139,0.75)] text-slate-200 hover:text-white"
                     }`}
                 >
                     {isTilted ? "48°" : "90°"}

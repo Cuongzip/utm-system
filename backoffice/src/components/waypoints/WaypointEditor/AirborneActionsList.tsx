@@ -130,7 +130,7 @@ export function AirborneActionsList({
             </div>
 
             {items.length === 0 ? (
-                <div className="px-3 py-4 rounded-md border border-dashed border-[var(--color-border-default)] bg-[var(--color-surface-subtle)] text-center">
+                <div className="-mx-5 px-5 py-4 border-y border-[var(--color-border-subtle)] text-center">
                     <p className="text-xs font-medium text-[var(--color-text-secondary)]">
                         {t("actions.emptyTitle")}
                     </p>
@@ -139,14 +139,11 @@ export function AirborneActionsList({
                     </p>
                 </div>
             ) : (
-                <div className="space-y-2">
+                <div className="-mx-5 divide-y divide-[var(--color-border-subtle)] border-y border-[var(--color-border-subtle)]">
                     {items.map((action, index) => {
                         const Icon = AIRBORNE_ACTION_ICONS[action.type] || Camera;
                         return (
-                            <div
-                                key={`${action.type}-${index}`}
-                                className="p-2.5 rounded-md border border-[var(--color-border-default)] bg-[var(--color-surface-subtle)] space-y-2.5"
-                            >
+                            <div key={`${action.type}-${index}`} className="px-5 py-3 space-y-2.5">
                                 <div className="flex items-center gap-2">
                                     <div className="w-7 h-7 rounded border border-[var(--color-border-default)] bg-[var(--color-surface-panel)] flex items-center justify-center shrink-0">
                                         <Icon

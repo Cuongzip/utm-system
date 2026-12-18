@@ -1,18 +1,40 @@
+import { useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { BatteryCharging, Satellite } from "lucide-react";
-import { StatusBadge } from "@/components/ui";
+import {
+    CollapsibleFormSection,
+    ReadoutGrid,
+    StatusBadge,
+    type ReadoutGridItem,
+} from "@/components/ui";
 import { translateStatusLabel, type AppLocale } from "@/i18n";
 import { formatCoordinates, formatRemoteIdAccuracy } from "@/utils";
-import { DRONE_PHYSICS_DEFAULTS, type Drone, type TelemetryRecord } from "@/types";
+import {
+    DRONE_PHYSICS_DEFAULTS,
+    type Drone,
+    type Flight,
+    type FlightConformance,
+    type TelemetryRecord,
+} from "@/types";
+import type { ReplayDebriefMetrics } from "./useFlightReplayDossierData";
 
 interface ReplayPowerGnssCardsProps {
+    flight: Flight;
     drone: Drone | null;
+    conformance: FlightConformance | null | undefined;
+    debriefMetrics: ReplayDebriefMetrics;
     activeRecord: TelemetryRecord | null;
 }
 
-export function ReplayPowerGnssCards({ drone, activeRecord }: ReplayPowerGnssCardsProps) {
+export function ReplayPowerGnssCards({
+    flight,
+    drone,
+    conformance,
+    debriefMetrics,
+    activeRecord,
+}: ReplayPowerGnssCardsProps) {
     const td = useTranslations("flights.deck");
     const locale = useLocale() as AppLocale;
+    const [diagnosticsOpen, setDiagnosticsOpen] = useState(true);
 
     const accuracySummary = formatRemoteIdAccuracy(
         activeRecord?.horizontalAccuracy,
@@ -26,9 +48,6 @@ export function ReplayPowerGnssCards({ drone, activeRecord }: ReplayPowerGnssCar
     const hasOperatorCoords =
         activeRecord?.operatorLocation?.latitude != null &&
         activeRecord?.operatorLocation?.longitude != null;
-    const hasRemoteIdDetails = Boolean(
-        activeRecord?.operationalStatus || accuracySummary || heightRefLabel || hasOperatorCoords
-    );
 
     const speedMs = activeRecord?.speed ?? null;
     const batteryPct = activeRecord?.batteryPercentage ?? null;
@@ -40,142 +59,196 @@ export function ReplayPowerGnssCards({ drone, activeRecord }: ReplayPowerGnssCar
             ? (drone?.cruisePowerW ?? DRONE_PHYSICS_DEFAULTS.cruisePowerW)
             : null);
 
-    return (
-        <>
-            <section className="rounded-md border border-slate-200 bg-white overflow-hidden font-sans">
-                <div className="px-3 py-1.5 border-b border-slate-200 bg-slate-50/80 flex items-center gap-1.5 text-[11px] font-bold uppercase text-slate-800">
-                    <BatteryCharging
-                        aria-hidden="true"
-                        className="w-3.5 h-3.5 text-[var(--color-text-muted)]"
-                    />
-                    <span>{td("powerPropulsion")}</span>
-                </div>
-                <div className="grid grid-cols-4 divide-x divide-slate-200 text-center py-2">
-                    <div>
-                        <div className="text-[10px] text-[var(--color-text-muted)] uppercase">
-                            {td("soc")}
-                        </div>
-                        <div className="font-mono text-xs font-bold text-slate-900 tabular-nums mt-0.5">
-                            {batteryPct != null ? `${Math.round(batteryPct)}%` : "--"}
-                        </div>
-                    </div>
-                    <div>
-                        <div className="text-[10px] text-[var(--color-text-muted)] uppercase">
-                            {td("voltage")}
-                        </div>
-                        <div className="font-mono text-xs font-bold text-slate-900 tabular-nums mt-0.5">
-                            {batteryVoltage != null ? `${batteryVoltage.toFixed(1)}V` : "--"}
-                        </div>
-                    </div>
-                    <div>
-                        <div className="text-[10px] text-[var(--color-text-muted)] uppercase">
-                            {td("temp")}
-                        </div>
-                        <div className="font-mono text-xs font-bold text-slate-900 tabular-nums mt-0.5">
-                            {batteryTemp != null ? `${batteryTemp.toFixed(0)}°C` : "--"}
-                        </div>
-                    </div>
-                    <div>
-                        <div className="text-[10px] text-[var(--color-text-muted)] uppercase">
-                            {td("load")}
-                        </div>
-                        <div className="font-mono text-xs font-bold text-slate-900 tabular-nums mt-0.5">
-                            {powerDrawW != null ? `${Math.round(powerDrawW)}W` : "--"}
-                        </div>
-                    </div>
-                </div>
-            </section>
+    const xteM = conformance?.crossTrackErrorM ?? 0;
+    const corridorM = conformance?.corridorRadiusM ?? flight.corridorRadiusM ?? 15;
+    const vertErrM = conformance?.verticalErrorM ?? 0;
+    const vertBufM = conformance?.altitudeBufferM ?? flight.altitudeBufferM ?? 10;
 
-            <section className="rounded-md border border-slate-200 bg-white overflow-hidden font-sans text-[11px]">
-                <div className="px-3 py-1.5 border-b border-slate-200 bg-slate-50/80 flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 font-bold uppercase text-slate-800">
-                        <Satellite
-                            aria-hidden="true"
-                            className="w-3.5 h-3.5 text-[var(--color-text-muted)]"
-                        />
-                        <span>{td("gnssSignalTitle")}</span>
-                    </span>
-                    <span className="font-mono text-slate-600 tabular-nums">
-                        {activeRecord?.latitude != null && activeRecord?.longitude != null
-                            ? formatCoordinates({
-                                  latitude: activeRecord.latitude,
-                                  longitude: activeRecord.longitude,
-                              })
-                            : "--"}
-                    </span>
-                </div>
-                <div className="grid grid-cols-3 divide-x divide-slate-200 text-center py-2">
+    return (
+        <CollapsibleFormSection
+            title={td("onboardDiagnostics")}
+            open={diagnosticsOpen}
+            onToggle={() => setDiagnosticsOpen((prev) => !prev)}
+            className="-mx-5 px-5 pt-4"
+            contentClassName="mt-3.5 space-y-4 font-sans"
+        >
+            <div className="space-y-2.5">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">
+                    {td("powerPropulsion")}
+                </h4>
+                <div className="flex items-center justify-between gap-2 py-1 text-xs">
                     <div>
-                        <div className="text-[10px] text-[var(--color-text-muted)] uppercase">
-                            RSSI
-                        </div>
-                        <div className="font-mono text-xs font-bold text-slate-900 tabular-nums mt-0.5">
+                        <span className="text-[var(--color-text-muted)] block">{td("soc")}</span>
+                        <span className="font-mono font-bold text-[var(--color-text-primary)] tabular-nums mt-1 block">
+                            {batteryPct != null ? `${Math.round(batteryPct)}%` : "--"}
+                        </span>
+                    </div>
+                    <div
+                        className="h-7 w-px bg-[var(--color-border-subtle)] shrink-0"
+                        aria-hidden="true"
+                    />
+                    <div>
+                        <span className="text-[var(--color-text-muted)] block">
+                            {td("voltage")}
+                        </span>
+                        <span className="font-mono font-bold text-[var(--color-text-primary)] tabular-nums mt-1 block">
+                            {batteryVoltage != null ? `${batteryVoltage.toFixed(1)}V` : "--"}
+                        </span>
+                    </div>
+                    <div
+                        className="h-7 w-px bg-[var(--color-border-subtle)] shrink-0"
+                        aria-hidden="true"
+                    />
+                    <div>
+                        <span className="text-[var(--color-text-muted)] block">{td("temp")}</span>
+                        <span className="font-mono font-bold text-[var(--color-text-primary)] tabular-nums mt-1 block">
+                            {batteryTemp != null ? `${batteryTemp.toFixed(0)}°C` : "--"}
+                        </span>
+                    </div>
+                    <div
+                        className="h-7 w-px bg-[var(--color-border-subtle)] shrink-0"
+                        aria-hidden="true"
+                    />
+                    <div className="text-right">
+                        <span className="text-[var(--color-text-muted)] block">{td("load")}</span>
+                        <span className="font-mono font-bold text-[var(--color-text-primary)] tabular-nums mt-1 block">
+                            {powerDrawW != null ? `${Math.round(powerDrawW)}W` : "--"}
+                        </span>
+                    </div>
+                </div>
+            </div>
+
+            <div className="pt-3.5 border-t border-[var(--color-border-subtle)] space-y-2.5">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">
+                    {td("gnssSignalTitle")}
+                </h4>
+                <div className="flex items-center justify-between gap-2 py-1 text-xs">
+                    <div>
+                        <span className="text-[var(--color-text-muted)] block">RSSI</span>
+                        <span className="font-mono font-bold text-[var(--color-text-primary)] tabular-nums mt-1 block">
                             {activeRecord?.signalStrength != null
                                 ? `${Math.round(activeRecord.signalStrength)}%`
                                 : "--"}
-                        </div>
+                        </span>
                     </div>
+                    <div
+                        className="h-7 w-px bg-[var(--color-border-subtle)] shrink-0"
+                        aria-hidden="true"
+                    />
                     <div>
-                        <div className="text-[10px] text-[var(--color-text-muted)] uppercase">
-                            GNSS SATS
-                        </div>
-                        <div className="font-mono text-xs font-bold text-slate-900 tabular-nums mt-0.5">
-                            {activeRecord?.gpsSatellites ?? "--"}
-                        </div>
+                        <span className="text-[var(--color-text-muted)] block">GNSS</span>
+                        <span className="font-mono font-bold text-[var(--color-text-primary)] tabular-nums mt-1 block">
+                            {activeRecord?.gpsSatellites ?? "--"} sats
+                        </span>
                     </div>
-                    <div>
-                        <div className="text-[10px] text-[var(--color-text-muted)] uppercase">
-                            HDOP
-                        </div>
-                        <div className="font-mono text-xs font-bold text-slate-900 tabular-nums mt-0.5">
+                    <div
+                        className="h-7 w-px bg-[var(--color-border-subtle)] shrink-0"
+                        aria-hidden="true"
+                    />
+                    <div className="text-right">
+                        <span className="text-[var(--color-text-muted)] block">HDOP</span>
+                        <span className="font-mono font-bold text-[var(--color-text-primary)] tabular-nums mt-1 block">
                             {activeRecord?.gpsHdop != null ? activeRecord.gpsHdop.toFixed(1) : "--"}
-                        </div>
+                        </span>
                     </div>
                 </div>
-                {hasRemoteIdDetails && (
-                    <div className="border-t border-slate-200 px-3 py-2 space-y-1 text-[10px] font-sans text-slate-700">
-                        <div className="flex items-center justify-between gap-2">
-                            <span className="font-semibold text-slate-600">
-                                {td("remoteIdTitle")}
-                            </span>
-                            <div className="flex items-center gap-2 shrink-0">
-                                {activeRecord?.operationalStatus && (
-                                    <StatusBadge status={activeRecord.operationalStatus} />
-                                )}
-                                {heightRefLabel && (
-                                    <span className="text-slate-600">{heightRefLabel}</span>
-                                )}
-                            </div>
-                        </div>
-                        {accuracySummary && (
-                            <div className="flex items-center justify-between gap-2 tabular-nums">
-                                <span className="text-slate-600 shrink-0">
-                                    {td("accuracyLabel")}
-                                </span>
-                                <span
-                                    className="font-mono font-semibold text-slate-900 truncate"
-                                    title={accuracySummary}
-                                >
-                                    {accuracySummary}
-                                </span>
-                            </div>
-                        )}
-                        {hasOperatorCoords && activeRecord?.operatorLocation && (
-                            <div className="flex items-center justify-between gap-2 tabular-nums">
-                                <span className="text-slate-600 shrink-0">
-                                    {td("operatorPosLabel")}
-                                </span>
-                                <span className="font-mono text-slate-900 truncate">
-                                    {formatCoordinates({
-                                        latitude: activeRecord.operatorLocation.latitude!,
-                                        longitude: activeRecord.operatorLocation.longitude!,
-                                    })}
-                                </span>
-                            </div>
-                        )}
-                    </div>
-                )}
-            </section>
-        </>
+
+                <ReadoutGrid
+                    items={[
+                        {
+                            key: "peakAltSpeed",
+                            label: td("debriefPeakAltSpeed"),
+                            value: `${
+                                debriefMetrics.peakAltM != null
+                                    ? `${Math.round(debriefMetrics.peakAltM)} m`
+                                    : "--"
+                            } · ${
+                                debriefMetrics.maxSpeedKmh != null
+                                    ? `${debriefMetrics.maxSpeedKmh} km/h`
+                                    : "--"
+                            }`,
+                            mono: true,
+                        },
+                        {
+                            key: "xteAlt",
+                            label: "4D XTE / ΔAlt",
+                            value: `${xteM.toFixed(1)}/${Math.round(corridorM)}m · ${vertErrM.toFixed(1)}/${Math.round(vertBufM)}m`,
+                            mono: true,
+                        },
+                        {
+                            key: "sla",
+                            label: td("debriefConformanceSla"),
+                            value:
+                                conformance?.conformanceRatePct != null ? (
+                                    <>
+                                        <span className="font-mono">
+                                            {conformance.conformanceRatePct.toFixed(1)}%
+                                        </span>
+                                        {" · "}
+                                        <span>
+                                            {td("excursionsShort", {
+                                                count: conformance.excursionCount ?? 0,
+                                            })}
+                                        </span>
+                                    </>
+                                ) : (
+                                    <span className="font-mono">--</span>
+                                ),
+                        },
+                        ...(activeRecord?.operationalStatus || conformance?.operationalStatus
+                            ? [
+                                  {
+                                      key: "remoteId",
+                                      label: td("remoteIdTitle"),
+                                      value: (
+                                          <span className="inline-flex items-center gap-1.5 flex-wrap">
+                                              <StatusBadge
+                                                  status={
+                                                      activeRecord?.operationalStatus ??
+                                                      conformance!.operationalStatus!
+                                                  }
+                                              />
+                                              {heightRefLabel && (
+                                                  <span className="text-[var(--color-text-muted)] font-normal">
+                                                      {heightRefLabel}
+                                                  </span>
+                                              )}
+                                              {conformance?.lastTimeSyncDriftS != null && (
+                                                  <span className="font-mono text-[11px] text-[var(--color-text-muted)] font-normal">
+                                                      ±{conformance.lastTimeSyncDriftS.toFixed(2)}s
+                                                  </span>
+                                              )}
+                                          </span>
+                                      ),
+                                  } satisfies ReadoutGridItem,
+                              ]
+                            : []),
+                        ...(accuracySummary
+                            ? [
+                                  {
+                                      key: "accuracy",
+                                      label: td("accuracyLabel"),
+                                      value: accuracySummary,
+                                      mono: true,
+                                  } satisfies ReadoutGridItem,
+                              ]
+                            : []),
+                        ...(hasOperatorCoords && activeRecord?.operatorLocation
+                            ? [
+                                  {
+                                      key: "operatorPos",
+                                      label: td("operatorPosLabel"),
+                                      value: formatCoordinates({
+                                          latitude: activeRecord.operatorLocation.latitude!,
+                                          longitude: activeRecord.operatorLocation.longitude!,
+                                      }),
+                                      mono: true,
+                                  } satisfies ReadoutGridItem,
+                              ]
+                            : []),
+                    ]}
+                />
+            </div>
+        </CollapsibleFormSection>
     );
 }

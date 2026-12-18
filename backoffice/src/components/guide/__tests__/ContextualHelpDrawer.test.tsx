@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { enMessages } from "@/i18n/messages/en";
 import { ContextualHelpProvider } from "@/providers/ContextualHelpProvider";
+import { TooltipProvider } from "@/components/ui/Tooltip";
 import { ContextualHelpDrawer } from "../ContextualHelpDrawer";
 import { ContextualHelpTrigger } from "../ContextualHelpTrigger";
 
@@ -20,10 +21,12 @@ vi.mock("@/hooks", () => ({
 function renderHelpUi() {
     return render(
         <NextIntlClientProvider locale="en" messages={enMessages} timeZone="Asia/Ho_Chi_Minh">
-            <ContextualHelpProvider>
-                <ContextualHelpTrigger />
-                <ContextualHelpDrawer />
-            </ContextualHelpProvider>
+            <TooltipProvider>
+                <ContextualHelpProvider>
+                    <ContextualHelpTrigger />
+                    <ContextualHelpDrawer />
+                </ContextualHelpProvider>
+            </TooltipProvider>
         </NextIntlClientProvider>
     );
 }

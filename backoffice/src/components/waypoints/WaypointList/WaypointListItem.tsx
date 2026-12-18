@@ -93,7 +93,7 @@ export function WaypointListItem<T extends WaypointItem>({
                 >
                     {displaySequence}
                 </span>
-                <div className="text-xs font-mono min-w-0">
+                <div className="text-xs font-sans min-w-0">
                     <div className="flex items-center gap-1.5 min-w-0">
                         <span className="font-semibold text-[var(--color-text-primary)] truncate">
                             {displayName}
@@ -104,13 +104,16 @@ export function WaypointListItem<T extends WaypointItem>({
                             </span>
                         )}
                         {hasError && (
-                            <span className="text-[10px] text-red-500 font-sans font-medium flex items-center gap-0.5 shrink-0">
-                                <AlertCircle className="w-3 h-3 text-red-500" />
+                            <span className="text-[10px] text-[var(--color-status-alert-text)] font-sans font-medium flex items-center gap-0.5 shrink-0">
+                                <AlertCircle
+                                    className="w-3 h-3 text-[var(--color-status-alert-text)]"
+                                    aria-hidden="true"
+                                />
                                 {t("invalid")}
                             </span>
                         )}
                     </div>
-                    <span className="text-[var(--color-text-muted)] text-[11px] block mt-0.5 truncate">
+                    <span className="font-mono text-[var(--color-text-muted)] text-[11px] block mt-0.5 truncate tabular-nums">
                         {metaText}
                     </span>
                 </div>

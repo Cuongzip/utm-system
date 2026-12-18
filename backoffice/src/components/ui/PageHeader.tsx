@@ -61,7 +61,11 @@ export function PageHeader({ title, badges, backAction, children }: PageHeaderPr
                 <h1 className="text-xl sm:text-2xl font-sans font-bold text-[var(--color-text-primary)] tracking-tight leading-snug break-words">
                     {title}
                 </h1>
-                {badges && <div className="flex items-center gap-2 flex-wrap">{badges}</div>}
+                {badges && (
+                    <div className="flex items-center gap-2 flex-wrap translate-y-[1px] sm:translate-y-[1.5px]">
+                        {badges}
+                    </div>
+                )}
             </div>
 
             {showRightActions && (

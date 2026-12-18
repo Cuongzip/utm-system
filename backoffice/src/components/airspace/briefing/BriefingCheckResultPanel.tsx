@@ -1,8 +1,6 @@
 import { useLocale, useTranslations } from "next-intl";
-import { CheckCircle2, AlertTriangle } from "lucide-react";
 import {
     StatusBadge,
-    TacticalCallout,
     Table,
     TableHeader,
     TableBody,
@@ -53,46 +51,60 @@ export function BriefingCheckResultPanel({ checkResult }: BriefingCheckResultPan
     const isSafe = checkResult.safe === true && violations.length === 0;
 
     return (
-        <div className="pt-2 border-t border-slate-200 flex flex-col gap-3">
+        <div className="pt-3.5 border-t border-[var(--color-border-subtle)] flex flex-col gap-3">
             {isSafe ? (
-                <TacticalCallout
-                    tone="success"
-                    icon={CheckCircle2}
-                    title={t("briefing.routeClearTitle")}
-                    description={t("briefing.routeClearDesc")}
-                    rightSlot={<StatusBadge status="go" label={t("briefing.clearBadge")} />}
-                />
+                <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-3">
+                        <span className="text-[13px] font-sans font-semibold text-[var(--color-text-primary)]">
+                            {t("briefing.routeClearTitle")}
+                        </span>
+                        <StatusBadge status="go" label={t("briefing.clearBadge")} />
+                    </div>
+                    <p className="text-xs font-sans text-[var(--color-text-secondary)] leading-relaxed">
+                        {t("briefing.routeClearDesc")}
+                    </p>
+                </div>
             ) : (
                 <>
-                    <TacticalCallout
-                        tone="warning"
-                        icon={AlertTriangle}
-                        title={
-                            violations.length === 1
-                                ? t("briefing.routeCompromisedSingle")
-                                : t("briefing.routeCompromisedPlural", {
-                                      count: violations.length,
-                                  })
-                        }
-                        description={t("briefing.routeCompromisedDesc")}
-                        rightSlot={
+                    <div className="space-y-1">
+                        <div className="flex items-center justify-between gap-3">
+                            <span className="text-[13px] font-sans font-semibold text-[var(--color-text-primary)]">
+                                {violations.length === 1
+                                    ? t("briefing.routeCompromisedSingle")
+                                    : t("briefing.routeCompromisedPlural", {
+                                          count: violations.length,
+                                      })}
+                            </span>
                             <StatusBadge status="no_go" label={t("briefing.conflictBadge")} />
-                        }
-                    />
+                        </div>
+                        <p className="text-xs font-sans text-[var(--color-text-secondary)] leading-relaxed">
+                            {t("briefing.routeCompromisedDesc")}
+                        </p>
+                    </div>
 
-                    <div className="max-h-48 overflow-y-auto utm-scroll border border-slate-200 rounded-md">
+                    <div className="border-t border-[var(--color-border-subtle)] max-h-48 overflow-y-auto utm-scroll">
                         <Table fixed={false}>
-                            <TableHeader>
+                            <TableHeader className="sticky top-0 z-10">
                                 <TableRow>
-                                    <TableHead>{t("briefing.colZoneName")}</TableHead>
-                                    <TableHead>{t("briefing.colRestriction")}</TableHead>
-                                    <TableHead>{t("briefing.colConflictCoord")}</TableHead>
+                                    <TableHead className="pl-0 pr-3 py-2.5">
+                                        {t("briefing.colZoneName")}
+                                    </TableHead>
+                                    <TableHead className="px-3 py-2.5">
+                                        {t("briefing.colRestriction")}
+                                    </TableHead>
+                                    <TableHead className="pl-3 pr-0 py-2.5">
+                                        {t("briefing.colConflictCoord")}
+                                    </TableHead>
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
                                 {violations.map((v, i) => (
                                     <TableRow key={`${v.zoneId || "violation"}-${i}`}>
-                                        <TableCell bold darkText>
+                                        <TableCell
+                                            bold
+                                            darkText
+                                            className="pl-0 pr-3 py-2.5 text-xs"
+                                        >
                                             <div className="min-w-0 space-y-0.5">
                                                 <span className="block truncate">
                                                     {formatNullable(
@@ -108,7 +120,7 @@ export function BriefingCheckResultPanel({ checkResult }: BriefingCheckResultPan
                                                 )}
                                             </div>
                                         </TableCell>
-                                        <TableCell>
+                                        <TableCell className="px-3 py-2.5 text-xs">
                                             <div className="space-y-0.5">
                                                 <StatusBadge
                                                     status={
@@ -129,7 +141,7 @@ export function BriefingCheckResultPanel({ checkResult }: BriefingCheckResultPan
                                                 )}
                                             </div>
                                         </TableCell>
-                                        <TableCell mono>
+                                        <TableCell mono className="pl-3 pr-0 py-2.5 text-xs">
                                             {formatNullable(
                                                 v.conflictPoint,
                                                 (pt) =>

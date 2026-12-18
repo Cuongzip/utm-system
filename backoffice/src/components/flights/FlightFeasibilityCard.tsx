@@ -72,11 +72,11 @@ export function FlightFeasibilityCard({
               : "bg-[var(--color-accent)]";
 
     return (
-        <div className="rounded-md border border-[var(--color-border-default)] bg-white overflow-hidden">
-            <div className="px-3 py-2 bg-[var(--color-surface-panel)] border-b border-[var(--color-border-subtle)] flex items-center justify-between gap-2">
-                <span className="font-sans text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-primary)]">
+        <section className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+                <h3 className="font-sans text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">
                     {t("title")}
-                </span>
+                </h3>
                 <StatusBadge
                     status={verdict}
                     label={
@@ -89,35 +89,43 @@ export function FlightFeasibilityCard({
                 />
             </div>
 
-            <div className="grid grid-cols-3 divide-x divide-[var(--color-border-subtle)] border-b border-[var(--color-border-subtle)]">
-                <div className="px-3 py-2.5">
-                    <span className="text-[11px] font-sans font-medium text-[var(--color-text-muted)] block">
+            <div className="flex items-center justify-between gap-3 py-1">
+                <div className="min-w-0">
+                    <span className="text-xs font-sans text-[var(--color-text-muted)] block">
                         {t("distance")}
                     </span>
-                    <span className="font-mono text-[13px] font-bold text-[var(--color-text-primary)] tabular-nums mt-0.5 block">
+                    <span className="font-mono text-[13px] font-bold text-[var(--color-text-primary)] tabular-nums mt-1 block">
                         {formatDistance(distanceM, 2)}
                     </span>
                 </div>
-                <div className="px-3 py-2.5">
-                    <span className="text-[11px] font-sans font-medium text-[var(--color-text-muted)] block">
+                <div
+                    className="h-7 w-px bg-[var(--color-border-subtle)] shrink-0"
+                    aria-hidden="true"
+                />
+                <div className="min-w-0">
+                    <span className="text-xs font-sans text-[var(--color-text-muted)] block">
                         {t("estTime")}
                     </span>
-                    <span className="font-sans text-[13px] font-bold text-[var(--color-text-primary)] tabular-nums mt-0.5 block">
+                    <span className="font-sans text-[13px] font-bold text-[var(--color-text-primary)] tabular-nums mt-1 block">
                         {t("minutesShort", { count: estimatedDurationMin })}
                     </span>
                 </div>
-                <div className="px-3 py-2.5">
-                    <span className="text-[11px] font-sans font-medium text-[var(--color-text-muted)] block">
+                <div
+                    className="h-7 w-px bg-[var(--color-border-subtle)] shrink-0"
+                    aria-hidden="true"
+                />
+                <div className="min-w-0 text-right">
+                    <span className="text-xs font-sans text-[var(--color-text-muted)] block">
                         {t("margin")}
                     </span>
                     <span
                         className={cn(
-                            "font-mono text-[13px] font-bold tabular-nums mt-0.5 block",
+                            "font-mono text-[13px] font-bold tabular-nums mt-1 block",
                             verdict === FEASIBILITY_VERDICT.NO_GO
                                 ? "text-red-600"
                                 : verdict === FEASIBILITY_VERDICT.MARGINAL
                                   ? "text-amber-700"
-                                  : "text-emerald-700"
+                                  : "text-[var(--color-text-primary)]"
                         )}
                     >
                         {marginPct >= 0 ? `+${marginPct.toFixed(1)}%` : `${marginPct.toFixed(1)}%`}
@@ -125,13 +133,13 @@ export function FlightFeasibilityCard({
                 </div>
             </div>
 
-            <div className="px-3 py-2.5 space-y-1.5">
-                <div className="flex items-center justify-between gap-2 text-[11px]">
-                    <span className="font-sans text-[var(--color-text-secondary)]">
+            <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-sans text-[var(--color-text-muted)]">
                         {t("energyLabel")}{" "}
                         <span
                             className={cn(
-                                "font-mono font-semibold tabular-nums",
+                                "font-mono font-semibold tabular-nums ml-1",
                                 requiredWh > usableWh
                                     ? "text-red-600"
                                     : "text-[var(--color-text-primary)]"
@@ -146,7 +154,7 @@ export function FlightFeasibilityCard({
                         </span>
                     )}
                 </div>
-                <div className="w-full h-1 bg-slate-100 rounded-full overflow-hidden">
+                <div className="w-full h-1.5 bg-slate-200/80 rounded-full overflow-hidden">
                     <div
                         className={`h-full transition-all duration-300 ${barColorClass}`}
                         style={{ width: `${Math.min(100, energyPct)}%` }}
@@ -155,16 +163,16 @@ export function FlightFeasibilityCard({
             </div>
 
             {trimmedOverride && (
-                <div className="px-3 py-2.5 border-t border-[var(--color-border-subtle)] bg-[var(--color-surface-panel)]">
-                    <span className="text-[11px] font-sans font-medium text-[var(--color-text-muted)] block">
+                <div className="pt-3 border-t border-[var(--color-border-subtle)]">
+                    <span className="text-xs font-sans text-[var(--color-text-muted)] block">
                         {t("overrideNote")}
                     </span>
-                    <p className="text-xs font-sans text-[var(--color-text-primary)] mt-0.5 leading-relaxed">
+                    <p className="text-xs font-sans text-[var(--color-text-primary)] mt-1 leading-relaxed">
                         {trimmedOverride}
                     </p>
                 </div>
             )}
-        </div>
+        </section>
     );
 }
 

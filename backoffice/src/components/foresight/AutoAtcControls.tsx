@@ -27,7 +27,8 @@ function AutoResolveCountdownBar({
         typeof initialSec === "number" ? Math.max(0, initialSec - elapsedSec) : null;
     if (!enabled || remainingSec === null) return null;
 
-    const progressPct = Math.min(100, Math.max(0, (remainingSec / 70) * 100));
+    const totalSec = Math.max(initialSec ?? 1, 1);
+    const progressPct = Math.min(100, Math.max(0, (remainingSec / totalSec) * 100));
     const barColorClass =
         remainingSec < 10 ? "bg-rose-400" : remainingSec <= 15 ? "bg-amber-400" : "bg-slate-300";
 
@@ -103,7 +104,7 @@ export function AutoAtcControls({
                         <span
                             aria-hidden="true"
                             className={cn(
-                                "w-2 h-2 rounded-full shrink-0",
+                                "w-1.5 h-1.5 rounded-full shrink-0",
                                 isPreviewClear ? "bg-emerald-400" : "bg-rose-400"
                             )}
                         />
@@ -132,7 +133,7 @@ export function AutoAtcControls({
                             type="button"
                             onClick={onClose}
                             aria-label={t("director.closeAria")}
-                            className="w-7 h-7 rounded-[4px] text-slate-300 hover:text-white hover:bg-[#334155] inline-flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-slate-300"
+                            className="min-h-11 min-w-11 lg:min-h-0 lg:min-w-0 lg:w-7 lg:h-7 chamfer-xs text-slate-300 hover:text-white hover:bg-[#334155] inline-flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-slate-300"
                         >
                             <X className="w-4 h-4" aria-hidden="true" />
                         </button>

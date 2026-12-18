@@ -145,7 +145,7 @@ export function HubStopoverActionsList({
                 )}
             </div>
 
-            <div className="space-y-2">
+            <div className="-mx-5 divide-y divide-[var(--color-border-subtle)] border-y border-[var(--color-border-subtle)]">
                 {items.map((item, index) => {
                     const Icon = HUB_ACTION_ICONS[item.type] || BatteryCharging;
                     const isPayload =
@@ -158,10 +158,7 @@ export function HubStopoverActionsList({
                     );
 
                     return (
-                        <div
-                            key={`${item.type}-${index}`}
-                            className="p-2.5 rounded-md border border-[var(--color-border-default)] bg-[var(--color-surface-subtle)] space-y-2.5"
-                        >
+                        <div key={`${item.type}-${index}`} className="px-5 py-3 space-y-2.5">
                             <div className="flex items-center gap-2">
                                 <div className="w-7 h-7 rounded border border-[var(--color-border-default)] bg-[var(--color-surface-panel)] flex items-center justify-center shrink-0">
                                     <Icon

@@ -1,15 +1,37 @@
 import { useState, useMemo } from "react";
 import { useTranslations } from "next-intl";
 import { Building2 } from "lucide-react";
-import { ChamferCard, EmptyState, Skeleton } from "@/components/ui";
+import { DataTable, EmptyState, StatusBadge, type DataTableColumn } from "@/components/ui";
 import { useHubsAll } from "@/hooks";
 import { HUB_STATUS, type HubFleetStatus } from "@/types";
 import { HubAircraftSlideOver } from "./HubAircraftSlideOver";
-import { HubFleetStatusCard } from "./HubFleetStatusCard";
 
 interface FleetHubStatusTabProps {
     hubStatuses: HubFleetStatus[];
     loading: boolean;
+}
+
+function resolveHubReadiness(hub: HubFleetStatus) {
+    const total = hub.totalDrones ?? 0;
+    const available = hub.availableDrones ?? 0;
+    const busy = hub.busyDrones ?? 0;
+    const charging = hub.chargingDrones ?? 0;
+    const maintenance = hub.maintenanceDrones ?? 0;
+    const offline = Math.max(0, total - available - busy - charging - maintenance);
+    const utilizationPct = Math.min(100, Math.max(0, Math.round(hub.capacityUtilization ?? 0)));
+    const readinessStatus =
+        available === 0 && total > 0 ? "low_stock" : available > 0 ? "active" : "standby";
+
+    return {
+        total,
+        available,
+        busy,
+        charging,
+        maintenance,
+        offline,
+        utilizationPct,
+        readinessStatus,
+    };
 }
 
 export function FleetHubStatusTab({ hubStatuses, loading }: FleetHubStatusTabProps) {
@@ -55,52 +77,209 @@ export function FleetHubStatusTab({ hubStatuses, loading }: FleetHubStatusTabPro
         });
     }, [hubStatuses, activeHubIds]);
 
-    if (loading) {
-        return (
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                {Array.from({ length: 3 }).map((_, idx) => (
-                    <ChamferCard key={idx} size="md">
-                        <div className="p-4 flex flex-col gap-3">
-                            <div className="flex items-center justify-between">
-                                <Skeleton className="h-4 w-36" />
-                                <Skeleton className="h-5 w-16" />
-                            </div>
-                            <Skeleton className="h-2 w-full" />
-                            <div className="grid grid-cols-4 gap-2 pt-2">
-                                {Array.from({ length: 4 }).map((__, i) => (
-                                    <Skeleton key={i} className="h-8 w-full" />
-                                ))}
-                            </div>
-                        </div>
-                    </ChamferCard>
-                ))}
-            </div>
-        );
-    }
+    const formatBreakdownLine = (meta: ReturnType<typeof resolveHubReadiness>) => {
+        const parts: string[] = [];
+        if (meta.busy > 0) parts.push(`${meta.busy} ${t("flightShort").toLowerCase()}`);
+        if (meta.charging > 0) parts.push(`${meta.charging} ${t("chargeShort").toLowerCase()}`);
+        if (meta.maintenance > 0)
+            parts.push(`${meta.maintenance} ${t("maintShort").toLowerCase()}`);
+        if (meta.offline > 0) parts.push(`${meta.offline} ${t("offlineShort").toLowerCase()}`);
+        return parts.join(" · ");
+    };
 
-    if (visibleStatuses.length === 0) {
-        return (
-            <ChamferCard size="md">
-                <EmptyState
-                    icon={Building2}
-                    title={t("noHubDataTitle")}
-                    description={t("noHubDataDesc")}
-                />
-            </ChamferCard>
-        );
-    }
+    const columns: DataTableColumn<HubFleetStatus>[] = [
+        {
+            id: "hub",
+            header: t("colHub"),
+            cellClassName: "min-w-[200px] whitespace-normal",
+            render: (hub) => {
+                const code = hub.hubId ? hubCodeMap.get(hub.hubId) : undefined;
+                return (
+                    <div className="flex flex-col gap-0.5 min-w-0">
+                        {code && (
+                            <span className="font-mono text-xs font-bold text-[var(--color-text-primary)]">
+                                {code}
+                            </span>
+                        )}
+                        <span
+                            className={
+                                code
+                                    ? "text-xs text-[var(--color-text-secondary)] leading-snug"
+                                    : "text-xs font-semibold text-[var(--color-text-primary)] leading-snug"
+                            }
+                        >
+                            {hub.hubName || t("vertiportHubFallback")}
+                        </span>
+                    </div>
+                );
+            },
+        },
+        {
+            id: "readiness",
+            header: t("colReadiness"),
+            render: (hub) => {
+                const { readinessStatus } = resolveHubReadiness(hub);
+                const label =
+                    readinessStatus === "active"
+                        ? t("ready")
+                        : readinessStatus === "low_stock"
+                          ? t("lowStock")
+                          : t("standby");
+                return <StatusBadge status={readinessStatus} label={label} />;
+            },
+        },
+        {
+            id: "allocation",
+            header: t("colAllocation"),
+            cellClassName: "min-w-[190px] whitespace-normal",
+            render: (hub) => {
+                const meta = resolveHubReadiness(hub);
+                const secondary = formatBreakdownLine(meta);
+                return (
+                    <div className="flex flex-col gap-0.5">
+                        <span
+                            className={`text-xs font-sans tabular-nums ${
+                                meta.readinessStatus === "low_stock"
+                                    ? "font-semibold text-[#92400E]"
+                                    : "font-semibold text-[var(--color-text-primary)]"
+                            }`}
+                        >
+                            <span className="font-mono">
+                                {meta.available}/{meta.total}
+                            </span>{" "}
+                            <span className="font-normal text-[var(--color-text-secondary)]">
+                                {t("availShort").toLowerCase()}
+                            </span>
+                        </span>
+                        {secondary && (
+                            <span className="text-[11px] font-sans text-[var(--color-text-muted)] tabular-nums">
+                                {secondary}
+                            </span>
+                        )}
+                    </div>
+                );
+            },
+        },
+        {
+            id: "padLoad",
+            header: t("colPadLoad"),
+            headerClassName: "w-[160px]",
+            render: (hub) => {
+                const { utilizationPct, readinessStatus } = resolveHubReadiness(hub);
+                const isWarn = utilizationPct >= 85 || readinessStatus === "low_stock";
+                return (
+                    <div className="flex items-center gap-2.5 min-w-[120px]">
+                        <div className="h-1.5 flex-1 rounded-[2px] bg-slate-200/80 overflow-hidden">
+                            <div
+                                className={`h-full transition-[width] duration-200 ${
+                                    isWarn ? "bg-[#B45309]" : "bg-[var(--color-accent)]"
+                                }`}
+                                style={{ width: `${utilizationPct}%` }}
+                            />
+                        </div>
+                        <span className="font-mono text-xs font-semibold text-[var(--color-text-primary)] tabular-nums w-9 text-right">
+                            {utilizationPct}%
+                        </span>
+                    </div>
+                );
+            },
+        },
+        {
+            id: "roster",
+            header: t("colRoster"),
+            align: "right",
+            stopPropagation: true,
+            render: (hub) => {
+                const total = hub.totalDrones ?? 0;
+                if (!hub.hubId || total === 0) {
+                    return (
+                        <span className="text-xs font-sans text-[var(--color-text-muted)]">
+                            {t("noStationedAircraft")}
+                        </span>
+                    );
+                }
+                return (
+                    <button
+                        type="button"
+                        onClick={() => setSelectedHub(hub)}
+                        className="text-xs font-sans font-semibold text-[var(--color-accent-hover)] hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] rounded-[2px]"
+                    >
+                        {t("viewStationedAircraft", { total })}
+                    </button>
+                );
+            },
+        },
+    ];
+
+    const emptyState = (
+        <EmptyState icon={Building2} title={t("noHubDataTitle")} description={t("noHubDataDesc")} />
+    );
 
     return (
         <>
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                {visibleStatuses.map((hub) => (
-                    <HubFleetStatusCard
-                        key={hub.hubId || hub.hubName}
-                        hub={hub}
-                        onSelectHub={setSelectedHub}
-                    />
-                ))}
-            </div>
+            <DataTable
+                items={visibleStatuses}
+                columns={columns}
+                getRowKey={(hub) => hub.hubId || hub.hubName || "hub"}
+                loading={loading}
+                loadingMessage={t("loadingSr")}
+                onRowClick={(hub) => {
+                    if (hub.hubId && (hub.totalDrones ?? 0) > 0) {
+                        setSelectedHub(hub);
+                    }
+                }}
+                emptyState={emptyState}
+                mobileLayout="divide"
+                renderMobileCard={(hub) => {
+                    const meta = resolveHubReadiness(hub);
+                    const code = hub.hubId ? hubCodeMap.get(hub.hubId) : undefined;
+                    const secondary = formatBreakdownLine(meta);
+                    const statusLabel =
+                        meta.readinessStatus === "active"
+                            ? t("ready")
+                            : meta.readinessStatus === "low_stock"
+                              ? t("lowStock")
+                              : t("standby");
+
+                    return (
+                        <div className="px-4 py-3 flex items-start justify-between gap-3 bg-white">
+                            <div className="min-w-0 flex-1 space-y-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                    {code && (
+                                        <span className="font-mono text-xs font-bold text-[var(--color-text-primary)]">
+                                            {code}
+                                        </span>
+                                    )}
+                                    <StatusBadge
+                                        status={meta.readinessStatus}
+                                        label={statusLabel}
+                                    />
+                                </div>
+                                <div className="text-xs font-medium text-[var(--color-text-secondary)]">
+                                    {hub.hubName || t("vertiportHubFallback")}
+                                </div>
+                                <div className="text-xs font-sans text-[var(--color-text-muted)] tabular-nums">
+                                    {t("dronesAvailableCount", {
+                                        available: meta.available,
+                                        total: meta.total,
+                                    })}
+                                    {secondary ? ` · ${secondary}` : ""}
+                                    {` · ${t("padUtilizationPct", { pct: meta.utilizationPct })}`}
+                                </div>
+                            </div>
+                            {hub.hubId && meta.total > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={() => setSelectedHub(hub)}
+                                    className="min-h-11 px-2 inline-flex items-center text-xs font-sans font-semibold text-[var(--color-accent-hover)] hover:underline shrink-0"
+                                >
+                                    {t("viewStationedAircraft", { total: meta.total })}
+                                </button>
+                            )}
+                        </div>
+                    );
+                }}
+            />
 
             <HubAircraftSlideOver
                 key={selectedHub?.hubId ?? "closed"}

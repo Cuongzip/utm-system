@@ -1,16 +1,16 @@
 "use client";
 
 import React, { useState, useMemo } from "react";
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { format, isValid } from "date-fns";
 import { CalendarClock, Clock, X, Check } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "./Popover";
 import { Calendar } from "./Calendar";
 import { cn } from "@/lib";
-import { getDateFnsLocale, type AppLocale } from "@/i18n";
 import { toLocalDateTimeInputValue, toValidDate } from "@/utils";
 
 interface DateTimePickerProps {
+    id?: string;
     value: string;
     onChange: (value: string) => void;
     placeholder?: string;
@@ -19,6 +19,7 @@ interface DateTimePickerProps {
 }
 
 export function DateTimePicker({
+    id,
     value,
     onChange,
     placeholder,
@@ -26,7 +27,6 @@ export function DateTimePicker({
     error = false,
 }: DateTimePickerProps) {
     const t = useTranslations("common");
-    const locale = useLocale() as AppLocale;
     const resolvedPlaceholder = placeholder ?? t("selectDateTime");
     const [open, setOpen] = useState(false);
 
@@ -96,56 +96,50 @@ export function DateTimePicker({
         onChange?.("");
     };
 
-    const displayText = parsedDate
-        ? format(parsedDate, "MMM dd, yyyy · HH:mm", { locale: getDateFnsLocale(locale) })
-        : "";
+    const displayText = parsedDate ? format(parsedDate, "dd/MM/yyyy · HH:mm") : "";
 
     return (
         <Popover open={open} onOpenChange={setOpen}>
-            <PopoverTrigger asChild>
-                <button
-                    type="button"
-                    disabled={disabled}
-                    className={cn(
-                        "flex min-h-11 lg:min-h-0 lg:h-[38px] w-full items-center justify-between rounded-[6px] border border-[var(--color-border-control)] bg-white px-3 py-2 text-[13px] text-[var(--color-text-primary)] transition-colors hover:border-[var(--color-border-dark)] focus-visible:border-[var(--color-accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] disabled:cursor-not-allowed disabled:opacity-50 text-left font-mono",
-                        error &&
-                            "border-[var(--color-status-alert-text)] bg-[var(--color-status-alert-bg)] text-[var(--color-status-alert-text)] focus-visible:border-[var(--color-status-alert-text)] focus-visible:ring-[var(--color-status-alert-text)]",
-                        !displayText && "text-[var(--color-text-muted)] font-sans"
-                    )}
-                >
-                    <div className="flex items-center overflow-hidden truncate">
-                        <span className="truncate">{displayText || resolvedPlaceholder}</span>
-                    </div>
-
-                    <div className="flex items-center gap-1.5 shrink-0 ml-2">
-                        {displayText && !disabled && (
-                            <span
-                                role="button"
-                                tabIndex={0}
-                                aria-label={t("clearDate")}
-                                onClick={handleClear}
-                                onKeyDown={(e) => {
-                                    if (e.key === "Enter" || e.key === " ") {
-                                        e.preventDefault();
-                                        handleClear(e);
-                                    }
-                                }}
-                                className="p-0.5 rounded hover:bg-slate-100 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]"
-                                title={t("clearDate")}
-                            >
-                                <X className="h-3.5 w-3.5" aria-hidden="true" />
-                            </span>
+            <div className="relative flex items-center w-full">
+                <PopoverTrigger asChild>
+                    <button
+                        id={id}
+                        type="button"
+                        disabled={disabled}
+                        className={cn(
+                            "flex min-h-11 lg:min-h-0 lg:h-[38px] w-full items-center rounded-[6px] border border-[var(--color-border-control)] bg-white pl-3 py-2 text-[13px] text-[var(--color-text-primary)] transition-colors hover:border-[var(--color-border-dark)] focus-visible:border-[var(--color-accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] disabled:cursor-not-allowed disabled:opacity-50 text-left font-mono tabular-nums",
+                            displayText && !disabled ? "pr-14" : "pr-9",
+                            error &&
+                                "border-[var(--color-status-alert-text)] bg-[var(--color-status-alert-bg)] text-[var(--color-status-alert-text)] focus-visible:border-[var(--color-status-alert-text)] focus-visible:ring-[var(--color-status-alert-text)]",
+                            !displayText && "text-[var(--color-text-muted)] font-sans"
                         )}
-                        <CalendarClock
-                            className="h-4 w-4 text-[var(--color-text-muted)]"
-                            aria-hidden="true"
-                        />
-                    </div>
-                </button>
-            </PopoverTrigger>
+                    >
+                        <span className="truncate min-w-0 flex-1">
+                            {displayText || resolvedPlaceholder}
+                        </span>
+                    </button>
+                </PopoverTrigger>
+
+                {displayText && !disabled && (
+                    <button
+                        type="button"
+                        aria-label={t("clearDate")}
+                        onClick={handleClear}
+                        className="absolute right-8 min-h-9 min-w-9 lg:min-h-0 lg:min-w-0 lg:w-6 lg:h-6 inline-flex items-center justify-center rounded hover:bg-[var(--color-surface-card)] text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]"
+                        title={t("clearDate")}
+                    >
+                        <X className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                )}
+
+                <CalendarClock
+                    className="pointer-events-none absolute right-3 h-4 w-4 text-[var(--color-text-muted)] shrink-0"
+                    aria-hidden="true"
+                />
+            </div>
 
             <PopoverContent
-                className="p-3 w-auto bg-white border border-slate-200 shadow-xl rounded-lg z-[9999]"
+                className="p-3 w-auto bg-white border border-slate-200 shadow-xl rounded-lg z-[var(--z-popover)]"
                 align="start"
             >
                 <div className="space-y-3">
@@ -158,7 +152,7 @@ export function DateTimePicker({
                                 aria-hidden="true"
                             />
                             <select
-                                aria-label="Hours"
+                                aria-label={t("hours")}
                                 value={hours}
                                 onChange={(e) => handleHourChange(e.target.value)}
                                 className="h-8 px-1.5 border border-[var(--color-border-control)] rounded text-xs bg-white text-[var(--color-text-primary)] font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]"
@@ -174,7 +168,7 @@ export function DateTimePicker({
                             </select>
                             <span className="text-[var(--color-text-muted)] font-bold">:</span>
                             <select
-                                aria-label="Minutes"
+                                aria-label={t("minutes")}
                                 value={minutes}
                                 onChange={(e) => handleMinuteChange(e.target.value)}
                                 className="h-8 px-1.5 border border-[var(--color-border-control)] rounded text-xs bg-white text-[var(--color-text-primary)] font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]"

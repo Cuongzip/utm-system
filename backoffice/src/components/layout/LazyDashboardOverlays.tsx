@@ -4,6 +4,8 @@ import { useState } from "react";
 import dynamic from "next/dynamic";
 import { useContextualHelp } from "@/providers/ContextualHelpProvider";
 import { useLiveAlerts } from "@/providers/LiveAlertsProvider";
+import { GlobalEmergencyConfirmationHost } from "@/components/emergency/GlobalEmergencyConfirmationHost";
+import { SessionExpiredDialog } from "./SessionExpiredDialog";
 
 const CopilotWidget = dynamic(
     () => import("@/components/copilot/CopilotWidget").then((m) => m.CopilotWidget),
@@ -39,6 +41,8 @@ export function LazyDashboardOverlays() {
             <CopilotWidget />
             {hasOpenedDrawer && <AlertCenterDrawer />}
             {hasOpenedHelp && <ContextualHelpDrawer />}
+            <GlobalEmergencyConfirmationHost />
+            <SessionExpiredDialog />
         </>
     );
 }

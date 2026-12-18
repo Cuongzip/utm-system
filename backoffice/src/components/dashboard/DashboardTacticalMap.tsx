@@ -1,6 +1,5 @@
 import { memo, useState, useMemo, useCallback } from "react";
 import { useTranslations } from "next-intl";
-import { toast } from "sonner";
 import {
     TacticalMapContainer,
     FlightsLayer,
@@ -28,6 +27,10 @@ import {
     PerspectiveResetHandler,
 } from "./DashboardMapCameraControllers";
 import { DashboardMapHeader } from "./DashboardMapHeader";
+import {
+    DashboardEntityInspector,
+    type InspectedDashboardEntity,
+} from "./DashboardEntityInspector";
 import { useDashboardForesight } from "./useDashboardForesight";
 
 interface DashboardTacticalMapProps {
@@ -67,6 +70,7 @@ export const DashboardTacticalMap = memo(function DashboardTacticalMap({
     const [filterHubs, setFilterHubs] = useState(true);
     const [filterAdsb, setFilterAdsb] = useState(false);
     const [resetTrigger, setResetTrigger] = useState(0);
+    const [inspectedEntity, setInspectedEntity] = useState<InspectedDashboardEntity | null>(null);
 
     const ensureTrafficVisible = useCallback(() => setFilterTraffic(true), []);
     const foresight = useDashboardForesight(ensureTrafficVisible);
@@ -87,8 +91,44 @@ export const DashboardTacticalMap = memo(function DashboardTacticalMap({
 
     const handleReset = () => {
         setResetTrigger((prev) => prev + 1);
-        toast.info(t("resetMapToast"));
     };
+
+    const handleMapEntityClick = useCallback(
+        (entityId: string) => {
+            if (entityId.startsWith("foresight-conflict-")) {
+                setInspectedEntity(null);
+                foresight.handleEntityClick(entityId);
+                return;
+            }
+            if (foresight.foresightOpen) return;
+
+            const normalizedFlightId = entityId.startsWith("drone-live-")
+                ? entityId.slice("drone-live-".length)
+                : entityId;
+            const matchedFlight = activeFlights.find((f) => f.id === normalizedFlightId);
+            if (matchedFlight) {
+                setInspectedEntity({
+                    kind: "flight",
+                    flight: matchedFlight,
+                    telemetry: telemetryMap[matchedFlight.id],
+                });
+                return;
+            }
+
+            const matchedHub = activeHubs.find((h) => h.id === entityId);
+            if (matchedHub) {
+                setInspectedEntity({ kind: "hub", hub: matchedHub });
+                return;
+            }
+
+            const normalizedZoneId = entityId.replace(/-floor-ring$/, "");
+            const matchedZone = activeZones.find((z) => z.id === normalizedZoneId);
+            if (matchedZone) {
+                setInspectedEntity({ kind: "zone", zone: matchedZone });
+            }
+        },
+        [foresight, activeFlights, telemetryMap, activeHubs, activeZones]
+    );
 
     return (
         <TacticalMapContainer
@@ -100,7 +140,15 @@ export const DashboardTacticalMap = memo(function DashboardTacticalMap({
             legendSlot={
                 filterTraffic ? <MapTrajectoryLegend items={["plan", "flown"]} /> : undefined
             }
-            onEntityClick={foresight.handleEntityClick}
+            onEntityClick={handleMapEntityClick}
+            inspector={
+                !foresight.foresightOpen && inspectedEntity ? (
+                    <DashboardEntityInspector
+                        entity={inspectedEntity}
+                        onClose={() => setInspectedEntity(null)}
+                    />
+                ) : undefined
+            }
             header={
                 <DashboardMapHeader
                     activeFlightsCount={activeFlights.length}

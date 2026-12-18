@@ -1,17 +1,36 @@
 import { useMemo, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { Controller, type Control, type FieldErrors, type UseFormRegister } from "react-hook-form";
-import { CollapsibleFormSection, CustomSelect, FormInput } from "@/components/ui";
+import {
+    Controller,
+    useWatch,
+    type Control,
+    type FieldErrors,
+    type UseFormRegister,
+    type UseFormSetValue,
+} from "react-hook-form";
+import {
+    ChamferButton,
+    CollapsibleFormSection,
+    CustomSelect,
+    FormInput,
+    StatusBadge,
+} from "@/components/ui";
 import { formatStatusFallback, translateStatusLabel, type AppLocale } from "@/i18n";
 import { VERTIPORT_CLASSES, type HubFormPayload } from "@/types";
-import { parseHubGeometryViolations } from "./hubGeometryViolations";
+import {
+    buildCompliantHubGeometryPatch,
+    evaluateHubGeometryLive,
+    fmtGeometryNum,
+} from "./evaluateHubGeometry";
 
 interface HubGeometrySectionProps {
     register: UseFormRegister<HubFormPayload>;
     control: Control<HubFormPayload>;
+    setValue: UseFormSetValue<HubFormPayload>;
     errors: FieldErrors<HubFormPayload>;
-    geometryCompliant?: boolean | null;
-    geometryViolations?: string[] | null;
+    touchedFields?: Partial<Record<keyof HubFormPayload, boolean>>;
+    isSubmitted?: boolean;
+    initialNonCompliant?: boolean;
 }
 
 const NO_CLASS_SENTINEL = "__none__";
@@ -32,39 +51,82 @@ const GEOMETRY_FIELDS: readonly (keyof HubFormPayload)[] = [
     "emiHazardPresent",
 ];
 
+function hasFiniteValue(v: unknown): boolean {
+    return typeof v === "number" && Number.isFinite(v);
+}
+
 export function HubGeometrySection({
     register,
     control,
+    setValue,
     errors,
-    geometryCompliant,
-    geometryViolations,
+    touchedFields,
+    isSubmitted = false,
+    initialNonCompliant = false,
 }: HubGeometrySectionProps) {
     const t = useTranslations("hubs.editor");
     const locale = useLocale() as AppLocale;
-    const [expanded, setExpanded] = useState(false);
+    const [expanded, setExpanded] = useState(initialNonCompliant);
+    const watched = useWatch({ control });
+
+    const liveEval = useMemo(
+        () =>
+            evaluateHubGeometryLive(watched, {
+                minValue: (min) => t("hintMinValue", { min }),
+                requiredWithDRd: t("hintRequiredWithDRd"),
+                minFatoTlofGap: (min) => t("hintMinFatoTlofGap", { min }),
+                mustExceed: (min) => t("hintMustExceed", { min }),
+                maxSlope: (max) => t("hintMaxSlope", { max }),
+                minBearingSep: (min) => t("hintMinBearingSep", { min }),
+                windConeRequired: t("hintWindConeRequired"),
+                emiHazardActive: t("hintEmiHazardActive"),
+            }),
+        [watched, t]
+    );
 
     const hasGeometryErrors = GEOMETRY_FIELDS.some((field) => Boolean(errors[field]));
     const isOpen = expanded || hasGeometryErrors;
 
-    const parsedViolations = useMemo(
-        () => parseHubGeometryViolations(geometryViolations, locale),
-        [geometryViolations, locale]
-    );
-
-    const fieldHints = useMemo(() => {
-        const map: Partial<Record<keyof HubFormPayload, string>> = {};
-        for (const item of parsedViolations) {
-            if (item.field && item.fieldHint && !map[item.field]) {
-                map[item.field] = item.fieldHint;
-            }
+    const resolveFieldError = (
+        field: keyof HubFormPayload,
+        currentVal: unknown
+    ): string | undefined => {
+        const schemaMsg = errors[field]?.message;
+        if (typeof schemaMsg === "string" && schemaMsg) return schemaMsg;
+        const liveMsg = liveEval.fieldViolations[field];
+        if (!liveMsg) return undefined;
+        if (
+            hasFiniteValue(currentVal) ||
+            Boolean(touchedFields?.[field]) ||
+            isSubmitted ||
+            initialNonCompliant
+        ) {
+            return liveMsg;
         }
-        return map;
-    }, [parsedViolations]);
+        return undefined;
+    };
 
-    const unmappedViolations = useMemo(
-        () => parsedViolations.filter((item) => !item.field),
-        [parsedViolations]
-    );
+    const { thresholds } = liveEval;
+    const numBase = {
+        type: "number" as const,
+        step: "any",
+        inputMode: "decimal" as const,
+        className: "font-mono tabular-nums",
+    };
+    const minHint = (val: number | undefined) =>
+        val !== undefined ? t("hintMinValue", { min: fmtGeometryNum(val) }) : undefined;
+    const handleFillMinimums = () => {
+        if (!thresholds.hasEnvelopeAnchor) return;
+        const opts = { shouldDirty: true, shouldTouch: true, shouldValidate: true };
+        const patch = buildCompliantHubGeometryPatch(watched, thresholds);
+        for (const [key, value] of Object.entries(patch)) {
+            setValue(
+                key as keyof HubFormPayload,
+                value as HubFormPayload[keyof HubFormPayload],
+                opts
+            );
+        }
+    };
 
     const classOptions = [
         { label: "--", value: NO_CLASS_SENTINEL },
@@ -75,16 +137,17 @@ export function HubGeometrySection({
     ];
 
     const statusBadge =
-        geometryCompliant === false ? (
-            <span className="text-[11px] font-sans font-semibold text-[var(--color-status-alert-text)] tabular-nums">
-                {parsedViolations.length > 0
-                    ? t("geometryFailBadge", { count: parsedViolations.length })
-                    : t("geometryFailShort")}
-            </span>
-        ) : geometryCompliant === true ? (
-            <span className="text-[11px] font-sans font-semibold text-[#047857]">
-                {t("geometryPassShort")}
-            </span>
+        liveEval.compliant === false ? (
+            <StatusBadge
+                status="geometry_non_compliant"
+                label={
+                    liveEval.violationCount > 0
+                        ? t("geometryFailBadge", { count: liveEval.violationCount })
+                        : t("geometryFailShort")
+                }
+            />
+        ) : liveEval.compliant === true ? (
+            <StatusBadge status="geometry_compliant" label={t("geometryPassShort")} />
         ) : null;
 
     return (
@@ -95,20 +158,23 @@ export function HubGeometrySection({
             badge={statusBadge}
             contentClassName="flex flex-col gap-2.5"
         >
-            {geometryCompliant === false && unmappedViolations.length > 0 && (
-                <ul className="border-l-2 border-[var(--color-status-alert-text)] pl-2.5 space-y-0.5 text-[11px] font-sans text-[var(--color-status-alert-text)]">
-                    {unmappedViolations.map((item) => (
-                        <li key={item.id}>
-                            {item.label}: {item.metric}
-                        </li>
-                    ))}
-                </ul>
-            )}
-
             <div className="form-group">
-                <label className="form-label" htmlFor="vertiportClass">
-                    {t("vertiportClass")}
-                </label>
+                <div className="flex items-center justify-between gap-2">
+                    <label className="form-label" htmlFor="vertiportClass">
+                        {t("vertiportClass")}
+                    </label>
+                    {thresholds.hasEnvelopeAnchor && (
+                        <ChamferButton
+                            type="button"
+                            variant="outline"
+                            size="xs"
+                            clip="xs"
+                            onClick={handleFillMinimums}
+                        >
+                            {t("fillMinimums")}
+                        </ChamferButton>
+                    )}
+                </div>
                 <Controller
                     name="vertiportClass"
                     control={control}
@@ -129,25 +195,19 @@ export function HubGeometrySection({
                 <FormInput
                     id="controllingDimensionDM"
                     label={t("controllingDimD")}
-                    type="number"
-                    step="any"
                     min={0.5}
-                    inputMode="decimal"
                     placeholder="14.5"
-                    className="font-mono tabular-nums"
                     error={errors.controllingDimensionDM?.message}
+                    {...numBase}
                     {...register("controllingDimensionDM", { valueAsNumber: true })}
                 />
                 <FormInput
                     id="propulsionDimensionRdM"
                     label={t("propulsionDimRd")}
-                    type="number"
-                    step="any"
                     min={0.2}
-                    inputMode="decimal"
                     placeholder="3.2"
-                    className="font-mono tabular-nums"
                     error={errors.propulsionDimensionRdM?.message}
+                    {...numBase}
                     {...register("propulsionDimensionRdM", { valueAsNumber: true })}
                 />
             </div>
@@ -156,27 +216,29 @@ export function HubGeometrySection({
                 <FormInput
                     id="tlofDiameterM"
                     label={t("tlofDiameterM")}
-                    type="number"
-                    step="any"
                     min={1}
-                    inputMode="decimal"
-                    placeholder="15.0"
-                    className="font-mono tabular-nums"
-                    error={errors.tlofDiameterM?.message}
-                    hint={fieldHints.tlofDiameterM}
+                    placeholder={
+                        thresholds.minTlofM !== undefined
+                            ? fmtGeometryNum(thresholds.minTlofM)
+                            : "15.0"
+                    }
+                    error={resolveFieldError("tlofDiameterM", watched.tlofDiameterM)}
+                    hint={minHint(thresholds.minTlofM)}
+                    {...numBase}
                     {...register("tlofDiameterM", { valueAsNumber: true })}
                 />
                 <FormInput
                     id="fatoDiameterM"
                     label={t("fatoDiameterM")}
-                    type="number"
-                    step="any"
                     min={1}
-                    inputMode="decimal"
-                    placeholder="29.0"
-                    className="font-mono tabular-nums"
-                    error={errors.fatoDiameterM?.message}
-                    hint={fieldHints.fatoDiameterM}
+                    placeholder={
+                        thresholds.minFatoM !== undefined
+                            ? fmtGeometryNum(thresholds.minFatoM)
+                            : "29.0"
+                    }
+                    error={resolveFieldError("fatoDiameterM", watched.fatoDiameterM)}
+                    hint={minHint(thresholds.minFatoM)}
+                    {...numBase}
                     {...register("fatoDiameterM", { valueAsNumber: true })}
                 />
             </div>
@@ -185,27 +247,31 @@ export function HubGeometrySection({
                 <FormInput
                     id="safetyAreaWidthM"
                     label={t("safetyAreaWidthM")}
-                    type="number"
-                    step="any"
                     min={0.1}
-                    inputMode="decimal"
-                    placeholder="3.6"
-                    className="font-mono tabular-nums"
-                    error={errors.safetyAreaWidthM?.message}
-                    hint={fieldHints.safetyAreaWidthM}
+                    placeholder={
+                        thresholds.minSaM !== undefined ? fmtGeometryNum(thresholds.minSaM) : "3.6"
+                    }
+                    error={resolveFieldError("safetyAreaWidthM", watched.safetyAreaWidthM)}
+                    hint={minHint(thresholds.minSaM)}
+                    {...numBase}
                     {...register("safetyAreaWidthM", { valueAsNumber: true })}
                 />
                 <FormInput
                     id="dcaRadiusM"
                     label={t("dcaRadiusM")}
-                    type="number"
-                    step="any"
                     min={1}
-                    inputMode="decimal"
-                    placeholder="22.0"
-                    className="font-mono tabular-nums"
-                    error={errors.dcaRadiusM?.message}
-                    hint={fieldHints.dcaRadiusM}
+                    placeholder={
+                        thresholds.minDcaM !== undefined
+                            ? fmtGeometryNum(thresholds.minDcaM + 1)
+                            : "22.0"
+                    }
+                    error={resolveFieldError("dcaRadiusM", watched.dcaRadiusM)}
+                    hint={
+                        thresholds.minDcaM !== undefined
+                            ? t("hintMustExceed", { min: fmtGeometryNum(thresholds.minDcaM) })
+                            : undefined
+                    }
+                    {...numBase}
                     {...register("dcaRadiusM", { valueAsNumber: true })}
                 />
             </div>
@@ -214,28 +280,22 @@ export function HubGeometrySection({
                 <FormInput
                     id="approachBearingDeg"
                     label={t("approachBearingDeg")}
-                    type="number"
-                    step="any"
                     min={0}
                     max={359.9}
-                    inputMode="decimal"
                     placeholder="90"
-                    className="font-mono tabular-nums"
-                    error={errors.approachBearingDeg?.message}
-                    hint={fieldHints.approachBearingDeg}
+                    error={resolveFieldError("approachBearingDeg", watched.approachBearingDeg)}
+                    hint={t("hintMinBearingSep", { min: "90" })}
+                    {...numBase}
                     {...register("approachBearingDeg", { valueAsNumber: true })}
                 />
                 <FormInput
                     id="departureBearingDeg"
                     label={t("departureBearingDeg")}
-                    type="number"
-                    step="any"
                     min={0}
                     max={359.9}
-                    inputMode="decimal"
                     placeholder="270"
-                    className="font-mono tabular-nums"
                     error={errors.departureBearingDeg?.message}
+                    {...numBase}
                     {...register("departureBearingDeg", { valueAsNumber: true })}
                 />
             </div>
@@ -243,15 +303,12 @@ export function HubGeometrySection({
             <FormInput
                 id="surfaceSlopePct"
                 label={t("surfaceSlopePct")}
-                type="number"
-                step="any"
                 min={0}
                 max={10}
-                inputMode="decimal"
                 placeholder="1.5"
-                className="font-mono tabular-nums"
-                error={errors.surfaceSlopePct?.message}
-                hint={fieldHints.surfaceSlopePct}
+                error={resolveFieldError("surfaceSlopePct", watched.surfaceSlopePct)}
+                hint={t("hintMaxSlope", { max: "2" })}
+                {...numBase}
                 {...register("surfaceSlopePct", { valueAsNumber: true })}
             />
 
@@ -283,8 +340,8 @@ export function HubGeometrySection({
                         <span className="block font-medium text-[var(--color-text-primary)] leading-snug">
                             {t("windConeInstalled")}
                         </span>
-                        {fieldHints.windConeInstalled && (
-                            <span className="form-error-msg">{fieldHints.windConeInstalled}</span>
+                        {thresholds.hasEnvelopeAnchor && watched.windConeInstalled === false && (
+                            <span className="form-error-msg">{t("hintWindConeRequired")}</span>
                         )}
                     </span>
                 </label>
@@ -302,8 +359,8 @@ export function HubGeometrySection({
                         <span className="block font-medium text-[var(--color-text-primary)] leading-snug">
                             {t("emiHazardPresent")}
                         </span>
-                        {fieldHints.emiHazardPresent && (
-                            <span className="form-error-msg">{fieldHints.emiHazardPresent}</span>
+                        {thresholds.hasEnvelopeAnchor && watched.emiHazardPresent === true && (
+                            <span className="form-error-msg">{t("hintEmiHazardActive")}</span>
                         )}
                     </span>
                 </label>

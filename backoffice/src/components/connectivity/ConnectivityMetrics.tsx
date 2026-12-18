@@ -1,5 +1,5 @@
 import { useTranslations } from "next-intl";
-import { Radio, Wifi, ShieldCheck, Send } from "lucide-react";
+import { Activity, Radio, ShieldCheck, Wifi } from "lucide-react";
 import { KpiStrip, type KpiItem } from "@/components/ui";
 
 interface ConnectivityMetricsProps {
@@ -34,6 +34,7 @@ export function ConnectivityMetrics({
             value: onlineDevices,
             subValue: totalDevices > 0 ? t("pctConnected", { pct: onlinePct }) : t("standby"),
             icon: Wifi,
+            tone: onlineDevices > 0 ? "accent" : "neutral",
         },
         {
             id: "mtls-certs",
@@ -47,7 +48,7 @@ export function ConnectivityMetrics({
             label: t("commandsDispatched"),
             value: totalRoutedCommands,
             subValue: t("c2DownlinkTotal"),
-            icon: Send,
+            icon: Activity,
         },
     ];
 

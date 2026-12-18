@@ -2,6 +2,7 @@ import { Client, type IMessage, type StompSubscription } from "@stomp/stompjs";
 
 export type StompServiceName = "telemetry" | "safety" | "alert" | "emergency";
 export type CanonicalStompChannel = "telemetry" | "safety";
+export type StompChannelHealth = "idle" | "connected" | "disconnected";
 
 type StompMessageListener = (data: unknown, message: IMessage) => void;
 
@@ -12,11 +13,33 @@ interface SharedStompSubscription {
 }
 
 const serviceClients = new Map<CanonicalStompChannel, Client>();
+const serviceHealth = new Map<CanonicalStompChannel, StompChannelHealth>();
+const serviceHealthListeners = new Map<
+    CanonicalStompChannel,
+    Set<(health: StompChannelHealth) => void>
+>();
 const serviceConnectionListeners = new Map<
     CanonicalStompChannel,
     Set<(connected: boolean) => void>
 >();
 const serviceSubscriptions = new Map<CanonicalStompChannel, Map<string, SharedStompSubscription>>();
+
+function getHealthListeners(
+    channel: CanonicalStompChannel
+): Set<(health: StompChannelHealth) => void> {
+    let listeners = serviceHealthListeners.get(channel);
+    if (!listeners) {
+        listeners = new Set();
+        serviceHealthListeners.set(channel, listeners);
+    }
+    return listeners;
+}
+
+function updateChannelHealth(channel: CanonicalStompChannel, next: StompChannelHealth): void {
+    if (serviceHealth.get(channel) === next) return;
+    serviceHealth.set(channel, next);
+    getHealthListeners(channel).forEach((listener) => listener(next));
+}
 
 export function resolveStompChannel(service: StompServiceName): CanonicalStompChannel {
     return service === "telemetry" ? "telemetry" : "safety";
@@ -62,15 +85,21 @@ export function getServiceClient(service: StompServiceName): Client {
             heartbeatIncoming: 4000,
             heartbeatOutgoing: 4000,
             onConnect: () => {
+                updateChannelHealth(channel, "connected");
                 getServiceListeners(channel).forEach((listener) => listener(true));
             },
             onDisconnect: () => {
+                updateChannelHealth(channel, "disconnected");
                 getServiceListeners(channel).forEach((listener) => listener(false));
             },
             onStompError: (frame) => {
                 console.error(`STOMP error [${channel}]:`, frame.headers["message"], frame.body);
+                updateChannelHealth(channel, "disconnected");
             },
             onWebSocketClose: () => {
+                if (serviceHealth.get(channel) !== "idle") {
+                    updateChannelHealth(channel, "disconnected");
+                }
                 getServiceListeners(channel).forEach((listener) => listener(false));
             },
         });
@@ -80,10 +109,43 @@ export function getServiceClient(service: StompServiceName): Client {
 }
 
 export function connectServiceStomp(service: StompServiceName): void {
-    const client = getServiceClient(service);
+    const channel = resolveStompChannel(service);
+    const client = getServiceClient(channel);
+    if (!serviceHealth.has(channel)) {
+        serviceHealth.set(channel, "idle");
+    }
     if (!client.active) {
         client.activate();
     }
+}
+
+export function reconnectServiceStomp(service: StompServiceName): void {
+    const channel = resolveStompChannel(service);
+    const client = getServiceClient(channel);
+    if (client.active) {
+        void client.deactivate().then(() => {
+            client.activate();
+        });
+    } else {
+        client.activate();
+    }
+}
+
+export function onServiceStompHealthChange(
+    service: StompServiceName,
+    callback: (health: StompChannelHealth) => void
+): () => void {
+    const channel = resolveStompChannel(service);
+    const listeners = getHealthListeners(channel);
+    listeners.add(callback);
+    const client = serviceClients.get(channel);
+    const initial: StompChannelHealth = client?.connected
+        ? "connected"
+        : (serviceHealth.get(channel) ?? "idle");
+    callback(initial);
+    return () => {
+        listeners.delete(callback);
+    };
 }
 
 function getServiceDestinationMap(

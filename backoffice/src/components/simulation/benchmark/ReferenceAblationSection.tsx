@@ -55,8 +55,8 @@ export function ReferenceAblationSection({
         <>
             <ChamferCard size="lg" className="w-full">
                 <div className="p-5 flex flex-col gap-4">
-                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
-                        <span className="text-xs font-mono font-bold uppercase tracking-wider text-slate-900">
+                    <div className="-mx-5 px-5 pb-3 border-b border-[var(--color-border-subtle)] flex flex-wrap items-center justify-between gap-3">
+                        <span className="text-xs font-sans font-bold uppercase tracking-wider text-slate-900">
                             {t("tableHeading")}
                         </span>
                         <div className="flex flex-wrap items-center gap-1.5">
@@ -88,7 +88,7 @@ export function ReferenceAblationSection({
                         </div>
                     </div>
 
-                    <Table fixed={false}>
+                    <Table fixed={false} wrapperClassName="-mx-5 -mb-5 w-[calc(100%+2.5rem)]">
                         <TableHeader>
                             <TableRow>
                                 <TableHead>N</TableHead>
@@ -158,10 +158,10 @@ export function ReferenceAblationSection({
             <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 w-full">
                 <ChamferCard size="lg" className="w-full">
                     <div className="p-5 flex flex-col gap-3 h-full">
-                        <span className="text-xs font-mono font-bold uppercase tracking-wider text-slate-900 border-b border-slate-100 pb-2">
+                        <span className="-mx-5 px-5 pb-2.5 border-b border-[var(--color-border-subtle)] text-xs font-sans font-bold uppercase tracking-wider text-slate-900">
                             {t("wilcoxonHeading")}
                         </span>
-                        <Table fixed={false}>
+                        <Table fixed={false} wrapperClassName="-mx-5 -mb-5 w-[calc(100%+2.5rem)]">
                             <TableHeader>
                                 <TableRow>
                                     <TableHead>N</TableHead>
@@ -199,34 +199,34 @@ export function ReferenceAblationSection({
                 <div className="flex flex-col gap-5 w-full">
                     <ChamferCard size="md" className="w-full">
                         <div className="p-5 flex flex-col gap-3">
-                            <span className="text-xs font-mono font-bold uppercase tracking-wider text-slate-900 border-b border-slate-100 pb-2">
+                            <span className="-mx-5 px-5 pb-2.5 border-b border-[var(--color-border-subtle)] text-xs font-sans font-bold uppercase tracking-wider text-slate-900">
                                 {t("componentHeading")}
                             </span>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs font-mono">
-                                <div className="rounded border border-slate-200 bg-slate-50 p-3 flex flex-col gap-1.5">
-                                    <span className="font-bold text-slate-700">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 sm:divide-x sm:divide-[var(--color-border-subtle)] gap-y-3 text-xs font-mono pt-0.5">
+                                <div className="sm:pr-4 flex flex-col gap-1.5">
+                                    <span className="font-sans font-semibold text-[var(--color-text-secondary)]">
                                         {t("staticFixedTitle")}
                                     </span>
-                                    <span className="tabular-nums text-slate-600">
+                                    <span className="tabular-nums text-[var(--color-text-muted)]">
                                         NMAC:{" "}
-                                        <strong className="text-slate-900">
+                                        <strong className="text-[var(--color-text-primary)]">
                                             {REFERENCE_COMPONENT_ABLATION.staticFixed.nmacMean.toFixed(
                                                 2
                                             )}
                                         </strong>{" "}
                                         [{REFERENCE_COMPONENT_ABLATION.staticFixed.nmacCi}]
                                     </span>
-                                    <span className="tabular-nums text-slate-600">
+                                    <span className="tabular-nums text-[var(--color-text-muted)]">
                                         ACAS RA:{" "}
-                                        <strong className="text-slate-900">
+                                        <strong className="text-[var(--color-text-primary)]">
                                             {REFERENCE_COMPONENT_ABLATION.staticFixed.acasRaMean.toFixed(
                                                 2
                                             )}
                                         </strong>
                                     </span>
-                                    <span className="tabular-nums text-slate-600">
+                                    <span className="tabular-nums text-[var(--color-text-muted)]">
                                         L1 Int:{" "}
-                                        <strong className="text-slate-900">
+                                        <strong className="text-[var(--color-text-primary)]">
                                             {REFERENCE_COMPONENT_ABLATION.staticFixed.l1InterceptionPct.toFixed(
                                                 1
                                             )}
@@ -235,13 +235,17 @@ export function ReferenceAblationSection({
                                     </span>
                                 </div>
 
-                                <div className="rounded border border-emerald-200 bg-emerald-50/50 p-3 flex flex-col gap-1.5">
-                                    <span className="font-bold text-emerald-900">
-                                        {t("adaptiveTubeTitle")}
+                                <div className="sm:pl-4 pt-3 sm:pt-0 border-t sm:border-t-0 border-[var(--color-border-subtle)] flex flex-col gap-1.5">
+                                    <span className="font-sans font-semibold text-[var(--color-text-primary)] inline-flex items-center gap-1.5">
+                                        <span
+                                            className="w-1.5 h-1.5 rounded-full bg-[#10B981] shrink-0"
+                                            aria-hidden="true"
+                                        />
+                                        <span>{t("adaptiveTubeTitle")}</span>
                                     </span>
-                                    <span className="tabular-nums text-slate-700">
+                                    <span className="tabular-nums text-[var(--color-text-muted)]">
                                         NMAC:{" "}
-                                        <strong className="text-emerald-800">
+                                        <strong className="text-[var(--color-text-primary)]">
                                             {REFERENCE_COMPONENT_ABLATION.adaptiveTubeAstar.nmacMean.toFixed(
                                                 2
                                             )}
@@ -249,9 +253,9 @@ export function ReferenceAblationSection({
                                         ({REFERENCE_COMPONENT_ABLATION.deltas.nmacDeltaLabel}, p=
                                         {REFERENCE_COMPONENT_ABLATION.deltas.nmacP})
                                     </span>
-                                    <span className="tabular-nums text-slate-700">
+                                    <span className="tabular-nums text-[var(--color-text-muted)]">
                                         ACAS RA:{" "}
-                                        <strong className="text-emerald-800">
+                                        <strong className="text-[var(--color-text-primary)]">
                                             {REFERENCE_COMPONENT_ABLATION.adaptiveTubeAstar.acasRaMean.toFixed(
                                                 2
                                             )}
@@ -259,9 +263,9 @@ export function ReferenceAblationSection({
                                         ({REFERENCE_COMPONENT_ABLATION.deltas.acasRaDeltaLabel}, p=
                                         {REFERENCE_COMPONENT_ABLATION.deltas.acasRaP})
                                     </span>
-                                    <span className="tabular-nums text-slate-700">
+                                    <span className="tabular-nums text-[var(--color-text-muted)]">
                                         L1 Int:{" "}
-                                        <strong className="text-emerald-800">
+                                        <strong className="text-[var(--color-text-primary)]">
                                             {REFERENCE_COMPONENT_ABLATION.adaptiveTubeAstar.l1InterceptionPct.toFixed(
                                                 1
                                             )}
@@ -277,51 +281,75 @@ export function ReferenceAblationSection({
 
                     <ChamferCard size="md" className="w-full">
                         <div className="p-5 flex flex-col gap-3">
-                            <span className="text-xs font-mono font-bold uppercase tracking-wider text-slate-900 border-b border-slate-100 pb-2">
+                            <span className="-mx-5 px-5 pb-2.5 border-b border-[var(--color-border-subtle)] text-xs font-sans font-bold uppercase tracking-wider text-slate-900">
                                 {t("robustnessHeading")}
                             </span>
-                            <div className="grid grid-cols-4 gap-1.5 text-xs font-mono">
-                                <div className="p-2 font-bold text-slate-500">
-                                    {t("gpsSigmaAxis")} \ C2
-                                </div>
-                                {ROBUSTNESS_C2_VALUES.map((c2) => (
-                                    <div
-                                        key={c2}
-                                        className="p-2 text-center font-bold text-slate-700 bg-slate-50 rounded"
-                                    >
-                                        {t("c2DelayValue", { sec: c2 })}
-                                    </div>
-                                ))}
-
-                                {ROBUSTNESS_GPS_VALUES.map((gps) => (
-                                    <div key={gps} className="contents">
-                                        <div className="p-2 font-bold text-slate-700 bg-slate-50 rounded flex items-center">
-                                            σ = {gps}m
-                                        </div>
-                                        {ROBUSTNESS_C2_VALUES.map((c2) => {
-                                            const cell = getRobCell(gps, c2);
-                                            const nmac = cell?.nmacMean ?? 0;
-                                            const l1 = cell?.l1InterceptionPct ?? 0;
-                                            const tintClass =
-                                                nmac >= 0.75
-                                                    ? "bg-amber-100 border-amber-200 text-amber-950"
-                                                    : nmac >= 0.35
-                                                      ? "bg-yellow-50 border-yellow-200 text-slate-900"
-                                                      : "bg-emerald-50 border-emerald-200 text-emerald-950";
-                                            return (
-                                                <div
-                                                    key={`${gps}-${c2}`}
-                                                    className={`p-2 rounded border text-center tabular-nums text-[11px] font-semibold ${tintClass}`}
+                            <div className="-mx-5 -mb-5 overflow-x-auto utm-scroll">
+                                <table className="w-full border-collapse text-xs font-mono">
+                                    <thead>
+                                        <tr className="border-b border-[var(--color-border-subtle)]">
+                                            <th className="pl-5 pr-3 py-2.5 text-left font-sans text-[11px] font-semibold text-[var(--color-text-muted)]">
+                                                {t("gpsSigmaAxis")} \ C2
+                                            </th>
+                                            {ROBUSTNESS_C2_VALUES.map((c2, idx) => (
+                                                <th
+                                                    key={c2}
+                                                    className={`py-2.5 text-center font-semibold text-[var(--color-text-secondary)] ${
+                                                        idx === ROBUSTNESS_C2_VALUES.length - 1
+                                                            ? "pl-3 pr-5"
+                                                            : "px-3"
+                                                    }`}
                                                 >
-                                                    {t("cellNmacL1", {
-                                                        nmac: nmac.toFixed(2),
-                                                        l1: l1.toFixed(1),
-                                                    })}
-                                                </div>
-                                            );
-                                        })}
-                                    </div>
-                                ))}
+                                                    {t("c2DelayValue", { sec: c2 })}
+                                                </th>
+                                            ))}
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-[var(--color-border-subtle)]">
+                                        {ROBUSTNESS_GPS_VALUES.map((gps) => (
+                                            <tr key={gps}>
+                                                <td className="pl-5 pr-3 py-2.5 font-semibold text-[var(--color-text-secondary)] whitespace-nowrap">
+                                                    σ = {gps}m
+                                                </td>
+                                                {ROBUSTNESS_C2_VALUES.map((c2, idx) => {
+                                                    const cell = getRobCell(gps, c2);
+                                                    const nmac = cell?.nmacMean ?? 0;
+                                                    const l1 = cell?.l1InterceptionPct ?? 0;
+                                                    const dotClass =
+                                                        nmac >= 0.75
+                                                            ? "bg-[#EA580C]"
+                                                            : nmac >= 0.35
+                                                              ? "bg-[#F59E0B]"
+                                                              : "bg-[#10B981]";
+                                                    return (
+                                                        <td
+                                                            key={`${gps}-${c2}`}
+                                                            className={`py-2.5 text-center tabular-nums text-[11px] font-semibold text-[var(--color-text-primary)] whitespace-nowrap ${
+                                                                idx ===
+                                                                ROBUSTNESS_C2_VALUES.length - 1
+                                                                    ? "pl-3 pr-5"
+                                                                    : "px-3"
+                                                            }`}
+                                                        >
+                                                            <span className="inline-flex items-center justify-center gap-1.5">
+                                                                <span
+                                                                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotClass}`}
+                                                                    aria-hidden="true"
+                                                                />
+                                                                <span>
+                                                                    {t("cellNmacL1", {
+                                                                        nmac: nmac.toFixed(2),
+                                                                        l1: l1.toFixed(1),
+                                                                    })}
+                                                                </span>
+                                                            </span>
+                                                        </td>
+                                                    );
+                                                })}
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
                             </div>
                         </div>
                     </ChamferCard>

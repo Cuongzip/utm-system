@@ -134,15 +134,24 @@ export function HubsMap({
             legendSlot={
                 <>
                     <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-                        <span className="w-2 h-2 rounded-full bg-[#06b6d4]" />
+                        <span
+                            className="w-1.5 h-1.5 rounded-full bg-emerald-400"
+                            aria-hidden="true"
+                        />
                         <span>{t("legendActive")}</span>
                     </span>
                     <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-                        <span className="w-2 h-2 rounded-full bg-amber-400" />
+                        <span
+                            className="w-1.5 h-1.5 rounded-full bg-orange-400"
+                            aria-hidden="true"
+                        />
                         <span>{t("legendMaint")}</span>
                     </span>
                     <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-                        <span className="w-2 h-2 rounded-full bg-slate-400" />
+                        <span
+                            className="w-1.5 h-1.5 rounded-full bg-slate-500"
+                            aria-hidden="true"
+                        />
                         <span>{t("legendInactive")}</span>
                     </span>
                 </>
@@ -201,7 +210,7 @@ export function HubsMap({
                                 <button
                                     type="button"
                                     onClick={() => onEditHub(selectedHub)}
-                                    className="inline-flex items-center gap-1.5 h-7 px-2.5 chamfer-border-xs [--chamfer-border:#64748b] [--chamfer-bg:#334155] hover:[--chamfer-bg:#475569] text-[11px] font-medium text-slate-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-slate-200 cursor-pointer"
+                                    className="inline-flex items-center gap-1.5 min-h-11 lg:min-h-0 lg:h-7 px-2.5 chamfer-border-xs [--chamfer-border:#64748b] [--chamfer-bg:#334155] hover:[--chamfer-bg:#475569] text-[11px] font-medium text-slate-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-slate-200 cursor-pointer"
                                 >
                                     <Edit className="w-3 h-3" aria-hidden="true" />
                                     <span>{tCommon("edit")}</span>

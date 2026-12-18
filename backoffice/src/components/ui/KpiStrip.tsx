@@ -133,7 +133,7 @@ export function KpiStrip({ items, loading = false, columns, footerBar, className
                                 aria-pressed={item.active}
                                 onClick={item.onClick}
                                 className={cn(
-                                    "relative px-4 py-3 min-h-[44px] flex flex-col justify-start gap-1.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]",
+                                    "relative px-5 py-3.5 min-h-[44px] flex flex-col justify-start gap-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]",
                                     item.active
                                         ? "bg-[var(--color-accent-tint)] ring-1 ring-inset ring-[var(--color-accent)]/35"
                                         : cn(
@@ -153,7 +153,7 @@ export function KpiStrip({ items, loading = false, columns, footerBar, className
                                 key={item.id}
                                 href={item.href}
                                 className={cn(
-                                    "relative px-4 py-3 min-h-[44px] flex flex-col justify-start gap-1.5 text-left no-underline transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)] hover:bg-[var(--color-surface-card)]",
+                                    "relative px-5 py-3.5 min-h-[44px] flex flex-col justify-start gap-2 text-left no-underline transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)] hover:bg-[var(--color-surface-card)]",
                                     TONE_CELL_CLASSES[tone]
                                 )}
                             >
@@ -166,7 +166,7 @@ export function KpiStrip({ items, loading = false, columns, footerBar, className
                         <div
                             key={item.id}
                             className={cn(
-                                "px-4 py-3 flex flex-col justify-start gap-1.5 min-w-0",
+                                "px-5 py-3.5 flex flex-col justify-start gap-2 min-w-0",
                                 TONE_CELL_CLASSES[tone]
                             )}
                         >

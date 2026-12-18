@@ -77,6 +77,7 @@ export function AddDroneModal({ isOpen, droneToEdit, onClose, onSubmit }: AddDro
         setError,
         formState: { errors },
     } = useForm<DroneFormPayload>({
+        mode: "onTouched",
         resolver: zodResolver(
             droneToEdit ? updateDroneBody : createDroneBody
         ) as Resolver<DroneFormPayload>,

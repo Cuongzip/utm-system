@@ -1,5 +1,4 @@
 import { useTranslations } from "next-intl";
-import { CloudSun, FileWarning, Plane, Shield } from "lucide-react";
 import { StatusBadge } from "@/components/ui";
 import type { AppLocale } from "@/i18n";
 import type { FlightBriefing } from "@/types";
@@ -44,111 +43,123 @@ export function BriefingSectionsGrid({ sections, locale }: BriefingSectionsGridP
     const notamCritical = readNum(nt, "criticalCount") ?? 0;
 
     return (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-px bg-[var(--color-border-default)] border border-[var(--color-border-default)] rounded-md overflow-hidden">
-            <div className="bg-white p-3.5 flex flex-col gap-2">
-                <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-sans font-bold text-slate-800 uppercase">
-                        <CloudSun className="w-3.5 h-3.5 text-slate-600" />
-                        {t("weather")}
-                    </span>
-                    {wxVerdict && <StatusBadge status={wxVerdict} />}
-                </div>
-                <div className="text-xs font-sans text-slate-700 space-y-0.5">
-                    <div>
-                        {t("category")}{" "}
-                        <strong className="font-mono text-slate-900">{wxCat || "VFR"}</strong>
-                        {wxIcao ? ` · ${t("station", { icao: wxIcao })}` : ""}
+        <div className="divide-y divide-[var(--color-border-subtle)]">
+            <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-[var(--color-border-subtle)] pb-3.5">
+                <div className="pb-3.5 md:pb-0 md:pr-5 flex flex-col gap-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                        <span className="text-[13px] font-sans font-semibold text-[var(--color-text-primary)]">
+                            {t("weather")}
+                        </span>
+                        {wxVerdict && <StatusBadge status={wxVerdict} />}
                     </div>
-                    <div className="text-[11px] text-slate-600 tabular-nums">
-                        {wxWind != null
-                            ? t("sustainedWind", { speed: wxWind.toFixed(1) })
-                            : t("weatherNominal")}
+                    <div className="text-xs font-sans text-[var(--color-text-secondary)] space-y-1">
+                        <div>
+                            {t("category")}{" "}
+                            <strong className="font-mono text-[var(--color-text-primary)]">
+                                {wxCat || "VFR"}
+                            </strong>
+                            {wxIcao ? ` · ${t("station", { icao: wxIcao })}` : ""}
+                        </div>
+                        <div className="text-[var(--color-text-muted)] tabular-nums">
+                            {wxWind != null
+                                ? t("sustainedWind", { speed: wxWind.toFixed(1) })
+                                : t("weatherNominal")}
+                        </div>
+                    </div>
+                </div>
+
+                <div className="pt-3.5 md:pt-0 md:pl-5 flex flex-col gap-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                        <span className="text-[13px] font-sans font-semibold text-[var(--color-text-primary)]">
+                            {t("airspaceSectors")}
+                        </span>
+                        {airSafe !== undefined && (
+                            <StatusBadge
+                                status={airSafe ? "go" : "no_go"}
+                                label={airSafe ? t("clear") : t("violation")}
+                            />
+                        )}
+                    </div>
+                    <div className="text-xs font-sans text-[var(--color-text-secondary)] space-y-1">
+                        <div>
+                            {t("zoneIntersections")}{" "}
+                            <strong className="font-mono text-[var(--color-text-primary)] tabular-nums">
+                                {breachCount}
+                            </strong>
+                        </div>
+                        <div className="text-[var(--color-text-muted)]">
+                            {breachCount === 0
+                                ? t("trajectoryClear")
+                                : t("sectorConflicts", { count: breachCount })}
+                        </div>
                     </div>
                 </div>
             </div>
 
-            <div className="bg-white p-3.5 flex flex-col gap-2">
-                <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-sans font-bold text-slate-800 uppercase">
-                        <Shield className="w-3.5 h-3.5 text-slate-600" />
-                        {t("airspaceSectors")}
-                    </span>
-                    {airSafe !== undefined && (
+            <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-[var(--color-border-subtle)] pt-3.5">
+                <div className="pb-3.5 md:pb-0 md:pr-5 flex flex-col gap-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                        <span className="text-[13px] font-sans font-semibold text-[var(--color-text-primary)]">
+                            {t("adsbTraffic")}
+                        </span>
                         <StatusBadge
-                            status={airSafe ? "go" : "no_go"}
-                            label={airSafe ? t("clear") : t("violation")}
+                            status={
+                                warningContacts > 0
+                                    ? "no_go"
+                                    : cautionContacts > 0
+                                      ? "warning"
+                                      : "go"
+                            }
+                            label={t("nearbyBadge", { count: nearbyAircraft })}
                         />
-                    )}
-                </div>
-                <div className="text-xs font-sans text-slate-700 space-y-0.5">
-                    <div>
-                        {t("zoneIntersections")}{" "}
-                        <strong className="font-mono text-slate-900 tabular-nums">
-                            {breachCount}
-                        </strong>
                     </div>
-                    <div className="text-[11px] text-slate-600">
-                        {breachCount === 0
-                            ? t("trajectoryClear")
-                            : t("sectorConflicts", { count: breachCount })}
+                    <div className="text-xs font-sans text-[var(--color-text-secondary)] space-y-1 tabular-nums">
+                        <div>
+                            {t("warningContacts")}{" "}
+                            <strong className="font-mono text-[var(--color-text-primary)]">
+                                {warningContacts}
+                            </strong>{" "}
+                            · {t("cautionContacts")}{" "}
+                            <strong className="font-mono text-[var(--color-text-primary)]">
+                                {cautionContacts}
+                            </strong>
+                        </div>
+                        <div className="text-[var(--color-text-muted)]">{t("adsbSubtitle")}</div>
                     </div>
                 </div>
-            </div>
 
-            <div className="bg-white p-3.5 flex flex-col gap-2">
-                <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-sans font-bold text-slate-800 uppercase">
-                        <Plane className="w-3.5 h-3.5 text-slate-600" />
-                        {t("adsbTraffic")}
-                    </span>
-                    <StatusBadge
-                        status={
-                            warningContacts > 0 ? "no_go" : cautionContacts > 0 ? "warning" : "go"
-                        }
-                        label={t("nearbyBadge", { count: nearbyAircraft })}
-                    />
-                </div>
-                <div className="text-xs font-sans text-slate-700 space-y-0.5 tabular-nums">
-                    <div>
-                        {t("warningContacts")}{" "}
-                        <strong className="font-mono text-slate-900">{warningContacts}</strong> ·{" "}
-                        {t("cautionContacts")}{" "}
-                        <strong className="font-mono text-slate-900">{cautionContacts}</strong>
+                <div className="pt-3.5 md:pt-0 md:pl-5 flex flex-col gap-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                        <span className="text-[13px] font-sans font-semibold text-[var(--color-text-primary)]">
+                            {t("notamAdvisories")}
+                        </span>
+                        <StatusBadge
+                            status={notamCritical > 0 ? "warning" : "info"}
+                            label={t("activeBadge", { count: notamRelevant })}
+                        />
                     </div>
-                    <div className="text-[11px] text-slate-600">{t("adsbSubtitle")}</div>
-                </div>
-            </div>
-
-            <div className="bg-white p-3.5 flex flex-col gap-2">
-                <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-sans font-bold text-slate-800 uppercase">
-                        <FileWarning className="w-3.5 h-3.5 text-slate-600" />
-                        {t("notamAdvisories")}
-                    </span>
-                    <StatusBadge
-                        status={notamCritical > 0 ? "warning" : "info"}
-                        label={t("activeBadge", { count: notamRelevant })}
-                    />
-                </div>
-                <div className="text-xs font-sans text-slate-700 space-y-0.5 tabular-nums">
-                    <div>
-                        {t("criticalNotices")}{" "}
-                        <strong className="font-mono text-slate-900">{notamCritical}</strong>
-                    </div>
-                    <div className="text-[11px] text-slate-600">
-                        {readStr(nt, "messageKey")
-                            ? formatLocalizedMessage(
-                                  {
-                                      code: readStr(nt, "messageKey"),
-                                      params: nt?.messageParams as
-                                          Record<string, unknown> | undefined,
-                                      defaultMessage: readStr(nt, "message"),
-                                  },
-                                  locale
-                              )
-                            : notamRelevant === 0
-                              ? t("noNotams")
-                              : t("activeNotams", { count: notamRelevant })}
+                    <div className="text-xs font-sans text-[var(--color-text-secondary)] space-y-1 tabular-nums">
+                        <div>
+                            {t("criticalNotices")}{" "}
+                            <strong className="font-mono text-[var(--color-text-primary)]">
+                                {notamCritical}
+                            </strong>
+                        </div>
+                        <div className="text-[var(--color-text-muted)]">
+                            {readStr(nt, "messageKey")
+                                ? formatLocalizedMessage(
+                                      {
+                                          code: readStr(nt, "messageKey"),
+                                          params: nt?.messageParams as
+                                              Record<string, unknown> | undefined,
+                                          defaultMessage: readStr(nt, "message"),
+                                      },
+                                      locale
+                                  )
+                                : notamRelevant === 0
+                                  ? t("noNotams")
+                                  : t("activeNotams", { count: notamRelevant })}
+                        </div>
                     </div>
                 </div>
             </div>

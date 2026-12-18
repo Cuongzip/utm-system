@@ -1,11 +1,10 @@
 import { toast } from "sonner";
+import { getCurrentLocale, getMessages } from "@/i18n";
 import { parseApiError, type ParsedApiError } from "./parseApiError";
 
-export function showApiError(
-    err: unknown,
-    defaultMessage = "An unexpected error occurred"
-): ParsedApiError {
-    const parsed = parseApiError(err, defaultMessage);
+export function showApiError(err: unknown, defaultMessage?: string): ParsedApiError {
+    const fallback = defaultMessage ?? getMessages(getCurrentLocale()).common.unexpectedError;
+    const parsed = parseApiError(err, fallback);
 
     const hasFieldErrors = Object.keys(parsed.fieldErrors).length > 0;
     if (hasFieldErrors || parsed.errorCode === "VALIDATION_FAILED") {

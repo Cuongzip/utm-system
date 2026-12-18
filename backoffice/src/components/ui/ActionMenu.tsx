@@ -42,7 +42,7 @@ export function ActionMenu({ items, ariaLabel }: ActionMenuProps) {
                     collisionPadding={8}
                     onClick={(e) => e.stopPropagation()}
                     className={cn(
-                        "z-[9999] min-w-[9.5rem] overflow-hidden rounded-md border border-slate-200 bg-white p-1 text-slate-700 shadow-md",
+                        "z-[var(--z-popover)] min-w-[9.5rem] overflow-hidden rounded-md border border-slate-200 bg-white p-1 text-slate-700 shadow-md",
                         "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=top]:slide-in-from-bottom-2"
                     )}
                 >

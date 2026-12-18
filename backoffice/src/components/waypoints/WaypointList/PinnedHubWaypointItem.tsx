@@ -28,13 +28,13 @@ export function PinnedHubWaypointItem({ type, hub, sequence }: PinnedHubWaypoint
                 <span className="w-5 h-5 rounded-full bg-[var(--color-accent)] text-white font-mono text-[10px] flex items-center justify-center font-bold shrink-0">
                     {sequence}
                 </span>
-                <div className="text-xs font-mono min-w-0">
+                <div className="text-xs font-sans min-w-0">
                     <span className="font-semibold text-[var(--color-text-primary)] block truncate">
                         {hub.name ||
                             hub.code ||
                             (isDeparture ? t("departureVertiport") : t("arrivalVertiport"))}
                     </span>
-                    <span className="text-[var(--color-text-muted)] text-[11px] block mt-0.5 truncate">
+                    <span className="font-mono text-[var(--color-text-muted)] text-[11px] block mt-0.5 truncate tabular-nums">
                         {padMeta}
                     </span>
                 </div>

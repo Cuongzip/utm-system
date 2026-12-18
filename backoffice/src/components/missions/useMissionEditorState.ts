@@ -17,6 +17,7 @@ import { validateSchema } from "@/utils/validation/validateSchema";
 import { createMissionBody, updateMissionBody } from "@/generated/flight-ops/zod/missions/missions";
 import {
     getInitialMissionFormPayload,
+    HUB_STATUS,
     MISSION_STATUS,
     MISSION_SCHEDULE_TYPE,
     STOPOVER_TYPE,
@@ -72,13 +73,35 @@ export function useMissionEditorState({
     const [persistedWaypoints, setPersistedWaypoints] = useState<Waypoint[]>(
         () => initialData?.waypoints ?? []
     );
-    const [formData, setFormData] = useState<MissionFormPayload>(() =>
+    const [rawFormData, setFormData] = useState<MissionFormPayload>(() =>
         getInitialMissionFormPayload(initialData)
     );
+    const [userTouchedDepartureHub, setUserTouchedDepartureHub] = useState(false);
+    const [userTouchedArrivalHub, setUserTouchedArrivalHub] = useState(false);
     const [activeSidebarTab, setActiveSidebarTab] = useState<"details" | "waypoints" | "schedule">(
         "details"
     );
     const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+
+    const activeHubs = useMemo(
+        () => hubs.filter((h) => (h.status || "").toLowerCase() !== HUB_STATUS.INACTIVE),
+        [hubs]
+    );
+
+    const formData = useMemo<MissionFormPayload>(() => {
+        if (mode !== "create") return rawFormData;
+        const defaultHubPool = activeHubs.length > 0 ? activeHubs : hubs;
+        return {
+            ...rawFormData,
+            departureHubId: userTouchedDepartureHub
+                ? rawFormData.departureHubId
+                : rawFormData.departureHubId || (defaultHubPool[0]?.id ?? ""),
+            arrivalHubId: userTouchedArrivalHub
+                ? rawFormData.arrivalHubId
+                : rawFormData.arrivalHubId ||
+                  (defaultHubPool[1]?.id ?? defaultHubPool[0]?.id ?? ""),
+        };
+    }, [mode, rawFormData, hubs, activeHubs, userTouchedDepartureHub, userTouchedArrivalHub]);
 
     const handleClearFieldError = (...fields: string[]) =>
         clearFieldError(setFieldErrors, ...fields);
@@ -91,6 +114,8 @@ export function useMissionEditorState({
         field: K,
         value: MissionFormPayload[K]
     ) => {
+        if (field === "departureHubId") setUserTouchedDepartureHub(true);
+        if (field === "arrivalHubId") setUserTouchedArrivalHub(true);
         setFormData((prev) => ({ ...prev, [field]: value }));
     };
 

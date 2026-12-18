@@ -1,13 +1,15 @@
 import { useState } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { AlertTriangle, Cloud } from "lucide-react";
 import { ChamferCard, StatusBadge, EmptyState, Skeleton, TacticalCallout } from "@/components/ui";
 import { useWeatherMetar, useWeatherTaf, useWeatherSigmet } from "@/hooks";
+import { formatStatusFallback, translateStatusLabel, type AppLocale } from "@/i18n";
 import { formatDateTime } from "@/utils";
 
 type ReportTab = "metar" | "taf" | "sigmet";
 
 export function AviationReportsCard() {
+    const locale = useLocale() as AppLocale;
     const t = useTranslations("weather");
     const [tab, setTab] = useState<ReportTab>("metar");
     const { data: metars = [], isLoading: metarLoading } = useWeatherMetar();
@@ -23,13 +25,13 @@ export function AviationReportsCard() {
     return (
         <ChamferCard size="md">
             <div className="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-xs font-mono font-bold uppercase tracking-wider text-slate-800">
+                <h2 className="text-xs font-sans font-bold uppercase tracking-wider text-slate-800">
                     {t("aviation.heading")}
                 </h2>
                 <div
                     role="tablist"
                     aria-label={t("aviation.categoriesAria")}
-                    className="flex items-center gap-1 rounded-md bg-slate-100 p-0.5 border border-slate-200"
+                    className="flex items-center gap-1 chamfer-border-xs [--chamfer-bg:#f1f5f9] p-0.5"
                 >
                     {reportTabs.map((item) => {
                         const selected = tab === item.id;
@@ -40,7 +42,7 @@ export function AviationReportsCard() {
                                 role="tab"
                                 aria-selected={selected}
                                 onClick={() => setTab(item.id)}
-                                className={`min-h-10 sm:min-h-0 px-2.5 py-1 rounded text-[11px] font-mono font-bold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] ${
+                                className={`min-h-10 sm:min-h-0 px-2.5 py-1 chamfer-xs text-[11px] font-mono font-bold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)] ${
                                     selected
                                         ? "bg-[var(--color-accent)] text-white"
                                         : "text-slate-600 hover:text-slate-900"
@@ -151,18 +153,23 @@ export function AviationReportsCard() {
                                             {m.windVariable && (
                                                 <span>{t("hubDetail.vrbWindBadge")}</span>
                                             )}
-                                            {m.precipitationType && (
-                                                <span>
-                                                    {t("hubDetail.precipTypePrefix", {
-                                                        type: m.precipitationType,
-                                                    })}
-                                                </span>
-                                            )}
+                                            {m.precipitationType &&
+                                                m.precipitationType.toUpperCase() !== "NONE" && (
+                                                    <span>
+                                                        {translateStatusLabel(
+                                                            m.precipitationType,
+                                                            locale
+                                                        ) ??
+                                                            formatStatusFallback(
+                                                                m.precipitationType
+                                                            )}
+                                                    </span>
+                                                )}
                                         </div>
                                     )}
 
                                     {m.rawOb && (
-                                        <div className="rounded border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] font-mono text-slate-700 whitespace-pre-wrap break-all">
+                                        <div className="rounded-[2px] border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] font-mono text-slate-700 whitespace-pre-wrap break-all">
                                             {m.rawOb}
                                         </div>
                                     )}
@@ -250,12 +257,12 @@ export function AviationReportsCard() {
                             {sigmets.map((s, idx) => (
                                 <TacticalCallout
                                     key={s.id ?? idx}
+                                    showDot={false}
                                     tone={
                                         (s.severity || "").toLowerCase() === "critical"
                                             ? "critical"
                                             : "warning"
                                     }
-                                    icon={AlertTriangle}
                                     title={`${s.firId || "FIR"}: ${s.hazard || "SIGMET"}${
                                         s.qualifier ? ` (${s.qualifier})` : ""
                                     }`}

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
-import { Circle, Pentagon, Trash2, MapPin, AlertCircle } from "lucide-react";
+import { Circle, Pentagon, Trash2, MapPin } from "lucide-react";
 import { cn } from "@/lib";
 import { formatCoordinates } from "@/utils";
 import { FormInput } from "@/components/ui";
@@ -84,17 +84,17 @@ export function AirspaceBoundaryTab({
         <div className="space-y-4">
             <div className="form-group">
                 <label className="form-label">{t("boundary.methodLabel")}</label>
-                <div className="flex items-center gap-1 bg-[var(--color-surface-card)] p-1 rounded border border-[var(--color-border-default)]">
+                <div className="flex items-center gap-0.5 chamfer-border-xs [--chamfer-bg:var(--color-surface-card)] p-0.5">
                     <button
                         type="button"
                         disabled={readOnly}
                         onClick={() => onGeometryModeChange(GEOMETRY_MODE.RADIUS)}
                         className={cn(
-                            "flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 text-xs font-semibold rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]",
+                            "flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 text-xs font-semibold chamfer-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]",
                             readOnly ? "cursor-not-allowed opacity-70" : "cursor-pointer",
                             geometryMode === GEOMETRY_MODE.RADIUS
                                 ? "bg-[var(--color-accent)] text-white"
-                                : "text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-base)]"
+                                : "text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-panel)]"
                         )}
                     >
                         <Circle className="w-3.5 h-3.5" />
@@ -106,11 +106,11 @@ export function AirspaceBoundaryTab({
                         disabled={readOnly}
                         onClick={() => onGeometryModeChange(GEOMETRY_MODE.POLYGON)}
                         className={cn(
-                            "flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 text-xs font-semibold rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]",
+                            "flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 text-xs font-semibold chamfer-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]",
                             readOnly ? "cursor-not-allowed opacity-70" : "cursor-pointer",
                             geometryMode === GEOMETRY_MODE.POLYGON
                                 ? "bg-[var(--color-accent)] text-white"
-                                : "text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-base)]"
+                                : "text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-panel)]"
                         )}
                     >
                         <Pentagon className="w-3.5 h-3.5" />
@@ -120,18 +120,24 @@ export function AirspaceBoundaryTab({
             </div>
 
             {(fieldErrors.geometry || fieldErrors["geometry.coordinates"]) && (
-                <div className="p-2.5 rounded bg-red-50 border border-red-200 text-red-600 text-xs flex items-center gap-2">
-                    <AlertCircle className="w-4 h-4 shrink-0 text-red-500" />
+                <div
+                    role="alert"
+                    className="-mx-5 px-5 py-2.5 border-y border-[var(--color-border-subtle)] text-[var(--color-status-alert-text)] text-xs font-sans flex items-center gap-2"
+                >
+                    <span
+                        className="w-1.5 h-1.5 rounded-full bg-[#DC2626] shrink-0"
+                        aria-hidden="true"
+                    />
                     <span>{fieldErrors.geometry || fieldErrors["geometry.coordinates"]}</span>
                 </div>
             )}
 
             {geometryMode === GEOMETRY_MODE.RADIUS ? (
                 <div className="space-y-4">
-                    <div className="p-2.5 bg-[var(--color-surface-card)] rounded border border-[var(--color-border-default)] text-xs text-[var(--color-text-secondary)] flex items-center gap-2">
-                        <MapPin className="w-4 h-4 text-slate-500 shrink-0" />
+                    <p className="text-xs text-[var(--color-text-secondary)] flex items-center gap-1.5">
+                        <MapPin className="w-3.5 h-3.5 text-slate-500 shrink-0" />
                         <span>{t("boundary.clickCenterHint")}</span>
-                    </div>
+                    </p>
 
                     <div className="form-row-2">
                         <FormInput
@@ -185,13 +191,13 @@ export function AirspaceBoundaryTab({
             ) : (
                 <div className="space-y-4">
                     {!readOnly && (
-                        <div className="p-2.5 bg-[var(--color-surface-card)] rounded border border-[var(--color-border-default)] text-xs text-[var(--color-text-secondary)] flex items-center justify-between">
+                        <div className="flex items-center justify-between text-xs text-[var(--color-text-secondary)]">
                             <span>{t("boundary.clickPolygonHint")}</span>
                             {polygonPoints.length > 0 && (
                                 <button
                                     type="button"
                                     onClick={onClearPolygonPoints}
-                                    className="text-red-500 hover:text-red-600 text-xs font-medium cursor-pointer"
+                                    className="text-[var(--color-status-alert-text)] hover:text-[var(--color-danger-hover)] text-xs font-medium cursor-pointer"
                                 >
                                     {t("boundary.clearAll")}
                                 </button>

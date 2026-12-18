@@ -130,13 +130,13 @@ export function LiveTelemetry({
 
     return (
         <ChamferCard size="lg" className="lg:h-[520px]">
-            <div className="p-4 flex flex-col justify-between h-full gap-4">
-                <div className="flex flex-col gap-3.5">
-                    <div className="flex items-center justify-between gap-2 pb-3 border-b border-[var(--color-border-default)]">
-                        <h2 className="text-xs font-sans font-bold tracking-wide text-[var(--color-text-primary)] uppercase">
+            <div className="p-5 flex flex-col justify-between h-full gap-5">
+                <div className="flex flex-col gap-4">
+                    <div className="flex items-center justify-between gap-2 pb-3.5 border-b border-[var(--color-border-subtle)]">
+                        <h2 className="text-[13px] font-sans font-semibold text-[var(--color-text-primary)]">
                             {t("liveTelemetry")}
                         </h2>
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2.5">
                             {flight?.id && (
                                 <Link
                                     href={`/dashboard/flights/${flight.id}/cockpit`}
@@ -162,10 +162,12 @@ export function LiveTelemetry({
                         droneRegistration={droneRegistration}
                         uavId={uavId}
                     />
+                </div>
 
-                    <div className="grid grid-cols-2 gap-px bg-[var(--color-border-default)] border border-[var(--color-border-default)] rounded-md overflow-hidden">
-                        <div className="bg-[var(--color-surface-panel)] p-3.5 sm:p-4 flex flex-col justify-between min-h-[118px]">
-                            <span className="text-[11px] font-sans font-semibold text-[var(--color-text-secondary)]">
+                <div className="-mx-5 px-5 border-y border-[var(--color-border-subtle)] flex-1 flex flex-col justify-around divide-y divide-[var(--color-border-subtle)]">
+                    <div className="grid grid-cols-2 divide-x divide-[var(--color-border-subtle)] py-3.5">
+                        <div className="pr-5 flex flex-col justify-between min-h-[96px]">
+                            <span className="text-xs font-sans text-[var(--color-text-muted)]">
                                 {t("altitudeAgl")}
                             </span>
                             <div>
@@ -180,8 +182,8 @@ export function LiveTelemetry({
                             </div>
                         </div>
 
-                        <div className="bg-[var(--color-surface-panel)] p-3.5 sm:p-4 flex flex-col justify-between min-h-[118px]">
-                            <span className="text-[11px] font-sans font-semibold text-[var(--color-text-secondary)]">
+                        <div className="pl-5 flex flex-col justify-between min-h-[96px]">
+                            <span className="text-xs font-sans text-[var(--color-text-muted)]">
                                 {t("groundSpeed")}
                             </span>
                             <div>
@@ -195,9 +197,11 @@ export function LiveTelemetry({
                                 </div>
                             </div>
                         </div>
+                    </div>
 
-                        <div className="bg-[var(--color-surface-panel)] p-3.5 sm:p-4 flex flex-col justify-between min-h-[118px]">
-                            <span className="text-[11px] font-sans font-semibold text-[var(--color-text-secondary)]">
+                    <div className="grid grid-cols-2 divide-x divide-[var(--color-border-subtle)] py-3.5">
+                        <div className="pr-5 flex flex-col justify-between min-h-[96px]">
+                            <span className="text-xs font-sans text-[var(--color-text-muted)]">
                                 {t("batteryPack")}
                             </span>
                             <div>
@@ -217,9 +221,9 @@ export function LiveTelemetry({
                             </div>
                         </div>
 
-                        <div className="bg-[var(--color-surface-panel)] p-3.5 sm:p-4 flex flex-col justify-between min-h-[118px]">
+                        <div className="pl-5 flex flex-col justify-between min-h-[96px]">
                             <div className="flex items-center justify-between gap-1">
-                                <span className="text-[11px] font-sans font-semibold text-[var(--color-text-secondary)]">
+                                <span className="text-xs font-sans text-[var(--color-text-muted)]">
                                     {t("heading")}
                                 </span>
                                 {headingDegrees != null && (
@@ -246,23 +250,27 @@ export function LiveTelemetry({
                     </div>
                 </div>
 
-                <div className="pt-3 border-t border-slate-200 grid grid-cols-3 gap-2 text-xs font-mono">
+                <div className="flex items-center justify-between gap-3 text-xs font-mono">
                     <div className="min-w-0">
-                        <span className="text-[10px] font-sans text-[var(--color-text-muted)] uppercase font-semibold block">
+                        <span className="text-xs font-sans text-[var(--color-text-muted)] block">
                             {t("mode")}
                         </span>
                         <span
-                            className="text-[11px] font-sans font-bold text-slate-900 block mt-0.5 truncate"
+                            className="text-xs font-sans font-semibold text-slate-900 block mt-1 truncate"
                             title={flightModeLabel}
                         >
                             {flightModeLabel}
                         </span>
                     </div>
+                    <div
+                        className="h-7 w-px bg-[var(--color-border-subtle)] shrink-0"
+                        aria-hidden="true"
+                    />
                     <div className="min-w-0">
-                        <span className="text-[10px] font-sans text-[var(--color-text-muted)] uppercase font-semibold block">
+                        <span className="text-xs font-sans text-[var(--color-text-muted)] block">
                             {t("corridor")}
                         </span>
-                        <div className="mt-0.5 flex items-center h-[18px]">
+                        <div className="mt-1 flex items-center h-[18px]">
                             <Tooltip content={corridorTooltip} side="top">
                                 <span>
                                     <StatusBadge status={conformanceState} />
@@ -270,12 +278,16 @@ export function LiveTelemetry({
                             </Tooltip>
                         </div>
                     </div>
-                    <div className="min-w-0">
-                        <span className="text-[10px] font-sans text-[var(--color-text-muted)] uppercase font-semibold block">
+                    <div
+                        className="h-7 w-px bg-[var(--color-border-subtle)] shrink-0"
+                        aria-hidden="true"
+                    />
+                    <div className="min-w-0 text-right">
+                        <span className="text-xs font-sans text-[var(--color-text-muted)] block">
                             {t("position")}
                         </span>
                         <span
-                            className="text-[11px] text-slate-700 font-semibold block mt-0.5 truncate tabular-nums"
+                            className="text-xs text-slate-800 font-semibold block mt-1 truncate tabular-nums"
                             title={positionStr}
                         >
                             {positionStr}

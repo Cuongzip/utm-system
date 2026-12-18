@@ -66,7 +66,7 @@ export function CopilotMessageBubble({
                         />
                     </button>
                     {traceOpen && (
-                        <div className="mt-1.5 rounded-md border border-slate-700 bg-[var(--color-tactical-bg)] text-slate-200 p-2.5 text-[10px] font-mono flex flex-col gap-1.5 max-h-40 overflow-y-auto utm-scroll-dark">
+                        <div className="mt-1.5 rounded-md border border-slate-700 bg-[#1E293B] text-slate-200 p-2.5 text-[10px] font-mono flex flex-col gap-1.5 max-h-40 overflow-y-auto utm-scroll-dark">
                             {entry.toolTrace?.map((tr, idx) => (
                                 <div key={idx}>
                                     <div className="font-bold text-slate-100">
@@ -106,8 +106,11 @@ export function CopilotMessageBubble({
                                         {action.method} {action.path}
                                     </span>
                                     {isDone ? (
-                                        <span className="inline-flex items-center gap-1 text-[11px] font-mono font-bold text-emerald-700 shrink-0">
-                                            <CheckCircle2 className="w-3.5 h-3.5" />
+                                        <span className="inline-flex items-center gap-1 text-[11px] font-mono font-bold text-[var(--color-status-online-text)] shrink-0">
+                                            <CheckCircle2
+                                                className="w-3.5 h-3.5"
+                                                aria-hidden="true"
+                                            />
                                             {t("executed")}
                                         </span>
                                     ) : (
@@ -118,7 +121,10 @@ export function CopilotMessageBubble({
                                             onClick={() => onExecuteAction(entry.id, idx, action)}
                                         >
                                             {isRunning ? (
-                                                <Loader2 className="w-3 h-3 animate-spin" />
+                                                <Loader2
+                                                    className="w-3 h-3 animate-spin"
+                                                    aria-hidden="true"
+                                                />
                                             ) : null}
                                             <span>{t("confirmExecute")}</span>
                                         </ChamferButton>

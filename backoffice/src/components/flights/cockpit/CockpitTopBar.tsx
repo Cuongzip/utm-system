@@ -119,11 +119,11 @@ export const CockpitTopBar = memo(function CockpitTopBar({
     const arrCode = arrivalHub?.code || arrivalHub?.name;
 
     return (
-        <header className="h-12 px-3 bg-[#0B1220] border-b border-[#64748B]/70 text-slate-100 flex items-center justify-between gap-2 shrink-0 z-20 select-none overflow-x-auto utm-scroll-dark">
+        <header className="min-h-12 py-1 lg:py-0 lg:h-12 px-3 bg-[#0B1220] border-b border-[#64748B]/70 text-slate-100 flex items-center justify-between gap-2 shrink-0 z-[var(--z-map-hud-base)] select-none overflow-x-auto utm-scroll-dark">
             <div className="flex items-center gap-2 min-w-0 shrink-0">
                 <Link
                     href={`/dashboard/flights/${flight.id}`}
-                    className="h-7 px-2.5 rounded border border-slate-700 bg-slate-800/85 hover:bg-slate-700 text-slate-200 hover:text-white text-[11px] font-sans font-semibold inline-flex items-center gap-1.5 transition-colors shrink-0 no-underline whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+                    className="min-h-11 lg:min-h-0 lg:h-7 px-2.5 chamfer-border-xs [--chamfer-border:#334155] [--chamfer-bg:rgba(30,41,59,0.85)] hover:[--chamfer-bg:#334155] text-slate-200 hover:text-white text-[11px] font-sans font-semibold inline-flex items-center gap-1.5 transition-colors shrink-0 no-underline whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-slate-400"
                 >
                     <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
                     <span className="hidden sm:inline">{td("exitToDossier")}</span>
@@ -180,7 +180,7 @@ export const CockpitTopBar = memo(function CockpitTopBar({
                         disabled={isEvaluatingConformance}
                         title={td("evaluateNow")}
                         aria-label={td("evaluateNow")}
-                        className="w-5 h-5 rounded hover:bg-[var(--color-accent)] inline-flex items-center justify-center text-slate-300 hover:text-white transition-colors cursor-pointer disabled:opacity-55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300"
+                        className="min-h-11 min-w-11 lg:min-h-0 lg:min-w-0 lg:w-6 lg:h-6 rounded hover:bg-[var(--color-accent)] inline-flex items-center justify-center text-slate-300 hover:text-white transition-colors cursor-pointer disabled:opacity-55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300"
                     >
                         <RefreshCw
                             className={cn("w-3 h-3", isEvaluatingConformance && "animate-spin")}
@@ -211,10 +211,10 @@ export const CockpitTopBar = memo(function CockpitTopBar({
                     aria-pressed={followUav}
                     onClick={onToggleFollowUav}
                     className={cn(
-                        "h-7 px-2 rounded text-[11px] font-sans font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400",
+                        "min-h-11 lg:min-h-0 lg:h-7 px-2.5 lg:px-2 chamfer-xs text-[11px] font-sans font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-slate-400",
                         followUav
                             ? "bg-emerald-600 text-white"
-                            : "border border-slate-700 bg-slate-800/80 text-slate-300 hover:bg-slate-700 hover:text-white"
+                            : "bg-slate-800/80 text-slate-300 hover:bg-slate-700 hover:text-white"
                     )}
                 >
                     <Radio className="w-3 h-3" aria-hidden="true" />
@@ -226,7 +226,7 @@ export const CockpitTopBar = memo(function CockpitTopBar({
                     onClick={onFitRoute}
                     title={td("fitRoute")}
                     aria-label={td("fitRoute")}
-                    className="h-7 px-2 rounded border border-slate-700 bg-slate-800/80 hover:bg-slate-700 text-[11px] font-sans font-semibold text-slate-300 hover:text-white inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+                    className="min-h-11 lg:min-h-0 lg:h-7 px-2.5 lg:px-2 chamfer-border-xs [--chamfer-border:#334155] [--chamfer-bg:rgba(30,41,59,0.85)] hover:[--chamfer-bg:#334155] text-[11px] font-sans font-semibold text-slate-300 hover:text-white inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-slate-400"
                 >
                     <Maximize className="w-3 h-3" aria-hidden="true" />
                     <span className="hidden xl:inline">{td("fitRoute")}</span>
@@ -238,7 +238,7 @@ export const CockpitTopBar = memo(function CockpitTopBar({
                         aria-pressed={filterAirspace}
                         onClick={onToggleAirspace}
                         className={cn(
-                            "h-6 px-2 rounded-[3px] text-[10px] font-sans font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300",
+                            "min-h-11 lg:min-h-0 lg:h-6 px-2.5 lg:px-2 rounded-[3px] text-[10px] font-sans font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300",
                             filterAirspace
                                 ? "bg-[var(--color-accent)] text-white"
                                 : "text-slate-300 hover:text-white hover:bg-slate-800"
@@ -258,7 +258,7 @@ export const CockpitTopBar = memo(function CockpitTopBar({
                         aria-pressed={filterHubs}
                         onClick={onToggleHubs}
                         className={cn(
-                            "h-6 px-2 rounded-[3px] text-[10px] font-sans font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300",
+                            "min-h-11 lg:min-h-0 lg:h-6 px-2.5 lg:px-2 rounded-[3px] text-[10px] font-sans font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300",
                             filterHubs
                                 ? "bg-[var(--color-accent)] text-white"
                                 : "text-slate-300 hover:text-white hover:bg-slate-800"
@@ -268,7 +268,7 @@ export const CockpitTopBar = memo(function CockpitTopBar({
                             aria-hidden="true"
                             className={cn(
                                 "w-1.5 h-1.5 rounded-full shrink-0",
-                                filterHubs ? "bg-sky-300" : "bg-sky-400/80"
+                                filterHubs ? "bg-slate-200" : "bg-slate-400"
                             )}
                         />
                         <span>{tCtrl("layerHubs")}</span>
@@ -278,7 +278,7 @@ export const CockpitTopBar = memo(function CockpitTopBar({
                         aria-pressed={filterAdsb}
                         onClick={onToggleAdsb}
                         className={cn(
-                            "h-6 px-2 rounded-[3px] text-[10px] font-sans font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300",
+                            "min-h-11 lg:min-h-0 lg:h-6 px-2.5 lg:px-2 rounded-[3px] text-[10px] font-sans font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300",
                             filterAdsb
                                 ? "bg-[var(--color-accent)] text-white"
                                 : "text-slate-300 hover:text-white hover:bg-slate-800"
@@ -306,7 +306,7 @@ export const CockpitTopBar = memo(function CockpitTopBar({
                         type="button"
                         onClick={onOpenBriefing}
                         title={t("editor.briefing")}
-                        className="h-7 px-2 rounded border border-slate-700 bg-slate-800/80 hover:bg-slate-700 text-[11px] font-sans font-semibold text-slate-200 hover:text-white inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+                        className="min-h-11 lg:min-h-0 lg:h-7 px-2.5 lg:px-2 chamfer-border-xs [--chamfer-border:#334155] [--chamfer-bg:rgba(30,41,59,0.85)] hover:[--chamfer-bg:#334155] text-[11px] font-sans font-semibold text-slate-200 hover:text-white inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-slate-400"
                     >
                         <FileSearch className="w-3.5 h-3.5" aria-hidden="true" />
                         <span className="hidden xl:inline">{t("editor.briefing")}</span>
@@ -317,7 +317,7 @@ export const CockpitTopBar = memo(function CockpitTopBar({
                             type="button"
                             disabled={isLifecycleBusy}
                             onClick={onAuthorize}
-                            className="h-7 px-2.5 rounded border border-emerald-600/60 bg-emerald-600/20 hover:bg-emerald-600/35 text-[11px] font-sans font-bold text-emerald-300 inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                            className="min-h-11 lg:min-h-0 lg:h-7 px-2.5 chamfer-xs bg-emerald-700 hover:bg-emerald-600 text-[11px] font-sans font-bold text-white inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-300"
                         >
                             <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
                             <span>{t("editor.authorize")}</span>
@@ -329,7 +329,7 @@ export const CockpitTopBar = memo(function CockpitTopBar({
                             type="button"
                             disabled={isLifecycleBusy}
                             onClick={onAbort}
-                            className="h-7 px-2 rounded border border-red-700/70 bg-red-950/50 hover:bg-red-900/60 text-[11px] font-sans font-semibold text-red-300 inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
+                            className="min-h-11 lg:min-h-0 lg:h-7 px-2.5 lg:px-2 chamfer-xs bg-[var(--color-danger)] hover:bg-[var(--color-danger-hover)] text-[11px] font-sans font-semibold text-white inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-red-200"
                         >
                             <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
                             <span className="hidden sm:inline">{t("editor.abort")}</span>

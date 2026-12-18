@@ -2,7 +2,7 @@ import { useState, useRef, useEffect } from "react";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useMutation } from "@tanstack/react-query";
-import { Headset, X, Send, Trash2 } from "lucide-react";
+import { X, Send, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { ChamferButton, ChamferCard } from "@/components/ui";
 import {
@@ -19,6 +19,8 @@ import { CopilotEmptyPrompts } from "./CopilotEmptyPrompts";
 import { CopilotMessageBubble, type CopilotChatEntry } from "./CopilotMessageBubble";
 
 const COPILOT_TOGGLE_EVENT = "utm:copilot-toggle";
+const COPILOT_CLOSE_EVENT = "utm:copilot-close";
+const COPILOT_STATE_EVENT = "utm:copilot-state";
 
 const PANEL_WIDTH_PX = 400;
 const PANEL_HEIGHT_PX = 520;
@@ -47,9 +49,18 @@ export function CopilotWidget() {
 
     useEffect(() => {
         const handleToggle = () => setOpen((prev) => !prev);
+        const handleClose = () => setOpen(false);
         window.addEventListener(COPILOT_TOGGLE_EVENT, handleToggle);
-        return () => window.removeEventListener(COPILOT_TOGGLE_EVENT, handleToggle);
+        window.addEventListener(COPILOT_CLOSE_EVENT, handleClose);
+        return () => {
+            window.removeEventListener(COPILOT_TOGGLE_EVENT, handleToggle);
+            window.removeEventListener(COPILOT_CLOSE_EVENT, handleClose);
+        };
     }, []);
+
+    useEffect(() => {
+        window.dispatchEvent(new CustomEvent(COPILOT_STATE_EVENT, { detail: { open } }));
+    }, [open]);
 
     useEffect(() => {
         if (open && scrollRef.current) {
@@ -60,13 +71,18 @@ export function CopilotWidget() {
     useEffect(() => {
         if (!open) return;
         const handleKeyDown = (e: KeyboardEvent) => {
-            if (e.key === "Escape") {
-                e.stopPropagation();
-                setOpen(false);
+            if (e.key !== "Escape") return;
+            if (
+                document.querySelector(
+                    '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]'
+                )
+            ) {
+                return;
             }
+            setOpen(false);
         };
-        window.addEventListener("keydown", handleKeyDown, true);
-        return () => window.removeEventListener("keydown", handleKeyDown, true);
+        document.addEventListener("keydown", handleKeyDown);
+        return () => document.removeEventListener("keydown", handleKeyDown);
     }, [open]);
 
     const chatMutation = useMutation({
@@ -108,24 +124,30 @@ export function CopilotWidget() {
         chatMutation.mutate(nextEntries);
     };
 
-    const handleExecuteAction = async (
-        entryId: string,
-        idx: number,
-        action: CopilotProposedAction
-    ) => {
+    const executeActionMutation = useMutation({
+        mutationFn: async ({
+            action,
+        }: {
+            key: string;
+            target: string;
+            action: CopilotProposedAction;
+        }) => executeDynamicApiRequest(action.method!, action.path!, action.body),
+        onSuccess: (_data, vars) => {
+            setExecutedActions((prev) => ({ ...prev, [vars.key]: true }));
+            toast.success(t("executedToast", { target: vars.target }));
+        },
+        onSettled: () => {
+            setExecutingActionKey(null);
+        },
+        meta: { defaultErrorMessage: t("requestFailed") },
+    });
+
+    const handleExecuteAction = (entryId: string, idx: number, action: CopilotProposedAction) => {
         if (!action.method || !action.path) return;
         const key = `${entryId}-${idx}`;
         setExecutingActionKey(key);
         const target = action.label || action.path;
-        try {
-            await executeDynamicApiRequest(action.method, action.path, action.body);
-            setExecutedActions((prev) => ({ ...prev, [key]: true }));
-            toast.success(t("executedToast", { target }));
-        } catch {
-            toast.error(t("failedExecuteToast", { target }));
-        } finally {
-            setExecutingActionKey(null);
-        }
+        executeActionMutation.mutate({ key, target, action });
     };
 
     if (pathname && IS_COCKPIT_PATH_RE.test(pathname)) {
@@ -151,7 +173,7 @@ export function CopilotWidget() {
             role="dialog"
             aria-label={t("title")}
             style={{ right: `${clampedPanel.right}px`, bottom: `${clampedPanel.bottom}px` }}
-            className="fixed z-50 w-[calc(100vw-1.5rem)] sm:w-[400px] h-[520px] max-h-[calc(100dvh-1.5rem)] drop-shadow-2xl flex flex-col"
+            className="fixed z-[var(--z-floating-utility)] w-[calc(100vw-1.5rem)] sm:w-[400px] h-[520px] max-h-[calc(100dvh-1.5rem)] drop-shadow-2xl flex flex-col"
         >
             <ChamferCard
                 size="lg"
@@ -171,11 +193,8 @@ export function CopilotWidget() {
                         isDragging ? "cursor-grabbing" : "cursor-grab"
                     }`}
                 >
-                    <div className="flex items-center gap-2.5 pointer-events-none min-w-0">
-                        <span className="w-6 h-6 chamfer-xs bg-[var(--color-accent)] text-white flex items-center justify-center shrink-0">
-                            <Headset className="w-3.5 h-3.5" aria-hidden="true" />
-                        </span>
-                        <span className="text-xs font-sans font-bold tracking-wide text-[var(--color-text-primary)] truncate">
+                    <div className="flex items-center pointer-events-none min-w-0">
+                        <span className="text-xs font-sans font-bold text-[var(--color-text-primary)] truncate">
                             {t("title")}
                         </span>
                     </div>
@@ -186,7 +205,7 @@ export function CopilotWidget() {
                                 onClick={() => setEntries([])}
                                 title={t("clearChat")}
                                 aria-label={t("clearChat")}
-                                className="min-h-11 min-w-11 lg:min-h-0 lg:min-w-0 lg:w-7 lg:h-7 rounded border border-transparent hover:border-[var(--color-border-default)] flex items-center justify-center text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] transition-colors"
+                                className="min-h-11 min-w-11 lg:min-h-0 lg:min-w-0 lg:w-7 lg:h-7 chamfer-xs border border-transparent hover:border-[var(--color-border-default)] flex items-center justify-center text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] transition-colors"
                             >
                                 <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                             </button>

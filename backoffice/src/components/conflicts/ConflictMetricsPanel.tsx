@@ -1,8 +1,14 @@
 import Link from "next/link";
-import { useTranslations } from "next-intl";
-import { StatusBadge } from "@/components/ui";
+import { useLocale, useTranslations } from "next-intl";
+import {
+    CollapsibleFormSection,
+    ReadoutGrid,
+    StatusBadge,
+    type ReadoutGridItem,
+} from "@/components/ui";
+import { formatStatusFallback, translateStatusLabel, type AppLocale } from "@/i18n";
 import { isSeraRuleKey, type Conflict } from "@/types";
-import { formatAltitude, formatCoordinates, formatDistance } from "@/utils";
+import { formatAltitude, formatCoordinates, formatDateTime, formatDistance } from "@/utils";
 
 export function formatConflictFlightCode(
     flightId: string | undefined,
@@ -17,155 +23,240 @@ export function formatConflictFlightCode(
     );
 }
 
-interface ConflictMetricsPanelProps {
-    conflict: Conflict;
-    flightMap: ReadonlyMap<string, string>;
-    entityMap: ReadonlyMap<string, string>;
+interface MetricEntry {
+    label: string;
+    value: string;
+    mono?: boolean;
 }
 
-export function ConflictMetricsPanel({
-    conflict,
-    flightMap,
-    entityMap,
-}: ConflictMetricsPanelProps) {
-    const t = useTranslations("conflicts");
-    const coordsText =
-        conflict.location?.latitude != null && conflict.location?.longitude != null
-            ? formatCoordinates({
-                  latitude: conflict.location.latitude,
-                  longitude: conflict.location.longitude,
-              })
-            : null;
+function splitConflictMetrics(
+    conflict: Conflict,
+    t: ReturnType<typeof useTranslations<"conflicts">>
+): {
+    primary: MetricEntry[];
+    secondary: MetricEntry[];
+} {
+    const primaryCandidates: MetricEntry[] = [];
+    const secondary: MetricEntry[] = [];
 
-    const metrics: Array<{ label: string; value: string }> = [];
     if (conflict.separationDistance != null) {
         const minSep =
             conflict.minSeparationDistance != null
                 ? ` / ${formatDistance(conflict.minSeparationDistance)}`
                 : "";
-        metrics.push({
+        primaryCandidates.push({
             label: t("detail.cpaSeparation"),
             value: `${formatDistance(conflict.separationDistance)}${minSep}`,
-        });
-    }
-    if (conflict.verticalSeparation != null) {
-        metrics.push({
-            label: t("detail.verticalSeparation"),
-            value: formatAltitude(conflict.verticalSeparation),
+            mono: true,
         });
     }
     if (conflict.timeToConflictSec != null && conflict.timeToConflictSec > 0) {
-        metrics.push({
+        primaryCandidates.push({
             label: t("detail.timeToConflict"),
             value: `${conflict.timeToConflictSec}s`,
-        });
-    }
-    if (conflict.sumHorizontalPaddingM != null || conflict.sumVerticalPaddingM != null) {
-        metrics.push({
-            label: t("detail.sumPadding"),
-            value: `+${Math.round(conflict.sumHorizontalPaddingM ?? 0)}m / +${Math.round(conflict.sumVerticalPaddingM ?? 0)}m`,
-        });
-    }
-    if (conflict.daaPersistenceCount != null && conflict.daaPersistenceCount > 0) {
-        metrics.push({
-            label: t("detail.daaPersistence"),
-            value: String(conflict.daaPersistenceCount),
+            mono: true,
         });
     }
     if (conflict.altitude != null) {
-        metrics.push({
+        primaryCandidates.push({
             label: t("detail.conflictAltitude"),
             value: formatAltitude(conflict.altitude),
+            mono: true,
         });
     }
-    if (coordsText) {
-        metrics.push({ label: t("detail.coordinates"), value: coordsText });
+    if (conflict.verticalSeparation != null) {
+        primaryCandidates.push({
+            label: t("detail.verticalSeparation"),
+            value: formatAltitude(conflict.verticalSeparation),
+            mono: true,
+        });
     }
 
+    const primary = primaryCandidates.slice(0, 3);
+    secondary.push(...primaryCandidates.slice(3));
+
+    if (conflict.sumHorizontalPaddingM != null || conflict.sumVerticalPaddingM != null) {
+        secondary.push({
+            label: t("detail.sumPadding"),
+            value: `+${Math.round(conflict.sumHorizontalPaddingM ?? 0)}m / +${Math.round(conflict.sumVerticalPaddingM ?? 0)}m`,
+            mono: true,
+        });
+    }
+    if (conflict.daaPersistenceCount != null && conflict.daaPersistenceCount > 0) {
+        secondary.push({
+            label: t("detail.daaPersistence"),
+            value: String(conflict.daaPersistenceCount),
+            mono: true,
+        });
+    }
+    if (conflict.location?.latitude != null && conflict.location?.longitude != null) {
+        secondary.push({
+            label: t("detail.coordinates"),
+            value: formatCoordinates({
+                latitude: conflict.location.latitude,
+                longitude: conflict.location.longitude,
+            }),
+            mono: true,
+        });
+    }
+
+    return { primary, secondary };
+}
+
+export function ConflictPrimaryMetricsRow({ conflict }: { conflict: Conflict }) {
+    const t = useTranslations("conflicts");
+    const { primary } = splitConflictMetrics(conflict, t);
+
+    if (primary.length === 0) return null;
+
+    return (
+        <dl className="pt-3.5 border-t border-[var(--color-border-subtle)] flex flex-wrap items-center justify-between gap-4">
+            {primary.map((m, idx) => (
+                <div key={m.label} className="contents">
+                    {idx > 0 && (
+                        <div
+                            className="hidden sm:block h-7 w-px bg-[var(--color-border-subtle)] shrink-0"
+                            aria-hidden="true"
+                        />
+                    )}
+                    <div className="min-w-0">
+                        <dt className="text-xs font-sans text-[var(--color-text-muted)]">
+                            {m.label}
+                        </dt>
+                        <dd className="font-mono text-sm font-bold text-[var(--color-text-primary)] tabular-nums mt-1 break-words">
+                            {m.value}
+                        </dd>
+                    </div>
+                </div>
+            ))}
+        </dl>
+    );
+}
+
+interface ConflictTechnicalDetailsSectionProps {
+    conflict: Conflict;
+    flightMap: ReadonlyMap<string, string>;
+    entityMap: ReadonlyMap<string, string>;
+    open: boolean;
+    onToggle: () => void;
+}
+
+export function ConflictTechnicalDetailsSection({
+    conflict,
+    flightMap,
+    entityMap,
+    open,
+    onToggle,
+}: ConflictTechnicalDetailsSectionProps) {
+    const locale = useLocale() as AppLocale;
+    const t = useTranslations("conflicts");
+    const { secondary } = splitConflictMetrics(conflict, t);
+
+    const hasDistinctPeakSeverity = Boolean(
+        conflict.maxSeverity && conflict.maxSeverity !== conflict.severity
+    );
     const isTwoAircraftGeometry = Boolean(
         conflict.encounterGeometry &&
         conflict.encounterGeometry !== "unknown" &&
         conflict.encounterGeometry !== "airspace_or_single"
     );
-    const hasSeraDetails = Boolean(
-        isTwoAircraftGeometry || conflict.giveWayFlightId || conflict.rightOfWayRule
-    );
+    const hasSeraDetails = isTwoAircraftGeometry;
+    const hasDetectionAudit = Boolean(conflict.detectionMethod || conflict.detectedAt);
+
+    if (
+        secondary.length === 0 &&
+        !hasDistinctPeakSeverity &&
+        !hasSeraDetails &&
+        !hasDetectionAudit
+    ) {
+        return null;
+    }
+
     const giveWayLabel = formatConflictFlightCode(conflict.giveWayFlightId, flightMap, entityMap);
+    const localizedDetectionMethod = conflict.detectionMethod
+        ? (translateStatusLabel(conflict.detectionMethod, locale) ??
+          formatStatusFallback(conflict.detectionMethod))
+        : null;
+
+    const localizedGeometry =
+        hasSeraDetails && conflict.encounterGeometry
+            ? (translateStatusLabel(conflict.encounterGeometry, locale) ??
+              formatStatusFallback(conflict.encounterGeometry))
+            : null;
+
+    const items: ReadoutGridItem[] = secondary.map((m) => ({
+        key: m.label,
+        label: m.label,
+        value: m.value,
+        mono: m.mono,
+    }));
+
+    if (hasDistinctPeakSeverity && conflict.maxSeverity) {
+        items.push({
+            key: "maxSeverity",
+            label: t("detail.maxSeverity"),
+            value: <StatusBadge status={conflict.maxSeverity} />,
+        });
+    }
+    if (localizedDetectionMethod) {
+        items.push({
+            key: "detectionMethod",
+            label: t("detail.detectionMethod"),
+            value: localizedDetectionMethod,
+        });
+    }
+    if (conflict.detectedAt) {
+        items.push({
+            key: "detectedAt",
+            label: t("detail.detectedAt"),
+            value: formatDateTime(conflict.detectedAt),
+            mono: true,
+        });
+    }
+    if (localizedGeometry) {
+        items.push({
+            key: "encounterGeometry",
+            label: t("detail.encounterGeometry"),
+            value: (
+                <span className="inline-flex flex-wrap items-center gap-1.5">
+                    <span>{localizedGeometry}</span>
+                    {conflict.giveWayFlightId && giveWayLabel && (
+                        <>
+                            <span className="text-[var(--color-border-strong)]" aria-hidden="true">
+                                ·
+                            </span>
+                            <Link
+                                href={`/dashboard/flights/${conflict.giveWayFlightId}`}
+                                className="font-mono font-semibold text-[var(--color-text-primary)] hover:underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] rounded-[2px]"
+                            >
+                                {giveWayLabel}
+                            </Link>
+                        </>
+                    )}
+                </span>
+            ),
+        });
+    }
+    if (hasSeraDetails && conflict.rightOfWayRule) {
+        items.push({
+            key: "rightOfWayRule",
+            label: t("detail.rightOfWayRule"),
+            value: isSeraRuleKey(conflict.rightOfWayRule)
+                ? t(`seraRules.${conflict.rightOfWayRule}`)
+                : conflict.rightOfWayRule,
+            fullWidth: true,
+        });
+    }
 
     return (
-        <>
-            {(metrics.length > 0 ||
-                (conflict.maxSeverity && conflict.maxSeverity !== conflict.severity)) && (
-                <dl className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-2.5 rounded-md border border-[var(--color-border-default)] bg-white px-3.5 py-3">
-                    {metrics.map((m) => (
-                        <div key={m.label} className="min-w-0">
-                            <dt className="text-[11px] font-sans font-medium text-[var(--color-text-muted)]">
-                                {m.label}
-                            </dt>
-                            <dd className="font-mono text-xs font-semibold text-[var(--color-text-primary)] tabular-nums mt-0.5 break-words">
-                                {m.value}
-                            </dd>
-                        </div>
-                    ))}
-                    {conflict.maxSeverity && conflict.maxSeverity !== conflict.severity && (
-                        <div className="min-w-0">
-                            <dt className="text-[11px] font-sans font-medium text-[var(--color-text-muted)]">
-                                {t("detail.maxSeverity")}
-                            </dt>
-                            <dd className="mt-1">
-                                <StatusBadge status={conflict.maxSeverity} />
-                            </dd>
-                        </div>
-                    )}
-                </dl>
-            )}
-
-            {hasSeraDetails && (
-                <div className="rounded-md border border-[var(--color-border-default)] bg-white px-3.5 py-3 space-y-2">
-                    <h4 className="font-sans text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-primary)]">
-                        {t("detail.seraHeading")}
-                    </h4>
-                    <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2 text-xs font-sans">
-                        {isTwoAircraftGeometry && conflict.encounterGeometry && (
-                            <div>
-                                <dt className="text-[11px] text-[var(--color-text-muted)]">
-                                    {t("detail.encounterGeometry")}
-                                </dt>
-                                <dd className="mt-0.5">
-                                    <StatusBadge status={conflict.encounterGeometry} />
-                                </dd>
-                            </div>
-                        )}
-                        {conflict.giveWayFlightId && giveWayLabel && (
-                            <div>
-                                <dt className="text-[11px] text-[var(--color-text-muted)]">
-                                    {t("detail.giveWayFlight")}
-                                </dt>
-                                <dd className="mt-0.5">
-                                    <Link
-                                        href={`/dashboard/flights/${conflict.giveWayFlightId}`}
-                                        className="font-mono font-semibold text-[var(--color-text-primary)] hover:underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] rounded"
-                                    >
-                                        {giveWayLabel}
-                                    </Link>
-                                </dd>
-                            </div>
-                        )}
-                        {conflict.rightOfWayRule && (
-                            <div className="sm:col-span-2">
-                                <dt className="text-[11px] text-[var(--color-text-muted)]">
-                                    {t("detail.rightOfWayRule")}
-                                </dt>
-                                <dd className="text-[var(--color-text-primary)] font-medium mt-0.5 break-words">
-                                    {isSeraRuleKey(conflict.rightOfWayRule)
-                                        ? t(`seraRules.${conflict.rightOfWayRule}`)
-                                        : conflict.rightOfWayRule}
-                                </dd>
-                            </div>
-                        )}
-                    </dl>
-                </div>
-            )}
-        </>
+        <CollapsibleFormSection
+            title={t("detail.technicalSection")}
+            open={open}
+            onToggle={onToggle}
+            className="pt-3.5"
+            contentClassName="mt-3"
+        >
+            <ReadoutGrid items={items} />
+        </CollapsibleFormSection>
     );
 }

@@ -54,6 +54,7 @@ export interface DroneTrackState {
     lastHistorySignature: string;
     lastSceneRevision: number;
     lastSelected: boolean;
+    lastDimmed: boolean;
     lastMaxDistance: number;
     lastLabelAccent: string;
     lastLabelText: string;

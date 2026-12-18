@@ -1,9 +1,22 @@
 import { describe, expect, it } from "vitest";
+import { formatAltitude } from "../formatAltitude";
 import { formatDuration } from "../formatDuration";
 import { formatDistance } from "../formatDistance";
 import { toValidDate } from "../toValidDate";
 
 describe("format utilities", () => {
+    describe("formatAltitude", () => {
+        it("rounds IEEE-754 floating-point noise to at most 1 decimal place", () => {
+            expect(formatAltitude(null)).toBe("--");
+            expect(formatAltitude(undefined, "N/A")).toBe("N/A");
+            expect(formatAltitude(Number.NaN)).toBe("--");
+            expect(formatAltitude(130)).toBe("130 m");
+            expect(formatAltitude(120.19999999999999)).toBe("120.2 m");
+            expect(formatAltitude(0.20000000000000284)).toBe("0.2 m");
+            expect(formatAltitude(-0.01)).toBe("0 m");
+        });
+    });
+
     describe("formatDuration", () => {
         it("formats seconds, minutes, and hours cleanly", () => {
             expect(formatDuration(-5)).toBe("0s");

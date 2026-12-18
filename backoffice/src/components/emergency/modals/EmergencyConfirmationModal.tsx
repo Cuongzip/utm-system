@@ -1,7 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
-import { AlertTriangle, Check } from "lucide-react";
-import { Modal, ChamferButton, StatusBadge, TacticalCallout } from "@/components/ui";
+import { Check } from "lucide-react";
+import {
+    Modal,
+    ChamferButton,
+    CollapsibleFormSection,
+    ReadoutGrid,
+    StatusBadge,
+    TacticalCallout,
+    type ReadoutGridItem,
+} from "@/components/ui";
 import { formatStatusFallback, translateStatusLabel, useAppLocale } from "@/i18n";
 import { cn } from "@/lib";
 import { useDronesAll, useEntityCodeMap, useFlightsAll } from "@/hooks";
@@ -19,7 +27,7 @@ import {
 interface EmergencyConfirmationModalProps {
     isOpen: boolean;
     pendingConfirmations: PendingConfirmationVm[];
-    onClose: () => void;
+    onDismiss: (incidentId: string) => void;
     onConfirmAction: (incidentId: string, approved: boolean) => void;
     submitting?: boolean;
 }
@@ -27,7 +35,7 @@ interface EmergencyConfirmationModalProps {
 export function EmergencyConfirmationModal({
     isOpen,
     pendingConfirmations,
-    onClose,
+    onDismiss,
     onConfirmAction,
     submitting = false,
 }: EmergencyConfirmationModalProps) {
@@ -37,6 +45,7 @@ export function EmergencyConfirmationModal({
     const { data: flights = [] } = useFlightsAll();
     const entityMap = useEntityCodeMap();
     const [nowMs, setNowMs] = useState(() => Date.now());
+    const [openRegIncidentId, setOpenRegIncidentId] = useState<string | null>(null);
 
     const current = pendingConfirmations[0] ?? null;
 
@@ -108,15 +117,17 @@ export function EmergencyConfirmationModal({
             : typeLabel
     ).replace(/\b([A-Z]{2,}-[A-Z0-9-]+)\b/g, (m) => m.replaceAll("-", "\u2011"));
 
+    const handleDismissCurrent = () => onDismiss(current.incidentId);
+
     const footer = (
-        <div className="flex items-center justify-between w-full gap-2">
+        <div className="flex flex-wrap items-center justify-between w-full gap-2">
             <div className="flex items-center gap-2">
                 <ChamferButton
                     variant="outline"
                     size="sm"
-                    clip="xs"
+                    clip="sm"
                     type="button"
-                    onClick={onClose}
+                    onClick={handleDismissCurrent}
                     disabled={submitting}
                 >
                     {t("modals.confirm.dismiss")}
@@ -127,11 +138,11 @@ export function EmergencyConfirmationModal({
                     </span>
                 )}
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
                 <ChamferButton
                     variant="outline"
                     size="sm"
-                    clip="xs"
+                    clip="sm"
                     type="button"
                     disabled={submitting}
                     onClick={() => onConfirmAction(current.incidentId, false)}
@@ -139,7 +150,7 @@ export function EmergencyConfirmationModal({
                     <span>{t("activeList.reject")}</span>
                 </ChamferButton>
                 <ChamferButton
-                    variant="dark"
+                    variant="danger"
                     size="sm"
                     clip="sm"
                     type="button"
@@ -156,13 +167,14 @@ export function EmergencyConfirmationModal({
     return (
         <Modal
             isOpen={isOpen}
-            onClose={onClose}
+            onClose={handleDismissCurrent}
             title={t("modals.confirm.title")}
             maxWidth="540px"
+            zIndexClass="z-[var(--z-emergency-modal)]"
             footer={footer}
         >
-            <div className="flex flex-col">
-                <div className="pb-3.5 border-b border-[var(--color-border-subtle)] space-y-2">
+            <div className="flex flex-col gap-4">
+                <div className="space-y-2">
                     <div className="flex items-center justify-between gap-2">
                         <StatusBadge status={severity} />
                         <span className="text-[11px] font-sans text-[var(--color-text-muted)] text-right">
@@ -174,114 +186,131 @@ export function EmergencyConfirmationModal({
                     </p>
                 </div>
 
-                <dl className="grid grid-cols-2 gap-x-6 gap-y-3 py-3.5 border-b border-[var(--color-border-subtle)]">
-                    <div>
-                        <dt className="text-[11px] font-sans font-medium text-[var(--color-text-muted)]">
-                            {t("modals.confirm.aircraft")}
-                        </dt>
-                        <dd className="text-xs font-mono font-semibold text-[var(--color-text-primary)] mt-0.5 truncate">
-                            {droneLabel}
-                        </dd>
-                    </div>
-                    <div>
-                        <dt className="text-[11px] font-sans font-medium text-[var(--color-text-muted)]">
-                            {t("modals.confirm.flight")}
-                        </dt>
-                        <dd className="text-xs font-mono font-semibold text-[var(--color-text-primary)] mt-0.5 truncate">
-                            {flightLabel || "--"}
-                        </dd>
-                    </div>
-                    <div>
-                        <dt className="text-[11px] font-sans font-medium text-[var(--color-text-muted)]">
-                            {t("detail.emergencyType")}
-                        </dt>
-                        <dd className="text-xs font-sans font-semibold text-[var(--color-text-primary)] mt-0.5 truncate">
-                            {typeLabel}
-                        </dd>
-                    </div>
-                    <div>
-                        <dt className="text-[11px] font-sans font-medium text-[var(--color-text-muted)]">
-                            {t("modals.confirm.protocol")}
-                        </dt>
-                        <dd className="text-xs font-sans font-medium text-[var(--color-text-secondary)] mt-0.5 break-words leading-snug">
-                            {protocol?.name
+                <ReadoutGrid
+                    items={[
+                        {
+                            key: "aircraft",
+                            label: t("modals.confirm.aircraft"),
+                            value: droneLabel,
+                            mono: true,
+                        },
+                        {
+                            key: "flight",
+                            label: t("modals.confirm.flight"),
+                            value: flightLabel || "--",
+                            mono: true,
+                        },
+                        {
+                            key: "emergencyType",
+                            label: t("detail.emergencyType"),
+                            value: typeLabel,
+                        },
+                        {
+                            key: "protocol",
+                            label: t("modals.confirm.protocol"),
+                            value: protocol?.name
                                 ? localizeServerText(protocol.name, locale, { entityMap })
-                                : t("modals.confirm.standardFailsafe")}
-                        </dd>
-                    </div>
-                </dl>
+                                : t("modals.confirm.standardFailsafe"),
+                            valueClassName: "font-medium text-[var(--color-text-secondary)]",
+                        },
+                    ]}
+                />
 
                 {(incident.operationalIntentState ||
                     incident.vnAuthorityTier ||
                     (incident.interdictionOrderLevel &&
                         incident.interdictionOrderLevel !== "none") ||
                     incident.groundRiskBufferM != null) && (
-                    <dl className="mt-2.5 grid grid-cols-2 gap-px bg-[var(--color-border-default)] border border-[var(--color-border-default)] rounded-md overflow-hidden text-xs font-sans">
-                        {incident.operationalIntentState && (
-                            <div className="bg-[var(--color-surface-panel)] px-3 py-2">
-                                <dt className="text-[10px] uppercase text-[var(--color-text-muted)]">
-                                    {t("modals.confirm.oiState")}
-                                </dt>
-                                <dd className="font-semibold text-[var(--color-text-primary)] mt-0.5">
-                                    {translateStatusLabel(
-                                        incident.operationalIntentState,
-                                        locale
-                                    ) ?? formatStatusFallback(incident.operationalIntentState)}
-                                </dd>
-                            </div>
-                        )}
-                        {incident.groundRiskBufferM != null && (
-                            <div className="bg-[var(--color-surface-panel)] px-3 py-2">
-                                <dt className="text-[10px] uppercase text-[var(--color-text-muted)]">
-                                    {t("detail.groundRiskBuffer")}
-                                </dt>
-                                <dd className="font-mono font-semibold text-[var(--color-text-primary)] mt-0.5 tabular-nums">
-                                    {incident.groundRiskBufferM.toFixed(1)} m
-                                </dd>
-                            </div>
-                        )}
-                        {incident.vnAuthorityTier && (
-                            <div className="bg-[var(--color-surface-panel)] px-3 py-2">
-                                <dt className="text-[10px] uppercase text-[var(--color-text-muted)]">
-                                    {t("modals.confirm.vnAuthorityTier")}
-                                </dt>
-                                <dd className="font-semibold text-[var(--color-text-primary)] mt-0.5">
-                                    {translateStatusLabel(incident.vnAuthorityTier, locale) ??
-                                        formatStatusFallback(incident.vnAuthorityTier)}
-                                </dd>
-                            </div>
-                        )}
-                        {incident.interdictionOrderLevel &&
-                            incident.interdictionOrderLevel !== "none" && (
-                                <div className="bg-[var(--color-surface-panel)] px-3 py-2">
-                                    <dt className="text-[10px] uppercase text-[var(--color-text-muted)]">
-                                        {t("modals.confirm.interdictionOrder")}
-                                    </dt>
-                                    <dd className="font-semibold text-[var(--color-text-primary)] mt-0.5">
-                                        {translateStatusLabel(
-                                            incident.interdictionOrderLevel,
-                                            locale
-                                        ) ?? formatStatusFallback(incident.interdictionOrderLevel)}
-                                    </dd>
-                                </div>
-                            )}
-                    </dl>
+                    <CollapsibleFormSection
+                        title={t("modals.confirm.regulatorySection")}
+                        open={openRegIncidentId === current.incidentId}
+                        onToggle={() =>
+                            setOpenRegIncidentId(
+                                openRegIncidentId === current.incidentId ? null : current.incidentId
+                            )
+                        }
+                        className="pt-3.5"
+                        contentClassName="mt-3"
+                    >
+                        <ReadoutGrid
+                            items={[
+                                ...(incident.operationalIntentState
+                                    ? [
+                                          {
+                                              key: "oiState",
+                                              label: t("modals.confirm.oiState"),
+                                              value:
+                                                  translateStatusLabel(
+                                                      incident.operationalIntentState,
+                                                      locale
+                                                  ) ??
+                                                  formatStatusFallback(
+                                                      incident.operationalIntentState
+                                                  ),
+                                          } satisfies ReadoutGridItem,
+                                      ]
+                                    : []),
+                                ...(incident.groundRiskBufferM != null
+                                    ? [
+                                          {
+                                              key: "grb",
+                                              label: t("detail.groundRiskBuffer"),
+                                              value: `${incident.groundRiskBufferM.toFixed(1)} m`,
+                                              mono: true,
+                                          } satisfies ReadoutGridItem,
+                                      ]
+                                    : []),
+                                ...(incident.vnAuthorityTier
+                                    ? [
+                                          {
+                                              key: "authority",
+                                              label: t("modals.confirm.vnAuthorityTier"),
+                                              value:
+                                                  translateStatusLabel(
+                                                      incident.vnAuthorityTier,
+                                                      locale
+                                                  ) ??
+                                                  formatStatusFallback(incident.vnAuthorityTier),
+                                          } satisfies ReadoutGridItem,
+                                      ]
+                                    : []),
+                                ...(incident.interdictionOrderLevel &&
+                                incident.interdictionOrderLevel !== "none"
+                                    ? [
+                                          {
+                                              key: "interdiction",
+                                              label: t("modals.confirm.interdictionOrder"),
+                                              value:
+                                                  translateStatusLabel(
+                                                      incident.interdictionOrderLevel,
+                                                      locale
+                                                  ) ??
+                                                  formatStatusFallback(
+                                                      incident.interdictionOrderLevel
+                                                  ),
+                                          } satisfies ReadoutGridItem,
+                                      ]
+                                    : []),
+                            ]}
+                        />
+                    </CollapsibleFormSection>
                 )}
 
                 {incident.estopSafetyGateTriggered && (
-                    <TacticalCallout
-                        tone="critical"
-                        icon={AlertTriangle}
-                        title={t("modals.confirm.estopGateWarning", {
-                            grb: (incident.groundRiskBufferM ?? 0).toFixed(0),
-                        })}
-                        description={t("modals.confirm.estopTimeoutLandNotice")}
-                        className="mt-2.5"
-                    />
+                    <div className="pt-3.5 border-t border-[var(--color-border-subtle)]">
+                        <TacticalCallout
+                            variant="inline"
+                            tone="critical"
+                            title={t("modals.confirm.estopGateWarning", {
+                                grb: (incident.groundRiskBufferM ?? 0).toFixed(0),
+                            })}
+                            description={t("modals.confirm.estopTimeoutLandNotice")}
+                        />
+                    </div>
                 )}
 
-                <div className="mt-3.5 rounded-md border border-[var(--color-border-default)] bg-[var(--color-surface-panel)] overflow-hidden">
-                    <div className="px-3.5 py-3 flex items-center justify-between gap-4">
+                <div className="-mx-4 sm:-mx-6 px-4 sm:px-6 pt-3.5 border-t border-[var(--color-border-subtle)] space-y-2.5">
+                    <div className="flex items-center justify-between gap-4">
                         <div className="min-w-0">
                             <span className="text-[11px] font-sans font-medium text-[var(--color-text-muted)] block">
                                 {t("modals.confirm.proposedAction")}
@@ -299,18 +328,20 @@ export function EmergencyConfirmationModal({
                             <span
                                 className={cn(
                                     "text-xs font-mono font-semibold tabular-nums mt-0.5 block",
-                                    isUrgent ? "text-red-600" : "text-[var(--color-text-primary)]"
+                                    isUrgent
+                                        ? "text-[var(--color-status-alert-text)]"
+                                        : "text-[var(--color-text-primary)]"
                                 )}
                             >
                                 {formatDuration(remainingSec)}
                             </span>
                         </div>
                     </div>
-                    <div className="h-[3px] w-full bg-slate-200/80">
+                    <div className="h-[3px] w-full bg-slate-200/80 rounded-full overflow-hidden">
                         <div
                             className={cn(
                                 "h-full transition-[width] duration-500",
-                                isUrgent ? "bg-red-600" : "bg-amber-500"
+                                isUrgent ? "bg-[var(--color-danger)]" : "bg-amber-500"
                             )}
                             style={{ width: `${progressPct}%` }}
                         />

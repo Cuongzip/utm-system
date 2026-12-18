@@ -8,41 +8,41 @@ export function FlightAuthorizationSummary({ flight }: { flight: Flight }) {
     if (!flight.authorizationUuid && !flight.activationDeadline) return null;
 
     return (
-        <div className="rounded-md border border-[var(--color-border-default)] bg-white px-3 py-2 text-[11px] font-sans text-slate-700 space-y-1">
+        <dl className="space-y-2 text-xs font-sans">
             {flight.authorizationUuid && (
-                <div className="flex items-center justify-between gap-2">
-                    <span className="text-[var(--color-text-muted)]">
+                <div className="flex items-baseline justify-between gap-4 min-w-0">
+                    <dt className="text-[var(--color-text-muted)] shrink-0">
                         {t("details.authorizationUuidLabel")}
-                    </span>
-                    <span
-                        className="font-mono text-slate-900 truncate"
+                    </dt>
+                    <dd
+                        className="font-mono text-[var(--color-text-primary)] truncate"
                         title={flight.authorizationUuid}
                     >
                         {flight.authorizationUuid}
-                    </span>
+                    </dd>
                 </div>
             )}
             {flight.activationDeadline && (
-                <div className="flex items-center justify-between gap-2">
-                    <span className="text-[var(--color-text-muted)]">
+                <div className="flex items-baseline justify-between gap-4">
+                    <dt className="text-[var(--color-text-muted)] shrink-0">
                         {t("details.activationWindowLabel")}
-                    </span>
-                    <span className="font-mono text-slate-900 tabular-nums">
+                    </dt>
+                    <dd className="font-mono text-[var(--color-text-primary)] tabular-nums">
                         {formatDateTime(flight.activationDeadline)}
-                    </span>
+                    </dd>
                 </div>
             )}
             {flight.activationConfirmedAt && (
-                <div className="flex items-center justify-between gap-2">
-                    <span className="text-[var(--color-text-muted)]">
+                <div className="flex items-baseline justify-between gap-4">
+                    <dt className="text-[var(--color-text-muted)] shrink-0">
                         {t("details.activationConfirmedLabel")}
-                    </span>
-                    <span className="font-mono text-slate-900 tabular-nums">
+                    </dt>
+                    <dd className="font-mono text-[var(--color-text-primary)] tabular-nums">
                         {formatDateTime(flight.activationConfirmedAt)}
-                    </span>
+                    </dd>
                 </div>
             )}
-        </div>
+        </dl>
     );
 }
 
@@ -64,13 +64,25 @@ export function FlightConformanceCard({
     const verticalLimit = conformance.altitudeBufferM ?? fallbackVerticalLimit;
 
     return (
-        <div className="px-3 py-2.5 border border-[var(--color-border-default)] rounded-md bg-white flex items-center justify-between gap-2 text-xs">
+        <section className="flex items-center justify-between gap-3 text-xs">
             <div className="min-w-0">
-                <span className="text-[11px] font-sans font-bold uppercase tracking-wider text-[var(--color-text-primary)] block">
-                    {t("details.corridor4d")}
-                </span>
+                <div className="flex flex-wrap items-baseline gap-1.5">
+                    <span className="font-sans text-[var(--color-text-muted)]">
+                        {t("details.corridor4d")}
+                    </span>
+                    {conformance.conformanceRatePct != null && (
+                        <>
+                            <span className="text-[var(--color-text-muted)]" aria-hidden="true">
+                                ·
+                            </span>
+                            <span className="font-mono font-semibold text-[var(--color-text-primary)] tabular-nums">
+                                SLA {conformance.conformanceRatePct.toFixed(0)}%
+                            </span>
+                        </>
+                    )}
+                </div>
                 {(lateralErr != null || verticalErr != null) && (
-                    <span className="text-[11px] font-sans text-[var(--color-text-secondary)] mt-0.5 block tabular-nums truncate">
+                    <span className="text-[11px] font-sans text-[var(--color-text-muted)] mt-0.5 block tabular-nums truncate">
                         {t("details.corridorMetrics", {
                             lat: (lateralErr ?? 0).toFixed(1),
                             latLimit: lateralLimit,
@@ -79,18 +91,10 @@ export function FlightConformanceCard({
                         })}
                     </span>
                 )}
-                {conformance.conformanceRatePct != null && (
-                    <span className="text-[11px] font-sans text-[var(--color-text-secondary)] mt-0.5 block tabular-nums truncate">
-                        {t("details.conformanceSla", {
-                            rate: conformance.conformanceRatePct.toFixed(1),
-                            count: conformance.excursionCount ?? 0,
-                        })}
-                    </span>
-                )}
             </div>
             <span className="shrink-0">
                 <StatusBadge status={conformance.status} />
             </span>
-        </div>
+        </section>
     );
 }

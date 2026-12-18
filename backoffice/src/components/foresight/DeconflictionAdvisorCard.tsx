@@ -209,14 +209,14 @@ export function DeconflictionAdvisorCard({
                         <div
                             key={originalIndex}
                             className={cn(
-                                "px-3.5 py-2.5 border-l-2 flex flex-col gap-1.5 transition-colors",
+                                "px-3.5 py-2.5 flex flex-col gap-1.5 transition-colors",
                                 isActivePreview
                                     ? isPreviewClear
-                                        ? "border-l-emerald-400 bg-[#334155]/45"
-                                        : "border-l-sky-300 bg-[#334155]/45"
+                                        ? "bg-emerald-950/35"
+                                        : "bg-[#334155]/55"
                                     : isRecommended && activePreviewIndex === null
-                                      ? "border-l-slate-200 bg-[#334155]/35"
-                                      : "border-l-transparent hover:bg-[#334155]/25"
+                                      ? "bg-[#334155]/35"
+                                      : "hover:bg-[#334155]/25"
                             )}
                         >
                             <div className="flex items-baseline justify-between gap-2 min-w-0">
@@ -256,10 +256,10 @@ export function DeconflictionAdvisorCard({
                                                 : onSimulateOption(opt, originalIndex)
                                         }
                                         className={cn(
-                                            "h-7 px-2.5 rounded-[4px] border text-[11px] font-sans font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-slate-300",
+                                            "min-h-11 lg:min-h-0 lg:h-7 px-2.5 chamfer-xs text-[11px] font-sans font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-slate-300",
                                             isActivePreview
-                                                ? "border-slate-300 bg-[#334155] text-white"
-                                                : "border-slate-500/80 bg-transparent hover:bg-[#334155] text-slate-200 hover:text-white"
+                                                ? "bg-[#475569] text-white"
+                                                : "bg-[#334155]/75 hover:bg-[#334155] text-slate-200 hover:text-white"
                                         )}
                                     >
                                         {isThisPreviewing && (
@@ -279,10 +279,10 @@ export function DeconflictionAdvisorCard({
                                         disabled={isMutating}
                                         onClick={() => onApplyOption(opt, originalIndex)}
                                         className={cn(
-                                            "h-7 px-2.5 rounded-[4px] border text-[11px] font-sans font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-slate-300",
+                                            "min-h-11 lg:min-h-0 lg:h-7 px-2.5 chamfer-xs text-[11px] font-sans font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-slate-300",
                                             isPrimaryRow
-                                                ? "border-transparent bg-slate-100 hover:bg-white text-slate-900"
-                                                : "border-slate-500/70 bg-[#334155] hover:bg-[#475569] text-slate-100"
+                                                ? "bg-slate-100 hover:bg-white text-slate-900"
+                                                : "bg-[#334155] hover:bg-[#475569] text-slate-100"
                                         )}
                                     >
                                         {isThisApplying && (

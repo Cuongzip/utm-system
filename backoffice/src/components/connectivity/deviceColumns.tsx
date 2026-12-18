@@ -53,12 +53,11 @@ export function buildDeviceColumns({
             darkText: true,
             truncate: true,
             cellClassName: "min-w-[165px] max-w-[260px]",
-            tooltip: (device) => device.deviceIdentifier,
             render: (device) => (
                 <button
                     type="button"
                     onClick={() => onManageCertificate(device)}
-                    className="font-mono font-bold text-[var(--color-accent-hover)] hover:underline text-left truncate max-w-full block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] rounded"
+                    className="font-mono font-bold text-[var(--color-accent-hover)] hover:underline text-left truncate max-w-full block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] rounded-[2px]"
                 >
                     {device.deviceIdentifier || "--"}
                 </button>
@@ -69,14 +68,6 @@ export function buildDeviceColumns({
             header: t("colDroneModel"),
             truncate: true,
             cellClassName: "max-w-[260px]",
-            tooltip: (device) =>
-                [
-                    device.droneRegistrationNumber,
-                    device.droneModel,
-                    device.droneId ? `ID: ${device.droneId}` : null,
-                ]
-                    .filter(Boolean)
-                    .join(" • ") || undefined,
             render: (device) => (
                 <div className="flex flex-col min-w-0">
                     <span className="font-semibold text-[var(--color-text-primary)] truncate">
@@ -101,7 +92,7 @@ export function buildDeviceColumns({
             id: "telemetry",
             header: t("colTelemetry"),
             render: (device) => (
-                <span className="inline-flex items-center px-2 py-0.5 rounded border border-[var(--color-border-default)] bg-[var(--color-surface-card)] font-mono text-[10px] font-bold uppercase text-[var(--color-text-secondary)]">
+                <span className="text-xs font-sans font-medium text-[var(--color-text-secondary)]">
                     {resolveDeviceModeDisplay(device, tModes)}
                 </span>
             ),
@@ -113,14 +104,12 @@ export function buildDeviceColumns({
             subtle: true,
             truncate: true,
             cellClassName: "max-w-[220px]",
-            tooltip: (device) => device.socketId || undefined,
             render: (device) =>
                 device.socketId ? device.socketId.replace(/^wss?:\/\//i, "") : "--",
         },
         {
             id: "lastSeen",
             header: t("colLastSeen"),
-            mono: true,
             subtle: true,
             cellClassName: "whitespace-nowrap",
             tooltip: (device) =>

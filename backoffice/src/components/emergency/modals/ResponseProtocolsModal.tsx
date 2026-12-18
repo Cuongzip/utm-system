@@ -53,6 +53,7 @@ export function ResponseProtocolsModal({
     const [editingId, setEditingId] = useState<string | null>(null);
     const [editAction, setEditAction] = useState<ResponseAction>(RESPONSE_ACTION.RTH);
     const [editTimeoutSec, setEditTimeoutSec] = useState<string>("30");
+    const [timeoutError, setTimeoutError] = useState<string | null>(null);
 
     const updateMutation = useMutation({
         mutationFn: ({ id, payload }: { id: string; payload: UpdateEmergencyProtocolPayload }) =>
@@ -73,6 +74,7 @@ export function ResponseProtocolsModal({
         setEditingId(protocol.id);
         setEditAction(protocol.responseAction);
         setEditTimeoutSec(String(protocol.confirmationTimeoutSeconds ?? 30));
+        setTimeoutError(null);
     };
 
     const handleToggleActive = (protocol: EmergencyProtocolVm, nextActive: boolean) => {
@@ -84,25 +86,28 @@ export function ResponseProtocolsModal({
 
     const handleSaveInline = (protocol: EmergencyProtocolVm) => {
         const parsedTimeout = Number.parseInt(editTimeoutSec, 10);
+        if (Number.isNaN(parsedTimeout) || parsedTimeout < 0) {
+            setTimeoutError(t("timeoutLabel"));
+            return;
+        }
+        setTimeoutError(null);
         updateMutation.mutate({
             id: protocol.id,
             payload: {
                 responseAction: editAction,
-                confirmationTimeoutSeconds:
-                    !Number.isNaN(parsedTimeout) && parsedTimeout >= 0
-                        ? parsedTimeout
-                        : protocol.confirmationTimeoutSeconds,
+                confirmationTimeoutSeconds: parsedTimeout,
             },
         });
     };
 
     const handleClose = () => {
         setEditingId(null);
+        setTimeoutError(null);
         onClose();
     };
 
     const footer = (
-        <ChamferButton variant="outline" size="sm" clip="xs" type="button" onClick={handleClose}>
+        <ChamferButton variant="outline" size="sm" clip="sm" type="button" onClick={handleClose}>
             {tCommon("close")}
         </ChamferButton>
     );
@@ -120,7 +125,7 @@ export function ResponseProtocolsModal({
                     role="status"
                     aria-busy="true"
                     aria-label={t("loadingAria")}
-                    className="border border-[var(--color-border-default)] rounded-md divide-y divide-[var(--color-border-default)] bg-[var(--color-surface-panel)]"
+                    className="divide-y divide-[var(--color-border-subtle)]"
                 >
                     {Array.from({ length: 3 }).map((_, idx) => (
                         <div key={idx} className="p-3.5 flex items-center justify-between gap-3">
@@ -136,12 +141,15 @@ export function ResponseProtocolsModal({
             ) : protocols.length === 0 ? (
                 <EmptyState icon={Sliders} title={t("emptyTitle")} description={t("emptyDesc")} />
             ) : (
-                <div className="border border-[var(--color-border-default)] rounded-md divide-y divide-[var(--color-border-default)] bg-[var(--color-surface-panel)]">
+                <div className="divide-y divide-[var(--color-border-subtle)]">
                     {protocols.map((protocol) => {
                         const isEditing = editingId === protocol.id;
                         const actionSelectId = `action-${protocol.id}`;
                         return (
-                            <div key={protocol.id} className="p-3.5 flex flex-col gap-3">
+                            <div
+                                key={protocol.id}
+                                className="py-3.5 first:pt-0 last:pb-0 flex flex-col gap-3"
+                            >
                                 <div className="flex justify-between items-center gap-3">
                                     <div className="flex flex-col gap-0.5 min-w-0">
                                         <div className="font-semibold text-sm text-[var(--color-text-primary)] truncate">
@@ -181,7 +189,7 @@ export function ResponseProtocolsModal({
                                                 title={t("editTitle")}
                                                 aria-label={t("editAria", { name: protocol.name })}
                                             >
-                                                <Edit2 className="w-3.5 h-3.5" />
+                                                <Edit2 className="w-3.5 h-3.5" aria-hidden="true" />
                                             </button>
                                         )}
 
@@ -224,7 +232,11 @@ export function ResponseProtocolsModal({
                                                 min={0}
                                                 step={1}
                                                 value={editTimeoutSec}
-                                                onChange={(e) => setEditTimeoutSec(e.target.value)}
+                                                error={timeoutError ?? undefined}
+                                                onChange={(e) => {
+                                                    setEditTimeoutSec(e.target.value);
+                                                    if (timeoutError) setTimeoutError(null);
+                                                }}
                                             />
                                         </div>
 

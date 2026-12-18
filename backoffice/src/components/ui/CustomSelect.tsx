@@ -154,7 +154,7 @@ export function CustomSelect({
                         className={cn(
                             "truncate min-w-0 flex-1 text-left",
                             !selectedOption &&
-                                (isDark ? "text-slate-400" : "text-[var(--color-text-muted)]")
+                                (isDark ? "text-slate-300" : "text-[var(--color-text-muted)]")
                         )}
                     >
                         {selectedOption ? selectedOption.label : resolvedPlaceholder}
@@ -185,9 +185,9 @@ export function CustomSelect({
                     onWheel={(e) => e.stopPropagation()}
                     onTouchMove={(e) => e.stopPropagation()}
                     className={cn(
-                        "z-[9999] min-w-[var(--radix-popover-trigger-width)] w-max max-w-[max(var(--radix-popover-trigger-width),min(380px,calc(100vw-1.5rem)))] overflow-hidden rounded-[6px] border shadow-xl flex flex-col focus:outline-none",
+                        "z-[var(--z-popover)] min-w-[var(--radix-popover-trigger-width)] w-max max-w-[max(var(--radix-popover-trigger-width),min(380px,calc(100vw-1.5rem)))] overflow-hidden rounded-[6px] border shadow-xl flex flex-col focus:outline-none",
                         isDark
-                            ? "border-[#64748B]/80 bg-[#0B1220] text-slate-100"
+                            ? "border-[#64748B]/80 bg-[#1E293B] text-slate-100"
                             : "border-slate-200 bg-white text-slate-800"
                     )}
                 >
@@ -196,14 +196,14 @@ export function CustomSelect({
                             className={cn(
                                 "px-2.5 py-2 border-b flex items-center gap-2 shrink-0",
                                 isDark
-                                    ? "border-slate-700/80 bg-slate-900/90"
+                                    ? "border-slate-700/80 bg-[#1E293B]"
                                     : "border-[var(--color-border-subtle)] bg-[var(--color-surface-base)]/80"
                             )}
                         >
                             <Search
                                 className={cn(
                                     "w-3.5 h-3.5 shrink-0",
-                                    isDark ? "text-slate-400" : "text-[var(--color-text-muted)]"
+                                    isDark ? "text-slate-300" : "text-[var(--color-text-muted)]"
                                 )}
                                 aria-hidden="true"
                             />
@@ -220,7 +220,7 @@ export function CustomSelect({
                                 className={cn(
                                     "w-full rounded px-1 py-0.5 bg-transparent text-xs focus-visible:outline-none focus-visible:ring-2",
                                     isDark
-                                        ? "text-white placeholder:text-slate-400 focus-visible:ring-slate-300"
+                                        ? "text-white placeholder:text-slate-300 focus-visible:ring-slate-300"
                                         : "text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)] focus-visible:ring-[var(--color-accent)]"
                                 )}
                             />
@@ -236,7 +236,7 @@ export function CustomSelect({
                                     className={cn(
                                         "rounded p-0.5 focus-visible:outline-none focus-visible:ring-2 shrink-0",
                                         isDark
-                                            ? "text-slate-400 hover:text-white focus-visible:ring-slate-300"
+                                            ? "text-slate-300 hover:text-white focus-visible:ring-slate-300"
                                             : "text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] focus-visible:ring-[var(--color-accent)]"
                                     )}
                                 >
@@ -301,7 +301,7 @@ export function CustomSelect({
                                                     className={cn(
                                                         "h-3.5 w-3.5",
                                                         isDark
-                                                            ? "text-emerald-400"
+                                                            ? "text-white"
                                                             : "text-[var(--color-accent)]"
                                                     )}
                                                     aria-hidden="true"
@@ -317,7 +317,7 @@ export function CustomSelect({
                                                     className={cn(
                                                         "text-[11px] shrink-0",
                                                         isDark
-                                                            ? "text-slate-400"
+                                                            ? "text-slate-300"
                                                             : "text-[var(--color-text-muted)]"
                                                     )}
                                                 >

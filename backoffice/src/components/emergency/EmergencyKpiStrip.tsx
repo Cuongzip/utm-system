@@ -1,5 +1,5 @@
 import { useTranslations } from "next-intl";
-import { AlertTriangle, Clock, CheckCircle2, Activity } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock, ShieldCheck, Timer } from "lucide-react";
 import { KpiStrip, type KpiItem } from "@/components/ui";
 
 interface EmergencyKpiMetrics {
@@ -24,7 +24,7 @@ export function EmergencyKpiStrip({
             label: t("activeIncidents"),
             value: activeCount,
             subValue: activeCount > 0 ? t("actionRequired") : t("allClear"),
-            icon: AlertTriangle,
+            icon: activeCount > 0 ? AlertTriangle : ShieldCheck,
             tone: activeCount > 0 ? "critical" : "neutral",
         },
         {
@@ -47,7 +47,7 @@ export function EmergencyKpiStrip({
             label: t("avgResponseTime"),
             value: `${avgResponseTime}s`,
             subValue: t("detectionToAction"),
-            icon: Activity,
+            icon: Timer,
         },
     ];
 

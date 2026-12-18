@@ -23,7 +23,7 @@ import type {
     LiveAlertItem,
     PendingConfirmationVm,
 } from "@/types";
-import { isElevatedAlert } from "@/components/alerts/alertUtils";
+import { getAlertSeverityTier, isElevatedAlert } from "@/components/alerts/alertUtils";
 import { buildLiveFeedEntityMap, buildLiveFeedFlightStatusMap } from "./liveAlerts/liveFeedMappers";
 import {
     buildAlertLocalizeContext,
@@ -165,9 +165,14 @@ export function LiveAlertsProvider({ children }: { children: ReactNode }) {
                 setCurrentIndex(0);
             },
             onRealtime: (normalized) => {
+                if (!isElevatedAlert(normalized)) {
+                    return;
+                }
+                const isCritical = getAlertSeverityTier(normalized) === "critical";
                 setIsOverlayMinimized(false);
-                setCurrentIndex(0);
-                if (!isElevatedAlert(normalized)) setTransientAlertId(normalized.id);
+                if (isCritical) {
+                    setCurrentIndex(0);
+                }
             },
         };
     }, [setCurrentIndex, setIsOverlayMinimized, setTransientAlertId]);

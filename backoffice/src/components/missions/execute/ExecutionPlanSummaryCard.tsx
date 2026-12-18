@@ -27,13 +27,13 @@ export function ExecutionPlanSummaryCard({
                 role="status"
                 aria-busy="true"
                 aria-label={t("executeModal.calculating")}
-                className="rounded-md border border-[var(--color-border-default)] bg-[var(--color-surface-panel)] overflow-hidden"
+                className="pb-4 border-b border-[var(--color-border-subtle)] space-y-3.5"
             >
-                <div className="px-3.5 py-2.5 bg-[var(--color-surface-subtle)] border-b border-[var(--color-border-subtle)] flex items-center justify-between">
+                <div className="flex items-center justify-between">
                     <Skeleton className="h-3.5 w-36" />
                     <Skeleton className="h-5 w-20" />
                 </div>
-                <div className="px-3.5 py-3 grid grid-cols-3 gap-3">
+                <div className="grid grid-cols-3 gap-x-6">
                     {Array.from({ length: 3 }).map((_, idx) => (
                         <div key={idx} className="flex flex-col gap-1.5">
                             <Skeleton className="h-3 w-16" />
@@ -48,7 +48,7 @@ export function ExecutionPlanSummaryCard({
 
     if (planError || !plan) {
         return (
-            <div className="p-3 rounded-md border border-[var(--color-border-default)] bg-[var(--color-surface-subtle)] text-xs text-[var(--color-text-secondary)]">
+            <div className="pb-3.5 border-b border-[var(--color-border-subtle)] text-xs text-[var(--color-text-secondary)]">
                 {t("executeModal.previewUnavailable")}
             </div>
         );
@@ -58,9 +58,9 @@ export function ExecutionPlanSummaryCard({
     const hasFooterNotes = airspaceAlertLegCount > 0 || globalSummaryWarnings.length > 0;
 
     return (
-        <div className="rounded-md border border-[var(--color-border-default)] bg-[var(--color-surface-panel)] overflow-hidden">
-            <div className="px-3.5 py-2.5 bg-[var(--color-surface-subtle)] border-b border-[var(--color-border-subtle)] flex items-center justify-between gap-2">
-                <span className="font-sans text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-primary)]">
+        <div className="-mx-4 sm:-mx-6 px-4 sm:px-6 pb-4 border-b border-[var(--color-border-subtle)] space-y-3">
+            <div className="flex items-center justify-between gap-2">
+                <span className="font-sans text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">
                     {plan.totalLegs > 1
                         ? t("executeModal.previewHeaderPlural", { count: plan.totalLegs })
                         : t("executeModal.previewHeaderSingle", { count: plan.totalLegs })}
@@ -75,25 +75,33 @@ export function ExecutionPlanSummaryCard({
                 />
             </div>
 
-            <div className="px-3.5 py-3 grid grid-cols-3 divide-x divide-[var(--color-border-subtle)]">
-                <div className="pr-3">
-                    <span className="text-[10px] font-sans font-semibold uppercase tracking-wider text-[var(--color-text-muted)] block mb-0.5">
+            <div className="flex items-center justify-between gap-3 py-1">
+                <div className="min-w-0">
+                    <span className="text-xs font-sans text-[var(--color-text-muted)] block mb-1">
                         {t("executeModal.distance")}
                     </span>
                     <span className="text-[15px] font-bold font-mono tabular-nums text-[var(--color-text-primary)]">
                         {formatDistance(plan.totalDistanceMeters, 2)}
                     </span>
                 </div>
-                <div className="px-3">
-                    <span className="text-[10px] font-sans font-semibold uppercase tracking-wider text-[var(--color-text-muted)] block mb-0.5">
+                <div
+                    className="h-7 w-px bg-[var(--color-border-subtle)] shrink-0"
+                    aria-hidden="true"
+                />
+                <div className="min-w-0">
+                    <span className="text-xs font-sans text-[var(--color-text-muted)] block mb-1">
                         {t("executeModal.estDuration")}
                     </span>
                     <span className="text-[15px] font-bold font-mono tabular-nums text-[var(--color-text-primary)]">
                         {t("executeModal.minutesShort", { count: durationMinutes })}
                     </span>
                 </div>
-                <div className="pl-3">
-                    <span className="text-[10px] font-sans font-semibold uppercase tracking-wider text-[var(--color-text-muted)] block mb-0.5">
+                <div
+                    className="h-7 w-px bg-[var(--color-border-subtle)] shrink-0"
+                    aria-hidden="true"
+                />
+                <div className="min-w-0 text-right">
+                    <span className="text-xs font-sans text-[var(--color-text-muted)] block mb-1">
                         {t("executeModal.estEnergy")}
                     </span>
                     <span className="text-[15px] font-bold font-mono tabular-nums text-[var(--color-text-primary)]">
@@ -103,7 +111,7 @@ export function ExecutionPlanSummaryCard({
             </div>
 
             {hasFooterNotes && (
-                <div className="px-3.5 py-2.5 border-t border-[var(--color-border-subtle)] bg-[var(--color-surface-subtle)]/60 space-y-1">
+                <div className="pt-3 border-t border-[var(--color-border-subtle)] space-y-1.5">
                     {airspaceAlertLegCount > 0 && (
                         <div className="flex items-start gap-2 text-xs text-[var(--color-text-secondary)]">
                             <AlertTriangle

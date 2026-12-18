@@ -63,9 +63,6 @@ export function SettingsClient() {
         try {
             localStorage.setItem("utm_map_mode", mode);
             window.dispatchEvent(new Event("utm_map_mode_change"));
-            toast.success(
-                t("mapModeToast", { mode: mode === "globe" ? t("globe3d") : t("flat2d") })
-            );
         } catch {
             // ignore
         }
@@ -77,8 +74,6 @@ export function SettingsClient() {
         try {
             localStorage.setItem("utm_map_layer", layer);
             window.dispatchEvent(new Event("utm_map_layer_change"));
-            const label = getBasemapLabel(layer);
-            toast.success(t("basemapToast", { label }));
         } catch {
             // ignore
         }

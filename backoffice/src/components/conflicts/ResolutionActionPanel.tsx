@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
-import { formatStatusFallback, type AppLocale } from "@/i18n";
+import { ReadoutGrid, type ReadoutGridItem } from "@/components/ui";
+import { formatStatusFallback, translateStatusLabel, type AppLocale } from "@/i18n";
 import type { Conflict } from "@/types";
 import { formatAltitude, formatDateTime, localizeServerText } from "@/utils";
 import { formatConflictFlightCode } from "./ConflictMetricsPanel";
@@ -70,118 +71,92 @@ export function ResolutionActionPanel({
         ? localizeServerText(rawActionNotes, locale, { entityMap })
         : null;
 
+    const isAutoClearedSystem =
+        conflict.resolutionStrategy?.toLowerCase() === "auto_cleared" &&
+        conflict.resolvedBy?.toUpperCase() === "SYSTEM_AUTO";
+    const resolvedByDisplay =
+        conflict.resolvedBy && !isAutoClearedSystem
+            ? (translateStatusLabel(conflict.resolvedBy, locale) ?? conflict.resolvedBy)
+            : null;
+
+    const items: ReadoutGridItem[] = [];
+    if (formattedStrategy) {
+        items.push({
+            key: "strategy",
+            label: t("detail.resolutionStrategy"),
+            value: formattedStrategy,
+        });
+    }
+    if (conflict.resolvedAt) {
+        items.push({
+            key: "resolvedAt",
+            label: t("detail.resolvedAt"),
+            value: formatDateTime(conflict.resolvedAt),
+            mono: true,
+        });
+    }
+    if (resolvedByDisplay) {
+        items.push({
+            key: "resolvedBy",
+            label: t("detail.resolvedBy"),
+            value: resolvedByDisplay,
+        });
+    }
+    if (actionTargetFlightId && actionTargetFlightLabel) {
+        items.push({
+            key: "targetFlight",
+            label: t("detail.targetFlight"),
+            value: (
+                <Link
+                    href={`/dashboard/flights/${actionTargetFlightId}`}
+                    className="font-mono font-semibold text-[var(--color-text-primary)] hover:underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] rounded-[2px]"
+                >
+                    {actionTargetFlightLabel}
+                </Link>
+            ),
+        });
+    }
+    if (actionTargetAlt != null) {
+        items.push({
+            key: "targetAltitude",
+            label: t("detail.targetAltitude"),
+            value: formatAltitude(actionTargetAlt),
+            mono: true,
+        });
+    }
+    if (actionTargetSpeed != null) {
+        items.push({
+            key: "targetSpeed",
+            label: t("detail.targetSpeed"),
+            value: `${actionTargetSpeed} m/s`,
+            mono: true,
+        });
+    }
+    if (actionSummary) {
+        items.push({
+            key: "actionSummary",
+            label: t("detail.actionSummary"),
+            value: actionSummary,
+            fullWidth: true,
+        });
+    }
+    if (actionNotes) {
+        items.push({
+            key: "actionNotes",
+            label: t("detail.operatorNotes"),
+            value: actionNotes,
+            fullWidth: true,
+        });
+    }
+
+    if (items.length === 0) return null;
+
     return (
-        <div className="rounded-md border border-[var(--color-border-default)] bg-white px-3.5 py-3 space-y-2">
-            <h4 className="font-sans text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-primary)]">
+        <section className="pt-4 border-t border-[var(--color-border-subtle)] space-y-3">
+            <h3 className="font-sans text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">
                 {t("detail.resolutionHeading")}
-            </h4>
-            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2 text-xs font-sans">
-                {conflict.detectionMethod && (
-                    <div>
-                        <dt className="text-[11px] text-[var(--color-text-muted)]">
-                            {t("detail.detectionMethod")}
-                        </dt>
-                        <dd className="font-medium text-[var(--color-text-primary)] mt-0.5">
-                            {formatStatusFallback(conflict.detectionMethod)}
-                        </dd>
-                    </div>
-                )}
-                {conflict.detectedAt && (
-                    <div>
-                        <dt className="text-[11px] text-[var(--color-text-muted)]">
-                            {t("detail.detectedAt")}
-                        </dt>
-                        <dd className="font-mono font-medium text-[var(--color-text-primary)] tabular-nums mt-0.5">
-                            {formatDateTime(conflict.detectedAt)}
-                        </dd>
-                    </div>
-                )}
-                {formattedStrategy && (
-                    <div>
-                        <dt className="text-[11px] text-[var(--color-text-muted)]">
-                            {t("detail.resolutionStrategy")}
-                        </dt>
-                        <dd className="font-semibold text-[var(--color-text-primary)] mt-0.5">
-                            {formattedStrategy}
-                        </dd>
-                    </div>
-                )}
-                {conflict.resolvedAt && (
-                    <div>
-                        <dt className="text-[11px] text-[var(--color-text-muted)]">
-                            {t("detail.resolvedAt")}
-                        </dt>
-                        <dd className="font-mono font-medium text-[var(--color-text-primary)] tabular-nums mt-0.5">
-                            {formatDateTime(conflict.resolvedAt)}
-                        </dd>
-                    </div>
-                )}
-                {conflict.resolvedBy && (
-                    <div>
-                        <dt className="text-[11px] text-[var(--color-text-muted)]">
-                            {t("detail.resolvedBy")}
-                        </dt>
-                        <dd className="font-mono font-medium text-[var(--color-text-primary)] mt-0.5 break-all">
-                            {conflict.resolvedBy}
-                        </dd>
-                    </div>
-                )}
-                {actionTargetFlightId && actionTargetFlightLabel && (
-                    <div>
-                        <dt className="text-[11px] text-[var(--color-text-muted)]">
-                            {t("detail.targetFlight")}
-                        </dt>
-                        <dd className="mt-0.5">
-                            <Link
-                                href={`/dashboard/flights/${actionTargetFlightId}`}
-                                className="font-mono font-semibold text-[var(--color-text-primary)] hover:underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] rounded"
-                            >
-                                {actionTargetFlightLabel}
-                            </Link>
-                        </dd>
-                    </div>
-                )}
-                {actionTargetAlt != null && (
-                    <div>
-                        <dt className="text-[11px] text-[var(--color-text-muted)]">
-                            {t("detail.targetAltitude")}
-                        </dt>
-                        <dd className="font-mono font-semibold text-[var(--color-text-primary)] tabular-nums mt-0.5">
-                            {formatAltitude(actionTargetAlt)}
-                        </dd>
-                    </div>
-                )}
-                {actionTargetSpeed != null && (
-                    <div>
-                        <dt className="text-[11px] text-[var(--color-text-muted)]">
-                            {t("detail.targetSpeed")}
-                        </dt>
-                        <dd className="font-mono font-semibold text-[var(--color-text-primary)] tabular-nums mt-0.5">
-                            {actionTargetSpeed} m/s
-                        </dd>
-                    </div>
-                )}
-                {actionSummary && (
-                    <div className="sm:col-span-2">
-                        <dt className="text-[11px] text-[var(--color-text-muted)]">
-                            {t("detail.actionSummary")}
-                        </dt>
-                        <dd className="text-[var(--color-text-primary)] mt-0.5 break-words leading-relaxed">
-                            {actionSummary}
-                        </dd>
-                    </div>
-                )}
-                {actionNotes && (
-                    <div className="sm:col-span-2">
-                        <dt className="text-[11px] text-[var(--color-text-muted)]">
-                            {t("detail.operatorNotes")}
-                        </dt>
-                        <dd className="text-[var(--color-text-primary)] mt-0.5 break-words leading-relaxed">
-                            {actionNotes}
-                        </dd>
-                    </div>
-                )}
-            </dl>
-        </div>
+            </h3>
+            <ReadoutGrid items={items} />
+        </section>
     );
 }

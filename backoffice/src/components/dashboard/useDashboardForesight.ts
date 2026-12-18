@@ -23,7 +23,6 @@ import {
 } from "./DashboardMapCameraControllers";
 
 export function useDashboardForesight(onEnsureTrafficVisible: () => void) {
-    const t = useTranslations("dashboard");
     const tf = useTranslations("foresight");
     const queryClient = useQueryClient();
 
@@ -182,7 +181,6 @@ export function useDashboardForesight(onEnsureTrafficVisible: () => void) {
                 (prev) => (prev ? { ...prev, autoResolveEnabled: cfg.enabled } : prev)
             );
             void refetchForesight();
-            toast.info(cfg.enabled ? tf("autoEnabledToast") : tf("autoDisabledToast"));
         },
     });
 
@@ -271,11 +269,8 @@ export function useDashboardForesight(onEnsureTrafficVisible: () => void) {
             setRawPreviewIndex(optionIdx);
             setRawPreviewTargetObjectId(targetObjectId);
             setPreviewOriginAutoId(currentAutoEventId);
-            toast.success(
-                t("resolutionPreviewToast", { count: sim.predictedConflicts?.length ?? 0 })
-            );
         },
-        [currentAutoEventId, t]
+        [currentAutoEventId]
     );
 
     const handleAppliedResolution = useCallback(

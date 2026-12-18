@@ -1,5 +1,5 @@
 import { useTranslations } from "next-intl";
-import { ChamferCard, TacticalCallout } from "@/components/ui";
+import { ChamferCard, ReadoutGrid, type ReadoutGridItem } from "@/components/ui";
 import { formatStatusFallback, translateStatusLabel, useAppLocale } from "@/i18n";
 import {
     localizeResponseAction,
@@ -27,11 +27,133 @@ export function IncidentBriefingTimelineCol({
     const t = useTranslations("emergency");
     const locale = useAppLocale();
 
+    const briefingItems: ReadoutGridItem[] = [
+        {
+            key: "coordinates",
+            label: t("detail.coordinates"),
+            value: formatCoordinates({
+                latitude: incident.latitude,
+                longitude: incident.longitude,
+            }),
+            mono: true,
+        },
+        {
+            key: "altitudeMsl",
+            label: t("detail.altitudeMsl"),
+            value: formatAltitude(incident.altitude),
+            mono: true,
+        },
+        {
+            key: "emergencyType",
+            label: t("detail.emergencyType"),
+            value: typeLabel,
+        },
+        {
+            key: "resolvedAt",
+            label: t("detail.resolvedAt"),
+            value: incident.resolvedAt ? formatDateTime(incident.resolvedAt) : "--",
+            mono: true,
+        },
+        ...(incident.operationalIntentState
+            ? [
+                  {
+                      key: "oiState",
+                      label: t("detail.oiState"),
+                      value:
+                          translateStatusLabel(incident.operationalIntentState, locale) ??
+                          formatStatusFallback(incident.operationalIntentState),
+                  } satisfies ReadoutGridItem,
+              ]
+            : []),
+        ...(incident.erpNotified != null || incident.contingentDeclaredAt
+            ? [
+                  {
+                      key: "erpSla",
+                      label: t("detail.erpSla"),
+                      value: incident.erpNotified
+                          ? incident.contingentDeclaredAt && incident.contingentNotifiedAt
+                              ? t("detail.erpSentMs", {
+                                    ms: Math.max(
+                                        0,
+                                        new Date(incident.contingentNotifiedAt).getTime() -
+                                            new Date(incident.contingentDeclaredAt).getTime()
+                                    ),
+                                })
+                              : t("detail.erpSent")
+                          : t("detail.erpPending"),
+                  } satisfies ReadoutGridItem,
+              ]
+            : []),
+        ...(incident.lostC2ProcedureApplied
+            ? [
+                  {
+                      key: "lostC2",
+                      label: t("detail.lostC2Procedure"),
+                      value: localizeResponseAction(incident.lostC2ProcedureApplied, locale, true),
+                  } satisfies ReadoutGridItem,
+              ]
+            : []),
+        ...(incident.diversionAirspaceVerified != null || incident.diversionEnergyMarginPct != null
+            ? [
+                  {
+                      key: "diversionCheck",
+                      label: t("detail.diversionCheck"),
+                      value: [
+                          incident.diversionAirspaceVerified != null
+                              ? incident.diversionAirspaceVerified
+                                  ? t("detail.airspaceVerified")
+                                  : t("detail.airspaceUnverified")
+                              : null,
+                          incident.diversionEnergyMarginPct != null
+                              ? t("detail.energyMarginValue", {
+                                    pct: incident.diversionEnergyMarginPct.toFixed(1),
+                                })
+                              : null,
+                      ]
+                          .filter(Boolean)
+                          .join(" / "),
+                  } satisfies ReadoutGridItem,
+              ]
+            : []),
+        ...(incident.groundRiskBufferM != null
+            ? [
+                  {
+                      key: "groundRiskBuffer",
+                      label: t("detail.groundRiskBuffer"),
+                      value: `${incident.groundRiskBufferM.toFixed(1)} m`,
+                      mono: true,
+                  } satisfies ReadoutGridItem,
+              ]
+            : []),
+        ...(incident.vnAuthorityTier
+            ? [
+                  {
+                      key: "vnAuthorityTier",
+                      label: t("detail.vnAuthorityTier"),
+                      value:
+                          translateStatusLabel(incident.vnAuthorityTier, locale) ??
+                          formatStatusFallback(incident.vnAuthorityTier),
+                  } satisfies ReadoutGridItem,
+              ]
+            : []),
+        ...(incident.interdictionOrderLevel && incident.interdictionOrderLevel !== "none"
+            ? [
+                  {
+                      key: "interdictionOrder",
+                      label: t("detail.interdictionOrder"),
+                      value:
+                          translateStatusLabel(incident.interdictionOrderLevel, locale) ??
+                          formatStatusFallback(incident.interdictionOrderLevel),
+                  } satisfies ReadoutGridItem,
+              ]
+            : []),
+    ];
+
     return (
         <div className="xl:col-span-5 flex flex-col gap-6">
             <ChamferCard size="lg" className="w-full">
                 <div className="p-5 flex flex-col gap-3.5">
-                    <div className="text-xs font-sans font-bold uppercase tracking-wider text-slate-900 border-b border-slate-100 pb-2.5">
+                    <div className="text-xs font-sans font-bold uppercase tracking-wider text-slate-900 border-b border-[var(--color-border-subtle)] pb-2.5">
                         {t("detail.briefingHeading")}
                     </div>
 
@@ -44,163 +166,19 @@ export function IncidentBriefingTimelineCol({
                             : typeLabel}
                     </p>
 
-                    <dl className="grid grid-cols-2 gap-px bg-[var(--color-border-default)] border border-[var(--color-border-default)] rounded-md overflow-hidden text-xs font-sans">
-                        <div className="bg-[var(--color-surface-panel)] p-3">
-                            <dt className="text-[10px] uppercase text-[var(--color-text-muted)]">
-                                {t("detail.emergencyType")}
-                            </dt>
-                            <dd className="font-semibold text-[var(--color-text-primary)] mt-0.5">
-                                {typeLabel}
-                            </dd>
-                        </div>
-                        <div className="bg-[var(--color-surface-panel)] p-3">
-                            <dt className="text-[10px] uppercase text-[var(--color-text-muted)]">
-                                {t("detail.coordinates")}
-                            </dt>
-                            <dd className="font-mono font-semibold text-[var(--color-text-primary)] mt-0.5 tabular-nums">
-                                {formatCoordinates({
-                                    latitude: incident.latitude,
-                                    longitude: incident.longitude,
-                                })}
-                            </dd>
-                        </div>
-                        <div className="bg-[var(--color-surface-panel)] p-3">
-                            <dt className="text-[10px] uppercase text-[var(--color-text-muted)]">
-                                {t("detail.altitudeMsl")}
-                            </dt>
-                            <dd className="font-mono font-semibold text-[var(--color-text-primary)] mt-0.5 tabular-nums">
-                                {formatAltitude(incident.altitude)}
-                            </dd>
-                        </div>
-                        <div className="bg-[var(--color-surface-panel)] p-3">
-                            <dt className="text-[10px] uppercase text-[var(--color-text-muted)]">
-                                {t("detail.resolvedAt")}
-                            </dt>
-                            <dd className="font-mono font-semibold text-[var(--color-text-primary)] mt-0.5 tabular-nums">
-                                {incident.resolvedAt ? formatDateTime(incident.resolvedAt) : "--"}
-                            </dd>
-                        </div>
-                        {incident.operationalIntentState && (
-                            <div className="bg-[var(--color-surface-panel)] p-3">
-                                <dt className="text-[10px] uppercase text-[var(--color-text-muted)]">
-                                    {t("detail.oiState")}
-                                </dt>
-                                <dd className="font-semibold text-[var(--color-text-primary)] mt-0.5">
-                                    {translateStatusLabel(
-                                        incident.operationalIntentState,
-                                        locale
-                                    ) ?? formatStatusFallback(incident.operationalIntentState)}
-                                </dd>
-                            </div>
-                        )}
-                        {(incident.erpNotified != null || incident.contingentDeclaredAt) && (
-                            <div className="bg-[var(--color-surface-panel)] p-3">
-                                <dt className="text-[10px] uppercase text-[var(--color-text-muted)]">
-                                    {t("detail.erpSla")}
-                                </dt>
-                                <dd className="font-semibold text-[var(--color-text-primary)] mt-0.5">
-                                    {incident.erpNotified
-                                        ? incident.contingentDeclaredAt &&
-                                          incident.contingentNotifiedAt
-                                            ? t("detail.erpSentMs", {
-                                                  ms: Math.max(
-                                                      0,
-                                                      new Date(
-                                                          incident.contingentNotifiedAt
-                                                      ).getTime() -
-                                                          new Date(
-                                                              incident.contingentDeclaredAt
-                                                          ).getTime()
-                                                  ),
-                                              })
-                                            : t("detail.erpSent")
-                                        : t("detail.erpPending")}
-                                </dd>
-                            </div>
-                        )}
-                        {incident.lostC2ProcedureApplied && (
-                            <div className="bg-[var(--color-surface-panel)] p-3">
-                                <dt className="text-[10px] uppercase text-[var(--color-text-muted)]">
-                                    {t("detail.lostC2Procedure")}
-                                </dt>
-                                <dd className="font-semibold text-[var(--color-text-primary)] mt-0.5">
-                                    {localizeResponseAction(
-                                        incident.lostC2ProcedureApplied,
-                                        locale,
-                                        true
-                                    )}
-                                </dd>
-                            </div>
-                        )}
-                        {(incident.diversionAirspaceVerified != null ||
-                            incident.diversionEnergyMarginPct != null) && (
-                            <div className="bg-[var(--color-surface-panel)] p-3">
-                                <dt className="text-[10px] uppercase text-[var(--color-text-muted)]">
-                                    {t("detail.diversionCheck")}
-                                </dt>
-                                <dd className="font-semibold text-[var(--color-text-primary)] mt-0.5">
-                                    {[
-                                        incident.diversionAirspaceVerified != null
-                                            ? incident.diversionAirspaceVerified
-                                                ? t("detail.airspaceVerified")
-                                                : t("detail.airspaceUnverified")
-                                            : null,
-                                        incident.diversionEnergyMarginPct != null
-                                            ? t("detail.energyMarginValue", {
-                                                  pct: incident.diversionEnergyMarginPct.toFixed(1),
-                                              })
-                                            : null,
-                                    ]
-                                        .filter(Boolean)
-                                        .join(" / ")}
-                                </dd>
-                            </div>
-                        )}
-                        {incident.groundRiskBufferM != null && (
-                            <div className="bg-[var(--color-surface-panel)] p-3">
-                                <dt className="text-[10px] uppercase text-[var(--color-text-muted)]">
-                                    {t("detail.groundRiskBuffer")}
-                                </dt>
-                                <dd className="font-mono font-semibold text-[var(--color-text-primary)] mt-0.5 tabular-nums">
-                                    {incident.groundRiskBufferM.toFixed(1)} m
-                                </dd>
-                            </div>
-                        )}
-                        {incident.vnAuthorityTier && (
-                            <div className="bg-[var(--color-surface-panel)] p-3">
-                                <dt className="text-[10px] uppercase text-[var(--color-text-muted)]">
-                                    {t("detail.vnAuthorityTier")}
-                                </dt>
-                                <dd className="font-semibold text-[var(--color-text-primary)] mt-0.5">
-                                    {translateStatusLabel(incident.vnAuthorityTier, locale) ??
-                                        formatStatusFallback(incident.vnAuthorityTier)}
-                                </dd>
-                            </div>
-                        )}
-                        {incident.interdictionOrderLevel &&
-                            incident.interdictionOrderLevel !== "none" && (
-                                <div className="bg-[var(--color-surface-panel)] p-3">
-                                    <dt className="text-[10px] uppercase text-[var(--color-text-muted)]">
-                                        {t("detail.interdictionOrder")}
-                                    </dt>
-                                    <dd className="font-semibold text-[var(--color-text-primary)] mt-0.5">
-                                        {translateStatusLabel(
-                                            incident.interdictionOrderLevel,
-                                            locale
-                                        ) ?? formatStatusFallback(incident.interdictionOrderLevel)}
-                                    </dd>
-                                </div>
-                            )}
-                    </dl>
+                    <ReadoutGrid items={briefingItems} />
 
                     {incident.resolutionNotes && (
-                        <TacticalCallout
-                            tone="info"
-                            title={t("detail.resolutionNotes")}
-                            description={localizeServerText(incident.resolutionNotes, locale, {
-                                entityMap,
-                            })}
-                        />
+                        <div className="pt-3.5 border-t border-[var(--color-border-subtle)] space-y-1 font-sans">
+                            <span className="text-xs font-semibold text-[var(--color-text-primary)] block">
+                                {t("detail.resolutionNotes")}
+                            </span>
+                            <p className="text-xs text-[var(--color-text-secondary)] leading-relaxed break-words">
+                                {localizeServerText(incident.resolutionNotes, locale, {
+                                    entityMap,
+                                })}
+                            </p>
+                        </div>
                     )}
                 </div>
             </ChamferCard>
@@ -224,7 +202,7 @@ export function IncidentBriefingTimelineCol({
                                 return (
                                     <div key={idx} className="flex gap-3">
                                         <div className="flex flex-col items-center pt-1">
-                                            <div className="w-2 h-2 rounded-full bg-[var(--color-accent)] shrink-0" />
+                                            <div className="w-1.5 h-1.5 rounded-full bg-[var(--color-accent)] shrink-0" />
                                             {idx < (incident.timeline?.length ?? 0) - 1 && (
                                                 <div className="w-px flex-1 bg-slate-200 mt-1" />
                                             )}

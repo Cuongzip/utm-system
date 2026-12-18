@@ -31,7 +31,7 @@ export function TelemetryStreamTab({ records }: TelemetryStreamTabProps) {
                 />
             ) : (
                 <Table fixed={false} wrapperClassName="max-h-[420px] overflow-y-auto utm-scroll">
-                    <TableHeader className="sticky top-0 bg-slate-50 z-10 border-b border-slate-200">
+                    <TableHeader className="sticky top-0 bg-[var(--color-surface-panel)] z-10">
                         <TableRow>
                             <TableHead>{t("colTime")}</TableHead>
                             <TableHead>{t("colCoords")}</TableHead>
@@ -55,10 +55,7 @@ export function TelemetryStreamTab({ records }: TelemetryStreamTabProps) {
                             const isFirst = index === 0;
 
                             return (
-                                <TableRow
-                                    key={rec.id || index}
-                                    className={`transition-colors hover:bg-slate-50 ${isFirst ? "bg-slate-50/80" : ""}`}
-                                >
+                                <TableRow key={rec.id || index}>
                                     <TableCell mono muted>
                                         {formatTime(rec.timestamp ?? new Date().toISOString())}
                                     </TableCell>

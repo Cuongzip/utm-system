@@ -9,7 +9,8 @@ export function buildDroneBillboardConfig(
     state: DroneTrackState,
     iconUri: string,
     iconSize: number,
-    isSelected: boolean
+    isSelected: boolean,
+    isDimmed = false
 ) {
     const dynamicRotation = new Cesium.CallbackProperty(() => {
         if (viewer.isDestroyed()) return 0;
@@ -25,6 +26,7 @@ export function buildDroneBillboardConfig(
         image: iconUri,
         width: iconSize,
         height: iconSize,
+        color: Cesium.Color.WHITE.withAlpha(isDimmed ? 0.6 : 1.0),
         rotation: dynamicRotation,
         eyeOffset: new Cesium.Cartesian3(0, 0, isSelected ? -50 : -30),
         disableDepthTestDistance: Number.POSITIVE_INFINITY,

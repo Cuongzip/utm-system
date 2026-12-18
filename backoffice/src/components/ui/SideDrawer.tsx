@@ -27,7 +27,6 @@ interface SideDrawerProps {
     onOpenChange: (open: boolean) => void;
     title: string;
     subtitle?: React.ReactNode;
-    icon?: React.ComponentType<{ className?: string }>;
     closeLabel: string;
     tabs?: ReadonlyArray<SideDrawerTabItem>;
     activeTab?: string | null;
@@ -53,7 +52,6 @@ export function SideDrawer({
     onOpenChange,
     title,
     subtitle,
-    icon: Icon,
     closeLabel,
     tabs,
     activeTab = null,
@@ -73,39 +71,28 @@ export function SideDrawer({
     return (
         <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
             <DialogPrimitive.Portal>
-                <DialogPrimitive.Overlay className="utm-drawer-overlay fixed inset-0 z-50 bg-[#0F172A]/45" />
+                <DialogPrimitive.Overlay className="utm-drawer-overlay fixed inset-0 z-[var(--z-drawer)] bg-[#0F172A]/45" />
                 <DialogPrimitive.Content
                     aria-describedby={undefined}
-                    className="utm-drawer-content fixed inset-y-0 right-0 z-50 w-full max-w-[448px] bg-white border-l border-[var(--color-border-strong)] shadow-2xl flex flex-col focus:outline-none"
+                    className="utm-drawer-content fixed inset-y-0 right-0 z-[var(--z-drawer)] w-full max-w-[448px] bg-white border-l border-[var(--color-border-strong)] shadow-2xl flex flex-col focus:outline-none"
                 >
                     <div className="px-4 sm:px-5 py-3.5 bg-white border-b border-[var(--color-border-default)] flex items-center justify-between gap-3 shrink-0">
-                        <div className="flex items-center gap-2.5 min-w-0">
-                            {Icon && (
-                                <span
-                                    className="chamfer-border-xs [--chamfer-border:#e2e8f0] [--chamfer-bg:#f1f5f9] w-8 h-8 flex items-center justify-center shrink-0 text-slate-700"
-                                    aria-hidden="true"
-                                >
-                                    <Icon className="w-4 h-4" />
-                                </span>
+                        <div className="min-w-0">
+                            <DialogPrimitive.Title className="text-sm font-sans font-bold text-[var(--color-text-primary)] truncate leading-tight">
+                                {title}
+                            </DialogPrimitive.Title>
+                            {subtitle && (
+                                <div className="mt-0.5 flex items-center gap-2 text-[11px] font-mono text-[var(--color-text-muted)] min-w-0">
+                                    {subtitle}
+                                </div>
                             )}
-
-                            <div className="min-w-0">
-                                <DialogPrimitive.Title className="text-xs sm:text-[13px] font-sans font-bold uppercase tracking-wide text-slate-900 truncate leading-tight">
-                                    {title}
-                                </DialogPrimitive.Title>
-                                {subtitle && (
-                                    <div className="mt-0.5 flex items-center gap-2 text-[10px] font-mono text-slate-500 min-w-0">
-                                        {subtitle}
-                                    </div>
-                                )}
-                            </div>
                         </div>
 
                         <DialogPrimitive.Close asChild>
                             <button
                                 type="button"
                                 aria-label={closeLabel}
-                                className="btn-icon shrink-0"
+                                className="min-h-11 min-w-11 lg:min-h-0 lg:min-w-0 lg:w-7 lg:h-7 chamfer-xs inline-flex items-center justify-center shrink-0 bg-transparent text-[var(--color-text-secondary)] hover:bg-slate-200/75 active:bg-slate-300/80 hover:text-[var(--color-text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)] transition-colors"
                             >
                                 <X className="w-4 h-4" aria-hidden="true" />
                             </button>
@@ -117,7 +104,7 @@ export function SideDrawer({
                             role={isTabList ? "tablist" : "group"}
                             aria-label={tabsAriaLabel ?? title}
                             className={cn(
-                                "grid divide-x divide-[var(--color-border-default)] border-b border-[var(--color-border-default)] bg-slate-50/85 shrink-0",
+                                "grid divide-x divide-[var(--color-border-subtle)] border-b border-[var(--color-border-default)] bg-[var(--color-surface-panel)] shrink-0",
                                 gridColsClass
                             )}
                         >
@@ -129,10 +116,10 @@ export function SideDrawer({
                                 const inner = (
                                     <>
                                         <div className="inline-flex items-center justify-center gap-1.5 font-mono text-sm font-bold tabular-nums text-slate-900 leading-tight">
-                                            {tab.dotClass && (
+                                            {tab.dotClass && tab.count > 0 && (
                                                 <span
                                                     className={cn(
-                                                        "w-1.5 h-1.5 rounded-[1px] rotate-45 shrink-0",
+                                                        "w-1.5 h-1.5 rounded-full shrink-0",
                                                         tab.dotClass
                                                     )}
                                                     aria-hidden="true"
@@ -142,7 +129,7 @@ export function SideDrawer({
                                         </div>
                                         <div
                                             className={cn(
-                                                "mt-0.5 text-[10px] font-sans uppercase tracking-wide truncate",
+                                                "mt-0.5 pt-0.5 text-[10px] font-sans uppercase leading-normal tracking-wide truncate",
                                                 selected
                                                     ? "font-bold text-slate-900"
                                                     : "font-semibold text-[var(--color-text-muted)]"
@@ -267,7 +254,7 @@ export function SideDrawer({
                             isTabList && activeTab ? `${tabIdPrefix}-${activeTab}` : undefined
                         }
                         className={cn(
-                            "flex-1 min-h-0 overflow-y-auto overscroll-contain utm-scroll bg-slate-50/85",
+                            "flex-1 min-h-0 overflow-y-auto overscroll-contain utm-scroll bg-[var(--color-surface-panel)]",
                             bodyClassName
                         )}
                     >
@@ -275,7 +262,7 @@ export function SideDrawer({
                     </div>
 
                     {footer && (
-                        <div className="px-4 sm:px-5 py-2.5 bg-white border-t border-[var(--color-border-default)] flex items-center justify-between gap-2 text-[11px] font-mono text-slate-500 shrink-0">
+                        <div className="px-4 sm:px-5 py-2.5 bg-white border-t border-[var(--color-border-default)] flex items-center justify-between gap-2 text-[11px] font-mono text-[var(--color-text-muted)] shrink-0">
                             {footer}
                         </div>
                     )}

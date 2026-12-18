@@ -137,6 +137,7 @@ export function AddSimulationModal({
         setError,
         formState: { errors },
     } = useForm<CreateSimulationSessionPayload>({
+        mode: "onTouched",
         resolver: zodResolver(
             createSessionBody
         ) as unknown as Resolver<CreateSimulationSessionPayload>,
@@ -184,7 +185,8 @@ export function AddSimulationModal({
         >
             <div className="form-group">
                 <label className="form-label" htmlFor="flightId">
-                    {t("flightPlanLabel")} <span className="text-red-500">*</span>
+                    {t("flightPlanLabel")}{" "}
+                    <span className="text-[var(--color-status-alert-text)]">*</span>
                 </label>
                 <Controller
                     name="flightId"

@@ -54,7 +54,6 @@ export function buildFlightColumns({
             bold: true,
             truncate: true,
             cellClassName: "min-w-[190px] max-w-[240px]",
-            tooltip: (flight) => flight.flightNumber || t("unnumbered"),
             render: (flight) => (
                 <button
                     type="button"
@@ -62,7 +61,7 @@ export function buildFlightColumns({
                         e.stopPropagation();
                         onSelectFlight(flight);
                     }}
-                    className="font-mono font-bold text-[var(--color-accent-hover)] hover:underline text-left truncate max-w-full block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] rounded"
+                    className="font-mono font-bold text-[var(--color-accent-hover)] hover:underline text-left truncate max-w-full block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] rounded-[2px]"
                 >
                     {flight.flightNumber || t("unnumbered")}
                 </button>
@@ -74,8 +73,7 @@ export function buildFlightColumns({
             mono: true,
             darkText: true,
             truncate: true,
-            cellClassName: "min-w-[150px] max-w-[195px]",
-            tooltip: (flight) => resolveFlightRowDisplay(flight, t, hubMap, droneMap).droneName,
+            cellClassName: "min-w-[140px] max-w-[195px]",
             render: (flight) => resolveFlightRowDisplay(flight, t, hubMap, droneMap).droneName,
         },
         {

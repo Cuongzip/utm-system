@@ -194,7 +194,7 @@ export function IncidentsTableCard({
                                             <TableCell className="px-2.5 whitespace-nowrap">
                                                 {incident.responseAction &&
                                                 incident.responseAction !== RESPONSE_ACTION.NONE ? (
-                                                    <span className="px-2 py-0.5 text-[11px] font-sans font-semibold rounded bg-slate-100 text-slate-700 border border-slate-200">
+                                                    <span className="text-xs font-sans font-semibold text-[var(--color-text-primary)]">
                                                         {localizeResponseAction(
                                                             incident.responseAction,
                                                             locale,

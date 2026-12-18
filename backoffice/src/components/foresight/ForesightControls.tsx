@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { useTranslations } from "next-intl";
 import { Play, Pause, RotateCcw, Loader2, X } from "lucide-react";
 import { ChamferCard, Tooltip } from "@/components/ui";
@@ -72,7 +73,7 @@ export function ForesightControls({
         Boolean(scheduledManeuvers?.some((m) => m.status === SCHEDULED_MANEUVER_STATUS.ARMED));
     const statusDotClass =
         loading || isRunningDemo
-            ? "bg-sky-300"
+            ? "bg-slate-300"
             : activeConflicts.length > 0
               ? "bg-rose-400"
               : simulatedPrediction
@@ -92,10 +93,29 @@ export function ForesightControls({
           ? t("pauseTimeline")
           : t("playTimeline");
 
+    useEffect(() => {
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key !== "Escape") return;
+            if (
+                hasOpenDirector ||
+                document.querySelector(
+                    '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]'
+                )
+            ) {
+                return;
+            }
+            onClose();
+        };
+        document.addEventListener("keydown", onKeyDown);
+        return () => document.removeEventListener("keydown", onKeyDown);
+    }, [hasOpenDirector, onClose]);
+
     return (
         <div
+            role="region"
+            aria-label={t("title")}
             className={cn(
-                "absolute bottom-3 left-3 z-30 pointer-events-none max-w-[calc(100%-1.5rem)]",
+                "absolute bottom-3 left-3 z-[var(--z-map-hud-active)] pointer-events-none max-w-[calc(100%-1.5rem)]",
                 hasOpenDirector ? "w-[420px] lg:max-w-[calc(100%-22.5rem)]" : "w-[420px]"
             )}
         >
@@ -108,15 +128,15 @@ export function ForesightControls({
                     <div className="flex items-center gap-2 min-w-0">
                         <span
                             aria-hidden="true"
-                            className={cn("w-2 h-2 rounded-full shrink-0", statusDotClass)}
+                            className={cn("w-1.5 h-1.5 rounded-full shrink-0", statusDotClass)}
                         />
-                        <span className="text-xs font-sans font-bold uppercase tracking-wide text-slate-100 truncate">
+                        <span className="text-xs font-sans font-bold text-slate-100 truncate">
                             {t("title")}
                         </span>
                     </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
-                        <div className="h-7 flex items-center gap-0.5 text-[11px] font-mono">
+                    <div className="flex items-center gap-1 shrink-0">
+                        <div className="flex items-center gap-0.5 text-[11px] font-mono">
                             {[180, 300, 600].map((h) => (
                                 <button
                                     key={h}
@@ -124,7 +144,7 @@ export function ForesightControls({
                                     aria-pressed={horizonSec === h}
                                     onClick={() => onHorizonChange(h)}
                                     className={cn(
-                                        "h-full px-2 rounded-[4px] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-slate-300",
+                                        "min-h-11 lg:min-h-0 lg:h-7 px-2.5 lg:px-2 chamfer-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-slate-300",
                                         horizonSec === h
                                             ? "bg-[#334155] text-white font-semibold"
                                             : "text-slate-300 hover:text-white hover:bg-[#334155]/50"
@@ -139,7 +159,7 @@ export function ForesightControls({
                             type="button"
                             onClick={onRunDemo}
                             disabled={demoBusy}
-                            className="h-7 px-2.5 inline-flex items-center gap-1 chamfer-xs bg-[#334155] hover:bg-[#475569] text-[11px] font-sans font-semibold text-white transition-colors cursor-pointer disabled:opacity-60 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-slate-200 shrink-0"
+                            className="min-h-11 lg:min-h-0 lg:h-7 px-2.5 inline-flex items-center gap-1 chamfer-xs bg-[#334155] hover:bg-[#475569] text-[11px] font-sans font-semibold text-white transition-colors cursor-pointer disabled:opacity-60 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-slate-200 shrink-0"
                         >
                             {isRunningDemo ? (
                                 <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
@@ -155,7 +175,7 @@ export function ForesightControls({
                                 onClick={onResetDemo}
                                 disabled={demoBusy}
                                 aria-label={t("resetDemo")}
-                                className="w-7 h-7 rounded-[4px] text-slate-300 hover:text-white hover:bg-[#334155] inline-flex items-center justify-center transition-colors cursor-pointer disabled:opacity-55 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-slate-300"
+                                className="min-h-11 min-w-11 lg:min-h-0 lg:min-w-0 lg:w-7 lg:h-7 chamfer-xs text-slate-300 hover:text-white hover:bg-[#334155] inline-flex items-center justify-center transition-colors cursor-pointer disabled:opacity-55 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-slate-300"
                             >
                                 {isResettingDemo ? (
                                     <Loader2
@@ -173,7 +193,7 @@ export function ForesightControls({
                             onClick={onClose}
                             title={t("closeForesight")}
                             aria-label={t("closeForesight")}
-                            className="w-7 h-7 rounded-[4px] text-slate-300 hover:text-white hover:bg-[#334155] inline-flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-slate-300"
+                            className="min-h-11 min-w-11 lg:min-h-0 lg:min-w-0 lg:w-7 lg:h-7 chamfer-xs text-slate-300 hover:text-white hover:bg-[#334155] inline-flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-slate-300"
                         >
                             <X className="w-3.5 h-3.5" aria-hidden="true" />
                         </button>
@@ -193,7 +213,7 @@ export function ForesightControls({
                             }}
                             disabled={demoBusy || (hasTrackedUavs && maxIndex === 0)}
                             aria-label={playLabel}
-                            className="w-8 h-8 rounded-[4px] bg-[#334155]/75 hover:bg-[#475569] border border-slate-500/75 flex items-center justify-center text-slate-100 shrink-0 cursor-pointer disabled:opacity-40 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-slate-300"
+                            className="min-h-11 min-w-11 lg:min-h-0 lg:min-w-0 lg:w-8 lg:h-8 chamfer-xs bg-[#334155] hover:bg-[#475569] flex items-center justify-center text-slate-100 shrink-0 cursor-pointer disabled:opacity-40 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-slate-300"
                         >
                             {isRunningDemo ? (
                                 <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -244,15 +264,20 @@ export function ForesightControls({
                                             onSelectConflict(c);
                                         }}
                                         aria-label={`${tooltipLabel} (T+${cpaSec}s)`}
-                                        className={cn(
-                                            "absolute top-1/2 -translate-x-1/2 -translate-y-1/2 z-20 w-3 h-3 rounded-full transition-transform hover:scale-125 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300",
-                                            isClearedInPreview
-                                                ? "bg-emerald-400 ring-2 ring-emerald-300/40"
-                                                : isSelected
-                                                  ? "bg-rose-400 ring-4 ring-rose-400/35"
-                                                  : "bg-rose-500 ring-4 ring-rose-500/20"
-                                        )}
-                                    />
+                                        className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 z-20 w-11 h-11 lg:w-6 lg:h-6 inline-flex items-center justify-center rounded-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300"
+                                    >
+                                        <span
+                                            aria-hidden="true"
+                                            className={cn(
+                                                "w-2.5 h-2.5 rounded-full transition-transform hover:scale-125 border border-[#1E293B]",
+                                                isClearedInPreview
+                                                    ? "bg-emerald-400"
+                                                    : isSelected
+                                                      ? "bg-rose-300 scale-125"
+                                                      : "bg-rose-500"
+                                            )}
+                                        />
+                                    </button>
                                 </Tooltip>
                             );
                         })}
@@ -305,10 +330,10 @@ export function ForesightControls({
                                 <div
                                     key={`${item.objectId ?? flight}-${idx}`}
                                     className={cn(
-                                        "inline-flex items-center gap-1.5 px-2 py-1 rounded-[4px] border text-[11px] font-mono tabular-nums max-w-full",
+                                        "inline-flex items-center gap-1.5 px-2 py-1 rounded-[2px] border text-[11px] font-mono tabular-nums max-w-full",
                                         isArmed
                                             ? "bg-amber-950/55 border-amber-500/45 text-amber-100"
-                                            : "bg-sky-950/55 border-sky-500/45 text-sky-100"
+                                            : "bg-emerald-950/55 border-emerald-500/45 text-emerald-100"
                                     )}
                                 >
                                     <span

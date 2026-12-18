@@ -59,7 +59,6 @@ export function buildMissionColumns({
             truncate: true,
             bold: true,
             cellClassName: "max-w-[210px]",
-            tooltip: (mission) => mission.name || mission.id,
             render: (mission) => (
                 <span className="font-semibold text-[var(--color-text-primary)]">
                     {mission.name || t("untitledMission")}
@@ -76,10 +75,6 @@ export function buildMissionColumns({
             header: t("table.route"),
             truncate: true,
             cellClassName: "max-w-[195px]",
-            tooltip: (mission) => {
-                const { depName, arrName } = resolveMissionRowDisplay(mission, hubMap);
-                return `${depName} → ${arrName}`;
-            },
             render: (mission) => {
                 const { depName, arrName } = resolveMissionRowDisplay(mission, hubMap);
                 return (
@@ -87,7 +82,7 @@ export function buildMissionColumns({
                         <span className="font-medium text-[var(--color-text-primary)] truncate">
                             {depName}
                         </span>
-                        <span className="text-[var(--color-text-muted)] font-mono text-[11px] truncate">
+                        <span className="text-[var(--color-text-muted)] font-sans text-[11px] truncate">
                             → {arrName}
                         </span>
                     </div>

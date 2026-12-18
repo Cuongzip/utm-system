@@ -19,10 +19,9 @@ import {
     Pagination,
 } from "@/components/ui";
 import { usePagination } from "@/hooks";
-import { translateStatusLabel, type AppLocale } from "@/i18n";
+import { formatStatusFallback, translateStatusLabel, type AppLocale } from "@/i18n";
 import { formatNullable, formatHubName } from "@/utils";
 import {
-    AIRSPACE_RESTRICTION,
     AIRSPACE_ZONE_TYPE,
     DEFAULT_AIRSPACE_ZONE_STATUS,
     DEFAULT_AIRSPACE_ZONE_TYPE,
@@ -31,18 +30,6 @@ import {
     type AirspaceZone,
     type AirspaceZoneType,
 } from "@/types";
-
-const DANGER_ZONE_TYPES = new Set<AirspaceZoneType>([
-    AIRSPACE_ZONE_TYPE.NO_FLY_ZONE,
-    AIRSPACE_ZONE_TYPE.PROHIBITED,
-    AIRSPACE_ZONE_TYPE.EMERGENCY_EXCLUSION,
-]);
-
-const CAUTION_ZONE_TYPES = new Set<AirspaceZoneType>([
-    AIRSPACE_ZONE_TYPE.RESTRICTED,
-    AIRSPACE_ZONE_TYPE.TEMPORARY_RESTRICTION,
-    AIRSPACE_ZONE_TYPE.WARNING,
-]);
 
 interface AirspaceTableProps {
     zones: AirspaceZone[];
@@ -82,27 +69,7 @@ export function AirspaceTable({
         if (effective === AIRSPACE_ZONE_TYPE.TEMPORARY_RESTRICTION) {
             return t("zoneTypeBadges.temporary_restriction");
         }
-        return effective.replace(/_/g, " ").toUpperCase();
-    };
-
-    const getRestrictionTagClass = (
-        restriction?: AirspaceRestriction | null,
-        zoneType?: AirspaceZoneType | null
-    ) => {
-        if (
-            restriction === AIRSPACE_RESTRICTION.PROHIBITED ||
-            (!restriction && DANGER_ZONE_TYPES.has(zoneType ?? DEFAULT_AIRSPACE_ZONE_TYPE))
-        ) {
-            return "bg-[var(--color-status-alert-bg)] border-[var(--color-status-alert-border)] text-[var(--color-status-alert-text)]";
-        }
-        if (
-            restriction === AIRSPACE_RESTRICTION.REQ_AUTHORISATION ||
-            restriction === AIRSPACE_RESTRICTION.CONDITIONAL ||
-            (!restriction && CAUTION_ZONE_TYPES.has(zoneType ?? DEFAULT_AIRSPACE_ZONE_TYPE))
-        ) {
-            return "bg-[var(--color-status-connecting-bg)] border-[var(--color-status-connecting-border)] text-[var(--color-status-connecting-text)]";
-        }
-        return "bg-[var(--color-surface-card)] border-[var(--color-border-default)] text-[var(--color-text-secondary)]";
+        return formatStatusFallback(effective);
     };
 
     const resolveRestrictionLabel = (
@@ -214,12 +181,7 @@ export function AirspaceTable({
                                                     {formatNullable(zone.code)}
                                                 </button>
                                             </TableCell>
-                                            <TableCell
-                                                truncate
-                                                bold
-                                                className="max-w-[320px]"
-                                                tooltip={zoneName}
-                                            >
+                                            <TableCell truncate bold className="max-w-[320px]">
                                                 <div className="min-w-0">
                                                     <span className="font-semibold text-[var(--color-text-primary)] block truncate">
                                                         {zoneName}
@@ -232,20 +194,19 @@ export function AirspaceTable({
                                                 </div>
                                             </TableCell>
                                             <TableCell>
-                                                <span
-                                                    className={`inline-flex items-center px-2 py-0.5 rounded border font-sans text-[10px] font-bold uppercase tracking-wider whitespace-nowrap ${getRestrictionTagClass(zone.restriction, zone.zoneType)}`}
-                                                >
-                                                    {resolveRestrictionLabel(
+                                                <StatusBadge
+                                                    status={
+                                                        zone.restriction ??
+                                                        zone.zoneType ??
+                                                        DEFAULT_AIRSPACE_ZONE_TYPE
+                                                    }
+                                                    label={resolveRestrictionLabel(
                                                         zone.restriction,
                                                         zone.zoneType
                                                     )}
-                                                </span>
+                                                />
                                             </TableCell>
-                                            <TableCell
-                                                truncate
-                                                className="max-w-[240px]"
-                                                tooltip={`${formatEnvelopeLabel(zone)} · ${hubName}`}
-                                            >
+                                            <TableCell truncate className="max-w-[240px]">
                                                 <div className="min-w-0 space-y-0.5">
                                                     <span className="block font-mono text-xs font-medium tabular-nums text-[var(--color-text-primary)] truncate">
                                                         {formatEnvelopeLabel(zone)}
@@ -326,14 +287,17 @@ export function AirspaceTable({
                                                 {zoneName}
                                             </div>
                                             <div className="flex flex-wrap items-center gap-2">
-                                                <span
-                                                    className={`inline-flex items-center px-2 py-0.5 rounded border font-sans text-[10px] font-bold uppercase tracking-wider ${getRestrictionTagClass(zone.restriction, zone.zoneType)}`}
-                                                >
-                                                    {resolveRestrictionLabel(
+                                                <StatusBadge
+                                                    status={
+                                                        zone.restriction ??
+                                                        zone.zoneType ??
+                                                        DEFAULT_AIRSPACE_ZONE_TYPE
+                                                    }
+                                                    label={resolveRestrictionLabel(
                                                         zone.restriction,
                                                         zone.zoneType
                                                     )}
-                                                </span>
+                                                />
                                                 <span className="text-[11px] font-mono tabular-nums text-[var(--color-text-secondary)] truncate">
                                                     {formatEnvelopeLabel(zone)}
                                                 </span>
@@ -363,6 +327,7 @@ export function AirspaceTable({
 
             <ConfirmDialog
                 isOpen={!!zoneToDelete}
+                tone="danger"
                 onClose={() => setZoneToDelete(null)}
                 onConfirm={() => {
                     if (zoneToDelete) {

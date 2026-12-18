@@ -204,19 +204,24 @@ export const TacticalMapContainer = memo(function TacticalMapContainer({
     }, [isLayersOpen, isFullscreen]);
 
     const mapContentBody = (
-        <div className="relative w-full h-full flex-1 flex flex-col overflow-hidden bg-[var(--color-tactical-bg)] select-none min-h-0">
-            {header && <div className="shrink-0 z-10">{header}</div>}
+        <div
+            className={cn(
+                "relative w-full h-full flex-1 flex flex-col overflow-hidden select-none min-h-0",
+                frameless ? "bg-[var(--color-tactical-bg)]" : "bg-[#1E293B]"
+            )}
+        >
+            {header && <div className="shrink-0 z-[var(--z-sticky-header)]">{header}</div>}
 
             <div className="@container relative flex-1 w-full min-h-0 overflow-hidden">
                 {onResetView && (
-                    <div className="absolute top-3.5 left-3.5 z-30 pointer-events-auto">
+                    <div className="absolute top-3.5 left-3.5 z-[var(--z-map-hud-active)] pointer-events-auto">
                         <button
                             type="button"
                             disabled={resetViewDisabled}
                             onClick={onResetView}
                             aria-label={resetViewTitle ?? t("resetView")}
                             title={resetViewTitle ?? t("resetView")}
-                            className="min-h-11 min-w-11 lg:min-h-0 lg:min-w-0 lg:h-8 lg:w-8 inline-flex items-center justify-center rounded-md bg-[#1E293B]/95 border border-slate-500/75 text-slate-200 hover:text-white hover:bg-[#334155] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300 transition-colors shadow-sm cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:bg-[#1E293B]/95 disabled:hover:text-slate-200"
+                            className="min-h-11 min-w-11 lg:min-h-0 lg:min-w-0 lg:h-8 lg:w-8 inline-flex items-center justify-center chamfer-border-xs [--chamfer-border:rgba(100,116,139,0.75)] [--chamfer-bg:rgba(30,41,59,0.95)] hover:[--chamfer-bg:#334155] text-slate-200 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-slate-300 transition-colors shadow-sm cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                         >
                             <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                         </button>
@@ -226,20 +231,20 @@ export const TacticalMapContainer = memo(function TacticalMapContainer({
                 <div
                     className={cn(
                         "absolute top-3.5 right-3.5 flex flex-wrap items-center justify-end gap-1.5 pointer-events-none max-w-[calc(100%-2rem)]",
-                        isLayersOpen ? "z-40" : "z-30"
+                        isLayersOpen ? "z-[var(--z-map-panel)]" : "z-[var(--z-map-hud-active)]"
                     )}
                 >
                     <div
                         role="group"
                         aria-label={t("viewModeAria")}
-                        className="lg:h-8 flex items-center rounded-md bg-[#1E293B]/95 p-0.5 border border-slate-500/75 shadow-sm pointer-events-auto"
+                        className="lg:h-8 flex items-center chamfer-border-xs [--chamfer-border:rgba(100,116,139,0.75)] [--chamfer-bg:rgba(30,41,59,0.95)] p-0.5 shadow-sm pointer-events-auto"
                     >
                         <button
                             type="button"
                             aria-pressed={mapMode === "globe"}
                             onClick={() => handleModeChange("globe")}
                             title={t("globe3dTitle")}
-                            className={`min-h-11 min-w-11 lg:min-h-0 lg:min-w-0 lg:h-full inline-flex items-center justify-center gap-1 rounded-[4px] px-2.5 text-[11px] font-semibold font-mono transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300 ${
+                            className={`min-h-11 min-w-11 lg:min-h-0 lg:min-w-0 lg:h-full inline-flex items-center justify-center gap-1 chamfer-xs px-2.5 text-[11px] font-semibold font-mono transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-slate-300 ${
                                 mapMode === "globe"
                                     ? "bg-[var(--color-accent)] text-white"
                                     : "text-slate-300 hover:text-white"
@@ -253,7 +258,7 @@ export const TacticalMapContainer = memo(function TacticalMapContainer({
                             aria-pressed={mapMode === "2d"}
                             onClick={() => handleModeChange("2d")}
                             title={t("flat2dTitle")}
-                            className={`min-h-11 min-w-11 lg:min-h-0 lg:min-w-0 lg:h-full inline-flex items-center justify-center gap-1 rounded-[4px] px-2.5 text-[11px] font-semibold font-mono transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300 ${
+                            className={`min-h-11 min-w-11 lg:min-h-0 lg:min-w-0 lg:h-full inline-flex items-center justify-center gap-1 chamfer-xs px-2.5 text-[11px] font-semibold font-mono transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-slate-300 ${
                                 mapMode === "2d"
                                     ? "bg-[var(--color-accent)] text-white"
                                     : "text-slate-300 hover:text-white"
@@ -285,7 +290,7 @@ export const TacticalMapContainer = memo(function TacticalMapContainer({
                         onClick={handleToggleFullscreen}
                         aria-label={isFullscreen ? t("exitFullscreen") : t("fullscreen")}
                         aria-pressed={isFullscreen}
-                        className="min-h-11 min-w-11 lg:min-h-0 lg:min-w-0 lg:h-8 lg:w-8 inline-flex items-center justify-center rounded-md bg-[#1E293B]/95 border border-slate-500/75 text-slate-200 hover:text-white hover:bg-[#334155] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300 transition-colors shadow-sm pointer-events-auto"
+                        className="min-h-11 min-w-11 lg:min-h-0 lg:min-w-0 lg:h-8 lg:w-8 inline-flex items-center justify-center chamfer-border-xs [--chamfer-border:rgba(100,116,139,0.75)] [--chamfer-bg:rgba(30,41,59,0.95)] hover:[--chamfer-bg:#334155] text-slate-200 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-slate-300 transition-colors shadow-sm pointer-events-auto"
                         title={isFullscreen ? t("exitFullscreen") : t("fullscreen")}
                     >
                         {isFullscreen ? (
@@ -309,7 +314,7 @@ export const TacticalMapContainer = memo(function TacticalMapContainer({
                     {children}
                 </BaseCesiumMap>
                 {!hideBottomHud && !inspector && (
-                    <div className="absolute inset-x-2.5 sm:inset-x-3 bottom-2.5 sm:bottom-3 z-20 flex flex-wrap items-end justify-between gap-1.5 sm:gap-2 pointer-events-none">
+                    <div className="absolute inset-x-2.5 sm:inset-x-3 bottom-2.5 sm:bottom-3 z-[var(--z-map-hud-base)] flex flex-wrap items-end justify-between gap-1.5 sm:gap-2 pointer-events-none">
                         {legendSlot ? (
                             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 px-2.5 py-1 rounded-md bg-[#1E293B]/95 text-slate-100 border border-slate-500/75 text-[11px] font-sans font-medium shadow-md max-w-full pointer-events-auto">
                                 {legendSlot}
@@ -329,7 +334,7 @@ export const TacticalMapContainer = memo(function TacticalMapContainer({
                 {overlay}
             </div>
 
-            {footer && <div className="shrink-0 z-10">{footer}</div>}
+            {footer && <div className="shrink-0 z-[var(--z-sticky-header)]">{footer}</div>}
         </div>
     );
 
@@ -340,7 +345,7 @@ export const TacticalMapContainer = memo(function TacticalMapContainer({
                 className={cn(
                     "w-full flex-1 flex flex-col min-h-0 overflow-hidden",
                     isFullscreen
-                        ? "fixed inset-0 z-50 h-screen w-screen bg-[var(--color-tactical-bg)]"
+                        ? "fixed inset-0 z-[var(--z-map-fullscreen)] h-screen w-screen bg-[var(--color-tactical-bg)]"
                         : cn("h-full", className)
                 )}
             >
@@ -357,7 +362,7 @@ export const TacticalMapContainer = memo(function TacticalMapContainer({
             className={cn(
                 "w-full transition-shadow",
                 isFullscreen
-                    ? "fixed inset-0 z-50 h-screen w-screen rounded-none"
+                    ? "fixed inset-0 z-[var(--z-map-fullscreen)] h-screen w-screen rounded-none"
                     : cn("h-full min-h-[420px]", className)
             )}
         >

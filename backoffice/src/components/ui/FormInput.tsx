@@ -18,7 +18,11 @@ export const FormInput = forwardRef<HTMLInputElement, FormInputProps>(
                     <div className="flex items-center justify-between">
                         <label className="form-label" htmlFor={id}>
                             {label}
-                            {required && <span className="text-red-500 ml-1">*</span>}
+                            {required && (
+                                <span className="text-[var(--color-status-alert-text)] ml-1">
+                                    *
+                                </span>
+                            )}
                         </label>
                         {labelRight}
                     </div>
@@ -26,11 +30,12 @@ export const FormInput = forwardRef<HTMLInputElement, FormInputProps>(
                 <input
                     ref={ref}
                     id={id}
+                    aria-invalid={error ? true : undefined}
                     className={cn("form-input", error && "form-input-error", className)}
                     {...props}
                 />
                 {error && <span className="form-error-msg">{error}</span>}
-                {!error && hint && <span className="form-error-msg tabular-nums">{hint}</span>}
+                {!error && hint && <span className="form-hint-msg tabular-nums">{hint}</span>}
             </div>
         );
     }

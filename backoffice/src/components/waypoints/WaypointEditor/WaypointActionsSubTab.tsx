@@ -92,7 +92,11 @@ export function WaypointActionsSubTab<T extends WaypointItem>({
 
     return (
         <div className="space-y-3.5 pt-1">
-            {mergedError && <p className="text-xs text-red-500 font-medium">{mergedError}</p>}
+            {mergedError && (
+                <p className="text-xs text-[var(--color-status-alert-text)] font-medium">
+                    {mergedError}
+                </p>
+            )}
 
             {isHubNode ? (
                 <HubStopoverActionsList

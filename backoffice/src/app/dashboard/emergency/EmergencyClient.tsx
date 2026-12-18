@@ -10,6 +10,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { EmergencyKpiStrip } from "@/components/emergency/EmergencyKpiStrip";
 import { ActiveIncidentsList } from "@/components/emergency/ActiveIncidentsList";
 import { EmergencyNavTabs } from "@/components/emergency/EmergencyNavTabs";
+import { OPEN_EMERGENCY_CONFIRM_EVENT } from "@/components/emergency/GlobalEmergencyConfirmationHost";
 import {
     QUERY_KEYS,
     useEmergencyActiveIncidents,
@@ -46,13 +47,6 @@ const ResponseProtocolsModal = dynamic(
         ),
     { ssr: false }
 );
-const EmergencyConfirmationModal = dynamic(
-    () =>
-        import("@/components/emergency/modals/EmergencyConfirmationModal").then(
-            (m) => m.EmergencyConfirmationModal
-        ),
-    { ssr: false }
-);
 
 export function EmergencyClient() {
     const t = useTranslations("emergency");
@@ -71,8 +65,6 @@ export function EmergencyClient() {
 
     const [selectedIncident, setSelectedIncident] = useState<EmergencyIncidentVm | null>(null);
     const [protocolsOpen, setProtocolsOpen] = useState(false);
-    const [dismissedPendingIds, setDismissedPendingIds] = useState<Set<string>>(() => new Set());
-    const [manualConfirmationOpen, setManualConfirmationOpen] = useState(false);
 
     const isSupervisedMode =
         (systemConfig?.mode ?? DEFAULT_OPERATION_MODE) === OPERATION_MODE.SUPERVISED;
@@ -128,28 +120,15 @@ export function EmergencyClient() {
     };
 
     const handleConfirmAction = (id: string, approved: boolean) => {
-        confirmMutation.mutate({ id, approved });
+        return confirmMutation.mutateAsync({ id, approved });
     };
 
     const handleResolveIncident = (id: string, resolutionNotes?: string) => {
-        resolveMutation.mutate({ id, resolutionNotes });
+        return resolveMutation.mutateAsync({ id, resolutionNotes });
     };
 
-    const hasUndismissedPending = pendingConfirmations.some(
-        (p) => !dismissedPendingIds.has(p.incidentId)
-    );
-    const isConfirmationModalOpen =
-        pendingConfirmations.length > 0 && (manualConfirmationOpen || hasUndismissedPending);
-
-    const handleDismissConfirmationModal = () => {
-        setManualConfirmationOpen(false);
-        setDismissedPendingIds((prev) => {
-            const next = new Set(prev);
-            for (const p of pendingConfirmations) {
-                next.add(p.incidentId);
-            }
-            return next;
-        });
+    const openGlobalConfirmation = () => {
+        window.dispatchEvent(new Event(OPEN_EMERGENCY_CONFIRM_EVENT));
     };
 
     const activeCount = activeIncidents.filter(
@@ -168,17 +147,23 @@ export function EmergencyClient() {
             <PageHeader title={t("title")}>
                 {pendingConfirmations.length > 0 && (
                     <ChamferButton
-                        variant="dark"
+                        variant="danger"
                         size="sm"
-                        onClick={() => setManualConfirmationOpen(true)}
+                        clip="sm"
+                        onClick={openGlobalConfirmation}
                     >
-                        <Clock className="w-3.5 h-3.5 text-amber-400" />
+                        <Clock className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>{t("reviewPending", { count: pendingConfirmations.length })}</span>
                     </ChamferButton>
                 )}
 
-                <ChamferButton variant="outline" size="sm" onClick={() => setProtocolsOpen(true)}>
-                    <Sliders className="w-3.5 h-3.5" />
+                <ChamferButton
+                    variant="outline"
+                    size="sm"
+                    clip="sm"
+                    onClick={() => setProtocolsOpen(true)}
+                >
+                    <Sliders className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>{t("protocols")}</span>
                 </ChamferButton>
 
@@ -189,6 +174,7 @@ export function EmergencyClient() {
                     <div className="flex items-center gap-2">
                         <ShieldCheck
                             className={`w-4 h-4 ${isSupervisedMode ? "text-slate-700" : "text-[var(--color-text-muted)]"}`}
+                            aria-hidden="true"
                         />
                         <span className="text-xs font-sans font-bold text-slate-800">
                             {t("supervisedMode")}
@@ -226,16 +212,6 @@ export function EmergencyClient() {
                     pendingConfirmations={pendingConfirmations}
                     onSelectIncident={setSelectedIncident}
                     onConfirmAction={handleConfirmAction}
-                />
-            )}
-
-            {isConfirmationModalOpen && (
-                <EmergencyConfirmationModal
-                    isOpen
-                    pendingConfirmations={pendingConfirmations}
-                    onClose={handleDismissConfirmationModal}
-                    onConfirmAction={handleConfirmAction}
-                    submitting={confirmMutation.isPending}
                 />
             )}
 

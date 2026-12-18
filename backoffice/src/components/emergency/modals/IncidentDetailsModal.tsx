@@ -3,7 +3,6 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ExternalLink } from "lucide-react";
 import { Modal, ChamferButton, UnderlineTabs, type UnderlineTabItem } from "@/components/ui";
 import { updateRootCause } from "@/generated/safety/api/emergency-incidents/emergency-incidents";
 import {
@@ -28,8 +27,8 @@ interface IncidentDetailsModalProps {
     isOpen: boolean;
     onClose: () => void;
     incident?: EmergencyIncidentVm | null;
-    onConfirmAction: (id: string, approved: boolean) => void;
-    onResolveIncident?: (id: string, resolutionNotes?: string) => void;
+    onConfirmAction: (id: string, approved: boolean) => Promise<unknown> | void;
+    onResolveIncident?: (id: string, resolutionNotes?: string) => Promise<unknown> | void;
 }
 
 type ModalTab = "overview" | "blackbox" | "root_cause";
@@ -37,8 +36,8 @@ type ModalTab = "overview" | "blackbox" | "root_cause";
 interface IncidentDetailsModalBodyProps {
     incident: EmergencyIncidentVm;
     onClose: () => void;
-    onConfirmAction: (id: string, approved: boolean) => void;
-    onResolveIncident?: (id: string, resolutionNotes?: string) => void;
+    onConfirmAction: (id: string, approved: boolean) => Promise<unknown> | void;
+    onResolveIncident?: (id: string, resolutionNotes?: string) => Promise<unknown> | void;
 }
 
 function IncidentDetailsModalBody({
@@ -67,6 +66,7 @@ function IncidentDetailsModalBody({
     const [rootCause, setRootCause] = useState<RootCause>(incident.rootCause ?? ROOT_CAUSE.UNKNOWN);
     const [rootCauseNotes, setRootCauseNotes] = useState(incident.rootCauseNotes || "");
     const [lessonsLearned, setLessonsLearned] = useState(incident.lessonsLearned || "");
+    const [actionPending, setActionPending] = useState(false);
 
     const { data: blackboxEntries = [], isLoading: blackboxLoading } = useEmergencyIncidentBlackbox(
         incident.id,
@@ -122,26 +122,38 @@ function IncidentDetailsModalBody({
               : effectiveDroneId)
         : t("activeList.unknownDrone");
 
+    const runActionAndClose = async (fn: () => Promise<unknown> | void) => {
+        setActionPending(true);
+        try {
+            await fn();
+            onClose();
+        } catch {
+            // Global MutationCache error handler surfaces toast; keep modal open on failure.
+        } finally {
+            setActionPending(false);
+        }
+    };
+
     const investigationLink = (
         <Link
             href={`/dashboard/emergency/incidents/${incident.id}`}
             onClick={onClose}
-            className="mr-auto inline-flex items-center gap-1.5 text-xs font-mono font-semibold text-slate-600 hover:text-slate-900 transition-colors"
+            className="mr-auto inline-flex items-center text-xs font-sans font-semibold text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] underline underline-offset-2 transition-colors"
         >
             <span>{t("modals.details.fullInvestigation")}</span>
-            <ExternalLink className="w-3.5 h-3.5" />
         </Link>
     );
 
     const footer = (
-        <div className="flex items-center justify-between w-full gap-2">
+        <div className="flex flex-wrap items-center justify-between w-full gap-2">
             {investigationLink}
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
                 <ChamferButton
                     variant="outline"
                     size="sm"
-                    clip="xs"
+                    clip="sm"
                     type="button"
+                    disabled={actionPending}
                     onClick={onClose}
                 >
                     {tCommon("close")}
@@ -164,24 +176,24 @@ function IncidentDetailsModalBody({
                         <ChamferButton
                             variant="outline"
                             size="sm"
-                            clip="xs"
+                            clip="sm"
                             type="button"
-                            onClick={() => {
-                                onConfirmAction(incident.id, false);
-                                onClose();
-                            }}
+                            disabled={actionPending}
+                            onClick={() =>
+                                runActionAndClose(() => onConfirmAction(incident.id, false))
+                            }
                         >
                             {t("activeList.reject")}
                         </ChamferButton>
                         <ChamferButton
                             size="sm"
-                            variant="dark"
+                            variant="danger"
                             clip="sm"
                             type="button"
-                            onClick={() => {
-                                onConfirmAction(incident.id, true);
-                                onClose();
-                            }}
+                            disabled={actionPending}
+                            onClick={() =>
+                                runActionAndClose(() => onConfirmAction(incident.id, true))
+                            }
                         >
                             {t("activeList.confirmAction")}
                         </ChamferButton>
@@ -192,10 +204,8 @@ function IncidentDetailsModalBody({
                         variant="dark"
                         clip="sm"
                         type="button"
-                        onClick={() => {
-                            onResolveIncident?.(incident.id);
-                            onClose();
-                        }}
+                        disabled={actionPending}
+                        onClick={() => runActionAndClose(() => onResolveIncident?.(incident.id))}
                     >
                         {t("activeList.resolveIncident")}
                     </ChamferButton>
@@ -217,7 +227,7 @@ function IncidentDetailsModalBody({
                 activeTab={activeTab}
                 onTabChange={setActiveTab}
                 ariaLabel={t("modals.details.tabsAria")}
-                className="-mt-1"
+                className="-mt-1 border-[var(--color-border-subtle)]"
             />
 
             {activeTab === "overview" && (

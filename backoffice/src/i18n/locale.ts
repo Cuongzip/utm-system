@@ -150,7 +150,7 @@ export function translateRoleLabel(
     locale: AppLocale = getCurrentLocale()
 ): string {
     const map = MESSAGES[locale].enums.roles as Record<string, string>;
-    if (!rawRole) return map.OPERATOR;
+    if (!rawRole) return MESSAGES[locale].enums.statusLabels.unknown;
     const key = rawRole.trim().toUpperCase();
     return map[key] ?? rawRole;
 }

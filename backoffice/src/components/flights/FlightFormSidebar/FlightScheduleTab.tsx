@@ -1,6 +1,8 @@
 import { useTranslations } from "next-intl";
-import { Clock, AlertCircle } from "lucide-react";
 import { DateTimePicker } from "@/components/ui/DateTimePicker";
+import { getStatusDotClass } from "@/components/ui/StatusBadge";
+import { cn } from "@/lib";
+import { toLocalDateTimeInputValue, toValidDate } from "@/utils";
 
 interface FlightScheduleTabProps {
     scheduledDeparture: string;
@@ -12,6 +14,13 @@ interface FlightScheduleTabProps {
     fieldErrors: Record<string, string>;
 }
 
+const DURATION_PRESETS = [
+    { minutes: 15, key: "preset15m" },
+    { minutes: 30, key: "preset30m" },
+    { minutes: 45, key: "preset45m" },
+    { minutes: 60, key: "preset1h" },
+] as const;
+
 export function FlightScheduleTab({
     scheduledDeparture,
     onScheduledDepartureChange,
@@ -22,87 +31,111 @@ export function FlightScheduleTab({
     fieldErrors = {},
 }: FlightScheduleTabProps) {
     const t = useTranslations("flights.schedule");
+
+    const applyDurationPreset = (offsetMinutes: number) => {
+        if (isReadOnly) return;
+        const baseDep = toValidDate(scheduledDeparture) ?? new Date();
+        if (!scheduledDeparture) {
+            baseDep.setSeconds(0, 0);
+            onScheduledDepartureChange(toLocalDateTimeInputValue(baseDep));
+        }
+        const nextArrival = new Date(baseDep.getTime() + offsetMinutes * 60_000);
+        nextArrival.setSeconds(0, 0);
+        onScheduledArrivalChange(toLocalDateTimeInputValue(nextArrival));
+    };
+
     return (
         <div className="space-y-4">
-            <label className="form-label block">{t("windowLabel")}</label>
+            <div className="form-group">
+                <label className="form-label" htmlFor="flight-scheduled-departure">
+                    {t("departureLabel")}{" "}
+                    <span className="text-[var(--color-status-alert-text)]">*</span>
+                </label>
+                <DateTimePicker
+                    id="flight-scheduled-departure"
+                    value={scheduledDeparture}
+                    onChange={onScheduledDepartureChange}
+                    disabled={isReadOnly}
+                    error={Boolean(fieldErrors.scheduledDeparture)}
+                    placeholder={t("departurePlaceholder")}
+                />
+                {fieldErrors.scheduledDeparture && (
+                    <span className="form-error-msg">{fieldErrors.scheduledDeparture}</span>
+                )}
+            </div>
 
-            <div className="p-4 rounded-md border border-[var(--color-border-dark)] bg-[var(--color-surface-card)] shadow-xs flex flex-col gap-3.5">
-                <div className="flex items-start gap-3.5">
-                    <div className="w-8 h-8 rounded flex items-center justify-center shrink-0 border bg-[var(--color-accent)] text-white border-[var(--color-accent)]">
-                        <Clock className="w-4 h-4" />
-                    </div>
-                    <div className="flex-1">
-                        <span className="font-semibold text-xs text-[var(--color-text-primary)] block">
-                            {t("cardTitle")}
-                        </span>
-                        <span className="text-xs text-[var(--color-text-secondary)] leading-relaxed block mt-0.5">
-                            {t("cardDesc")}
-                        </span>
-                    </div>
-                </div>
-
-                <div className="pt-2 border-t border-[var(--color-border-default)] space-y-3">
-                    <div className="form-group">
-                        <label className="form-label block text-[11px] font-mono text-[var(--color-text-muted)] mb-1">
-                            {t("departureLabel")} <span className="text-red-500">*</span>
-                        </label>
-                        <DateTimePicker
-                            value={scheduledDeparture}
-                            onChange={onScheduledDepartureChange}
-                            disabled={isReadOnly}
-                            error={Boolean(fieldErrors.scheduledDeparture)}
-                            placeholder={t("departurePlaceholder")}
-                        />
-                        {fieldErrors.scheduledDeparture && (
-                            <span className="text-xs text-red-500 mt-1 block font-mono">
-                                {fieldErrors.scheduledDeparture}
-                            </span>
-                        )}
-                    </div>
-
-                    <div className="form-group">
-                        <label className="form-label block text-[11px] font-mono text-[var(--color-text-muted)] mb-1">
-                            {t("arrivalLabel")} <span className="text-red-500">*</span>
-                        </label>
-                        <DateTimePicker
-                            value={scheduledArrival}
-                            onChange={onScheduledArrivalChange}
-                            disabled={isReadOnly}
-                            error={Boolean(fieldErrors.scheduledArrival)}
-                            placeholder={t("arrivalPlaceholder")}
-                        />
-                        {fieldErrors.scheduledArrival && (
-                            <span className="text-xs text-red-500 mt-1 block font-mono">
-                                {fieldErrors.scheduledArrival}
-                            </span>
-                        )}
-                    </div>
-
-                    {durationMinutes !== null ? (
-                        <div className="p-2.5 rounded bg-[var(--color-surface-panel)] border border-[var(--color-border-default)] flex items-center justify-between text-xs font-mono">
-                            <span className="text-[var(--color-text-muted)]">
-                                {t("estimatedDuration")}
-                            </span>
-                            <span className="font-bold text-[var(--color-text-primary)]">
-                                {Math.floor(durationMinutes / 60) > 0
-                                    ? t("durationHm", {
-                                          h: Math.floor(durationMinutes / 60),
-                                          m: durationMinutes % 60,
-                                      })
-                                    : t("durationMins", { m: durationMinutes })}
-                            </span>
+            <div className="form-group">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="form-label" htmlFor="flight-scheduled-arrival">
+                        {t("arrivalLabel")}{" "}
+                        <span className="text-[var(--color-status-alert-text)]">*</span>
+                    </label>
+                    {!isReadOnly && (
+                        <div className="flex items-center gap-1">
+                            {DURATION_PRESETS.map((preset) => {
+                                const isActive = durationMinutes === preset.minutes;
+                                return (
+                                    <button
+                                        key={preset.minutes}
+                                        type="button"
+                                        onClick={() => applyDurationPreset(preset.minutes)}
+                                        className={cn(
+                                            "min-h-8 lg:min-h-0 px-1.5 py-0.5 rounded border font-mono text-[11px] font-medium tabular-nums transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]",
+                                            isActive
+                                                ? "border-[var(--color-accent)] bg-[var(--color-accent)] text-white"
+                                                : "border-[var(--color-border-default)] bg-[var(--color-surface-panel)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-card)] hover:border-[var(--color-border-control)]"
+                                        )}
+                                    >
+                                        {t(preset.key)}
+                                    </button>
+                                );
+                            })}
                         </div>
-                    ) : (
-                        scheduledDeparture &&
-                        scheduledArrival && (
-                            <div className="p-2 rounded bg-amber-500/10 border border-amber-500/20 text-xs text-amber-700 flex items-center gap-1.5 font-mono">
-                                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                                <span>{t("invalidOrderWarning")}</span>
-                            </div>
-                        )
                     )}
                 </div>
+                <DateTimePicker
+                    id="flight-scheduled-arrival"
+                    value={scheduledArrival}
+                    onChange={onScheduledArrivalChange}
+                    disabled={isReadOnly}
+                    error={Boolean(fieldErrors.scheduledArrival)}
+                    placeholder={t("arrivalPlaceholder")}
+                />
+                {fieldErrors.scheduledArrival && (
+                    <span className="form-error-msg">{fieldErrors.scheduledArrival}</span>
+                )}
             </div>
+
+            {durationMinutes !== null ? (
+                <div className="-mx-5 px-5 pt-3.5 border-t border-[var(--color-border-subtle)] flex items-baseline justify-between gap-4 text-xs font-sans">
+                    <span className="text-[var(--color-text-muted)]">{t("estimatedDuration")}</span>
+                    <span className="font-mono font-semibold text-[var(--color-text-primary)] tabular-nums">
+                        {Math.floor(durationMinutes / 60) > 0
+                            ? t("durationHm", {
+                                  h: Math.floor(durationMinutes / 60),
+                                  m: durationMinutes % 60,
+                              })
+                            : t("durationMins", { m: durationMinutes })}
+                    </span>
+                </div>
+            ) : (
+                scheduledDeparture &&
+                scheduledArrival && (
+                    <div
+                        role="alert"
+                        className="-mx-5 px-5 pt-3.5 border-t border-[var(--color-border-subtle)] text-xs text-[var(--color-status-alert-text)] flex items-center gap-2 font-sans"
+                    >
+                        <span
+                            className={cn(
+                                "w-1.5 h-1.5 rounded-full shrink-0",
+                                getStatusDotClass("alert")
+                            )}
+                            aria-hidden="true"
+                        />
+                        <span>{t("invalidOrderWarning")}</span>
+                    </div>
+                )
+            )}
         </div>
     );
 }

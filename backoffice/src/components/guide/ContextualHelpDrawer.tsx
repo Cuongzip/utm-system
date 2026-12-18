@@ -2,7 +2,7 @@
 
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { BookOpen, CircleHelp } from "lucide-react";
+import { BookOpen } from "lucide-react";
 import { ChamferButton, SideDrawer, StatusBadge } from "@/components/ui";
 import { usePermissions } from "@/hooks";
 import { translateRoleLabel, useAppLocale } from "@/i18n";
@@ -30,7 +30,7 @@ export function ContextualHelpDrawer() {
     const sectionLabel = tGuide(`sections.${topic.guideSection}`);
 
     const footerContent = (
-        <div className="space-y-2">
+        <div className="w-full space-y-2">
             <div className="flex items-center justify-between gap-2 text-xs text-[var(--color-text-secondary)]">
                 <span className="font-sans font-semibold">{t("guideSectionRef")}</span>
                 <span className="font-mono font-semibold text-[var(--color-text-primary)] truncate">
@@ -57,25 +57,24 @@ export function ContextualHelpDrawer() {
             onOpenChange={setOpen}
             title={t("drawerTitle")}
             subtitle={topicTitle}
-            icon={CircleHelp}
             closeLabel={t("closeHelp")}
             footer={footerContent}
         >
-            <div className="space-y-5">
+            <div className="divide-y divide-[var(--color-border-subtle)]">
                 <section
                     aria-labelledby="help-drawer-purpose"
-                    className="chamfer-border-sm [--chamfer-border:var(--color-border-subtle)] [--chamfer-bg:var(--color-surface-card)] p-3.5 space-y-2"
+                    className="px-4 sm:px-5 py-4 space-y-2"
                 >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                         <h3
                             id="help-drawer-purpose"
-                            className="text-xs font-sans font-semibold text-[var(--color-text-primary)] tracking-wide"
+                            className="text-xs font-sans font-semibold text-[var(--color-text-primary)]"
                         >
                             {t("screenPurpose")}
                         </h3>
                         <span
                             title={`${t("routeLabel")}: ${pathname || "/dashboard"}`}
-                            className="px-2 py-0.5 chamfer-border-xs [--chamfer-border:var(--color-border-default)] [--chamfer-bg:#ffffff] font-mono text-[11px] font-medium text-[var(--color-text-secondary)] tabular-nums truncate max-w-[220px]"
+                            className="px-2 py-0.5 rounded bg-[var(--color-surface-base)] border border-[var(--color-border-default)] font-mono text-[11px] font-medium text-[var(--color-text-secondary)] tabular-nums truncate max-w-[220px]"
                         >
                             {pathname || "/dashboard"}
                         </span>
@@ -85,10 +84,13 @@ export function ContextualHelpDrawer() {
                     </p>
                 </section>
 
-                <section aria-labelledby="help-drawer-roles" className="space-y-2">
+                <section
+                    aria-labelledby="help-drawer-roles"
+                    className="px-4 sm:px-5 py-4 space-y-2.5"
+                >
                     <h3
                         id="help-drawer-roles"
-                        className="text-xs font-sans font-semibold text-[var(--color-text-primary)] tracking-wide"
+                        className="text-xs font-sans font-semibold text-[var(--color-text-primary)]"
                     >
                         {t("operatingRoles")}
                     </h3>
@@ -104,10 +106,10 @@ export function ContextualHelpDrawer() {
                                     key={role}
                                     data-active-role={isActiveUserRole ? "true" : "false"}
                                     className={cn(
-                                        "inline-flex items-center gap-1.5 px-2.5 py-1 chamfer-border-xs font-sans text-xs font-semibold",
+                                        "inline-flex items-center gap-1.5 px-2.5 py-1 rounded border font-sans text-xs font-semibold",
                                         isActiveUserRole
-                                            ? "[--chamfer-border:#0f172a] [--chamfer-bg:#1e293b] text-white"
-                                            : "[--chamfer-border:var(--color-border-default)] [--chamfer-bg:var(--color-surface-card)] text-[var(--color-text-secondary)]"
+                                            ? "border-[#0f172a] bg-[#1e293b] text-white"
+                                            : "border-[var(--color-border-default)] bg-[var(--color-surface-base)] text-[var(--color-text-secondary)]"
                                     )}
                                 >
                                     <span>{roleLabel}</span>
@@ -124,18 +126,21 @@ export function ContextualHelpDrawer() {
                     </div>
                 </section>
 
-                <section aria-labelledby="help-drawer-steps" className="space-y-2.5">
+                <section
+                    aria-labelledby="help-drawer-steps"
+                    className="px-4 sm:px-5 py-4 space-y-2.5"
+                >
                     <h3
                         id="help-drawer-steps"
-                        className="text-xs font-sans font-semibold text-[var(--color-text-primary)] tracking-wide"
+                        className="text-xs font-sans font-semibold text-[var(--color-text-primary)]"
                     >
                         {t("operationalSteps")}
                     </h3>
-                    <ol className="space-y-2">
+                    <ol className="divide-y divide-[var(--color-border-subtle)]">
                         {steps.map((stepText, idx) => (
                             <li
                                 key={`${topic.id}-step-${idx}`}
-                                className="chamfer-border-xs [--chamfer-border:var(--color-border-subtle)] [--chamfer-bg:#ffffff] px-3 py-2.5 flex items-start gap-2.5"
+                                className="py-2.5 first:pt-0 last:pb-0 flex items-start gap-2.5"
                             >
                                 <span className="font-mono text-xs font-bold tabular-nums text-[var(--color-accent)] shrink-0 mt-0.5">
                                     {String(idx + 1).padStart(2, "0")}
@@ -149,18 +154,21 @@ export function ContextualHelpDrawer() {
                 </section>
 
                 {topic.hasMapShortcuts && (
-                    <section aria-labelledby="help-drawer-map" className="space-y-2">
+                    <section
+                        aria-labelledby="help-drawer-map"
+                        className="px-4 sm:px-5 py-4 space-y-2"
+                    >
                         <h3
                             id="help-drawer-map"
-                            className="text-xs font-sans font-semibold text-[var(--color-text-primary)] tracking-wide"
+                            className="text-xs font-sans font-semibold text-[var(--color-text-primary)]"
                         >
                             {t("mapShortcutsTitle")}
                         </h3>
-                        <div className="chamfer-border-sm [--chamfer-border:var(--color-border-default)] [--chamfer-bg:var(--color-surface-card)] divide-y divide-[var(--color-border-subtle)]">
+                        <div className="divide-y divide-[var(--color-border-subtle)] border-t border-[var(--color-border-subtle)]">
                             {COMPACT_MAP_CONTROL_KEYS.map((controlKey) => (
                                 <div
                                     key={controlKey}
-                                    className="px-3 py-2 flex items-start justify-between gap-3"
+                                    className="py-2 flex items-start justify-between gap-3"
                                 >
                                     <span className="font-mono text-[11px] font-semibold text-[var(--color-text-primary)] shrink-0">
                                         {tGuide(

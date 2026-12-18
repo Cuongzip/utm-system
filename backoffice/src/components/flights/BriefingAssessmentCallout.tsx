@@ -1,7 +1,7 @@
 import { useTranslations } from "next-intl";
-import { AlertTriangle, CheckCircle2, ClipboardCheck } from "lucide-react";
-import { StatusBadge, TacticalCallout } from "@/components/ui";
+import { StatusBadge, getStatusDotClass } from "@/components/ui";
 import { translateStatusLabel, type AppLocale } from "@/i18n";
+import { cn } from "@/lib";
 import type { FlightAssessment } from "@/types";
 import { formatLocalizedMessage } from "@/utils";
 
@@ -13,46 +13,50 @@ interface BriefingAssessmentCalloutProps {
 export function BriefingAssessmentCallout({ assessment, locale }: BriefingAssessmentCalloutProps) {
     const t = useTranslations("flights.briefing");
     const rawDecisionCode = assessment.ai?.decision ?? assessment.deterministicVerdict ?? "UNKNOWN";
-    const decisionCodeNorm = rawDecisionCode.replace(/_/g, " ");
     const decisionLabel = translateStatusLabel(rawDecisionCode, locale);
-    const assessmentTone =
-        decisionCodeNorm.includes("NO GO") || decisionCodeNorm.includes("REJECT")
-            ? "critical"
-            : decisionCodeNorm.includes("CAUTION") || decisionCodeNorm.includes("MARGINAL")
-              ? "warning"
-              : "success";
+    const summaryText =
+        assessment.ai?.humanSummaryMessage || assessment.ai?.humanSummary
+            ? formatLocalizedMessage(assessment.ai.humanSummaryMessage, locale, {
+                  fallbackText: assessment.ai.humanSummary,
+              })
+            : undefined;
+
+    const hasBlockingReasons =
+        (assessment.ai?.blockingReasonMessages?.length ?? 0) > 0 ||
+        (assessment.ai?.blockingReasons?.length ?? 0) > 0;
+    const hasConditions =
+        (assessment.ai?.conditionMessages?.length ?? 0) > 0 ||
+        (assessment.ai?.conditions?.length ?? 0) > 0;
 
     return (
-        <TacticalCallout
-            tone={assessmentTone}
-            icon={ClipboardCheck}
-            title={
-                <span className="inline-flex items-center gap-2">
-                    <span>{t("assessmentTitle")}</span>
-                    {assessment.model && (
-                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-200/80 text-slate-600">
-                            {assessment.model}
-                        </span>
-                    )}
-                </span>
-            }
-            description={
-                assessment.ai?.humanSummaryMessage || assessment.ai?.humanSummary
-                    ? formatLocalizedMessage(assessment.ai.humanSummaryMessage, locale, {
-                          fallbackText: assessment.ai.humanSummary,
-                      })
-                    : undefined
-            }
-            rightSlot={<StatusBadge status={rawDecisionCode} label={decisionLabel} />}
-        >
-            {((assessment.ai?.blockingReasonMessages?.length ?? 0) > 0 ||
-                (assessment.ai?.blockingReasons?.length ?? 0) > 0) && (
-                <div className="flex flex-col gap-1 pt-1">
-                    <span className="text-[10px] font-sans font-bold uppercase text-red-700 flex items-center gap-1">
-                        <AlertTriangle className="w-3 h-3" />
-                        {t("blockingReasons")}
+        <section className="space-y-3 font-sans">
+            <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-3">
+                    <h3 className="text-[13px] font-semibold text-[var(--color-text-primary)]">
+                        {t("assessmentTitle")}
+                    </h3>
+                    <StatusBadge status={rawDecisionCode} label={decisionLabel} />
+                </div>
+                {summaryText && (
+                    <p className="text-xs text-[var(--color-text-secondary)] leading-relaxed">
+                        {summaryText}
+                    </p>
+                )}
+            </div>
+
+            {hasBlockingReasons && (
+                <div className="pt-2.5 border-t border-[var(--color-border-subtle)] space-y-1.5">
+                    <span className="text-xs font-semibold text-[var(--color-text-primary)] inline-flex items-center gap-1.5">
+                        <span
+                            className={cn(
+                                "w-1.5 h-1.5 rounded-full shrink-0",
+                                getStatusDotClass("no_go")
+                            )}
+                            aria-hidden="true"
+                        />
+                        <span>{t("blockingReasons")}</span>
                     </span>
-                    <ul className="list-disc list-inside text-xs text-red-800 space-y-0.5">
+                    <ul className="list-disc list-inside text-xs text-[var(--color-text-secondary)] space-y-1 leading-relaxed">
                         {assessment.ai?.blockingReasonMessages &&
                         assessment.ai.blockingReasonMessages.length > 0
                             ? assessment.ai.blockingReasonMessages.map((m, i) => (
@@ -67,14 +71,19 @@ export function BriefingAssessmentCallout({ assessment, locale }: BriefingAssess
                 </div>
             )}
 
-            {((assessment.ai?.conditionMessages?.length ?? 0) > 0 ||
-                (assessment.ai?.conditions?.length ?? 0) > 0) && (
-                <div className="flex flex-col gap-1 pt-1">
-                    <span className="text-[10px] font-sans font-bold uppercase text-amber-700 flex items-center gap-1">
-                        <CheckCircle2 className="w-3 h-3" />
-                        {t("operatingConditions")}
+            {hasConditions && (
+                <div className="pt-2.5 border-t border-[var(--color-border-subtle)] space-y-1.5">
+                    <span className="text-xs font-semibold text-[var(--color-text-primary)] inline-flex items-center gap-1.5">
+                        <span
+                            className={cn(
+                                "w-1.5 h-1.5 rounded-full shrink-0",
+                                getStatusDotClass("caution")
+                            )}
+                            aria-hidden="true"
+                        />
+                        <span>{t("operatingConditions")}</span>
                     </span>
-                    <ul className="list-disc list-inside text-xs text-slate-700 space-y-0.5">
+                    <ul className="list-disc list-inside text-xs text-[var(--color-text-secondary)] space-y-1 leading-relaxed">
                         {assessment.ai?.conditionMessages &&
                         assessment.ai.conditionMessages.length > 0
                             ? assessment.ai.conditionMessages.map((m, i) => (
@@ -88,6 +97,6 @@ export function BriefingAssessmentCallout({ assessment, locale }: BriefingAssess
                     </ul>
                 </div>
             )}
-        </TacticalCallout>
+        </section>
     );
 }

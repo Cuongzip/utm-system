@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { ConfirmDialog } from "@/components/ui";
 import type { GotoDraftTarget } from "../FlightDeckMapOverlay";
-import type { Drone, Flight, Hub, TelemetryRecord } from "@/types";
+import { COMMAND_TYPE, type Drone, type Flight, type Hub, type TelemetryRecord } from "@/types";
 import { CockpitVectorPopover } from "./CockpitVectorPopover";
 import { CockpitManeuverToolbar } from "./CockpitManeuverToolbar";
 import { useCockpitCommands, type VectorPopoverType } from "./useCockpitCommands";
@@ -150,6 +150,14 @@ export const CockpitCommandDock = memo(function CockpitCommandDock({
 
             <ConfirmDialog
                 isOpen={Boolean(pendingConfirm)}
+                tone={
+                    pendingConfirm?.commandType === COMMAND_TYPE.EMERGENCY_STOP ||
+                    pendingConfirm?.commandType === COMMAND_TYPE.LAND ||
+                    pendingConfirm?.commandType === COMMAND_TYPE.RTL ||
+                    pendingConfirm?.commandType === COMMAND_TYPE.GOTO
+                        ? "danger"
+                        : "default"
+                }
                 onClose={() => setPendingConfirm(null)}
                 onConfirm={() => {
                     if (pendingConfirm) {

@@ -117,22 +117,32 @@ export function RegisteredDevicesTable({
     const getActions = (device: DeviceRegistration): ActionMenuItem[] => [
         {
             label: t("pingHeartbeat"),
-            icon: <Activity className="w-3.5 h-3.5 text-emerald-600" />,
+            icon: (
+                <Activity
+                    className="w-3.5 h-3.5 text-[var(--color-status-online-text)]"
+                    aria-hidden="true"
+                />
+            ),
             onClick: () => onHeartbeat(device.id),
         },
         {
             label: t("x509Certificate"),
-            icon: <ShieldCheck className="w-3.5 h-3.5 text-slate-600" />,
+            icon: <ShieldCheck className="w-3.5 h-3.5 text-slate-600" aria-hidden="true" />,
             onClick: () => onManageCertificate(device),
         },
         {
             label: t("telemetryMode"),
-            icon: <Gauge className="w-3.5 h-3.5 text-slate-600" />,
+            icon: <Gauge className="w-3.5 h-3.5 text-slate-600" aria-hidden="true" />,
             onClick: () => openModeModal(device),
         },
         {
             label: t("revokeDevice"),
-            icon: <Trash2 className="w-3.5 h-3.5 text-red-500" />,
+            icon: (
+                <Trash2
+                    className="w-3.5 h-3.5 text-[var(--color-status-alert-text)]"
+                    aria-hidden="true"
+                />
+            ),
             danger: true,
             onClick: () => setDeviceToRevoke(device),
         },
@@ -263,6 +273,7 @@ export function RegisteredDevicesTable({
 
             <ConfirmDialog
                 isOpen={Boolean(deviceToRevoke)}
+                tone="danger"
                 onClose={() => setDeviceToRevoke(null)}
                 onConfirm={() => {
                     if (deviceToRevoke) {

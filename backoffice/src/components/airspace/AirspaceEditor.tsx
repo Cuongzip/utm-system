@@ -312,6 +312,7 @@ export function AirspaceEditor({
 
             <ConfirmDialog
                 isOpen={showDeleteConfirm}
+                tone="danger"
                 title={t("editor.deleteTitle")}
                 description={t("editor.deleteDesc", {
                     name: formData.name || t("editor.fallbackZone"),

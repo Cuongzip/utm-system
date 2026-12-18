@@ -1,5 +1,4 @@
 import { useTranslations } from "next-intl";
-import { Clock, Play } from "lucide-react";
 import { DateTimePicker } from "@/components/ui/DateTimePicker";
 import { cn } from "@/lib";
 import {
@@ -28,100 +27,119 @@ export function MissionScheduleTab({
 }: MissionScheduleTabProps) {
     const t = useTranslations("missions");
     const scheduleType = formData.scheduleType || DEFAULT_MISSION_SCHEDULE_TYPE;
+    const isImmediate = scheduleType === MISSION_SCHEDULE_TYPE.IMMEDIATE;
+    const isScheduled = scheduleType === MISSION_SCHEDULE_TYPE.SCHEDULED;
 
     return (
         <div className="space-y-4">
-            <label className="form-label block">{t("schedule.typeLabel")}</label>
+            <div className="form-group">
+                <span id="mission-schedule-mode-label" className="form-label block">
+                    {t("schedule.typeLabel")}
+                </span>
 
-            <div
-                onClick={() =>
-                    !isReadOnly && onFormChange("scheduleType", MISSION_SCHEDULE_TYPE.IMMEDIATE)
-                }
-                className={cn(
-                    "p-4 rounded-md border transition-all flex items-start gap-3.5",
-                    isReadOnly ? "cursor-default opacity-80" : "cursor-pointer",
-                    scheduleType === MISSION_SCHEDULE_TYPE.IMMEDIATE
-                        ? "border-[var(--color-border-dark)] bg-[var(--color-surface-card)] shadow-xs"
-                        : "border-[var(--color-border-default)] bg-[var(--color-surface-panel)] hover:border-[var(--color-border-strong)]"
-                )}
-            >
                 <div
-                    className={cn(
-                        "w-8 h-8 rounded flex items-center justify-center shrink-0 border transition-colors",
-                        scheduleType === MISSION_SCHEDULE_TYPE.IMMEDIATE
-                            ? "bg-[var(--color-border-dark)] text-white border-[var(--color-border-dark)]"
-                            : "bg-slate-100 text-slate-500 border-slate-200"
-                    )}
+                    role="radiogroup"
+                    aria-labelledby="mission-schedule-mode-label"
+                    className="rounded-md border border-[var(--color-border-default)] divide-y divide-[var(--color-border-subtle)] bg-[var(--color-surface-panel)] overflow-hidden"
                 >
-                    <Play className="w-4 h-4" />
-                </div>
-                <div className="flex-1">
-                    <span className="font-semibold text-xs text-[var(--color-text-primary)] block">
-                        {t("schedule.immediateTitle")}
-                    </span>
-                    <span className="text-xs text-[var(--color-text-secondary)] leading-relaxed block mt-0.5">
-                        {t("schedule.immediateDesc")}
-                    </span>
-                </div>
-            </div>
-
-            <div
-                onClick={() =>
-                    !isReadOnly && onFormChange("scheduleType", MISSION_SCHEDULE_TYPE.SCHEDULED)
-                }
-                className={cn(
-                    "p-4 rounded-md border transition-all flex flex-col gap-3",
-                    isReadOnly ? "cursor-default opacity-80" : "cursor-pointer",
-                    scheduleType === MISSION_SCHEDULE_TYPE.SCHEDULED
-                        ? "border-[var(--color-border-dark)] bg-[var(--color-surface-card)] shadow-xs"
-                        : "border-[var(--color-border-default)] bg-[var(--color-surface-panel)] hover:border-[var(--color-border-strong)]"
-                )}
-            >
-                <div className="flex items-start gap-3.5">
-                    <div
+                    <button
+                        type="button"
+                        role="radio"
+                        aria-checked={isImmediate}
+                        disabled={isReadOnly}
+                        onClick={() =>
+                            onFormChange("scheduleType", MISSION_SCHEDULE_TYPE.IMMEDIATE)
+                        }
                         className={cn(
-                            "w-8 h-8 rounded flex items-center justify-center shrink-0 border transition-colors",
-                            scheduleType === MISSION_SCHEDULE_TYPE.SCHEDULED
-                                ? "bg-[var(--color-border-dark)] text-white border-[var(--color-border-dark)]"
-                                : "bg-slate-100 text-slate-500 border-slate-200"
+                            "w-full px-3.5 py-3 text-left flex items-start gap-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]",
+                            isReadOnly ? "cursor-not-allowed opacity-75" : "cursor-pointer",
+                            isImmediate
+                                ? "bg-[var(--color-surface-card)]/70"
+                                : "hover:bg-[var(--color-surface-base)]/60"
                         )}
                     >
-                        <Clock className="w-4 h-4" />
-                    </div>
-                    <div className="flex-1">
-                        <span className="font-semibold text-xs text-[var(--color-text-primary)] block">
-                            {t("schedule.scheduledTitle")}
+                        <span
+                            aria-hidden="true"
+                            className={cn(
+                                "mt-0.5 w-4 h-4 rounded-full border flex items-center justify-center shrink-0 transition-colors",
+                                isImmediate
+                                    ? "border-[var(--color-accent)] bg-[var(--color-accent)]"
+                                    : "border-[var(--color-border-control)] bg-white"
+                            )}
+                        >
+                            {isImmediate && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
                         </span>
-                        <span className="text-xs text-[var(--color-text-secondary)] leading-relaxed block mt-0.5">
-                            {t("schedule.scheduledDesc")}
+                        <span className="min-w-0 flex-1">
+                            <span className="font-semibold text-xs text-[var(--color-text-primary)] block">
+                                {t("schedule.immediateTitle")}
+                            </span>
+                            <span className="text-xs text-[var(--color-text-muted)] leading-relaxed block mt-0.5">
+                                {t("schedule.immediateDesc")}
+                            </span>
                         </span>
-                    </div>
-                </div>
+                    </button>
 
-                {scheduleType === MISSION_SCHEDULE_TYPE.SCHEDULED && (
-                    <div
-                        className="pt-2 border-t border-[var(--color-border-default)]"
-                        onClick={(e) => e.stopPropagation()}
-                    >
-                        <label className="form-label block text-[11px] font-mono text-[var(--color-text-muted)] mb-1">
-                            {t("schedule.departureDateTime")}
-                        </label>
-                        <DateTimePicker
-                            value={formData.scheduledAt || ""}
-                            disabled={isReadOnly}
-                            onChange={(val) => {
-                                onFormChange("scheduledAt", val);
-                                onClearFieldError("scheduledAt");
-                            }}
-                            error={Boolean(fieldErrors.scheduledAt)}
-                            placeholder={t("schedule.selectDepartureDateTime")}
-                        />
-                        {fieldErrors.scheduledAt && (
-                            <span className="form-error-msg">{fieldErrors.scheduledAt}</span>
+                    <button
+                        type="button"
+                        role="radio"
+                        aria-checked={isScheduled}
+                        disabled={isReadOnly}
+                        onClick={() =>
+                            onFormChange("scheduleType", MISSION_SCHEDULE_TYPE.SCHEDULED)
+                        }
+                        className={cn(
+                            "w-full px-3.5 py-3 text-left flex items-start gap-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]",
+                            isReadOnly ? "cursor-not-allowed opacity-75" : "cursor-pointer",
+                            isScheduled
+                                ? "bg-[var(--color-surface-card)]/70"
+                                : "hover:bg-[var(--color-surface-base)]/60"
                         )}
-                    </div>
-                )}
+                    >
+                        <span
+                            aria-hidden="true"
+                            className={cn(
+                                "mt-0.5 w-4 h-4 rounded-full border flex items-center justify-center shrink-0 transition-colors",
+                                isScheduled
+                                    ? "border-[var(--color-accent)] bg-[var(--color-accent)]"
+                                    : "border-[var(--color-border-control)] bg-white"
+                            )}
+                        >
+                            {isScheduled && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                            <span className="font-semibold text-xs text-[var(--color-text-primary)] block">
+                                {t("schedule.scheduledTitle")}
+                            </span>
+                            <span className="text-xs text-[var(--color-text-muted)] leading-relaxed block mt-0.5">
+                                {t("schedule.scheduledDesc")}
+                            </span>
+                        </span>
+                    </button>
+                </div>
             </div>
+
+            {isScheduled && (
+                <div className="-mx-5 px-5 pt-4 border-t border-[var(--color-border-subtle)] form-group">
+                    <label className="form-label" htmlFor="mission-scheduled-at">
+                        {t("schedule.departureDateTime")}{" "}
+                        <span className="text-[var(--color-status-alert-text)]">*</span>
+                    </label>
+                    <DateTimePicker
+                        id="mission-scheduled-at"
+                        value={formData.scheduledAt || ""}
+                        disabled={isReadOnly}
+                        onChange={(val) => {
+                            onFormChange("scheduledAt", val);
+                            onClearFieldError("scheduledAt");
+                        }}
+                        error={Boolean(fieldErrors.scheduledAt)}
+                        placeholder={t("schedule.selectDepartureDateTime")}
+                    />
+                    {fieldErrors.scheduledAt && (
+                        <span className="form-error-msg">{fieldErrors.scheduledAt}</span>
+                    )}
+                </div>
+            )}
         </div>
     );
 }

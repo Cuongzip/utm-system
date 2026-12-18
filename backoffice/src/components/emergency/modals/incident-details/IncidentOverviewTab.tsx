@@ -1,6 +1,11 @@
+import { useState } from "react";
 import { useTranslations } from "next-intl";
-import { AlertTriangle } from "lucide-react";
-import { StatusBadge, TacticalCallout } from "@/components/ui";
+import {
+    CollapsibleFormSection,
+    ReadoutGrid,
+    StatusBadge,
+    type ReadoutGridItem,
+} from "@/components/ui";
 import { formatStatusFallback, translateStatusLabel, useAppLocale } from "@/i18n";
 import {
     formatDateTime,
@@ -11,7 +16,6 @@ import {
 } from "@/utils";
 import {
     DEFAULT_INCIDENT_STATUS,
-    EMERGENCY_SEVERITY,
     EMERGENCY_TYPES,
     type EmergencyIncidentVm,
     type EmergencyType,
@@ -32,8 +36,9 @@ export function IncidentOverviewTab({
 }: IncidentOverviewTabProps) {
     const t = useTranslations("emergency");
     const locale = useAppLocale();
+    const [openIncidentId, setOpenIncidentId] = useState<string | null>(null);
+    const secondaryOpen = openIncidentId === incident.id;
 
-    const calloutTone = incident.severity === EMERGENCY_SEVERITY.WARNING ? "warning" : "critical";
     const typeLabel =
         incident.emergencyType &&
         (EMERGENCY_TYPES as readonly string[]).includes(incident.emergencyType)
@@ -42,32 +47,40 @@ export function IncidentOverviewTab({
               ? formatStatusFallback(incident.emergencyType)
               : undefined;
 
-    const detailRows: Array<{ label: string; value: string; mono?: boolean }> = [
-        { label: t("modals.confirm.aircraft"), value: droneLabel, mono: true },
-        { label: t("modals.confirm.flight"), value: flightLabel || "--", mono: true },
+    const primaryRows: ReadoutGridItem[] = [
+        { key: "aircraft", label: t("modals.confirm.aircraft"), value: droneLabel, mono: true },
         {
-            label: t("modals.details.severity"),
-            value:
-                translateStatusLabel(incident.severity ?? "critical", locale) ??
-                formatStatusFallback("critical"),
+            key: "flight",
+            label: t("modals.confirm.flight"),
+            value: flightLabel || "--",
+            mono: true,
         },
         {
+            key: "severity",
+            label: t("modals.details.severity"),
+            value: <StatusBadge status={incident.severity ?? "critical"} />,
+        },
+        {
+            key: "actionRequired",
             label: t("modals.details.actionRequired"),
             value: incident.responseAction
                 ? localizeResponseAction(incident.responseAction, locale, true)
                 : t("modals.details.operatorInspection"),
         },
         {
+            key: "detectedAt",
             label: t("modals.details.detectedAt"),
             value: formatDateTime(incident.detectedAt),
             mono: true,
         },
         {
+            key: "currentStatus",
             label: t("modals.details.currentStatus"),
-            value:
-                translateStatusLabel(incident.status ?? "active", locale) ??
-                formatStatusFallback(incident.status ?? "active"),
+            value: <StatusBadge status={incident.status ?? DEFAULT_INCIDENT_STATUS} />,
         },
+    ];
+
+    const secondaryRows: ReadoutGridItem[] = [
         ...(incident.operationalIntentState
             ? [
                   {
@@ -130,86 +143,95 @@ export function IncidentOverviewTab({
             : []),
     ];
 
+    const hasTimeline = Boolean(incident.timeline && incident.timeline.length > 0);
+    const hasSecondaryContent = secondaryRows.length > 0 || hasTimeline;
+
+    const headlineText = incident.message
+        ? localizeServerText(incident.message, locale, {
+              entityMap,
+              data: incident.detectionData,
+          })
+        : typeLabel;
+    const resolutionText = incident.resolutionNotes
+        ? localizeServerText(incident.resolutionNotes, locale, {
+              entityMap,
+          })
+        : undefined;
+
     return (
-        <div className="flex flex-col gap-3.5">
-            <TacticalCallout
-                tone={calloutTone}
-                icon={AlertTriangle}
-                title={
-                    incident.message
-                        ? localizeServerText(incident.message, locale, {
-                              entityMap,
-                              data: incident.detectionData,
-                          })
-                        : typeLabel
-                }
-                description={
-                    incident.resolutionNotes
-                        ? localizeServerText(incident.resolutionNotes, locale, {
-                              entityMap,
-                          })
-                        : undefined
-                }
-                rightSlot={
+        <div className="space-y-4">
+            <div className="space-y-1.5">
+                <div className="flex items-start justify-between gap-3">
+                    <p className="text-[13px] font-sans font-semibold text-[var(--color-text-primary)] leading-snug break-words min-w-0 flex-1">
+                        {headlineText}
+                    </p>
                     <StatusBadge
                         status={incident.status ?? DEFAULT_INCIDENT_STATUS}
-                        dotShape="circle"
+                        className="shrink-0 mt-0.5"
                     />
-                }
-            />
+                </div>
+                {resolutionText && (
+                    <p className="text-xs font-sans text-[var(--color-text-secondary)] leading-relaxed break-words">
+                        {resolutionText}
+                    </p>
+                )}
+            </div>
 
-            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-px bg-[var(--color-border-default)] border border-[var(--color-border-default)] rounded-md overflow-hidden">
-                {detailRows.map((item) => (
-                    <div
-                        key={item.label}
-                        className="bg-[var(--color-surface-panel)] px-3.5 py-2.5 flex flex-col gap-0.5 min-w-0"
-                    >
-                        <dt className="text-[10px] font-sans font-bold uppercase tracking-wider text-[var(--color-text-muted)]">
-                            {item.label}
-                        </dt>
-                        <dd
-                            className={`text-xs font-semibold text-[var(--color-text-primary)] truncate ${
-                                item.mono ? "font-mono tabular-nums" : "font-sans"
+            <ReadoutGrid items={primaryRows} />
+
+            {hasSecondaryContent && (
+                <CollapsibleFormSection
+                    title={t("modals.details.regulatoryAndTimelineSection")}
+                    open={secondaryOpen}
+                    onToggle={() => setOpenIncidentId(secondaryOpen ? null : incident.id)}
+                    className="pt-3.5"
+                    contentClassName="mt-3 space-y-3.5"
+                >
+                    {secondaryRows.length > 0 && <ReadoutGrid items={secondaryRows} />}
+
+                    {hasTimeline && incident.timeline && (
+                        <div
+                            className={`flex flex-col gap-1.5 ${
+                                secondaryRows.length > 0
+                                    ? "pt-3.5 border-t border-[var(--color-border-subtle)]"
+                                    : ""
                             }`}
                         >
-                            {item.value}
-                        </dd>
-                    </div>
-                ))}
-            </dl>
-
-            {incident.timeline && incident.timeline.length > 0 && (
-                <div className="flex flex-col gap-1.5">
-                    <span className="text-[10px] font-sans font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">
-                        {t("modals.details.incidentTimeline")}
-                    </span>
-                    <div className="border border-[var(--color-border-default)] rounded-md divide-y divide-[var(--color-border-default)] max-h-36 overflow-y-auto utm-scroll bg-[var(--color-surface-panel)]">
-                        {incident.timeline.map((evt, idx) => {
-                            const metaText = formatTimelineEntryData(evt.data, locale, {
-                                entityMap,
-                            });
-                            return (
-                                <div key={idx} className="px-3 py-2 flex flex-col gap-0.5 text-xs">
-                                    <div className="flex justify-between items-center gap-3">
-                                        <span className="text-[var(--color-text-primary)] font-medium truncate">
-                                            {localizeServerText(evt.event, locale, {
-                                                entityMap,
-                                            })}
-                                        </span>
-                                        <span className="text-[var(--color-text-muted)] text-[11px] shrink-0 font-mono tabular-nums">
-                                            {formatTime(evt.timestamp)}
-                                        </span>
-                                    </div>
-                                    {metaText && (
-                                        <span className="text-[11px] font-sans text-[var(--color-text-muted)] truncate">
-                                            {metaText}
-                                        </span>
-                                    )}
-                                </div>
-                            );
-                        })}
-                    </div>
-                </div>
+                            <span className="text-[11px] font-sans font-semibold text-[var(--color-text-secondary)]">
+                                {t("modals.details.incidentTimeline")}
+                            </span>
+                            <div className="divide-y divide-[var(--color-border-subtle)] max-h-36 overflow-y-auto utm-scroll">
+                                {incident.timeline.map((evt, idx) => {
+                                    const metaText = formatTimelineEntryData(evt.data, locale, {
+                                        entityMap,
+                                    });
+                                    return (
+                                        <div
+                                            key={idx}
+                                            className="py-2 flex flex-col gap-0.5 text-xs"
+                                        >
+                                            <div className="flex justify-between items-center gap-3">
+                                                <span className="text-[var(--color-text-primary)] font-medium truncate">
+                                                    {localizeServerText(evt.event, locale, {
+                                                        entityMap,
+                                                    })}
+                                                </span>
+                                                <span className="text-[var(--color-text-muted)] text-[11px] shrink-0 font-mono tabular-nums">
+                                                    {formatTime(evt.timestamp)}
+                                                </span>
+                                            </div>
+                                            {metaText && (
+                                                <span className="text-[11px] font-sans text-[var(--color-text-muted)] truncate">
+                                                    {metaText}
+                                                </span>
+                                            )}
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        </div>
+                    )}
+                </CollapsibleFormSection>
             )}
         </div>
     );

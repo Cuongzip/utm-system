@@ -1,5 +1,11 @@
-import { toast } from "sonner";
 import { getStoredLocale, MESSAGES } from "@/i18n";
+
+export const SESSION_EXPIRED_EVENT = "utm:session-expired";
+
+export interface SessionExpiredDetail {
+    redirectUrl: string;
+    message: string;
+}
 
 export class ApiError extends Error {
     constructor(
@@ -41,15 +47,27 @@ export function normalizeList<T>(res: { items?: T[]; total?: number } | T[] | nu
     };
 }
 
-let isRedirectingToLogin = false;
+let hasDispatchedSessionExpired = false;
+
+export function isSessionExpiredActive(): boolean {
+    return hasDispatchedSessionExpired;
+}
+
+export function resetSessionExpiredNotice(): void {
+    hasDispatchedSessionExpired = false;
+}
 
 function triggerSessionRedirect(redirectUrl: string, sessionExpiredMsg: string): never {
-    if (!isRedirectingToLogin) {
-        isRedirectingToLogin = true;
-        toast.error(sessionExpiredMsg);
-        setTimeout(() => {
-            window.location.href = redirectUrl || "/";
-        }, 600);
+    if (!hasDispatchedSessionExpired && typeof window !== "undefined") {
+        hasDispatchedSessionExpired = true;
+        window.dispatchEvent(
+            new CustomEvent<SessionExpiredDetail>(SESSION_EXPIRED_EVENT, {
+                detail: {
+                    redirectUrl: redirectUrl || "/",
+                    message: sessionExpiredMsg,
+                },
+            })
+        );
     }
     throw new ApiError(401, sessionExpiredMsg);
 }

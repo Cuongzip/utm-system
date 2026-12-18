@@ -44,6 +44,7 @@ export function updateDroneTrackEntities(
         droneAlt,
         droneHeading,
         isSelected,
+        isDimmed,
         droneColor,
         trailColor,
         trailOutlineColor,
@@ -154,7 +155,8 @@ export function updateDroneTrackEntities(
             state,
             trailColor,
             trailOutlineColor,
-            isSelected
+            isSelected,
+            isDimmed
         );
         state.trailPolyline = created.trailPolyline;
         state.trailTipPolyline = created.trailTipPolyline;
@@ -177,6 +179,7 @@ export function updateDroneTrackEntities(
     }
 
     const selectionChanged = state.lastSelected !== isSelected;
+    const dimmedChanged = state.lastDimmed !== isDimmed;
     const colorChanged = state.lastColor !== droneColor;
     const trailColorChanged =
         state.lastTrailColor !== trailColor || state.lastTrailOutlineColor !== trailOutlineColor;
@@ -189,9 +192,12 @@ export function updateDroneTrackEntities(
             state.droneEntity.billboard.image = new Cesium.ConstantProperty(iconUri);
             state.lastIconUri = iconUri;
         }
-        if (selectionChanged) {
+        if (selectionChanged || dimmedChanged) {
             state.droneEntity.billboard.width = new Cesium.ConstantProperty(iconSize);
             state.droneEntity.billboard.height = new Cesium.ConstantProperty(iconSize);
+            state.droneEntity.billboard.color = new Cesium.ConstantProperty(
+                Cesium.Color.WHITE.withAlpha(isDimmed ? 0.6 : 1.0)
+            );
             state.droneEntity.billboard.eyeOffset = new Cesium.ConstantProperty(
                 new Cesium.Cartesian3(0, 0, isSelected ? -50 : -30)
             );
@@ -271,31 +277,37 @@ export function updateDroneTrackEntities(
         syncDynamicTrackPolylines(Cesium, state, is3D);
     }
 
-    if (selectionChanged || trailColorChanged) {
+    if (selectionChanged || dimmedChanged || trailColorChanged) {
         const width = isSelected
             ? ROUTE_STYLE_TOKENS.actual.width.selected
-            : ROUTE_STYLE_TOKENS.actual.width.default;
+            : isDimmed
+              ? ROUTE_STYLE_TOKENS.actual.width.dimmed
+              : ROUTE_STYLE_TOKENS.actual.width.default;
         if (state.trailPolyline) {
             state.trailPolyline.width = width;
             replacePolylineMaterial(
                 state.trailPolyline,
-                createTrailMaterial(Cesium, trailColor, trailOutlineColor, isSelected)
+                createTrailMaterial(Cesium, trailColor, trailOutlineColor, isSelected, isDimmed)
             );
         }
         if (state.trailTipPolyline) {
             state.trailTipPolyline.width = width;
             replacePolylineMaterial(
                 state.trailTipPolyline,
-                createTrailMaterial(Cesium, trailColor, trailOutlineColor, isSelected)
+                createTrailMaterial(Cesium, trailColor, trailOutlineColor, isSelected, isDimmed)
             );
         }
     }
 
-    if (colorChanged) {
-        replacePolylineMaterial(state.tetherPolyline, createTetherMaterial(Cesium, droneColor));
+    if (colorChanged || dimmedChanged) {
+        replacePolylineMaterial(
+            state.tetherPolyline,
+            createTetherMaterial(Cesium, droneColor, isDimmed)
+        );
     }
 
     state.lastSelected = isSelected;
+    state.lastDimmed = isDimmed;
     state.lastColor = droneColor;
     state.lastTrailColor = trailColor;
     state.lastTrailOutlineColor = trailOutlineColor;

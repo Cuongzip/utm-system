@@ -161,6 +161,7 @@ export function MissionsTable({
 
             <ConfirmDialog
                 isOpen={Boolean(missionToDelete)}
+                tone="danger"
                 title={t("deleteDialog.title")}
                 description={t("deleteDialog.desc", { name: missionToDelete?.name || "" })}
                 confirmText={t("deleteDialog.confirm")}

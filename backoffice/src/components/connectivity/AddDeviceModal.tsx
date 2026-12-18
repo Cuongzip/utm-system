@@ -41,6 +41,7 @@ export function AddDeviceModal({ isOpen, onClose, onSubmit }: AddDeviceModalProp
         setError,
         formState: { errors },
     } = useForm<DeviceRegistrationPayload>({
+        mode: "onTouched",
         resolver: zodResolver(registerDeviceBody) as unknown as Resolver<DeviceRegistrationPayload>,
         defaultValues: buildDeviceFormValues(),
     });
@@ -98,7 +99,7 @@ export function AddDeviceModal({ isOpen, onClose, onSubmit }: AddDeviceModalProp
             <div className="form-group">
                 <label className="form-label" htmlFor="droneId">
                     {t("droneLabel")}
-                    <span className="text-red-500">*</span>
+                    <span className="text-[var(--color-status-alert-text)]">*</span>
                 </label>
                 <Controller
                     name="droneId"

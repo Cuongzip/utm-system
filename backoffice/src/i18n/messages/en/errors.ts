@@ -100,7 +100,7 @@ export const enErrors = {
         EMERGENCY_INCIDENT_ALREADY_RESOLVED: "Emergency incident is already resolved.",
         EMERGENCY_INCIDENT_ALREADY_ACTIVE:
             "An active emergency incident of this type already exists for this drone.",
-        FLIGHT_NOT_SIMULATABLE: "Flight must be AUTHORIZED or ACTIVE to start simulation.",
+        FLIGHT_NOT_SIMULATABLE: "Flight must be authorized or active to start simulation.",
         CONFLICT_ALREADY_RESOLVED: "Conflict has already been resolved.",
         INVALID_ARGUMENT: "Invalid request argument.",
         MALFORMED_REQUEST: "Malformed request payload or invalid field value.",
@@ -134,7 +134,7 @@ export const enErrors = {
             "Predicted conflict is not found in current foresight window.",
         COPILOT_INVALID_REQUEST: "Copilot chat request must contain at least one message.",
         WAYPOINT_HUB_REQUIRED:
-            "HUB waypoint requires an active hubId and a non-NONE stopover type.",
+            "Hub waypoint requires an active hub selection and a valid stopover action.",
         MISSION_SEGMENT_EXCEEDS_HUB_NETWORK_RANGE:
             "Mission segment exceeds single-charge range and cannot be bridged across active hubs.",
         TURNAROUND_TIME_NOT_ELAPSED:
@@ -152,7 +152,7 @@ export const enErrors = {
         BENCHMARK_JOB_NOT_FOUND: "Benchmark run is not found or has expired from history.",
         INVALID_BENCHMARK_MODE: "Unsupported benchmark ablation mode specified.",
         FLIGHT_FEASIBILITY_OVERRIDE_REQUIRED:
-            "Cannot authorize a NO_GO flight without an approved feasibility override. Open the Details tab to authorize an override or adjust the route/drone.",
+            "Cannot authorize an infeasible flight without an approved feasibility override. Open the Details tab to authorize an override or adjust the route/drone.",
         FLIGHT_PLAN_HORIZON_EXCEEDED:
             "Scheduled flight window exceeds the 30-day ASTM F3548 planning horizon.",
         FLIGHT_ROUTE_VERTICES_EXCEEDED:

@@ -1,6 +1,6 @@
 import { memo } from "react";
 import { useTranslations } from "next-intl";
-import { Plane, Building2, Drone, AlertTriangle } from "lucide-react";
+import { AlertTriangle, Building2, Drone, PlaneTakeoff, ShieldCheck } from "lucide-react";
 import { KpiStrip, type KpiItem } from "@/components/ui";
 
 interface DashboardKpiStripProps {
@@ -35,7 +35,7 @@ export const DashboardKpiStrip = memo(function DashboardKpiStrip({
                     : activeFlightsCount > 0
                       ? t("airborne")
                       : t("standby"),
-            icon: Plane,
+            icon: PlaneTakeoff,
             tone: activeFlightsCount > 0 ? "accent" : "neutral",
             href: "/dashboard/flights",
         },
@@ -60,7 +60,7 @@ export const DashboardKpiStrip = memo(function DashboardKpiStrip({
             label: t("airspaceConflicts"),
             value: conflictsCount,
             subValue: conflictsCount > 0 ? t("actionRequired") : t("clear"),
-            icon: AlertTriangle,
+            icon: conflictsCount > 0 ? AlertTriangle : ShieldCheck,
             tone: conflictsCount > 0 ? "critical" : "neutral",
             href: "/dashboard/conflicts",
         },

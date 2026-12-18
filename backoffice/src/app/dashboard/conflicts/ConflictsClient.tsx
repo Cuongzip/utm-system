@@ -300,11 +300,11 @@ export function ConflictsClient() {
 
             <div className="flex flex-col gap-3">
                 <div className="flex items-center justify-between gap-2">
-                    <h2 className="text-xs font-mono font-bold uppercase tracking-wider text-slate-800">
+                    <h2 className="text-sm font-sans font-semibold text-[var(--color-text-primary)]">
                         {t("activeHeading")}
                     </h2>
                     {activeConflicts.length > 0 && (
-                        <span className="text-xs font-mono text-slate-500 tabular-nums">
+                        <span className="text-xs font-mono text-[var(--color-text-muted)] tabular-nums">
                             {t("activeCount", { count: activeConflicts.length })}
                         </span>
                     )}
@@ -333,11 +333,11 @@ export function ConflictsClient() {
 
             <div className="flex flex-col gap-3 pt-1">
                 <div className="flex items-center justify-between gap-2">
-                    <h2 className="text-xs font-mono font-bold uppercase tracking-wider text-slate-800">
+                    <h2 className="text-sm font-sans font-semibold text-[var(--color-text-primary)]">
                         {t("historyHeading")}
                     </h2>
                     {resolvedConflicts.length > 0 && (
-                        <span className="text-xs font-mono text-slate-500 tabular-nums">
+                        <span className="text-xs font-mono text-[var(--color-text-muted)] tabular-nums">
                             {t("resolvedCount", { count: resolvedConflicts.length })}
                         </span>
                     )}

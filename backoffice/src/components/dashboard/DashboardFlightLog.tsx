@@ -42,27 +42,12 @@ export const DashboardFlightLog = memo(function DashboardFlightLog({
         return [...flights].sort(compareCreatedDesc).slice(0, 6);
     }, [flights]);
 
-    const countLabel =
-        !isLoading && flights.length > 0
-            ? t("ofTotalFlights", {
-                  shown: recentFlights.length,
-                  total: flights.length,
-              }).replace(/^·\s*/, "")
-            : null;
-
     return (
         <ChamferCard size="md" className={cn("w-full", className)}>
             <div className="h-11 px-4 border-b border-[var(--color-border-subtle)] flex items-center justify-between gap-3 shrink-0">
-                <div className="flex items-center gap-2 min-w-0">
-                    <h2 className="text-xs font-sans font-bold text-[var(--color-text-primary)] uppercase tracking-wide truncate">
-                        {t("recentFlights")}
-                    </h2>
-                    {countLabel && (
-                        <span className="px-1.5 py-0.5 rounded bg-[var(--color-surface-card)] text-[11px] font-mono tabular-nums text-[var(--color-text-secondary)] shrink-0">
-                            {countLabel}
-                        </span>
-                    )}
-                </div>
+                <h2 className="text-xs font-sans font-bold text-[var(--color-text-primary)] uppercase tracking-wide truncate">
+                    {t("recentFlights")}
+                </h2>
                 <Link
                     href="/dashboard/flights"
                     className="inline-flex items-center min-h-11 lg:min-h-0 px-2 lg:px-1 text-xs font-sans font-semibold text-[var(--color-accent-hover)] hover:underline transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] rounded shrink-0"

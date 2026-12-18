@@ -5,8 +5,8 @@ export const viErrors: typeof enErrors = {
         USER_NOT_FOUND: "Không tìm thấy người dùng",
         USER_WITH_EMAIL_NOT_FOUND: "Không tìm thấy người dùng với email này",
         PILOT_NOT_FOUND: "Không tìm thấy phi công",
-        DRONE_NOT_FOUND: "Không tìm thấy máy bay (Drone)",
-        HUB_NOT_FOUND: "Không tìm thấy trạm bay (Hub / Vertiport)",
+        DRONE_NOT_FOUND: "Không tìm thấy UAV",
+        HUB_NOT_FOUND: "Không tìm thấy trạm Hub / Vertiport",
         FLIGHT_NOT_FOUND: "Không tìm thấy chuyến bay",
         NAME_ALREADY_EXITED: "Tên ''{name}'' đã tồn tại",
         NAME_ALREADY_EXISTED: "Tên ''{name}'' đã tồn tại",
@@ -92,14 +92,14 @@ export const viErrors: typeof enErrors = {
         EXECUTION_LEG_NOT_FOUND: "Không tìm thấy chặng bay thuộc phiên thực thi nhiệm vụ.",
         INVALID_AIRSPACE_GEOMETRY: "Hình học đa giác vùng không phận không hợp lệ.",
         ORGANIZATION_NOT_ACTIVE: "Tổ chức đích hiện không ở trạng thái hoạt động.",
-        HUB_NOT_ACTIVE: "Trạm bay (Hub) đích hiện không ở trạng thái hoạt động.",
+        HUB_NOT_ACTIVE: "Trạm Hub đích hiện không ở trạng thái hoạt động.",
         INVALID_AIRSPACE_BOUNDS: "Trần dưới không phận phải nhỏ hơn trần trên không phận.",
         INVALID_EFFECTIVE_WINDOW: "Thời điểm kết thúc hiệu lực phải sau thời điểm bắt đầu.",
         EMERGENCY_INCIDENT_ALREADY_RESOLVED: "Sự cố khẩn cấp này đã được đóng/xử lý.",
         EMERGENCY_INCIDENT_ALREADY_ACTIVE:
             "Drone này đã có một sự cố khẩn cấp cùng loại đang hoạt động.",
         FLIGHT_NOT_SIMULATABLE:
-            "Chuyến bay phải ở trạng thái ĐÃ CẤP PHÉP hoặc ĐANG BAY để chạy mô phỏng.",
+            "Chuyến bay phải ở trạng thái đã cấp phép hoặc đang bay để chạy mô phỏng.",
         CONFLICT_ALREADY_RESOLVED: "Xung đột không phận này đã được giải quyết.",
         INVALID_ARGUMENT: "Tham số yêu cầu không hợp lệ.",
         MALFORMED_REQUEST: "Định dạng dữ liệu gửi lên không hợp lệ.",
@@ -130,7 +130,7 @@ export const viErrors: typeof enErrors = {
             "Không tìm thấy xung đột dự báo trong khung thời gian hiện tại.",
         COPILOT_INVALID_REQUEST: "Yêu cầu gửi tới Copilot phải chứa ít nhất một tin nhắn.",
         WAYPOINT_HUB_REQUIRED:
-            "Điểm dừng loại HUB yêu cầu chọn trạm hoạt động và chế độ dừng khác NONE.",
+            "Điểm dừng loại Trạm Hub yêu cầu chọn trạm hoạt động và chế độ dừng hợp lệ.",
         MISSION_SEGMENT_EXCEEDS_HUB_NETWORK_RANGE:
             "Chặng bay vượt tầm pin một lần sạc và không có trạm Hub trung gian khả dụng để nối chuyến.",
         TURNAROUND_TIME_NOT_ELAPSED:
@@ -149,7 +149,7 @@ export const viErrors: typeof enErrors = {
             "Không tìm thấy lượt chạy benchmark hoặc đã bị xóa khỏi bộ nhớ tạm.",
         INVALID_BENCHMARK_MODE: "Chế độ kiểm chứng benchmark không hợp lệ.",
         FLIGHT_FEASIBILITY_OVERRIDE_REQUIRED:
-            "Không thể cấp phép chuyến bay có thẩm định KHÔNG ĐẠT (NO_GO) khi chưa duyệt ngoại lệ. Mở tab Chi tiết để duyệt ngoại lệ hoặc điều chỉnh lộ trình/drone.",
+            "Không thể cấp phép chuyến bay có thẩm định không đạt khi chưa duyệt ngoại lệ. Mở tab Chi tiết để duyệt ngoại lệ hoặc điều chỉnh lộ trình hoặc UAV.",
         FLIGHT_PLAN_HORIZON_EXCEEDED:
             "Khung thời gian lập lịch vượt quá giới hạn tối đa 30 ngày theo tiêu chuẩn ASTM F3548.",
         FLIGHT_ROUTE_VERTICES_EXCEEDED:

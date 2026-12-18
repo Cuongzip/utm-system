@@ -95,9 +95,18 @@ export const CockpitSideDrawer = memo(function CockpitSideDrawer({
 
     const safetyCount = flightConflicts.length + flightIncidents.length + onboardFlags.length;
 
-    const [prevFlightId, setPrevFlightId] = useState(flight.id);
-    const [openTab, setOpenTab] = useState<CockpitDrawerTab>(null);
-    const [autoOpenedSafety, setAutoOpenedSafety] = useState(false);
+    const [userSelection, setUserSelection] = useState<{
+        flightId: string;
+        tab: CockpitDrawerTab;
+    } | null>(null);
+    const [dismissedAutoFlightId, setDismissedAutoFlightId] = useState<string | null>(null);
+
+    const openTab: CockpitDrawerTab =
+        userSelection && userSelection.flightId === flight.id
+            ? userSelection.tab
+            : safetyCount > 0 && dismissedAutoFlightId !== flight.id
+              ? "safety"
+              : null;
 
     // Only run the 800-point route projection when the 4D Profile tab is actually visible.
     const liveAltitudeProgress = useMemo(
@@ -114,37 +123,34 @@ export const CockpitSideDrawer = memo(function CockpitSideDrawer({
         [openTab, telemetry, timeline, visibleTrail, routeDistanceNodes]
     );
 
-    if (flight.id !== prevFlightId) {
-        setPrevFlightId(flight.id);
-        setAutoOpenedSafety(false);
-        setOpenTab(null);
-    }
-
-    if (safetyCount > 0 && !autoOpenedSafety) {
-        setAutoOpenedSafety(true);
-        setOpenTab("safety");
-    }
+    const closePanel = () => {
+        setDismissedAutoFlightId(flight.id);
+        setUserSelection({ flightId: flight.id, tab: null });
+    };
 
     useEffect(() => {
         if (openTab === null) return;
         const onKeyDown = (e: KeyboardEvent) => {
             if (e.key === "Escape") {
-                setOpenTab(null);
+                setDismissedAutoFlightId(flight.id);
+                setUserSelection({ flightId: flight.id, tab: null });
             }
         };
         document.addEventListener("keydown", onKeyDown);
         return () => document.removeEventListener("keydown", onKeyDown);
-    }, [openTab]);
+    }, [openTab, flight.id]);
 
     const toggleTab = (tab: Exclude<CockpitDrawerTab, null>) => {
-        setOpenTab((prev) => (prev === tab ? null : tab));
+        const nextTab = openTab === tab ? null : tab;
+        if (nextTab === null) setDismissedAutoFlightId(flight.id);
+        setUserSelection({ flightId: flight.id, tab: nextTab });
     };
 
     return (
         <div
             className={cn(
                 "absolute top-14 right-3.5 flex flex-col items-end gap-2 max-w-[calc(100vw-1.75rem)] pointer-events-none",
-                openTab !== null ? "z-[35]" : "z-30"
+                openTab !== null ? "z-[var(--z-map-panel)]" : "z-[var(--z-map-hud-active)]"
             )}
         >
             <div className="flex flex-wrap items-center justify-end gap-1.5 pointer-events-auto">
@@ -153,7 +159,7 @@ export const CockpitSideDrawer = memo(function CockpitSideDrawer({
                     aria-pressed={openTab === "commands"}
                     onClick={() => toggleTab("commands")}
                     className={cn(
-                        "min-h-10 lg:min-h-0 lg:h-8 px-2.5 rounded-md border text-[11px] font-sans font-semibold inline-flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300",
+                        "min-h-11 lg:min-h-0 lg:h-8 px-2.5 chamfer-xs border text-[11px] font-sans font-semibold inline-flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300",
                         openTab === "commands"
                             ? "bg-slate-200 border-slate-200 text-slate-950 font-bold"
                             : "bg-[#0B1220] border-[#64748B]/75 text-slate-200 hover:bg-slate-800 hover:text-white"
@@ -171,7 +177,7 @@ export const CockpitSideDrawer = memo(function CockpitSideDrawer({
                     aria-pressed={openTab === "safety"}
                     onClick={() => toggleTab("safety")}
                     className={cn(
-                        "min-h-10 lg:min-h-0 lg:h-8 px-2.5 rounded-md border text-[11px] font-sans font-semibold inline-flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300",
+                        "min-h-11 lg:min-h-0 lg:h-8 px-2.5 chamfer-xs border text-[11px] font-sans font-semibold inline-flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300",
                         openTab === "safety"
                             ? "bg-slate-200 border-slate-200 text-slate-950 font-bold"
                             : safetyCount > 0
@@ -193,7 +199,7 @@ export const CockpitSideDrawer = memo(function CockpitSideDrawer({
                     aria-pressed={openTab === "profile"}
                     onClick={() => toggleTab("profile")}
                     className={cn(
-                        "min-h-10 lg:min-h-0 lg:h-8 px-2.5 rounded-md border text-[11px] font-sans font-semibold inline-flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300",
+                        "min-h-11 lg:min-h-0 lg:h-8 px-2.5 chamfer-xs border text-[11px] font-sans font-semibold inline-flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300",
                         openTab === "profile"
                             ? "bg-slate-200 border-slate-200 text-slate-950 font-bold"
                             : "bg-[#0B1220] border-[#64748B]/75 text-slate-200 hover:bg-slate-800 hover:text-white"
@@ -216,9 +222,9 @@ export const CockpitSideDrawer = memo(function CockpitSideDrawer({
                         </span>
                         <button
                             type="button"
-                            onClick={() => setOpenTab(null)}
+                            onClick={closePanel}
                             aria-label={tc("close")}
-                            className="min-h-10 min-w-10 lg:min-h-0 lg:min-w-0 lg:w-6 lg:h-6 rounded hover:bg-[var(--color-accent-hover)] inline-flex items-center justify-center text-slate-300 hover:text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300"
+                            className="min-h-11 min-w-11 lg:min-h-0 lg:min-w-0 lg:w-6 lg:h-6 rounded hover:bg-[var(--color-accent-hover)] inline-flex items-center justify-center text-slate-300 hover:text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300"
                         >
                             <X className="w-3.5 h-3.5" aria-hidden="true" />
                         </button>

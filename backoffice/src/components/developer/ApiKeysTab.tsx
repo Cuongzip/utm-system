@@ -363,6 +363,7 @@ export function ApiKeysTab() {
 
             <ConfirmDialog
                 isOpen={Boolean(keyToRevoke)}
+                tone="danger"
                 onClose={() => setKeyToRevoke(null)}
                 onConfirm={() => {
                     if (keyToRevoke?.id) revokeMutation.mutate(keyToRevoke.id);

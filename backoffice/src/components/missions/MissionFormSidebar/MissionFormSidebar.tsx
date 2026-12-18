@@ -109,9 +109,9 @@ export function MissionFormSidebar({
                         type="button"
                         onClick={() => onTabChange("details")}
                         className={cn(
-                            "py-3 text-center border-b-2 transition-colors cursor-pointer text-xs font-bold tracking-wide flex items-center justify-center gap-1.5",
+                            "py-3 text-center border-b-2 transition-colors cursor-pointer text-xs font-semibold flex items-center justify-center gap-1.5",
                             activeTab === "details"
-                                ? "border-[var(--color-accent)] text-[var(--color-text-primary)] bg-[var(--color-surface-card)]/50"
+                                ? "border-[var(--color-accent)] text-[var(--color-text-primary)]"
                                 : "border-transparent text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)]",
                             (fieldErrors.code ||
                                 fieldErrors.name ||
@@ -133,9 +133,9 @@ export function MissionFormSidebar({
                         type="button"
                         onClick={() => onTabChange("waypoints")}
                         className={cn(
-                            "py-3 text-center border-b-2 transition-colors cursor-pointer text-xs font-bold tracking-wide flex items-center justify-center gap-1.5",
+                            "py-3 text-center border-b-2 transition-colors cursor-pointer text-xs font-semibold flex items-center justify-center gap-1.5",
                             activeTab === "waypoints"
-                                ? "border-[var(--color-accent)] text-[var(--color-text-primary)] bg-[var(--color-surface-card)]/50"
+                                ? "border-[var(--color-accent)] text-[var(--color-text-primary)]"
                                 : "border-transparent text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)]",
                             hasWaypointErrors && "text-red-600"
                         )}
@@ -152,9 +152,9 @@ export function MissionFormSidebar({
                         type="button"
                         onClick={() => onTabChange("schedule")}
                         className={cn(
-                            "py-3 text-center border-b-2 transition-colors cursor-pointer text-xs font-bold tracking-wide flex items-center justify-center gap-1.5",
+                            "py-3 text-center border-b-2 transition-colors cursor-pointer text-xs font-semibold flex items-center justify-center gap-1.5",
                             activeTab === "schedule"
-                                ? "border-[var(--color-accent)] text-[var(--color-text-primary)] bg-[var(--color-surface-card)]/50"
+                                ? "border-[var(--color-accent)] text-[var(--color-text-primary)]"
                                 : "border-transparent text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)]",
                             fieldErrors.scheduledAt && "text-red-600"
                         )}
@@ -166,7 +166,7 @@ export function MissionFormSidebar({
                     </button>
                 </div>
 
-                <div className="flex-1 min-h-0 p-5 overflow-y-auto utm-scroll space-y-4">
+                <div className="flex-1 min-h-0 p-5 overflow-y-auto utm-scroll">
                     {activeTab === "details" && (
                         <MissionDetailsTab
                             missionId={missionId}

@@ -5,124 +5,18 @@ import { useTranslations } from "next-intl";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
-import {
-    LayoutDashboard,
-    Radar,
-    Radio,
-    Compass,
-    PlaneTakeoff,
-    Drone,
-    Building2,
-    Landmark,
-    Shield,
-    AlertOctagon,
-    PlayCircle,
-    Siren,
-    Layers,
-    CloudSun,
-    Code2,
-    BookOpen,
-    Settings,
-    Menu,
-    X,
-    Headset,
-} from "lucide-react";
+import { Menu, X, Headset } from "lucide-react";
 
-import {
-    useBffLiveAlertsFeed,
-    useConflictsActive,
-    usePermissions,
-    type Permissions,
-} from "@/hooks";
+import { useBffLiveAlertsFeed, useConflictsActive, usePermissions } from "@/hooks";
 import { CLOSED_INCIDENT_STATUSES } from "@/types";
 import { AlertCenterTrigger } from "@/components/alerts/AlertCenterTrigger";
 import { ContextualHelpTrigger } from "@/components/guide/ContextualHelpTrigger";
 import { AuthenticationInfo } from "./AuthenticationInfo";
+import { NAV_SECTIONS } from "./sidebarNavConfig";
 
 const COPILOT_TOGGLE_EVENT = "utm:copilot-toggle";
-
-type SidebarTabId =
-    | "dashboard"
-    | "controlCenter"
-    | "connectivity"
-    | "missions"
-    | "flights"
-    | "fleet"
-    | "drones"
-    | "hubs"
-    | "organizations"
-    | "airspace"
-    | "weather"
-    | "conflicts"
-    | "simulation"
-    | "emergency"
-    | "developer"
-    | "guide"
-    | "settings";
-
-type SectionKey = "operations" | "planningAssets" | "safetyWeather" | "platform";
-
-interface NavItemConfig {
-    id: SidebarTabId;
-    href: string;
-    icon: React.ComponentType<{ className?: string }>;
-    isVisible?: (permissions: Permissions) => boolean;
-}
-
-interface NavSectionConfig {
-    sectionKey: SectionKey;
-    items: NavItemConfig[];
-}
-
-const NAV_SECTIONS: NavSectionConfig[] = [
-    {
-        sectionKey: "operations",
-        items: [
-            { id: "dashboard", href: "/dashboard", icon: LayoutDashboard },
-            { id: "controlCenter", href: "/dashboard/control-center", icon: Radar },
-            { id: "connectivity", href: "/dashboard/connectivity", icon: Radio },
-            { id: "simulation", href: "/dashboard/simulation", icon: PlayCircle },
-        ],
-    },
-    {
-        sectionKey: "planningAssets",
-        items: [
-            { id: "missions", href: "/dashboard/missions", icon: Compass },
-            { id: "flights", href: "/dashboard/flights", icon: PlaneTakeoff },
-            {
-                id: "fleet",
-                href: "/dashboard/fleet",
-                icon: Layers,
-                isVisible: (p) => p.canManageFleet,
-            },
-            { id: "drones", href: "/dashboard/drones", icon: Drone },
-            { id: "hubs", href: "/dashboard/hubs", icon: Building2 },
-            { id: "organizations", href: "/dashboard/organizations", icon: Landmark },
-        ],
-    },
-    {
-        sectionKey: "safetyWeather",
-        items: [
-            { id: "airspace", href: "/dashboard/airspace", icon: Shield },
-            { id: "weather", href: "/dashboard/weather", icon: CloudSun },
-            { id: "conflicts", href: "/dashboard/conflicts", icon: AlertOctagon },
-            { id: "emergency", href: "/dashboard/emergency", icon: Siren },
-        ],
-    },
-    {
-        sectionKey: "platform",
-        items: [
-            {
-                id: "developer",
-                href: "/dashboard/developer",
-                icon: Code2,
-                isVisible: (p) => p.canManageApiKeys,
-            },
-            { id: "guide", href: "/guide", icon: BookOpen },
-            { id: "settings", href: "/dashboard/settings", icon: Settings },
-        ],
-    },
-];
+const COPILOT_STATE_EVENT = "utm:copilot-state";
+const FOCUSABLE_SEL = 'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 function formatNavCount(count: number): string {
     return count > 99 ? "99+" : String(count);
@@ -142,7 +36,9 @@ function SidebarContent({ pathname }: { pathname: string }) {
     const { data: activeConflicts = [] } = useConflictsActive();
     const { data: liveAlertsFeed } = useBffLiveAlertsFeed();
     const [mobileOpen, setMobileOpen] = useState(false);
+    const [copilotOpen, setCopilotOpen] = useState(false);
     const menuTriggerRef = useRef<HTMLButtonElement>(null);
+    const navRef = useRef<HTMLElement>(null);
 
     const conflictsCount = activeConflicts.length;
     const emergencyCount = useMemo(
@@ -170,10 +66,27 @@ function SidebarContent({ pathname }: { pathname: string }) {
     }, []);
 
     useEffect(() => {
+        const onState = (e: Event) =>
+            setCopilotOpen(Boolean((e as CustomEvent<{ open?: boolean }>).detail?.open));
+        window.addEventListener(COPILOT_STATE_EVENT, onState);
+        return () => window.removeEventListener(COPILOT_STATE_EVENT, onState);
+    }, []);
+
+    useEffect(() => {
         if (!mobileOpen) return;
+        const navEl = navRef.current;
+        requestAnimationFrame(() => navEl?.querySelector<HTMLElement>(FOCUSABLE_SEL)?.focus());
         const handleKeyDown = (e: KeyboardEvent) => {
-            if (e.key === "Escape") {
-                closeMobileMenu(true);
+            if (e.key === "Escape") return closeMobileMenu(true);
+            if (e.key !== "Tab" || !navEl) return;
+            const els = Array.from(navEl.querySelectorAll<HTMLElement>(FOCUSABLE_SEL));
+            if (els.length === 0) return;
+            if (e.shiftKey && document.activeElement === els[0]) {
+                e.preventDefault();
+                els[els.length - 1].focus();
+            } else if (!e.shiftKey && document.activeElement === els[els.length - 1]) {
+                e.preventDefault();
+                els[0].focus();
             }
         };
         document.addEventListener("keydown", handleKeyDown);
@@ -226,6 +139,8 @@ function SidebarContent({ pathname }: { pathname: string }) {
                         type="button"
                         onClick={toggleCopilot}
                         aria-label={t("copilot")}
+                        aria-expanded={copilotOpen}
+                        aria-haspopup="dialog"
                         title={t("copilot")}
                         className="group relative p-[1px] chamfer-xs bg-[var(--color-border-control)] hover:bg-[var(--color-border-dark)] transition-colors focus-visible:outline-none shrink-0"
                     >
@@ -241,16 +156,19 @@ function SidebarContent({ pathname }: { pathname: string }) {
 
             {mobileOpen && (
                 <div
-                    className="lg:hidden fixed inset-0 bg-[#0F172A]/50 z-40"
+                    className="lg:hidden fixed inset-0 bg-[#0F172A]/50 z-[var(--z-map-fullscreen)]"
                     onClick={() => closeMobileMenu(true)}
                     aria-hidden="true"
                 />
             )}
 
             <nav
+                ref={navRef}
                 id="main-sidebar-nav"
+                role={mobileOpen ? "dialog" : undefined}
+                aria-modal={mobileOpen ? true : undefined}
                 aria-label={t("mainNavigation")}
-                className={`fixed inset-y-0 left-0 z-50 w-64 lg:w-60 bg-white text-[var(--color-text-secondary)] flex flex-col shrink-0 border-r border-[var(--color-border-default)] h-full overflow-hidden transition-transform duration-200 lg:static lg:translate-x-0 lg:z-30 ${
+                className={`fixed inset-y-0 left-0 z-[var(--z-map-fullscreen)] w-64 lg:w-60 bg-white text-[var(--color-text-secondary)] flex flex-col shrink-0 border-r border-[var(--color-border-default)] h-full overflow-hidden transition-transform duration-200 lg:static lg:translate-x-0 lg:z-30 ${
                     mobileOpen ? "translate-x-0 shadow-2xl" : "-translate-x-full"
                 }`}
             >
@@ -352,6 +270,8 @@ function SidebarContent({ pathname }: { pathname: string }) {
                         type="button"
                         onClick={toggleCopilot}
                         aria-label={t("copilot")}
+                        aria-expanded={copilotOpen}
+                        aria-haspopup="dialog"
                         title={t("copilot")}
                         className="group relative flex items-center justify-between gap-2 w-full px-3 py-1.5 rounded-md text-xs font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card)] transition-colors text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]"
                     >

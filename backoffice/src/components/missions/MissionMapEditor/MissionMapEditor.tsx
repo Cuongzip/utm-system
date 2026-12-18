@@ -1,6 +1,7 @@
 import { useState, useMemo } from "react";
 import { useTranslations } from "next-intl";
-import { MousePointer, Plus, Pencil, Route } from "lucide-react";
+import { MousePointer, Plus, Route } from "lucide-react";
+import { ChamferButton } from "@/components/ui";
 import {
     TacticalMapContainer,
     MissionLayer,
@@ -152,75 +153,64 @@ export function MissionMapEditor({
             resetViewTitle={tDeck("fitRoute")}
             resetViewDisabled={allMissionPoints.length === 0 && fallbackHubPoints.length === 0}
             header={
-                <div className="px-4 py-2 border-b border-[var(--color-border-subtle)] flex flex-wrap items-center justify-between gap-2 bg-[var(--color-surface-panel)] z-10">
+                <div className="px-3.5 py-2 border-b border-[var(--color-border-subtle)] flex items-center justify-between gap-2 overflow-x-auto utm-scroll bg-[var(--color-surface-panel)] z-10">
                     {isReadOnly ? (
-                        <div className="inline-flex items-center h-[34px] gap-1.5 px-2.5 py-1 text-xs font-semibold rounded bg-slate-100 text-slate-600 border border-slate-200 font-mono">
+                        <div className="inline-flex items-center h-8 gap-1.5 px-2.5 text-xs font-semibold chamfer-border-xs [--chamfer-bg:var(--color-surface-card)] text-slate-600 shrink-0">
                             <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
                             <span>{t("map.readOnly")}</span>
                         </div>
                     ) : (
-                        <div className="flex flex-wrap items-center min-h-[34px] gap-1 bg-[var(--color-surface-card)] p-1 rounded border border-[var(--color-border-default)]">
-                            <button
-                                type="button"
-                                aria-pressed={mode === "select"}
-                                onClick={() => setMode("select")}
-                                className={cn(
-                                    "inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400",
-                                    mode === "select"
-                                        ? "bg-[var(--color-border-dark)] text-white shadow-2xs"
-                                        : "text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-base)]"
-                                )}
-                                title={t("map.selectTooltip")}
-                            >
-                                <MousePointer className="w-3.5 h-3.5" aria-hidden="true" />
-                                <span>{t("map.select")}</span>
-                            </button>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                            <div className="inline-flex items-center h-8 gap-0.5 chamfer-border-xs [--chamfer-bg:var(--color-surface-card)] p-0.5">
+                                <button
+                                    type="button"
+                                    aria-pressed={mode === "select"}
+                                    onClick={() => setMode("select")}
+                                    className={cn(
+                                        "h-full inline-flex items-center gap-1.5 px-2.5 text-xs font-semibold chamfer-xs transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]",
+                                        mode === "select"
+                                            ? "bg-[var(--color-accent)] text-white"
+                                            : "text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-panel)]"
+                                    )}
+                                    title={t("map.selectTooltip")}
+                                >
+                                    <MousePointer className="w-3.5 h-3.5" aria-hidden="true" />
+                                    <span>{t("map.select")}</span>
+                                </button>
 
-                            <button
-                                type="button"
-                                aria-pressed={mode === "add"}
-                                onClick={() => setMode("add")}
-                                className={cn(
-                                    "inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400",
-                                    mode === "add"
-                                        ? "bg-[var(--color-border-dark)] text-white shadow-2xs"
-                                        : "text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-base)]"
-                                )}
-                                title={t("map.addTooltip")}
-                            >
-                                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                                <span>{t("map.add")}</span>
-                            </button>
+                                <button
+                                    type="button"
+                                    aria-pressed={mode === "add"}
+                                    onClick={() => setMode("add")}
+                                    className={cn(
+                                        "h-full inline-flex items-center gap-1.5 px-2.5 text-xs font-semibold chamfer-xs transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]",
+                                        mode === "add"
+                                            ? "bg-[var(--color-accent)] text-white"
+                                            : "text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-panel)]"
+                                    )}
+                                    title={t("map.addTooltip")}
+                                >
+                                    <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                                    <span>{t("map.add")}</span>
+                                </button>
+                            </div>
 
-                            <button
+                            <ChamferButton
                                 type="button"
-                                aria-pressed={mode === "draw"}
-                                onClick={() => setMode("draw")}
-                                className={cn(
-                                    "inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400",
-                                    mode === "draw"
-                                        ? "bg-[var(--color-border-dark)] text-white shadow-2xs"
-                                        : "text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-base)]"
-                                )}
-                                title={t("map.drawTooltip")}
-                            >
-                                <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
-                                <span>{t("map.draw")}</span>
-                            </button>
-
-                            <button
-                                type="button"
+                                variant="outline"
+                                size="sm"
+                                clip="xs"
                                 onClick={onGenerateHubToHub}
-                                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-base)] hover:text-[var(--color-text-primary)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
                                 title={t("map.hubToHubTooltip")}
+                                innerClassName="px-2.5"
                             >
-                                <Route className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
-                                <span>{t("map.hubToHub")}</span>
-                            </button>
+                                <Route className="w-3.5 h-3.5 text-slate-600" aria-hidden="true" />
+                                <span className="whitespace-nowrap">{t("map.hubToHub")}</span>
+                            </ChamferButton>
                         </div>
                     )}
 
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex items-center gap-1.5 shrink-0">
                         {!isReadOnly && (
                             <>
                                 <MapUndoClear
@@ -229,8 +219,8 @@ export function MissionMapEditor({
                                     disabled={waypoints.length === 0}
                                 />
 
-                                <div className="flex items-center h-[34px] gap-1.5 text-xs font-medium text-[var(--color-text-secondary)] bg-[var(--color-surface-card)] px-2.5 py-1 rounded border border-[var(--color-border-default)]">
-                                    <span className="text-[11px] font-mono uppercase text-[var(--color-text-muted)]">
+                                <div className="inline-flex items-center h-8 gap-1.5 text-xs font-medium text-[var(--color-text-secondary)] chamfer-border-xs [--chamfer-bg:var(--color-surface-card)] px-2 shrink-0">
+                                    <span className="text-[11px] font-sans font-semibold uppercase text-[var(--color-text-muted)]">
                                         {t("map.altShort")}
                                     </span>
                                     <input
@@ -241,7 +231,7 @@ export function MissionMapEditor({
                                         value={altDraft ?? String(defaultAltitude)}
                                         onChange={(e) => handleAltChange(e.target.value)}
                                         onBlur={() => setAltDraft(null)}
-                                        className="w-14 h-6 px-1 border border-[var(--color-border-default)] rounded text-center font-mono text-xs bg-[var(--color-surface-panel)] text-[var(--color-text-primary)] focus-visible:outline-none focus-visible:border-[var(--color-border-dark)] focus-visible:ring-2 focus-visible:ring-slate-300"
+                                        className="w-12 h-6 px-1 border border-[var(--color-border-default)] rounded text-center font-mono text-xs bg-[var(--color-surface-panel)] text-[var(--color-text-primary)] focus-visible:outline-none focus-visible:border-[var(--color-border-dark)] focus-visible:ring-2 focus-visible:ring-slate-300"
                                     />
                                     <span className="font-mono text-[var(--color-text-muted)] text-[11px]">
                                         m
@@ -269,9 +259,9 @@ export function MissionMapEditor({
                 </div>
             }
             overlay={
-                !isReadOnly && (mode === "add" || mode === "draw") ? (
-                    <div className="absolute bottom-3 left-3 z-20 chamfer-border-sm [--chamfer-border:rgba(100,116,139,0.75)] [--chamfer-bg:rgba(30,41,59,0.95)] text-white text-[11px] font-mono px-3 py-1.5 shadow-md flex items-center gap-2 pointer-events-none">
-                        <Plus className="w-3.5 h-3.5 text-white" />
+                !isReadOnly && mode === "add" ? (
+                    <div className="absolute bottom-12 left-3 z-[var(--z-map-hud-base)] chamfer-border-sm [--chamfer-border:rgba(100,116,139,0.75)] [--chamfer-bg:rgba(30,41,59,0.95)] text-white text-[11px] font-mono px-3 py-1.5 shadow-md flex items-center gap-2 pointer-events-none">
+                        <Plus className="w-3.5 h-3.5 text-white" aria-hidden="true" />
                         <span>{t("map.mapHint")}</span>
                     </div>
                 ) : null

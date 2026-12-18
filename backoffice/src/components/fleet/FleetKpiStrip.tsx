@@ -1,12 +1,5 @@
 import { useTranslations } from "next-intl";
-import {
-    Drone,
-    CheckCircle2,
-    PlaneTakeoff,
-    BatteryCharging,
-    Building2,
-    Activity,
-} from "lucide-react";
+import { CheckCircle2, Drone, PlaneTakeoff, Wrench } from "lucide-react";
 import { KpiStrip, type KpiItem } from "@/components/ui";
 import type { FleetOverview } from "@/types";
 
@@ -23,8 +16,8 @@ export function FleetKpiStrip({ overview, loading }: FleetKpiStripProps) {
     const charging = overview?.chargingDrones ?? 0;
     const maintenance = overview?.maintenanceDrones ?? 0;
     const offline = overview?.offlineDrones ?? 0;
+    const nonOperational = charging + maintenance + offline;
     const hubCount = overview?.hubStatuses?.length ?? 0;
-    const healthPct = Math.round(overview?.fleetHealth ?? 0);
 
     const safeTotal = Math.max(total, 1);
     const availablePct = Math.round((available / safeTotal) * 100);
@@ -39,94 +32,64 @@ export function FleetKpiStrip({ overview, loading }: FleetKpiStripProps) {
             value: total,
             subValue: overview?.activeMissions
                 ? t("activeMissions", { count: overview.activeMissions })
-                : t("fleetWide"),
+                : t("activeHubsSub", { count: hubCount }),
             icon: Drone,
         },
         {
             id: "available",
             label: t("available"),
             value: available,
-            subValue: total > 0 ? t("pctReady", { pct: availablePct }) : t("standby"),
+            subValue: total > 0 ? t("pctReady", { pct: availablePct }) : "--",
             icon: CheckCircle2,
         },
         {
             id: "in-flight",
             label: t("inFlight"),
             value: busy,
-            subValue: total > 0 ? t("pctActive", { pct: busyPct }) : t("airborne"),
+            subValue: total > 0 ? t("pctActive", { pct: busyPct }) : "--",
             icon: PlaneTakeoff,
+            tone: busy > 0 ? "accent" : "neutral",
         },
         {
-            id: "charging",
+            id: "charging-maint",
             label: t("chargingMaint"),
-            value: charging,
-            subValue: t("maintOffSub", { maint: maintenance, off: offline }),
-            icon: BatteryCharging,
-        },
-        {
-            id: "hubs",
-            label: t("activeHubs"),
-            value: hubCount,
-            subValue: t("vertiports"),
-            icon: Building2,
-        },
-        {
-            id: "health",
-            label: t("fleetHealth"),
-            value: `${healthPct}%`,
-            subValue:
-                overview?.averageFlightHours != null
-                    ? t("avgHours", { hours: overview.averageFlightHours.toFixed(1) })
-                    : t("operational"),
-            icon: Activity,
+            value: nonOperational,
+            subValue: t("chargeMaintOffSub", {
+                charge: charging,
+                maint: maintenance,
+                off: offline,
+            }),
+            icon: Wrench,
         },
     ];
 
     const footerBar =
         !loading && total > 0 ? (
-            <div className="px-4 py-2 flex flex-col gap-1.5">
-                <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden flex">
+            <div className="px-4 py-2">
+                <div className="h-1.5 w-full rounded-[2px] bg-slate-100 overflow-hidden flex">
                     <div
-                        className="bg-emerald-600 transition-[width] duration-300"
+                        className="bg-[#047857] transition-[width] duration-300"
                         style={{ width: `${availablePct}%` }}
                         title={t("barAvailableTooltip", { pct: availablePct })}
                     />
                     <div
-                        className="bg-sky-600 transition-[width] duration-300"
+                        className="bg-[#0369A1] transition-[width] duration-300"
                         style={{ width: `${busyPct}%` }}
                         title={t("barInFlightTooltip", { pct: busyPct })}
                     />
                     <div
-                        className="bg-indigo-500 transition-[width] duration-300"
+                        className="bg-slate-400 transition-[width] duration-300"
                         style={{ width: `${chargingPct}%` }}
                         title={t("barChargingTooltip", { pct: chargingPct })}
                     />
                     <div
-                        className="bg-amber-500 transition-[width] duration-300"
+                        className="bg-[#B45309] transition-[width] duration-300"
                         style={{ width: `${otherPct}%` }}
                         title={t("barMaintTooltip", { pct: otherPct })}
                     />
                 </div>
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] font-mono text-slate-500">
-                    <span className="inline-flex items-center gap-1.5">
-                        <span className="w-2 h-2 rounded-xs bg-emerald-600" />
-                        {t("barAvailableLegend", { pct: availablePct })}
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                        <span className="w-2 h-2 rounded-xs bg-sky-600" />
-                        {t("barInFlightLegend", { pct: busyPct })}
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                        <span className="w-2 h-2 rounded-xs bg-indigo-500" />
-                        {t("barChargingLegend", { pct: chargingPct })}
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                        <span className="w-2 h-2 rounded-xs bg-amber-500" />
-                        {t("barMaintLegend", { pct: otherPct })}
-                    </span>
-                </div>
             </div>
         ) : undefined;
 
-    return <KpiStrip items={items} loading={loading} columns={6} footerBar={footerBar} />;
+    return <KpiStrip items={items} loading={loading} columns={4} footerBar={footerBar} />;
 }

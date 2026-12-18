@@ -35,7 +35,7 @@ export function ContextualHelpTrigger({ tone = "light", className }: ContextualH
                         "relative inline-flex items-center justify-center chamfer-border-xs font-sans transition-colors shrink-0 min-h-11 min-w-11 lg:min-h-0 lg:min-w-0 lg:w-7 lg:h-7 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-slate-300",
                         isOpen
                             ? "[--chamfer-border:#cbd5e1] [--chamfer-bg:#e2e8f0] text-slate-950"
-                            : "[--chamfer-border:#64748b] [--chamfer-bg:#0b1220] hover:[--chamfer-bg:var(--color-accent-hover)] text-slate-100 hover:text-white",
+                            : "[--chamfer-border:#334155] [--chamfer-bg:rgba(30,41,59,0.85)] hover:[--chamfer-bg:#334155] text-slate-200 hover:text-white",
                         className
                     )}
                 >
@@ -54,23 +54,14 @@ export function ContextualHelpTrigger({ tone = "light", className }: ContextualH
                 aria-expanded={isOpen}
                 aria-haspopup="dialog"
                 className={cn(
-                    "group relative p-[1px] chamfer-xs transition-colors shrink-0 focus-visible:outline-none",
+                    "inline-flex items-center justify-center chamfer-xs transition-colors shrink-0 min-h-11 min-w-11 lg:min-h-0 lg:min-w-0 lg:w-8 lg:h-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]",
                     isOpen
-                        ? "bg-[var(--color-accent)]"
-                        : "bg-[var(--color-border-control)] hover:bg-[var(--color-border-dark)]",
+                        ? "bg-[var(--color-accent-tint)] text-[var(--color-accent-hover)]"
+                        : "bg-transparent text-[var(--color-text-secondary)] hover:bg-slate-200/75 active:bg-slate-300/80 hover:text-[var(--color-text-primary)]",
                     className
                 )}
             >
-                <span
-                    className={cn(
-                        "inline-flex items-center justify-center chamfer-xs transition-colors min-h-11 min-w-11 lg:min-h-0 lg:min-w-0 lg:w-8 lg:h-8 group-focus-visible:ring-2 group-focus-visible:ring-inset group-focus-visible:ring-[var(--color-accent)]",
-                        isOpen
-                            ? "bg-[var(--color-accent-tint)] text-[var(--color-accent-hover)]"
-                            : "bg-white text-[var(--color-text-secondary)] group-hover:bg-[var(--color-surface-card)] group-hover:text-[var(--color-text-primary)]"
-                    )}
-                >
-                    <CircleHelp className="w-4 h-4 shrink-0" aria-hidden="true" />
-                </span>
+                <CircleHelp className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />
             </button>
         </Tooltip>
     );

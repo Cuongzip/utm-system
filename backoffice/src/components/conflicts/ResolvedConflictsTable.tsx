@@ -146,7 +146,7 @@ export function ResolvedConflictsTable({
                                         }
                                     >
                                         <TableCell>
-                                            <span className="inline-block border border-[var(--color-border-default)] bg-[var(--color-surface-subtle)] text-[var(--color-text-primary)] font-sans text-[10px] font-bold px-2 py-0.5 rounded uppercase whitespace-nowrap">
+                                            <span className="font-sans text-xs font-semibold text-[var(--color-text-primary)] whitespace-nowrap">
                                                 {formattedType}
                                             </span>
                                         </TableCell>

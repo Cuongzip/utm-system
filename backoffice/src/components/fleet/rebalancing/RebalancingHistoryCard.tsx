@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { RefreshCw } from "lucide-react";
 import {
     ChamferCard,
@@ -14,6 +14,7 @@ import {
     TableCell,
 } from "@/components/ui";
 import { usePagination } from "@/hooks";
+import { formatStatusFallback, translateStatusLabel, type AppLocale } from "@/i18n";
 import type { RebalancingTask } from "@/types";
 import { formatDateTime, compareCreatedDesc } from "@/utils";
 
@@ -28,6 +29,7 @@ export function RebalancingHistoryCard({
     resolveHubLabel,
     resolveDroneLabel,
 }: RebalancingHistoryCardProps) {
+    const locale = useLocale() as AppLocale;
     const t = useTranslations("fleet.rebalancing");
 
     const sortedHistory = useMemo(() => [...historyTasks].sort(compareCreatedDesc), [historyTasks]);
@@ -86,7 +88,12 @@ export function RebalancingHistoryCard({
                                             <span>{resolveHubLabel(task.targetHubId)}</span>
                                         </span>
                                     </TableCell>
-                                    <TableCell mono>{task.trigger || "--"}</TableCell>
+                                    <TableCell>
+                                        {task.trigger
+                                            ? (translateStatusLabel(task.trigger, locale) ??
+                                              formatStatusFallback(task.trigger))
+                                            : "--"}
+                                    </TableCell>
                                     <TableCell>
                                         <StatusBadge status={task.status ?? "unknown"} />
                                     </TableCell>

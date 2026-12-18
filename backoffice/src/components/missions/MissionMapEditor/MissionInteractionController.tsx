@@ -1,7 +1,7 @@
 import { RouteWaypointInteractionController } from "@/components/waypoints/RouteWaypointInteractionController";
 import type { Waypoint } from "@/types";
 
-export type EditorMode = "select" | "add" | "draw";
+export type EditorMode = "select" | "add";
 
 interface MissionInteractionControllerProps {
     mode: EditorMode;
@@ -28,7 +28,7 @@ export function MissionInteractionController({
         <RouteWaypointInteractionController
             entityPrefix="wp-"
             ignoredEntityIds={MISSION_HUB_ENTITY_IDS}
-            isAddActive={mode === "add" || mode === "draw"}
+            isAddActive={mode === "add"}
             defaultAltitude={defaultAltitude}
             waypoints={waypoints}
             isReadOnly={isReadOnly}

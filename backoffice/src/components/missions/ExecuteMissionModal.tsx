@@ -55,6 +55,8 @@ function ExecuteMissionModalBody({
     const [legDroneIds, setLegDroneIds] = useState<Record<number, string>>({});
     const [autoSplitByRange, setAutoSplitByRange] = useState(false);
     const [pilotIdOverride, setPilotIdOverride] = useState<string | null>(null);
+    const [manualDroneError, setManualDroneError] = useState<string | null>(null);
+    const [pilotError, setPilotError] = useState<string | null>(null);
 
     const { data: basePlan } = useMissionExecutionPlan(mission.id, Boolean(mission.id), false);
     const {
@@ -94,7 +96,7 @@ function ExecuteMissionModalBody({
 
     const executionMode: ExecutionMode =
         executionModeOverride ?? plan?.recommendedMode ?? EXECUTION_MODE.SAME_DRONE_SEQUENTIAL;
-    const pilotId = pilotIdOverride ?? (currentUser?.username || currentUser?.email || "operator");
+    const pilotId = pilotIdOverride ?? (currentUser?.username || currentUser?.email || "");
 
     const isMultiLeg = (plan?.totalLegs ?? 1) > 1;
     const isRelayMode = isMultiLeg && executionMode === EXECUTION_MODE.MULTI_DRONE_RELAY;
@@ -167,7 +169,23 @@ function ExecuteMissionModalBody({
     const handleLaunch = (e: React.FormEvent<HTMLFormElement>) => {
         e.preventDefault();
 
-        const effectivePilotId = pilotId.trim() || currentUser?.username || "operator";
+        const effectivePilotId =
+            pilotId.trim() || currentUser?.username || currentUser?.email || "";
+        let hasValidationError = false;
+        if (!effectivePilotId) {
+            setPilotError(t("executeModal.pilotPlaceholder"));
+            hasValidationError = true;
+        } else {
+            setPilotError(null);
+        }
+        if (!autoAssign && !isRelayMode && !selectedDroneId) {
+            setManualDroneError(t("executeModal.selectAvailableDrone"));
+            hasValidationError = true;
+        } else {
+            setManualDroneError(null);
+        }
+        if (hasValidationError) return;
+
         const payload: ExecuteMissionPayload = {
             pilotId: effectivePilotId,
             autoAssign,
@@ -239,6 +257,17 @@ function ExecuteMissionModalBody({
                         onValueChange={(val) => setAutoAssign(val === "auto")}
                         options={dispatchOptions}
                     />
+                    {autoAssign && topCandidate && !isRelayMode && (
+                        <span className="form-hint-msg font-mono tabular-nums truncate">
+                            {t("executeModal.bestCandidate", {
+                                name: `${topCandidate.registrationNumber || topCandidate.model || ""}${
+                                    topCandidate.finalScore != null
+                                        ? ` (${t("executeModal.pts", { score: Math.round(topCandidate.finalScore) })})`
+                                        : ""
+                                }`,
+                            })}
+                        </span>
+                    )}
                 </div>
 
                 {isMultiLeg && (
@@ -256,35 +285,28 @@ function ExecuteMissionModalBody({
                 )}
             </div>
 
-            {autoAssign && topCandidate && !isRelayMode && (
-                <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-md border border-[var(--color-border-subtle)] bg-[var(--color-surface-subtle)] text-[11px]">
-                    <span className="font-sans text-[var(--color-text-muted)]">
-                        {t("executeModal.dispatchAuto")}
-                    </span>
-                    <span className="font-mono font-semibold text-[var(--color-text-secondary)] tabular-nums truncate">
-                        {t("executeModal.bestCandidate", {
-                            name: `${topCandidate.registrationNumber || topCandidate.model || ""}${
-                                topCandidate.finalScore != null
-                                    ? ` (${t("executeModal.pts", { score: Math.round(topCandidate.finalScore) })})`
-                                    : ""
-                            }`,
-                        })}
-                    </span>
-                </div>
-            )}
-
             {!autoAssign && !isRelayMode && (
                 <div className="form-group">
                     <label className="form-label" htmlFor="executeDroneSelect">
-                        {t("executeModal.assignedDrone")} <span className="text-red-600">*</span>
+                        {t("executeModal.assignedDrone")}{" "}
+                        <span className="text-[var(--color-status-alert-text)]">*</span>
                     </label>
                     <CustomSelect
                         id="executeDroneSelect"
                         value={selectedDroneId}
-                        onValueChange={setSelectedDroneId}
+                        error={Boolean(manualDroneError)}
+                        onValueChange={(val) => {
+                            setSelectedDroneId(val);
+                            if (manualDroneError) setManualDroneError(null);
+                        }}
                         options={singleLegDroneOptions}
                         placeholder={t("executeModal.selectAvailableDrone")}
                     />
+                    {manualDroneError && (
+                        <span role="alert" className="form-error-msg">
+                            {manualDroneError}
+                        </span>
+                    )}
                 </div>
             )}
 
@@ -293,17 +315,21 @@ function ExecuteMissionModalBody({
                 label={t("executeModal.remotePilotId")}
                 required
                 value={pilotId}
-                onChange={(e) => setPilotIdOverride(e.target.value)}
+                error={pilotError ?? undefined}
+                onChange={(e) => {
+                    setPilotIdOverride(e.target.value);
+                    if (pilotError) setPilotError(null);
+                }}
                 placeholder={t("executeModal.pilotPlaceholder")}
             />
 
             {showAutoSplitToggle && (
-                <div className="px-3.5 py-2.5 rounded-md border border-[var(--color-border-default)] bg-[var(--color-surface-subtle)] flex items-center justify-between gap-3">
+                <div className="pt-3 border-t border-[var(--color-border-subtle)] flex items-center justify-between gap-3">
                     <div className="min-w-0">
-                        <span className="text-xs font-semibold text-slate-900 block">
+                        <span className="text-xs font-semibold text-[var(--color-text-primary)] block">
                             {t("executeModal.autoSplitTitle")}
                         </span>
-                        <span className="text-[11px] text-slate-500 block">
+                        <span className="text-[11px] text-[var(--color-text-muted)] block">
                             {t("executeModal.autoSplitDesc")}
                         </span>
                     </div>

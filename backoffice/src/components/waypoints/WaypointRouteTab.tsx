@@ -74,8 +74,11 @@ export function WaypointRouteTab<T extends WaypointItem>({
     return (
         <div className="space-y-3">
             {generalError && (
-                <div className="p-2.5 rounded-md bg-red-50 border border-red-200 text-red-600 text-xs flex items-center gap-2">
-                    <AlertCircle className="w-4 h-4 shrink-0 text-red-500" />
+                <div
+                    role="alert"
+                    className="p-2.5 rounded-md bg-[var(--color-status-alert-bg)] border border-[var(--color-status-alert-border)] text-[var(--color-status-alert-text)] text-xs flex items-center gap-2"
+                >
+                    <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
                     <span>{generalError}</span>
                 </div>
             )}
@@ -98,10 +101,10 @@ export function WaypointRouteTab<T extends WaypointItem>({
             ) : (
                 <>
                     <div className="flex items-center justify-between pb-1.5 border-b border-[var(--color-border-default)]">
-                        <span className="text-xs font-bold font-mono uppercase tracking-wider text-[var(--color-text-primary)]">
+                        <span className="text-xs font-bold font-sans uppercase tracking-wider text-[var(--color-text-primary)]">
                             {title}
                         </span>
-                        <span className="text-[11px] text-[var(--color-text-muted)] font-mono">
+                        <span className="text-[11px] text-[var(--color-text-muted)] font-mono tabular-nums">
                             {routeSummaryLabel}
                         </span>
                     </div>
@@ -119,7 +122,7 @@ export function WaypointRouteTab<T extends WaypointItem>({
                                     <span className="w-5 h-5 rounded-full bg-[var(--color-accent)] text-white font-mono text-[10px] flex items-center justify-center font-bold">
                                         1
                                     </span>
-                                    <div className="text-xs font-mono">
+                                    <div className="text-xs font-sans">
                                         <span className="font-semibold text-[var(--color-text-primary)]">
                                             {t("selectDepartureInDetails")}
                                         </span>
@@ -177,7 +180,7 @@ export function WaypointRouteTab<T extends WaypointItem>({
                                     <span className="w-5 h-5 rounded-full bg-[var(--color-accent)] text-white font-mono text-[10px] flex items-center justify-center font-bold">
                                         {(departureHub ? 2 : 1) + waypoints.length}
                                     </span>
-                                    <div className="text-xs font-mono">
+                                    <div className="text-xs font-sans">
                                         <span className="font-semibold text-[var(--color-text-primary)]">
                                             {t("selectArrivalInDetails")}
                                         </span>

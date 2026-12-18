@@ -20,7 +20,7 @@ export function BenchmarkTab() {
             <div
                 role="tablist"
                 aria-label={t("viewsAria")}
-                className="inline-flex flex-wrap items-center gap-2 self-start rounded-md border border-[var(--color-border-default)] bg-white p-1"
+                className="inline-flex flex-wrap items-center gap-1 self-start chamfer-border-xs [--chamfer-bg:#ffffff] p-1"
             >
                 <button
                     id={TAB_ID_LIVE}

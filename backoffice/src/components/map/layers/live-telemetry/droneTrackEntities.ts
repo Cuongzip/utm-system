@@ -159,7 +159,8 @@ export function reconcileDroneTracks({
             const iconUri = getDroneIconUri(droneColor, outlineColor, {
                 variant: iconVariant,
             });
-            const iconSize = isSelected ? 44 : 36;
+            const isDimmed = hasSelectedTarget && !isSelected;
+            const iconSize = isSelected ? 44 : isDimmed ? 32 : 36;
             const showFullLabel = isSelected || (!hasSelectedTarget && stackIdx === 0);
             const maxDistance = isSelected ? 250000 : hasSelectedTarget ? 10000 : 18000;
             const labelText = formatDroneLabelText(
@@ -180,6 +181,7 @@ export function reconcileDroneTracks({
                 droneAlt,
                 droneHeading,
                 isSelected,
+                isDimmed,
                 hasAlert,
                 droneColor,
                 trailColor,

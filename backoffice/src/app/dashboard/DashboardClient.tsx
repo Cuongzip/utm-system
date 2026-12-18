@@ -2,7 +2,14 @@
 
 import { useMemo } from "react";
 import { useTranslations } from "next-intl";
-import { PageHeader, StatusBadge } from "@/components/ui";
+import { AlertTriangle, RefreshCw } from "lucide-react";
+import {
+    ChamferButton,
+    ErrorState,
+    PageHeader,
+    StatusBadge,
+    TacticalCallout,
+} from "@/components/ui";
 import { DashboardKpiStrip } from "@/components/dashboard/DashboardKpiStrip";
 import { DashboardTacticalMap } from "@/components/dashboard/DashboardTacticalMap";
 import { DashboardFlightLog } from "@/components/dashboard/DashboardFlightLog";
@@ -29,10 +36,13 @@ const EMPTY_ZONES: AirspaceZone[] = [];
 
 export function DashboardClient() {
     const t = useTranslations("dashboard");
+    const tc = useTranslations("common");
     const {
         data: snapshot,
         isLoading: isLoadingSnapshot,
         isError: isErrorSnapshot,
+        refetch: refetchSnapshot,
+        isFetching: isFetchingSnapshot,
     } = useBffDashboardSnapshot();
 
     const allFlights = snapshot?.flights ?? EMPTY_FLIGHTS;
@@ -67,7 +77,8 @@ export function DashboardClient() {
         ).length;
     }, [activeAlerts]);
 
-    const degradedCount = snapshot?.degradedSources?.length ?? 0;
+    const degradedSources = snapshot?.degradedSources ?? [];
+    const degradedCount = degradedSources.length;
 
     const headerBadge = useMemo(() => {
         if (isLoadingSnapshot) {
@@ -108,39 +119,73 @@ export function DashboardClient() {
                 badges={<StatusBadge status={headerBadge.status} label={headerBadge.label} />}
             />
 
-            <DashboardKpiStrip
-                activeFlightsCount={activeFlights.length}
-                hubsCount={onlineHubsCount}
-                totalHubsCount={hubs.length}
-                fleetCount={drones.length}
-                conflictsCount={activeConflicts.length}
-                activeTelemetryCount={activeTelemetryCount}
-                isLoading={isLoadingSnapshot}
-            />
-
-            <DashboardTacticalMap
-                activeFlights={activeFlights}
-                hubs={hubs}
-                airspaceZones={zones}
-                telemetryMap={telemetryMap}
-                trailHistoryMap={trailHistoryMap}
-            />
-
-            <div
-                className={
-                    showAlertColumn
-                        ? "grid grid-cols-1 lg:grid-cols-2 gap-5 w-full items-stretch"
-                        : "w-full"
-                }
-            >
-                <DashboardFlightLog
-                    flights={allFlights}
-                    hubs={hubs}
-                    isLoading={isLoadingSnapshot}
-                    className="h-full"
+            {degradedCount > 0 && (
+                <TacticalCallout
+                    tone="warning"
+                    icon={AlertTriangle}
+                    title={t("degradedTitle")}
+                    description={t("degradedDesc", { sources: degradedSources.join(", ") })}
+                    rightSlot={
+                        <ChamferButton
+                            variant="outline"
+                            size="xs"
+                            clip="xs"
+                            disabled={isFetchingSnapshot}
+                            onClick={() => refetchSnapshot()}
+                        >
+                            <RefreshCw
+                                className={`w-3 h-3 ${isFetchingSnapshot ? "animate-spin" : ""}`}
+                                aria-hidden="true"
+                            />
+                            <span>{tc("retry")}</span>
+                        </ChamferButton>
+                    }
                 />
-                {showAlertColumn && <ActiveAlerts fixedHeight={false} className="h-full" />}
-            </div>
+            )}
+
+            {isErrorSnapshot && !snapshot ? (
+                <ErrorState
+                    title={t("snapshotErrorTitle")}
+                    description={t("snapshotErrorDesc")}
+                    onRetry={() => refetchSnapshot()}
+                />
+            ) : (
+                <>
+                    <DashboardKpiStrip
+                        activeFlightsCount={activeFlights.length}
+                        hubsCount={onlineHubsCount}
+                        totalHubsCount={hubs.length}
+                        fleetCount={drones.length}
+                        conflictsCount={activeConflicts.length}
+                        activeTelemetryCount={activeTelemetryCount}
+                        isLoading={isLoadingSnapshot}
+                    />
+
+                    <DashboardTacticalMap
+                        activeFlights={activeFlights}
+                        hubs={hubs}
+                        airspaceZones={zones}
+                        telemetryMap={telemetryMap}
+                        trailHistoryMap={trailHistoryMap}
+                    />
+
+                    <div
+                        className={
+                            showAlertColumn
+                                ? "grid grid-cols-1 lg:grid-cols-2 gap-5 w-full items-stretch"
+                                : "w-full"
+                        }
+                    >
+                        <DashboardFlightLog
+                            flights={allFlights}
+                            hubs={hubs}
+                            isLoading={isLoadingSnapshot}
+                            className="h-full"
+                        />
+                        {showAlertColumn && <ActiveAlerts fixedHeight={false} className="h-full" />}
+                    </div>
+                </>
+            )}
         </div>
     );
 }

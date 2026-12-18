@@ -44,7 +44,7 @@ export function MissionDetailsTab({
     const effectiveDroneValue = droneId || latestExecution?.primaryDroneId || "";
 
     return (
-        <div className="space-y-4">
+        <div className="space-y-5">
             <AutoGenInput
                 id="missionCode"
                 label={t("details.code")}
@@ -102,7 +102,8 @@ export function MissionDetailsTab({
 
             <div className="form-group">
                 <label className="form-label">
-                    {t("details.departureHub")} <span className="text-red-500">*</span>
+                    {t("details.departureHub")}{" "}
+                    <span className="text-[var(--color-status-alert-text)]">*</span>
                 </label>
                 <CustomSelect
                     value={formData.departureHubId || ""}

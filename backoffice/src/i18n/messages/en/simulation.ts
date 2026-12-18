@@ -1,6 +1,6 @@
 export const enSimulation = {
     simulation: {
-        title: "SIMULATION",
+        title: "Simulation",
         entityName: "Simulation Session",
         launchBtn: "Launch Simulation",
         viewsAria: "Simulation views",
@@ -17,6 +17,8 @@ export const enSimulation = {
         resumeError: "Failed to resume simulation",
         stoppedToast: "Simulation stopped",
         stopError: "Failed to stop simulation",
+        deletedToast: "Simulation session deleted successfully",
+        deleteError: "Failed to delete simulation session",
         poweredOnToast: "Device {id} powered ON",
         powerOnError: "Failed to power ON device",
         poweredOffToast: "Device {id} powered OFF",
@@ -29,7 +31,7 @@ export const enSimulation = {
             notFoundTitle: "Simulation Session Not Found",
             notFoundDesc: "The requested simulation session does not exist or has been deleted.",
             backToSimulations: "Back to Simulations",
-            headerTitle: "SIMULATION · {tag}",
+            headerTitle: "Simulation · {tag}",
             sessionsBtn: "Sessions",
         },
         table: {
@@ -198,9 +200,9 @@ export const enSimulation = {
         },
         benchmark: {
             viewsAria: "Benchmark views",
-            modeLive: "Quick Live Benchmark",
-            modeReference: "50-Seed Reference (NCKH)",
-            headingQuick: "Headless Monte Carlo Configuration",
+            modeLive: "Live benchmark",
+            modeReference: "Reference baseline (50 seeds)",
+            headingQuick: "Monte Carlo Scenario Configuration",
             densityLabel: "Active UAV Count (N)",
             densityWarn100:
                 "High density (100 UAVs) takes longer per run. Recommended: 10–50 UAVs for live demos.",

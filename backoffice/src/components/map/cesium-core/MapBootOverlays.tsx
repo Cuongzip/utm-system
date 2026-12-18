@@ -35,12 +35,12 @@ export function MapBootOverlays({ isLoaded, mapError, onRetry }: MapBootOverlays
             )}
 
             {mapError && (
-                <div className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-3 bg-slate-950/92 px-4 text-center">
-                    <span className="text-sm font-mono font-semibold text-red-400">{mapError}</span>
+                <div className="absolute inset-0 z-[var(--z-map-hud-active)] flex flex-col items-center justify-center gap-3 bg-[#1E293B]/95 px-4 text-center">
+                    <span className="text-sm font-mono font-semibold text-red-300">{mapError}</span>
                     <button
                         type="button"
                         onClick={onRetry}
-                        className="h-8 px-3 rounded-md border border-slate-700 bg-slate-800 hover:bg-slate-700 text-xs font-mono font-semibold text-slate-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300"
+                        className="min-h-11 lg:min-h-0 lg:h-8 px-3.5 chamfer-border-xs [--chamfer-border:rgba(148,163,184,0.7)] [--chamfer-bg:#334155] hover:[--chamfer-bg:#475569] text-xs font-mono font-semibold text-slate-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-slate-300"
                     >
                         {t("retryMap")}
                     </button>

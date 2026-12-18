@@ -220,7 +220,7 @@ export function FlightReplayDossier({
                                     className={cn(
                                         "py-3 px-2 text-center border-b-2 font-sans font-semibold transition-colors cursor-pointer truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]",
                                         activeTab === "telemetry"
-                                            ? "border-[var(--color-accent)] text-[var(--color-text-primary)] bg-[var(--color-accent-tint)]"
+                                            ? "border-[var(--color-accent)] text-[var(--color-text-primary)]"
                                             : "border-transparent text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]"
                                     )}
                                 >
@@ -234,7 +234,7 @@ export function FlightReplayDossier({
                                     className={cn(
                                         "py-3 px-2 text-center border-b-2 font-sans font-semibold transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5 truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]",
                                         activeTab === "audit"
-                                            ? "border-[var(--color-accent)] text-[var(--color-text-primary)] bg-[var(--color-accent-tint)]"
+                                            ? "border-[var(--color-accent)] text-[var(--color-text-primary)]"
                                             : "border-transparent text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]"
                                     )}
                                 >
@@ -250,7 +250,7 @@ export function FlightReplayDossier({
                             <div
                                 className={cn(
                                     "flex-1 min-h-0 overflow-y-auto utm-scroll text-xs",
-                                    activeTab === "telemetry" ? "p-3.5 space-y-3.5" : ""
+                                    activeTab === "telemetry" ? "p-5" : ""
                                 )}
                             >
                                 {activeTab === "telemetry" ? (

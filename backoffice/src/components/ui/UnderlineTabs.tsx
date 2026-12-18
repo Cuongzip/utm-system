@@ -37,7 +37,7 @@ export function UnderlineTabs<T extends string = string>({
                 <div
                     role="tablist"
                     aria-label={ariaLabel}
-                    className="flex items-center gap-1 overflow-x-auto utm-scroll -mb-px max-w-full pr-6 sm:pr-0"
+                    className="flex items-center gap-5 sm:gap-6 overflow-x-auto utm-scroll -mb-px max-w-full pr-6 sm:pr-0"
                 >
                     {tabs.map((tab) => {
                         const selected = activeTab === tab.id;
@@ -49,7 +49,7 @@ export function UnderlineTabs<T extends string = string>({
                                 aria-selected={selected}
                                 onClick={() => onTabChange(tab.id)}
                                 className={cn(
-                                    "px-3 sm:px-3.5 min-h-[44px] lg:min-h-0 py-2.5 text-xs font-sans font-semibold border-b-2 transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]",
+                                    "px-0 min-h-[44px] lg:min-h-0 py-2.5 text-xs font-sans font-semibold border-b-2 transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]",
                                     selected
                                         ? "border-[var(--color-accent)] text-[var(--color-accent-hover)]"
                                         : "border-transparent text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]"

@@ -81,16 +81,16 @@ export function MissionExecutionCard({ missionId, latestExecution }: MissionExec
 
     return (
         <>
-            <div className="rounded-md border border-[var(--color-border-default)] bg-[var(--color-surface-subtle)] overflow-hidden">
-                <div className="px-3 py-2.5 border-b border-[var(--color-border-default)] space-y-2">
+            <section className="-mx-5 px-5 pt-5 border-t border-[var(--color-border-subtle)] space-y-3.5">
+                <div className="space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-bold font-mono uppercase tracking-wider text-slate-800">
+                        <h3 className="text-xs font-bold uppercase tracking-wider font-sans text-[var(--color-text-secondary)] tabular-nums">
                             {t("details.executionHeader", {
                                 completed: latestExecution.completedLegs ?? 0,
                                 total:
                                     latestExecution.totalLegs ?? latestExecution.legs?.length ?? 1,
                             })}
-                        </span>
+                        </h3>
                         <StatusBadge
                             status={latestExecution.status ?? MISSION_EXECUTION_STATUS.IN_PROGRESS}
                             dotShape="circle"
@@ -137,7 +137,7 @@ export function MissionExecutionCard({ missionId, latestExecution }: MissionExec
                 </div>
 
                 {latestExecution.legs && latestExecution.legs.length > 0 && (
-                    <div className="divide-y divide-[var(--color-border-default)] bg-[var(--color-surface-panel)]">
+                    <div className="divide-y divide-[var(--color-border-subtle)] border-t border-[var(--color-border-subtle)]">
                         {latestExecution.legs.map((leg) => {
                             const matchedFlight = leg.flightId
                                 ? flightMap.get(leg.flightId)
@@ -157,7 +157,7 @@ export function MissionExecutionCard({ missionId, latestExecution }: MissionExec
                                         leg.flightId &&
                                         router.push(`/dashboard/flights/${leg.flightId}`)
                                     }
-                                    className="w-full px-3 py-2 hover:bg-slate-50 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer disabled:cursor-default"
+                                    className="w-full py-2 px-1 rounded hover:bg-[var(--color-surface-subtle)] flex items-center justify-between gap-2 text-left transition-colors cursor-pointer disabled:cursor-default"
                                 >
                                     <div className="font-mono text-xs flex items-center gap-2 min-w-0">
                                         <span className="text-[11px] text-[var(--color-text-muted)] font-semibold tabular-nums shrink-0">
@@ -184,10 +184,11 @@ export function MissionExecutionCard({ missionId, latestExecution }: MissionExec
                         })}
                     </div>
                 )}
-            </div>
+            </section>
 
             <ConfirmDialog
                 isOpen={confirmAbortOpen}
+                tone="danger"
                 onClose={() => setConfirmAbortOpen(false)}
                 onConfirm={() => {
                     if (latestExecution.id) abortMutation.mutate(latestExecution.id);

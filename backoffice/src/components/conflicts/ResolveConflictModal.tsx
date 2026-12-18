@@ -1,13 +1,19 @@
 import React, { useMemo, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { AlertTriangle } from "lucide-react";
-import { CustomSelect, FormInput, Modal, TacticalCallout } from "@/components/ui";
+import {
+    CollapsibleFormSection,
+    CustomSelect,
+    FormInput,
+    Modal,
+    StatusBadge,
+} from "@/components/ui";
 import { useConflictAdvice, useEntityCodeMap } from "@/hooks";
 import { formatStatusFallback, type AppLocale } from "@/i18n";
-import { formatLocalizedMessage, localizeServerText } from "@/utils";
+import { formatLocalizedMessage } from "@/utils";
 import { validateSchema } from "@/utils/validation/validateSchema";
 import { resolveConflictBody } from "@/generated/safety/zod/conflicts/conflicts";
 import {
+    DEFAULT_CONFLICT_SEVERITY,
     RESOLUTION_STRATEGIES,
     RESOLUTION_STRATEGY,
     type Conflict,
@@ -32,6 +38,44 @@ function matchResolutionStrategy(raw?: string): ResolutionStrategy {
     return matched ?? RESOLUTION_STRATEGY.ALTITUDE_CHANGE;
 }
 
+interface ResolutionDraftState {
+    strategy: ResolutionStrategy;
+    notes: string;
+    targetAltitudeM: string;
+    targetSpeed: string;
+    selectedAdviceRank: number | null;
+    selectedRecommendedActions: Record<string, unknown> | null;
+}
+
+function buildDraftFromAdviceOption(
+    option: ResolutionAdviceOption,
+    locale: AppLocale,
+    entityMap: ReadonlyMap<string, string>
+): ResolutionDraftState {
+    const actions = option.recommendedActions || {};
+    const altCandidate =
+        actions.targetAltitude ??
+        actions.targetAltitudeM ??
+        actions.altitudeM ??
+        actions.newAltitudeM;
+    const speedCandidate = actions.targetSpeed ?? actions.speedMs ?? actions.targetSpeedMs;
+
+    return {
+        strategy: matchResolutionStrategy(option.strategy),
+        selectedAdviceRank: option.rank,
+        notes:
+            option.rationaleMessage || option.rationale
+                ? formatLocalizedMessage(option.rationaleMessage, locale, {
+                      entityMap,
+                      fallbackText: option.rationale,
+                  })
+                : "",
+        selectedRecommendedActions: actions,
+        targetAltitudeM: altCandidate != null ? String(altCandidate) : "",
+        targetSpeed: speedCandidate != null ? String(speedCandidate) : "",
+    };
+}
+
 interface ResolveConflictModalBodyProps {
     conflict: Conflict;
     onClose: () => void;
@@ -48,17 +92,9 @@ function ResolveConflictModalBody({
     const locale = useLocale() as AppLocale;
     const t = useTranslations("conflicts");
     const entityMap = useEntityCodeMap();
-    const [strategy, setStrategy] = useState<ResolutionStrategy>(
-        RESOLUTION_STRATEGY.ALTITUDE_CHANGE
-    );
-    const [notes, setNotes] = useState("");
-    const [targetAltitudeM, setTargetAltitudeM] = useState<string>("");
-    const [targetSpeed, setTargetSpeed] = useState<string>("");
-    const [selectedAdviceRank, setSelectedAdviceRank] = useState<number | null>(null);
-    const [selectedRecommendedActions, setSelectedRecommendedActions] = useState<Record<
-        string,
-        unknown
-    > | null>(null);
+    const [manualDraft, setManualDraft] = useState<ResolutionDraftState | null>(null);
+    const [manualSectionOpen, setManualSectionOpen] = useState(false);
+    const [validationError, setValidationError] = useState<string | null>(null);
 
     const strategyOptions = useMemo(
         () =>
@@ -74,32 +110,43 @@ function ResolveConflictModalBody({
         Boolean(conflict.id)
     );
 
+    const adviceOptions = useMemo(
+        () => (advice?.options ? [...advice.options].sort((a, b) => a.rank - b.rank) : []),
+        [advice]
+    );
+
+    const effectiveDraft = useMemo<ResolutionDraftState>(() => {
+        if (manualDraft) return manualDraft;
+        if (adviceOptions.length > 0) {
+            return buildDraftFromAdviceOption(adviceOptions[0], locale, entityMap);
+        }
+        return {
+            strategy: RESOLUTION_STRATEGY.ALTITUDE_CHANGE,
+            notes: "",
+            targetAltitudeM: "",
+            targetSpeed: "",
+            selectedAdviceRank: null,
+            selectedRecommendedActions: null,
+        };
+    }, [manualDraft, adviceOptions, locale, entityMap]);
+
+    const {
+        strategy,
+        notes,
+        targetAltitudeM,
+        targetSpeed,
+        selectedAdviceRank,
+        selectedRecommendedActions,
+    } = effectiveDraft;
+
     const isAltitudeStrategy =
         strategy === RESOLUTION_STRATEGY.ALTITUDE_CHANGE ||
         strategy === RESOLUTION_STRATEGY.DIVERT_ALTITUDE;
     const isSpeedStrategy = strategy === RESOLUTION_STRATEGY.SPEED_ADJUSTMENT;
 
     const applyAdviceOption = (option: ResolutionAdviceOption) => {
-        setStrategy(matchResolutionStrategy(option.strategy));
-        setSelectedAdviceRank(option.rank);
-        setNotes(
-            option.rationaleMessage || option.rationale
-                ? formatLocalizedMessage(option.rationaleMessage, locale, {
-                      entityMap,
-                      fallbackText: option.rationale,
-                  })
-                : ""
-        );
-        const actions = option.recommendedActions || {};
-        setSelectedRecommendedActions(actions);
-        const altCandidate =
-            actions.targetAltitude ??
-            actions.targetAltitudeM ??
-            actions.altitudeM ??
-            actions.newAltitudeM;
-        setTargetAltitudeM(altCandidate != null ? String(altCandidate) : "");
-        const speedCandidate = actions.targetSpeed ?? actions.speedMs ?? actions.targetSpeedMs;
-        setTargetSpeed(speedCandidate != null ? String(speedCandidate) : "");
+        setManualDraft(buildDraftFromAdviceOption(option, locale, entityMap));
+        setValidationError(null);
     };
 
     const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -130,7 +177,12 @@ function ResolveConflictModalBody({
             strategy,
             actions,
         });
-        if (!validation.success) return;
+        if (!validation.success) {
+            const firstErr = Object.values(validation.errors)[0];
+            setValidationError(firstErr ?? t("modal.strategyPlaceholder"));
+            return;
+        }
+        setValidationError(null);
         await onResolve(conflict.id, validation.data);
     };
 
@@ -141,9 +193,10 @@ function ResolveConflictModalBody({
               ? formatStatusFallback(conflict.conflictType)
               : t("fallbackType");
 
-    const adviceOptions = advice?.options
-        ? [...advice.options].sort((a, b) => a.rank - b.rank)
-        : [];
+    const isManualOpen =
+        manualSectionOpen ||
+        (!adviceLoading && adviceOptions.length === 0) ||
+        Boolean(validationError);
 
     return (
         <Modal
@@ -156,24 +209,20 @@ function ResolveConflictModalBody({
             submitText={t("modal.submitText")}
             loadingText={t("modal.loadingText")}
         >
-            <TacticalCallout
-                tone="warning"
-                icon={AlertTriangle}
-                title={conflictTitle}
-                description={
-                    conflict.description
-                        ? localizeServerText(conflict.description, locale, {
-                              entityMap,
-                              data: conflict.data,
-                          })
-                        : undefined
-                }
-                rightSlot={
-                    <span className="text-[11px] font-mono text-[var(--color-text-muted)] uppercase">
+            <div className="-mx-4 sm:-mx-6 px-4 sm:px-6 pb-3.5 border-b border-[var(--color-border-subtle)] flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-xs font-mono font-semibold text-[var(--color-text-muted)] uppercase shrink-0">
                         CNF-{conflict.id.slice(0, 6).toUpperCase()}
                     </span>
-                }
-            />
+                    <span className="text-[var(--color-border-strong)] shrink-0" aria-hidden="true">
+                        ·
+                    </span>
+                    <span className="text-xs font-sans font-semibold text-[var(--color-text-primary)] truncate">
+                        {conflictTitle}
+                    </span>
+                </div>
+                <StatusBadge status={conflict.severity ?? DEFAULT_CONFLICT_SEVERITY} />
+            </div>
 
             <ConflictAdviceList
                 conflict={conflict}
@@ -185,58 +234,95 @@ function ResolveConflictModalBody({
                 onSelectOption={applyAdviceOption}
             />
 
-            <div className="form-group">
-                <label className="form-label" htmlFor="resolution-strategy">
-                    {t("modal.strategyLabel")} <span className="text-red-600">*</span>
-                </label>
-                <CustomSelect
-                    id="resolution-strategy"
-                    value={strategy}
-                    onValueChange={(val: string) => {
-                        setStrategy(val as ResolutionStrategy);
-                        setSelectedAdviceRank(null);
-                        setSelectedRecommendedActions(null);
-                    }}
-                    options={strategyOptions}
-                    placeholder={t("modal.strategyPlaceholder")}
-                />
-            </div>
+            <CollapsibleFormSection
+                title={t("modal.manualOverrideSection")}
+                open={isManualOpen}
+                onToggle={() => setManualSectionOpen((prev) => !prev)}
+                className={
+                    !adviceLoading && adviceOptions.length === 0
+                        ? "-mx-4 sm:-mx-6 px-4 sm:px-6 pt-0.5 border-t-0"
+                        : "-mx-4 sm:-mx-6 px-4 sm:px-6 pt-4"
+                }
+            >
+                <div className="form-group">
+                    <label className="form-label" htmlFor="resolution-strategy">
+                        {t("modal.strategyLabel")}{" "}
+                        <span className="text-[var(--color-status-alert-text)]">*</span>
+                    </label>
+                    <CustomSelect
+                        id="resolution-strategy"
+                        value={strategy}
+                        onValueChange={(val: string) => {
+                            setManualDraft({
+                                ...effectiveDraft,
+                                strategy: val as ResolutionStrategy,
+                                selectedAdviceRank: null,
+                                selectedRecommendedActions: null,
+                            });
+                            setValidationError(null);
+                        }}
+                        options={strategyOptions}
+                        placeholder={t("modal.strategyPlaceholder")}
+                    />
+                </div>
 
-            {isAltitudeStrategy && (
-                <FormInput
-                    id="target-altitude"
-                    label={t("modal.targetAltitude")}
-                    type="number"
-                    value={targetAltitudeM}
-                    onChange={(e) => setTargetAltitudeM(e.target.value)}
-                    placeholder={t("modal.targetAltitudePlaceholder")}
-                />
+                {isAltitudeStrategy && (
+                    <FormInput
+                        id="target-altitude"
+                        label={t("modal.targetAltitude")}
+                        type="number"
+                        value={targetAltitudeM}
+                        onChange={(e) =>
+                            setManualDraft({
+                                ...effectiveDraft,
+                                targetAltitudeM: e.target.value,
+                            })
+                        }
+                        placeholder={t("modal.targetAltitudePlaceholder")}
+                    />
+                )}
+
+                {isSpeedStrategy && (
+                    <FormInput
+                        id="target-speed"
+                        label={t("modal.targetSpeed")}
+                        type="number"
+                        value={targetSpeed}
+                        onChange={(e) =>
+                            setManualDraft({
+                                ...effectiveDraft,
+                                targetSpeed: e.target.value,
+                            })
+                        }
+                        placeholder={t("modal.targetSpeedPlaceholder")}
+                    />
+                )}
+
+                <div className="form-group">
+                    <label className="form-label" htmlFor="resolution-notes">
+                        {t("modal.operatorNotes")}
+                    </label>
+                    <textarea
+                        id="resolution-notes"
+                        rows={3}
+                        value={notes}
+                        onChange={(e) =>
+                            setManualDraft({
+                                ...effectiveDraft,
+                                notes: e.target.value,
+                            })
+                        }
+                        placeholder={t("modal.notesPlaceholder")}
+                        className="form-input utm-scroll resize-none"
+                    />
+                </div>
+            </CollapsibleFormSection>
+
+            {validationError && (
+                <p role="alert" className="form-error-msg">
+                    {validationError}
+                </p>
             )}
-
-            {isSpeedStrategy && (
-                <FormInput
-                    id="target-speed"
-                    label={t("modal.targetSpeed")}
-                    type="number"
-                    value={targetSpeed}
-                    onChange={(e) => setTargetSpeed(e.target.value)}
-                    placeholder={t("modal.targetSpeedPlaceholder")}
-                />
-            )}
-
-            <div className="form-group">
-                <label className="form-label" htmlFor="resolution-notes">
-                    {t("modal.operatorNotes")}
-                </label>
-                <textarea
-                    id="resolution-notes"
-                    rows={3}
-                    value={notes}
-                    onChange={(e) => setNotes(e.target.value)}
-                    placeholder={t("modal.notesPlaceholder")}
-                    className="form-input utm-scroll resize-none"
-                />
-            </div>
         </Modal>
     );
 }

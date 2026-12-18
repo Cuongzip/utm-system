@@ -1,7 +1,8 @@
 import { useMemo } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Check, Play, XCircle, CheckCircle2 } from "lucide-react";
 import { ChamferCard, ChamferButton, StatusBadge, Skeleton } from "@/components/ui";
+import { formatStatusFallback, translateStatusLabel, type AppLocale } from "@/i18n";
 import { REBALANCING_STATUS, type RebalancingTask } from "@/types";
 import { formatDateTime, compareCreatedDesc } from "@/utils";
 
@@ -32,6 +33,7 @@ export function RebalancingQueueCard({
     onComplete,
     onRequestCancel,
 }: RebalancingQueueCardProps) {
+    const locale = useLocale() as AppLocale;
     const t = useTranslations("fleet.rebalancing");
     const tCommon = useTranslations("common");
 
@@ -113,10 +115,13 @@ export function RebalancingQueueCard({
                                             }
                                         />
                                     </div>
-                                    <div className="text-[11px] font-mono text-slate-500">
+                                    <div className="text-[11px] font-sans text-slate-500 tabular-nums">
                                         {t("taskMeta", {
                                             drone: resolveDroneLabel(task.droneId),
-                                            trigger: task.trigger || t("manualTrigger"),
+                                            trigger: task.trigger
+                                                ? (translateStatusLabel(task.trigger, locale) ??
+                                                  formatStatusFallback(task.trigger))
+                                                : t("manualTrigger"),
                                             priority: task.priority ?? 1,
                                         })}
                                         {task.startedAt

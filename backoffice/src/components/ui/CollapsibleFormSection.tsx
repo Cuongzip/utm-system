@@ -26,15 +26,15 @@ export function CollapsibleFormSection({
     const contentId = useId();
 
     return (
-        <section className={cn("pt-2.5 border-t border-[var(--color-border-default)]", className)}>
+        <section className={cn("pt-4 border-t border-[var(--color-border-subtle)]", className)}>
             <button
                 type="button"
                 aria-expanded={open}
                 aria-controls={contentId}
                 onClick={onToggle}
-                className="w-full min-h-11 lg:min-h-0 py-1.5 flex items-center justify-between gap-2 text-left rounded cursor-pointer transition-colors text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]"
+                className="w-full min-h-11 lg:min-h-0 py-1 flex items-center justify-between gap-2 text-left rounded cursor-pointer transition-colors text-[var(--color-text-primary)] hover:text-[var(--color-accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]"
             >
-                <span className="text-xs font-sans font-bold uppercase tracking-wider truncate min-w-0">
+                <span className="text-[13px] font-sans font-semibold truncate min-w-0">
                     {title}
                 </span>
                 <div className="flex items-center gap-2 shrink-0">

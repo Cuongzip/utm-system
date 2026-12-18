@@ -186,6 +186,7 @@ export function HubsTable({
 
             <ConfirmDialog
                 isOpen={Boolean(hubToDeactivate)}
+                tone="danger"
                 onClose={() => setHubToDeactivate(null)}
                 onConfirm={() => {
                     if (hubToDeactivate) {

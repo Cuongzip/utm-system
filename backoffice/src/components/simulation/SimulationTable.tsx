@@ -208,6 +208,7 @@ export function SimulationTable({
 
             <ConfirmDialog
                 isOpen={Boolean(sessionToDelete)}
+                tone="danger"
                 onClose={() => setSessionToDelete(null)}
                 onConfirm={() => {
                     if (sessionToDelete) {

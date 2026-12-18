@@ -4,7 +4,7 @@ import React from "react";
 import Link from "next/link";
 import { cn } from "@/lib";
 
-type ChamferButtonVariant = "dark" | "outline";
+type ChamferButtonVariant = "dark" | "outline" | "danger";
 type ChamferButtonSize = "xs" | "sm" | "md";
 type ChamferButtonClip = "xs" | "sm";
 
@@ -30,8 +30,15 @@ const SIZE_CLASSES: Record<ChamferButtonSize, string> = {
     md: "min-h-11 lg:h-10 px-5 text-sm gap-2",
 };
 
+const OUTLINE_INNER_SIZE_CLASSES: Record<ChamferButtonSize, string> = {
+    xs: "min-h-[42px] lg:min-h-0 lg:h-[26px] px-3 lg:px-2.5 text-xs gap-1",
+    sm: "min-h-[42px] lg:min-h-0 lg:h-[30px] px-4 text-xs gap-1.5",
+    md: "min-h-[42px] lg:h-[38px] px-5 text-sm gap-2",
+};
+
 const SOLID_VARIANTS: Record<Exclude<ChamferButtonVariant, "outline">, string> = {
-    dark: "bg-[var(--color-accent)] text-white hover:bg-[var(--color-accent-hover)] active:bg-[var(--color-accent-active)]",
+    dark: "bg-[var(--color-accent)] text-white hover:bg-[var(--color-accent-hover)] active:bg-[var(--color-accent-active)] focus-visible:bg-[var(--color-accent-hover)]",
+    danger: "bg-[var(--color-danger)] text-white hover:bg-[var(--color-danger-hover)] active:bg-[var(--color-danger-active)] focus-visible:bg-[var(--color-danger-hover)]",
 };
 
 export function ChamferButton({
@@ -67,7 +74,7 @@ export function ChamferButton({
                 className={cn(
                     "w-full h-full inline-flex items-center justify-center bg-white group-hover:bg-[var(--color-surface-card)] group-active:bg-slate-200/80 group-focus-visible:ring-2 group-focus-visible:ring-inset group-focus-visible:ring-[var(--color-accent)] text-[var(--color-text-primary)] transition-colors pointer-events-none",
                     clipClass,
-                    sizeClass,
+                    OUTLINE_INNER_SIZE_CLASSES[size],
                     innerClassName
                 )}
             >
@@ -131,7 +138,7 @@ export function ChamferButton({
     }
 
     const solidClass = cn(
-        "inline-flex items-center justify-center transition-colors border-none font-semibold no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white focus-visible:bg-[var(--color-accent-hover)]",
+        "inline-flex items-center justify-center transition-colors border-none font-semibold no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white",
         clipClass,
         sizeClass,
         SOLID_VARIANTS[variant],

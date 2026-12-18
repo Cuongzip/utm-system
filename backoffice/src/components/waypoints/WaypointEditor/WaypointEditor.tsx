@@ -1,6 +1,5 @@
 import { useState, useMemo } from "react";
 import { useTranslations } from "next-intl";
-import { AlertCircle } from "lucide-react";
 import { cn } from "@/lib";
 import type { Hub } from "@/types";
 import {
@@ -126,10 +125,13 @@ export function WaypointEditor<T extends WaypointItem>({
             {allWaypointErrors.length > 0 && (
                 <div
                     role="alert"
-                    className="p-2.5 rounded-md bg-red-50 border border-red-200 text-red-700 text-xs flex items-start gap-2"
+                    className="-mx-5 px-5 py-2.5 border-y border-[var(--color-border-subtle)] text-[var(--color-status-alert-text)] text-xs font-sans flex items-start gap-2"
                 >
-                    <AlertCircle className="w-4 h-4 shrink-0 text-red-500 mt-0.5" />
-                    <div className="space-y-0.5 font-mono text-[11px]">
+                    <span
+                        className="mt-1.5 w-1.5 h-1.5 rounded-full bg-[#DC2626] shrink-0"
+                        aria-hidden="true"
+                    />
+                    <div className="space-y-0.5">
                         {allWaypointErrors.map((errText) => (
                             <div key={errText}>{errText}</div>
                         ))}

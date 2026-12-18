@@ -1,23 +1,13 @@
 import { useMemo, useState } from "react";
 import { flushSync } from "react-dom";
 import { useLocale, useTranslations } from "next-intl";
-import {
-    BellRing,
-    Check,
-    Drone,
-    Eye,
-    EyeOff,
-    Loader2,
-    PlaneTakeoff,
-    ShieldCheck,
-    Siren,
-    X,
-} from "lucide-react";
+import { Check, Drone, Eye, EyeOff, Loader2, PlaneTakeoff, ShieldCheck, X } from "lucide-react";
 import {
     ChamferButton,
     EmptyState,
     SideDrawer,
     StatusBadge,
+    getStatusDotClass,
     type SideDrawerTabItem,
 } from "@/components/ui";
 import { useLiveAlerts } from "@/hooks";
@@ -42,7 +32,6 @@ export function AlertCenterDrawer() {
     const {
         alerts,
         totalCount,
-        highestTier,
         tierCounts,
         entityMap,
         isOverlayMinimized,
@@ -96,17 +85,8 @@ export function AlertCenterDrawer() {
         return null;
     }
 
-    const actionLabelMap: Record<string, string> = {
-        "View Flight": t("viewFlight"),
-        "View Drone": t("viewDrone"),
-        "View Conflicts": t("viewConflicts"),
-        "Confirm Action": t("confirmAction"),
-        "Manage Incident": t("manageIncident"),
-    };
-
     const isStreamLive = alertConnected || emergencyConnected;
     const isFiltering = activeFilter !== "all" || normalizedQuery.length > 0;
-    const HeaderIcon = highestTier === "critical" ? Siren : BellRing;
 
     const filterTabs: ReadonlyArray<SideDrawerTabItem> = [
         {
@@ -118,7 +98,7 @@ export function AlertCenterDrawer() {
             key: "critical",
             label: t("filterCritical"),
             count: tierCounts.critical,
-            dotClass: "bg-red-600",
+            dotClass: tierCounts.critical > 0 ? getStatusDotClass("critical") : undefined,
             disabled: totalCount === 0,
             muted: tierCounts.critical === 0 && activeFilter !== "critical",
         },
@@ -126,7 +106,7 @@ export function AlertCenterDrawer() {
             key: "warning",
             label: t("filterWarning"),
             count: tierCounts.warning,
-            dotClass: "bg-amber-500",
+            dotClass: tierCounts.warning > 0 ? getStatusDotClass("warning") : undefined,
             disabled: totalCount === 0,
             muted: tierCounts.warning === 0 && activeFilter !== "warning",
         },
@@ -134,7 +114,7 @@ export function AlertCenterDrawer() {
             key: "advisory",
             label: t("filterAdvisory"),
             count: tierCounts.advisory,
-            dotClass: "bg-slate-600",
+            dotClass: tierCounts.advisory > 0 ? getStatusDotClass("advisory") : undefined,
             disabled: totalCount === 0,
             muted: tierCounts.advisory === 0 && activeFilter !== "advisory",
         },
@@ -151,11 +131,10 @@ export function AlertCenterDrawer() {
             onOpenChange={setDrawerOpen}
             title={t("alertCenterTitle")}
             subtitle={
-                <span className="truncate text-slate-500">
+                <span className="truncate text-[var(--color-text-muted)]">
                     {isStreamLive ? t("liveFeed") : t("standbyFeed")}
                 </span>
             }
-            icon={HeaderIcon}
             closeLabel={t("closeAlertCenter")}
             tabs={filterTabs}
             activeTab={activeFilter}
@@ -248,20 +227,19 @@ export function AlertCenterDrawer() {
                     className="py-12 px-5"
                 />
             ) : (
-                <div className="p-3 sm:p-3.5 space-y-2.5">
+                <div className="divide-y divide-[var(--color-border-subtle)]">
                     {filteredAlerts.map((item) => {
                         const severityStatus = getAlertSeverityStatus(item.severity, item.status);
                         const isPendingConfirm =
                             item.status === INCIDENT_STATUS.PENDING_CONFIRMATION;
                         const typeLabel = formatAlertTypeLabel(item.title, locale);
                         const { flightCode, droneCode } = resolveAlertEntities(item, entityMap);
-                        const actionLabel = actionLabelMap[item.actionLabel] ?? item.actionLabel;
                         const isAcknowledging = acknowledgingId === item.id;
 
                         return (
                             <article
                                 key={item.id}
-                                className="rounded-md border border-slate-200/95 bg-white px-3.5 py-3 shadow-2xs transition-colors hover:border-slate-300"
+                                className="px-4 sm:px-5 py-3.5 bg-white transition-colors hover:bg-[var(--color-surface-base)]/60"
                             >
                                 <div className="flex items-center justify-between gap-2">
                                     <div className="flex items-center gap-2 min-w-0 flex-wrap">
@@ -271,7 +249,7 @@ export function AlertCenterDrawer() {
                                         />
 
                                         {isPendingConfirm && (
-                                            <span className="px-1.5 py-0.5 rounded border border-slate-200 bg-slate-100 font-mono text-[10px] font-semibold uppercase tracking-wider text-slate-600 leading-tight">
+                                            <span className="px-1.5 py-0.5 rounded border border-[var(--color-border-default)] bg-[var(--color-surface-card)] font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--color-text-secondary)] leading-tight">
                                                 {t("pendingConfirmTag")}
                                             </span>
                                         )}
@@ -293,21 +271,21 @@ export function AlertCenterDrawer() {
                                     </div>
                                 </div>
 
-                                <h3 className="mt-1.5 text-xs sm:text-[13px] font-sans font-bold uppercase tracking-wide text-slate-900 leading-snug break-words">
+                                <h3 className="mt-1.5 text-xs sm:text-[13px] font-sans font-semibold text-[var(--color-text-primary)] leading-snug break-words">
                                     {typeLabel}
                                 </h3>
 
                                 <p
-                                    className="mt-1 text-xs text-slate-600 leading-relaxed line-clamp-3 break-words"
+                                    className="mt-1 text-xs text-[var(--color-text-secondary)] leading-relaxed line-clamp-3 break-words"
                                     title={item.message}
                                 >
                                     {item.message}
                                 </p>
 
-                                <div className="mt-2.5 pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
                                     <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
                                         {flightCode && (
-                                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-50 border border-[var(--color-border-default)] font-mono text-[10px] font-semibold text-[var(--color-text-secondary)]">
+                                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[var(--color-surface-base)] border border-[var(--color-border-default)] font-mono text-[10px] font-semibold text-[var(--color-text-secondary)]">
                                                 <PlaneTakeoff
                                                     className="w-2.5 h-2.5 text-[var(--color-text-muted)] shrink-0"
                                                     aria-hidden="true"
@@ -316,7 +294,7 @@ export function AlertCenterDrawer() {
                                             </span>
                                         )}
                                         {droneCode && (
-                                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-50 border border-[var(--color-border-default)] font-mono text-[10px] font-semibold text-[var(--color-text-secondary)]">
+                                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[var(--color-surface-base)] border border-[var(--color-border-default)] font-mono text-[10px] font-semibold text-[var(--color-text-secondary)]">
                                                 <Drone
                                                     className="w-2.5 h-2.5 text-[var(--color-text-muted)] shrink-0"
                                                     aria-hidden="true"
@@ -356,7 +334,7 @@ export function AlertCenterDrawer() {
                                             onClick={() => flushSync(closeDrawer)}
                                             className="lg:h-[30px] px-2.5 font-sans text-[11px] font-semibold"
                                         >
-                                            <span>{actionLabel}</span>
+                                            <span>{item.actionLabel}</span>
                                         </ChamferButton>
                                     </div>
                                 </div>

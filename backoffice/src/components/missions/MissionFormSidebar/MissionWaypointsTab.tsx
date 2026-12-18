@@ -58,7 +58,7 @@ export function MissionWaypointsTab({
     return (
         <div className="space-y-3">
             {!isReadOnly && !selectedWaypoint && activeHubs.length > 0 && (
-                <div className="p-2.5 rounded-md border border-[var(--color-border-default)] bg-[var(--color-surface-subtle)] space-y-2">
+                <div className="pb-3 border-b border-[var(--color-border-default)] space-y-2">
                     <div className="flex items-center justify-between gap-2">
                         <span className="text-[11px] font-semibold text-[var(--color-text-primary)]">
                             {t("waypointsTab.addHubStopover")}

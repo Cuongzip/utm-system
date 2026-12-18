@@ -19,6 +19,7 @@ interface ModalProps {
     submitText?: string;
     loadingText?: string;
     footer?: React.ReactNode;
+    zIndexClass?: string;
 }
 
 export function Modal({
@@ -32,6 +33,7 @@ export function Modal({
     submitText,
     loadingText,
     footer,
+    zIndexClass = "z-[var(--z-modal)]",
 }: ModalProps) {
     const t = useTranslations("common");
     const resolvedSubmitText = submitText ?? t("submit");
@@ -43,7 +45,7 @@ export function Modal({
             <ChamferButton
                 variant="outline"
                 size="sm"
-                clip="xs"
+                clip="sm"
                 type="button"
                 onClick={onClose}
                 disabled={loading}
@@ -53,7 +55,7 @@ export function Modal({
             <ChamferButton variant="dark" size="sm" clip="sm" type="submit" disabled={loading}>
                 {loading ? (
                     <>
-                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
                         <span>{resolvedLoadingText}</span>
                     </>
                 ) : (
@@ -81,8 +83,12 @@ export function Modal({
     return (
         <DialogPrimitive.Root open={isOpen} onOpenChange={(open) => !open && onClose()}>
             <DialogPrimitive.Portal>
-                <DialogPrimitive.Overlay className="fixed inset-0 bg-[#0F172A]/50 z-50 flex items-center justify-center p-4" />
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 pointer-events-none">
+                <DialogPrimitive.Overlay
+                    className={`fixed inset-0 bg-[#0F172A]/50 ${zIndexClass} flex items-center justify-center p-4`}
+                />
+                <div
+                    className={`fixed inset-0 ${zIndexClass} flex items-center justify-center p-4 pointer-events-none`}
+                >
                     <DialogPrimitive.Content asChild aria-describedby={undefined}>
                         <div
                             className="w-full max-h-[calc(100dvh-2rem)] flex flex-col drop-shadow-2xl pointer-events-auto"
@@ -102,7 +108,7 @@ export function Modal({
                                     <DialogPrimitive.Close asChild>
                                         <button
                                             type="button"
-                                            className="min-h-11 min-w-11 lg:min-h-0 lg:min-w-0 lg:w-7 lg:h-7 rounded border border-transparent hover:border-[var(--color-border-control)] flex items-center justify-center text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-card)] hover:text-[var(--color-text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] transition-colors -mt-0.5 -mr-1 shrink-0"
+                                            className="min-h-11 min-w-11 lg:min-h-0 lg:min-w-0 lg:w-7 lg:h-7 chamfer-xs flex items-center justify-center text-[var(--color-text-secondary)] hover:bg-slate-200/75 active:bg-slate-300/80 hover:text-[var(--color-text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)] transition-colors -mt-0.5 -mr-1 shrink-0"
                                             aria-label={t("closeModal")}
                                         >
                                             <X className="w-4 h-4" aria-hidden="true" />

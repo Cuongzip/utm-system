@@ -1,11 +1,12 @@
 import { useState, useMemo } from "react";
 import { useTranslations } from "next-intl";
-import { Building2, Drone as DroneIcon } from "lucide-react";
+import { Drone as DroneIcon } from "lucide-react";
 import {
     EmptyState,
     SideDrawer,
     Skeleton,
     StatusBadge,
+    getStatusDotClass,
     type SideDrawerTabItem,
 } from "@/components/ui";
 import { useFleetHubDrones } from "@/hooks";
@@ -53,7 +54,7 @@ export function HubAircraftSlideOver({ hub, hubCode, onClose }: HubAircraftSlide
             key: DRONE_STATUS.AVAILABLE,
             label: t("availShort"),
             count: available,
-            dotClass: "bg-emerald-600",
+            dotClass: available > 0 ? getStatusDotClass(DRONE_STATUS.AVAILABLE) : undefined,
             disabled: available === 0 && statusFilter !== DRONE_STATUS.AVAILABLE,
             muted: available === 0 && statusFilter !== DRONE_STATUS.AVAILABLE,
         },
@@ -61,7 +62,7 @@ export function HubAircraftSlideOver({ hub, hubCode, onClose }: HubAircraftSlide
             key: DRONE_STATUS.IN_FLIGHT,
             label: t("flightShort"),
             count: busy,
-            dotClass: "bg-sky-600",
+            dotClass: busy > 0 ? getStatusDotClass(DRONE_STATUS.IN_FLIGHT) : undefined,
             disabled: busy === 0 && statusFilter !== DRONE_STATUS.IN_FLIGHT,
             muted: busy === 0 && statusFilter !== DRONE_STATUS.IN_FLIGHT,
         },
@@ -69,7 +70,7 @@ export function HubAircraftSlideOver({ hub, hubCode, onClose }: HubAircraftSlide
             key: DRONE_STATUS.CHARGING,
             label: t("chargeShort"),
             count: charging,
-            dotClass: "bg-indigo-500",
+            dotClass: charging > 0 ? getStatusDotClass(DRONE_STATUS.CHARGING) : undefined,
             disabled: charging === 0 && statusFilter !== DRONE_STATUS.CHARGING,
             muted: charging === 0 && statusFilter !== DRONE_STATUS.CHARGING,
         },
@@ -77,7 +78,7 @@ export function HubAircraftSlideOver({ hub, hubCode, onClose }: HubAircraftSlide
             key: DRONE_STATUS.MAINTENANCE,
             label: t("maintShort"),
             count: maintenance,
-            dotClass: "bg-amber-500",
+            dotClass: maintenance > 0 ? getStatusDotClass(DRONE_STATUS.MAINTENANCE) : undefined,
             disabled: maintenance === 0 && statusFilter !== DRONE_STATUS.MAINTENANCE,
             muted: maintenance === 0 && statusFilter !== DRONE_STATUS.MAINTENANCE,
         },
@@ -101,12 +102,11 @@ export function HubAircraftSlideOver({ hub, hubCode, onClose }: HubAircraftSlide
                             <span aria-hidden="true">·</span>
                         </>
                     )}
-                    <span className="tabular-nums truncate text-slate-500">
+                    <span className="tabular-nums truncate text-[var(--color-text-muted)]">
                         {t("dronesAvailableCount", { available, total })}
                     </span>
                 </>
             }
-            icon={Building2}
             closeLabel={t("closeDrawerAria")}
             tabs={statusTabs}
             activeTab={statusFilter}
@@ -157,12 +157,12 @@ export function HubAircraftSlideOver({ hub, hubCode, onClose }: HubAircraftSlide
                     role="status"
                     aria-busy="true"
                     aria-label={t("loadingAria")}
-                    className="p-3 sm:p-3.5 space-y-2.5"
+                    className="divide-y divide-[var(--color-border-subtle)]"
                 >
                     {Array.from({ length: 4 }).map((_, idx) => (
                         <div
                             key={idx}
-                            className="rounded-md border border-slate-200/95 bg-white px-3.5 py-3 flex items-center justify-between gap-3"
+                            className="px-4 sm:px-5 py-3 flex items-center justify-between gap-3"
                         >
                             <div className="space-y-1.5">
                                 <Skeleton className="h-3.5 w-32" />
@@ -189,24 +189,24 @@ export function HubAircraftSlideOver({ hub, hubCode, onClose }: HubAircraftSlide
                     className="py-12 px-5"
                 />
             ) : (
-                <div className="p-3 sm:p-3.5 space-y-2.5">
+                <div className="divide-y divide-[var(--color-border-subtle)]">
                     {filteredDrones.map((drone, index) => (
                         <div
                             key={drone.id ?? drone.registrationNumber ?? index}
-                            className="rounded-md border border-slate-200/95 bg-white px-3.5 py-3 shadow-2xs flex items-center justify-between gap-3 text-xs transition-colors hover:border-slate-300"
+                            className="px-4 sm:px-5 py-3 bg-white flex items-center justify-between gap-3 text-xs transition-colors hover:bg-[var(--color-surface-base)]/60"
                         >
                             <div className="min-w-0">
-                                <div className="font-mono font-bold text-slate-900 truncate">
+                                <div className="font-mono font-bold text-[var(--color-text-primary)] truncate">
                                     {drone.registrationNumber || t("unnamedDrone")}
                                 </div>
-                                <div className="text-[11px] text-slate-500 truncate mt-0.5">
+                                <div className="text-[11px] text-[var(--color-text-muted)] truncate mt-0.5">
                                     {[drone.manufacturer, drone.model].filter(Boolean).join(" ") ||
                                         "--"}
                                 </div>
                             </div>
                             <div className="flex items-center gap-2.5 shrink-0">
                                 {drone.batteryHealthPct != null && (
-                                    <span className="font-mono text-[11px] font-semibold tabular-nums text-slate-600">
+                                    <span className="font-mono text-[11px] font-semibold tabular-nums text-[var(--color-text-secondary)]">
                                         {Math.round(drone.batteryHealthPct)}%
                                     </span>
                                 )}

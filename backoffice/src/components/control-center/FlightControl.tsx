@@ -11,7 +11,10 @@ import {
     Loader2,
 } from "lucide-react";
 import { ChamferCard, ConfirmDialog } from "@/components/ui";
-import { returnToHome } from "@/generated/flight-ops/api/flights-flight-plans/flights-flight-plans";
+import {
+    returnToHome,
+    startFlight,
+} from "@/generated/flight-ops/api/flights-flight-plans/flights-flight-plans";
 import { sendCommand } from "@/generated/registry/api/drone-command-control/drone-command-control";
 import type { DroneCommandPostVmCommandType } from "@/generated/registry/model";
 import { QUERY_KEYS, useDroneCommands, useFlightCommands } from "@/hooks";
@@ -168,6 +171,13 @@ export const FlightControl = memo(function FlightControl({
             if (!droneId) {
                 throw new Error(t("disabledReasons.selectAircraft"));
             }
+            if (
+                vars.commandType === COMMAND_TYPE.TAKEOFF &&
+                flightId &&
+                (flightStatus ?? "").toLowerCase() === FLIGHT_STATUS.AUTHORIZED
+            ) {
+                return startFlight(flightId);
+            }
             if (vars.commandType === COMMAND_TYPE.RTL && flightId) {
                 return returnToHome(flightId, { allowSafeFallback: true });
             }
@@ -207,6 +217,14 @@ export const FlightControl = memo(function FlightControl({
             }
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.flights });
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.dronesAll });
+            queryClient.invalidateQueries({ queryKey: QUERY_KEYS.bffDashboardSnapshot });
+            setTimeout(() => {
+                queryClient.invalidateQueries({ queryKey: QUERY_KEYS.flights });
+                if (flightId) {
+                    queryClient.invalidateQueries({ queryKey: QUERY_KEYS.flightDetail(flightId) });
+                }
+                queryClient.invalidateQueries({ queryKey: QUERY_KEYS.bffDashboardSnapshot });
+            }, 700);
         },
         meta: { defaultErrorMessage: t("confirmDialogs.failedToast") },
     });
@@ -348,6 +366,13 @@ export const FlightControl = memo(function FlightControl({
 
             <ConfirmDialog
                 isOpen={Boolean(pendingConfirm)}
+                tone={
+                    pendingConfirm?.type === COMMAND_TYPE.EMERGENCY_STOP ||
+                    pendingConfirm?.type === COMMAND_TYPE.LAND ||
+                    pendingConfirm?.type === COMMAND_TYPE.RTL
+                        ? "danger"
+                        : "default"
+                }
                 onClose={() => setPendingConfirm(null)}
                 onConfirm={() => {
                     if (pendingConfirm) {

@@ -1,10 +1,13 @@
 import React from "react";
 import { cn } from "@/lib";
+import { getStatusDotClass } from "./StatusBadge";
 
 type TacticalCalloutTone = "info" | "warning" | "critical" | "success";
 
 interface TacticalCalloutProps {
     tone?: TacticalCalloutTone;
+    variant?: "card" | "inline";
+    showDot?: boolean;
     icon?: React.ComponentType<{ className?: string }>;
     title?: React.ReactNode;
     description?: React.ReactNode;
@@ -13,16 +16,17 @@ interface TacticalCalloutProps {
     className?: string;
 }
 
-const TONE_ICON_CLASSES: Record<TacticalCalloutTone, string> = {
-    info: "text-slate-500",
-    warning: "text-amber-600",
-    critical: "text-red-600",
-    success: "text-emerald-600",
+const TONE_STATUS_KEY: Record<TacticalCalloutTone, string> = {
+    info: "info",
+    warning: "warning",
+    critical: "critical",
+    success: "online",
 };
 
 export function TacticalCallout({
     tone = "info",
-    icon: Icon,
+    variant = "card",
+    showDot = true,
     title,
     description,
     rightSlot,
@@ -30,15 +34,18 @@ export function TacticalCallout({
     className,
 }: TacticalCalloutProps) {
     const isSingleLine = !description && !children;
+    const dotClass = getStatusDotClass(TONE_STATUS_KEY[tone]);
 
     return (
         <div
             className={cn(
-                "w-full shrink-0 rounded-md border border-[var(--color-border-default)] bg-[var(--color-surface-panel)] px-3.5 py-2.5 flex flex-col gap-2",
+                "w-full shrink-0 flex flex-col gap-2 font-sans",
+                variant === "card" &&
+                    "rounded-[6px] border border-[var(--color-border-default)] bg-[var(--color-surface-panel)] px-3.5 py-2.5",
                 className
             )}
         >
-            {(title || description || rightSlot || Icon) && (
+            {(title || description || rightSlot) && (
                 <div
                     className={cn(
                         "flex flex-wrap justify-between gap-2.5",
@@ -47,23 +54,23 @@ export function TacticalCallout({
                 >
                     <div
                         className={cn(
-                            "flex gap-2.5 min-w-0 flex-1",
+                            "flex gap-2 min-w-0 flex-1",
                             isSingleLine ? "items-center" : "items-start"
                         )}
                     >
-                        {Icon && (
-                            <Icon
+                        {showDot && (
+                            <span
                                 className={cn(
-                                    "w-4 h-4 shrink-0",
-                                    !isSingleLine && "mt-0.5",
-                                    TONE_ICON_CLASSES[tone]
+                                    "w-1.5 h-1.5 rounded-full shrink-0",
+                                    !isSingleLine && "mt-[6px]",
+                                    dotClass
                                 )}
                                 aria-hidden="true"
                             />
                         )}
                         <div className="min-w-0 flex-1">
                             {title && (
-                                <div className="text-xs font-medium text-[var(--color-text-primary)] leading-snug">
+                                <div className="text-xs font-semibold text-[var(--color-text-primary)] leading-snug">
                                     {title}
                                 </div>
                             )}

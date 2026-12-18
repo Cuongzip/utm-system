@@ -29,7 +29,9 @@ export function WaypointConditionsSubTab<T extends WaypointItem>({
 
     return (
         <div className="space-y-3 pt-1">
-            {error && <p className="text-xs text-red-500 font-medium">{error}</p>}
+            {error && (
+                <p className="text-xs text-[var(--color-status-alert-text)] font-medium">{error}</p>
+            )}
 
             <div className="form-row-2">
                 <FormInput

@@ -9,7 +9,7 @@ const LAYER_DOT_STYLES: Record<MapLayerTone, { active: string; inactive: string 
         inactive: "bg-[#B91C1C]",
     },
     hubs: {
-        active: "bg-sky-300",
+        active: "bg-slate-200",
         inactive: "bg-[var(--color-accent)]",
     },
     traffic: {
@@ -21,7 +21,7 @@ const LAYER_DOT_STYLES: Record<MapLayerTone, { active: string; inactive: string 
         inactive: "bg-[#B45309]",
     },
     foresight: {
-        active: "bg-sky-200",
+        active: "bg-slate-200",
         inactive: "bg-[var(--color-accent)]",
     },
 };
@@ -64,7 +64,7 @@ export function MapLayerToggle({
             <span
                 aria-hidden="true"
                 className={cn(
-                    "w-2 h-2 rounded-full shrink-0",
+                    "w-1.5 h-1.5 rounded-full shrink-0",
                     active ? dotTone.active : dotTone.inactive
                 )}
             />

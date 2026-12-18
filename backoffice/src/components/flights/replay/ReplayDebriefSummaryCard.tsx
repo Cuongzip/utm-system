@@ -32,131 +32,67 @@ export function ReplayDebriefSummaryCard({
     const td = useTranslations("flights.deck");
     const conformanceStatus =
         conformance?.status ?? flight.conformanceStatus ?? CONFORMANCE_STATUS.UNKNOWN;
-    const xteM = conformance?.crossTrackErrorM ?? 0;
-    const corridorM = conformance?.corridorRadiusM ?? flight.corridorRadiusM ?? 15;
-    const vertErrM = conformance?.verticalErrorM ?? 0;
-    const vertBufM = conformance?.altitudeBufferM ?? flight.altitudeBufferM ?? 10;
     const depCode = departureHub?.code || departureHub?.name || "--";
     const arrCode = arrivalHub?.code || arrivalHub?.name || "--";
     const fullRouteTooltip = `${departureHub?.name || depCode} → ${arrivalHub?.name || arrCode}`;
 
     return (
-        <section className="rounded-md border border-slate-200 bg-white overflow-hidden">
-            <div className="px-3 py-2 border-b border-slate-200 bg-slate-50/80 flex items-center justify-between gap-2">
-                <span className="font-sans text-[11px] font-semibold tracking-wide text-slate-800 truncate">
+        <section className="space-y-3 font-sans">
+            <div className="flex items-center justify-between gap-2">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)] truncate">
                     {td("flightSummaryTitle")}
-                </span>
+                </h3>
                 <StatusBadge status={conformanceStatus} />
             </div>
-            <div className="grid grid-cols-2 gap-px bg-slate-200 text-[11px] font-sans">
-                <div className="bg-white px-3 py-2" title={fullRouteTooltip}>
-                    <div className="text-[10px] text-[var(--color-text-muted)] uppercase">
+
+            <div className="grid grid-cols-2 gap-x-4 py-2.5 border-y border-[var(--color-border-subtle)] text-xs">
+                <div
+                    className="pr-4 border-r border-[var(--color-border-subtle)] min-w-0"
+                    title={fullRouteTooltip}
+                >
+                    <span className="text-[var(--color-text-muted)] block">
                         {td("debriefRoute")}
-                    </div>
-                    <div className="font-mono font-bold text-slate-900 truncate mt-0.5">
+                    </span>
+                    <span className="font-mono text-[13px] font-bold text-[var(--color-text-primary)] truncate mt-1 block">
                         {depCode} → {arrCode}
-                    </div>
+                    </span>
                 </div>
 
-                <div className="bg-white px-3 py-2">
-                    <div className="text-[10px] text-[var(--color-text-muted)] uppercase">
+                <div className="min-w-0">
+                    <span className="text-[var(--color-text-muted)] block">
                         {td("debriefDuration")}
-                    </div>
-                    <div className="font-mono font-bold text-slate-900 tabular-nums mt-0.5">
+                    </span>
+                    <span className="font-mono text-[13px] font-bold text-[var(--color-text-primary)] tabular-nums mt-1 block">
                         {debriefMetrics.durationSec != null
                             ? formatDurationSeconds(debriefMetrics.durationSec)
                             : "--"}
-                    </div>
+                    </span>
                 </div>
+            </div>
 
-                <div className="bg-white px-3 py-2">
-                    <div className="text-[10px] text-[var(--color-text-muted)] uppercase">
+            <dl className="space-y-2 text-xs">
+                <div className="flex items-baseline justify-between gap-4">
+                    <dt className="text-[var(--color-text-muted)] shrink-0">
                         {td("debriefDistance")}
-                    </div>
-                    <div className="font-mono font-bold text-slate-900 tabular-nums mt-0.5">
+                    </dt>
+                    <dd className="font-mono font-semibold text-[var(--color-text-primary)] tabular-nums text-right">
                         {debriefMetrics.trackDistM != null
                             ? formatDistance(debriefMetrics.trackDistM)
                             : "--"}
-                    </div>
+                    </dd>
                 </div>
 
-                <div className="bg-white px-3 py-2">
-                    <div className="text-[10px] text-[var(--color-text-muted)] uppercase">
-                        {td("debriefPeakAltSpeed")}
-                    </div>
-                    <div className="font-mono font-bold text-slate-900 tabular-nums truncate mt-0.5">
-                        {debriefMetrics.peakAltM != null
-                            ? `${Math.round(debriefMetrics.peakAltM)}m`
-                            : "--"}
-                        {" · "}
-                        {debriefMetrics.maxSpeedKmh != null
-                            ? `${debriefMetrics.maxSpeedKmh} km/h`
-                            : "--"}
-                    </div>
-                </div>
-
-                <div className="bg-white px-3 py-2">
-                    <div className="text-[10px] text-[var(--color-text-muted)] uppercase">
+                <div className="flex items-baseline justify-between gap-4">
+                    <dt className="text-[var(--color-text-muted)] shrink-0">
                         {td("debriefBatteryDelta")}
-                    </div>
-                    <div className="font-mono font-bold text-slate-900 tabular-nums truncate mt-0.5">
+                    </dt>
+                    <dd className="font-mono font-semibold text-[var(--color-text-primary)] tabular-nums text-right">
                         {debriefMetrics.startSoc != null && debriefMetrics.endSoc != null
                             ? `${Math.round(debriefMetrics.startSoc)}% → ${Math.round(debriefMetrics.endSoc)}%`
                             : "--"}
-                    </div>
+                    </dd>
                 </div>
-
-                <div className="bg-white px-3 py-2">
-                    <div className="text-[10px] font-mono text-[var(--color-text-muted)] uppercase">
-                        4D XTE / ΔAlt
-                    </div>
-                    <div className="font-mono font-bold text-slate-900 tabular-nums truncate mt-0.5">
-                        {xteM.toFixed(1)}/{Math.round(corridorM)}m · {vertErrM.toFixed(1)}/
-                        {Math.round(vertBufM)}m
-                    </div>
-                </div>
-
-                <div className="bg-white px-3 py-2">
-                    <div className="text-[10px] text-[var(--color-text-muted)] uppercase">
-                        {td("debriefConformanceSla")}
-                    </div>
-                    <div className="font-bold text-slate-900 tabular-nums truncate mt-0.5">
-                        {conformance?.conformanceRatePct != null ? (
-                            <>
-                                <span className="font-mono">
-                                    {conformance.conformanceRatePct.toFixed(1)}%
-                                </span>
-                                {" · "}
-                                <span>
-                                    {td("excursionsShort", {
-                                        count: conformance.excursionCount ?? 0,
-                                    })}
-                                </span>
-                            </>
-                        ) : (
-                            <span className="font-mono">--</span>
-                        )}
-                    </div>
-                </div>
-
-                <div className="bg-white px-3 py-2">
-                    <div className="text-[10px] text-[var(--color-text-muted)] uppercase">
-                        {td("debriefRidSync")}
-                    </div>
-                    <div className="font-bold text-slate-900 tabular-nums mt-0.5 flex items-center gap-1.5 flex-wrap">
-                        {conformance?.operationalStatus ? (
-                            <StatusBadge status={conformance.operationalStatus} />
-                        ) : (
-                            <span className="font-mono">--</span>
-                        )}
-                        {conformance?.lastTimeSyncDriftS != null && (
-                            <span className="font-mono text-[10px] font-normal text-slate-600">
-                                ±{conformance.lastTimeSyncDriftS.toFixed(2)}s
-                            </span>
-                        )}
-                    </div>
-                </div>
-            </div>
+            </dl>
         </section>
     );
 }

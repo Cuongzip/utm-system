@@ -230,6 +230,7 @@ export function FlightsTable({
 
             <ConfirmDialog
                 isOpen={Boolean(flightToAbort)}
+                tone="danger"
                 onClose={() => setFlightToAbort(null)}
                 onConfirm={() => {
                     if (flightToAbort) {

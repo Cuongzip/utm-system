@@ -52,7 +52,6 @@ export function SimulationClient() {
     const queryClient = useQueryClient();
     const [activeTab, setActiveTab] = useState<SimulationTab>("sessions");
     const [isLaunchOpen, setIsLaunchOpen] = useState(false);
-    const entityName = t("entityName");
 
     const {
         data: sessions = [],
@@ -80,10 +79,10 @@ export function SimulationClient() {
     const deleteSessionMutation = useMutation({
         mutationFn: (id: string) => deleteSession(id),
         onSuccess: () => {
-            toast.success(`${entityName} deleted successfully`);
+            toast.success(t("deletedToast"));
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.simulation });
         },
-        meta: { defaultErrorMessage: `Failed to delete ${entityName.toLowerCase()}` },
+        meta: { defaultErrorMessage: t("deleteError") },
     });
 
     const openLaunchModal = useCallback(() => setIsLaunchOpen(true), []);
@@ -174,7 +173,7 @@ export function SimulationClient() {
         <div className="p-4 sm:p-6 lg:p-8 flex flex-col gap-6 w-full">
             <PageHeader title={t("title")}>
                 <ChamferButton variant="dark" size="sm" onClick={handleOpenLaunchModal}>
-                    <Plus className="w-4 h-4 text-white" />
+                    <Plus className="w-4 h-4 text-white" aria-hidden="true" />
                     <span>{t("launchBtn")}</span>
                 </ChamferButton>
             </PageHeader>
@@ -187,7 +186,9 @@ export function SimulationClient() {
                 rightSlot={
                     activeTab === "devices" && devices.length > 0 ? (
                         <span className="text-xs font-mono text-[var(--color-text-secondary)]">
-                            <strong className="text-emerald-600 tabular-nums">{onlineCount}</strong>{" "}
+                            <strong className="text-[var(--color-status-online-text)] tabular-nums">
+                                {onlineCount}
+                            </strong>{" "}
                             / {devices.length} {t("onlineCountLabel")}
                         </span>
                     ) : undefined

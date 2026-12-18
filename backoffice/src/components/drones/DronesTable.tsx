@@ -108,6 +108,7 @@ export function DronesTable({
 
             <ConfirmDialog
                 isOpen={Boolean(droneToDelete)}
+                tone="danger"
                 onClose={() => setDroneToDelete(null)}
                 onConfirm={() => {
                     if (droneToDelete) {

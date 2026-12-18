@@ -148,6 +148,7 @@ export function ControlCenterClient() {
     const { data: drones = [] } = useDronesAll();
     const { data: airspaceZones = [] } = useAirspaceAll();
     const [rawSelectedFlightId, setSelectedFlightId] = useState<string | null>(queryFlightId);
+    const [autoFocusSelected, setAutoFocusSelected] = useState<boolean>(Boolean(queryFlightId));
     const [filterAirspace, setFilterAirspace] = useState(true);
     const [filterHubs, setFilterHubs] = useState(true);
     const [filterAdsb, setFilterAdsb] = useState(false);
@@ -230,6 +231,10 @@ export function ControlCenterClient() {
         () => flights.filter((f) => f.status && ACTIVE_FLIGHT_STATUSES.includes(f.status)),
         [flights]
     );
+    const handleSelectFlight = (nextFlightId: string) => {
+        setSelectedFlightId(nextFlightId);
+        setAutoFocusSelected(true);
+    };
 
     return (
         <div className="p-4 sm:p-6 lg:p-8 space-y-5 shrink-0">
@@ -242,6 +247,7 @@ export function ControlCenterClient() {
                         className="w-full"
                         onResetView={() => {
                             setFollowUav(false);
+                            setAutoFocusSelected(false);
                             setResetTrigger((n) => n + 1);
                         }}
                         resetViewTitle={tMap("resetView")}
@@ -302,7 +308,7 @@ export function ControlCenterClient() {
                                 .replace(/^flight-label-/, "");
                             const found = flights.find((f) => f.id === rawId);
                             if (found) {
-                                setSelectedFlightId(found.id);
+                                handleSelectFlight(found.id);
                             }
                         }}
                     >
@@ -311,6 +317,7 @@ export function ControlCenterClient() {
                             flights={flights}
                             selectedFlightId={selectedFlightId}
                             dimUnselected
+                            autoFocusSelected={autoFocusSelected}
                             showRouteLabels={selectedTelemetry ? "none" : "focused"}
                             hubs={hubs}
                         />
@@ -345,7 +352,7 @@ export function ControlCenterClient() {
                         flights={flights}
                         drones={drones}
                         selectedFlightId={selectedFlightId}
-                        onSelectFlight={setSelectedFlightId}
+                        onSelectFlight={handleSelectFlight}
                         telemetryMap={telemetryMap}
                     />
                 </div>

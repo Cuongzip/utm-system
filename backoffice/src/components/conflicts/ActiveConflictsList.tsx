@@ -141,7 +141,7 @@ export function ActiveConflictsList({
                                         {(primaryFlightLabel || secondaryFlightLabel) && (
                                             <div className="flex items-center gap-1.5 font-mono text-xs">
                                                 {primaryFlightLabel && (
-                                                    <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-900 font-bold border border-slate-200">
+                                                    <span className="px-2 py-0.5 rounded-[2px] bg-slate-100 text-slate-900 font-bold border border-slate-200">
                                                         {primaryFlightLabel}
                                                     </span>
                                                 )}
@@ -152,7 +152,7 @@ export function ActiveConflictsList({
                                                     />
                                                 )}
                                                 {secondaryFlightLabel && (
-                                                    <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-900 font-bold border border-slate-200">
+                                                    <span className="px-2 py-0.5 rounded-[2px] bg-slate-100 text-slate-900 font-bold border border-slate-200">
                                                         {secondaryFlightLabel}
                                                     </span>
                                                 )}

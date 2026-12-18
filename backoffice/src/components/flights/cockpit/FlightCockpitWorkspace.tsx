@@ -317,6 +317,7 @@ export function FlightCockpitWorkspace({ flight, hubs, drones }: FlightCockpitWo
 
             <ConfirmDialog
                 isOpen={confirmAbortOpen}
+                tone="danger"
                 onClose={() => setConfirmAbortOpen(false)}
                 onConfirm={() => abortFlightMutation.mutate({ flight, label: flightLabel })}
                 title={t("editor.abortActiveTitle")}

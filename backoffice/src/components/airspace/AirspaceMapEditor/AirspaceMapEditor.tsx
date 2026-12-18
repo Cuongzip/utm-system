@@ -100,9 +100,9 @@ export function AirspaceMapEditor({
             resetViewTitle={tMap("fitZone")}
             resetViewDisabled={!hasZoneBounds}
             header={
-                <div className="px-[18px] py-2.5 border-b border-[var(--color-border-subtle)] flex flex-wrap items-center justify-between gap-3 bg-[var(--color-surface-panel)] z-10">
+                <div className="px-3.5 py-2 border-b border-[var(--color-border-subtle)] flex items-center justify-between gap-2 overflow-x-auto utm-scroll bg-[var(--color-surface-panel)] z-10">
                     {!readOnly && (
-                        <div className="flex items-center h-[34px] gap-1 chamfer-border-xs [--chamfer-bg:var(--color-surface-card)] p-0.5">
+                        <div className="inline-flex items-center h-8 gap-0.5 chamfer-border-xs [--chamfer-bg:var(--color-surface-card)] p-0.5 shrink-0">
                             <button
                                 type="button"
                                 onClick={() => onGeometryModeChange("radius")}
@@ -135,7 +135,7 @@ export function AirspaceMapEditor({
                         </div>
                     )}
 
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex items-center gap-1.5 shrink-0">
                         {!readOnly && geometryMode === "polygon" && (
                             <MapUndoClear
                                 onUndo={onUndoPolygonPoint}
@@ -180,7 +180,7 @@ export function AirspaceMapEditor({
                         </span>
                         <span>
                             {t("boundary.hudArea")}{" "}
-                            <strong className="text-sky-300 font-bold">
+                            <strong className="text-slate-100 font-bold">
                                 {formatArea(computedAreaSqM)}
                             </strong>
                         </span>
@@ -201,7 +201,7 @@ export function AirspaceMapEditor({
                         {computedAreaSqM > 0 && (
                             <span>
                                 {t("boundary.hudArea")}{" "}
-                                <strong className="text-sky-300 font-bold">
+                                <strong className="text-slate-100 font-bold">
                                     {formatArea(computedAreaSqM)}
                                 </strong>
                             </span>

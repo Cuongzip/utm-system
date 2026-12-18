@@ -33,7 +33,7 @@ export function ExecutionLegsList({
             <label className="form-label">
                 {t("executeModal.flightLegs", { count: legs.length })}
             </label>
-            <div className="rounded-md border border-[var(--color-border-default)] bg-[var(--color-surface-panel)] divide-y divide-[var(--color-border-subtle)] max-h-52 overflow-y-auto utm-scroll">
+            <div className="divide-y divide-[var(--color-border-subtle)] border-y border-[var(--color-border-subtle)] max-h-52 overflow-y-auto utm-scroll">
                 {legs.map((leg) => {
                     const depCode = leg.departureHubId ? hubCodeMap.get(leg.departureHubId) : null;
                     const arrCode = leg.arrivalHubId ? hubCodeMap.get(leg.arrivalHubId) : null;
@@ -57,7 +57,7 @@ export function ExecutionLegsList({
                     );
 
                     return (
-                        <div key={leg.legIndex} className="px-3 py-2.5 flex flex-col gap-1.5">
+                        <div key={leg.legIndex} className="py-2.5 flex flex-col gap-1.5">
                             <div className="flex items-center justify-between gap-2 text-xs font-mono">
                                 <div
                                     className="flex items-center gap-2 min-w-0"

@@ -33,6 +33,7 @@ export interface ResolvedDroneVisuals {
     droneAlt: number;
     droneHeading: number;
     isSelected: boolean;
+    isDimmed: boolean;
     hasAlert: boolean;
     droneColor: string;
     trailColor: string;
@@ -67,6 +68,7 @@ export function createDroneTrackEntities(
         droneAlt,
         droneHeading,
         isSelected,
+        isDimmed,
         hasAlert,
         droneColor,
         trailColor,
@@ -139,6 +141,7 @@ export function createDroneTrackEntities(
         lastHistorySignature: historySignature,
         lastSceneRevision: sceneRevision,
         lastSelected: isSelected,
+        lastDimmed: isDimmed,
         lastMaxDistance: maxDistance,
         lastLabelAccent: labelAccentColor,
         lastLabelText: labelText,
@@ -160,7 +163,8 @@ export function createDroneTrackEntities(
             newState,
             iconUri,
             iconSize,
-            isSelected
+            isSelected,
+            isDimmed
         ),
         label: buildDroneLabelConfig(Cesium, {
             text: labelText,
@@ -183,14 +187,15 @@ export function createDroneTrackEntities(
               newState,
               trailColor,
               trailOutlineColor,
-              isSelected
+              isSelected,
+              isDimmed
           )
         : null;
 
     const tetherPolyline = dynamicLineCollection.add({
         positions: makeInitialDistinctPair(Cesium, cachedWorldPos),
         width: 1.4,
-        material: createTetherMaterial(Cesium, droneColor),
+        material: createTetherMaterial(Cesium, droneColor, isDimmed),
         show: false,
     });
 

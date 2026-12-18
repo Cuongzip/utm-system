@@ -47,7 +47,7 @@ export const viGuide: typeof enGuide = {
                     title: "Kiểm tra Hạ tầng hoặc chạy Mô phỏng",
                     summary:
                         "Rà soát Tổ chức, Trạm Hub, Drone và Không phận đang hoạt động, hoặc khởi tạo phiên Simulation để bay thử nghiệm.",
-                    primaryLabel: "Trạm bay (Hub)",
+                    primaryLabel: "Trạm Hub",
                     secondaryLabels: ["Drone", "Không phận", "Mô phỏng"],
                 },
                 planMission: {
@@ -108,15 +108,15 @@ export const viGuide: typeof enGuide = {
                         "Quản trị toàn hệ thống: Tổ chức, tạo/ngưng Hub, xóa Không phận, loại biên Drone, cấu hình quy trình khẩn cấp và khóa API OEM.",
                     handoffRole:
                         "Khởi tạo tổ chức khai thác, trạm Hub và khóa tích hợp OEM trước khi mở ca điều hành bay.",
-                    screens: ["Tổ chức", "Trạm bay (Hub)", "Cổng tích hợp OEM"],
+                    screens: ["Tổ chức", "Trạm Hub", "Cổng tích hợp OEM"],
                 },
                 hub_operator: {
-                    name: "Điều hành bãi (Hub Operator)",
+                    name: "Điều hành trạm Hub (Hub Operator)",
                     responsibility:
                         "Vận hành bãi đáp và điều phối đội bay: sửa thông số Hub, cân bằng tải Fleet, đăng ký Drone/thiết bị, lập Mission/Flight và xử lý xung đột.",
                     handoffRole:
                         "Duy trì năng lực bãi đáp, trạng thái sẵn sàng đội bay và chứng thư kết nối trước khi phi công nộp kế hoạch.",
-                    screens: ["Trạm bay (Hub)", "Đội bay", "Kết nối thiết bị"],
+                    screens: ["Trạm Hub", "Đội bay", "Kết nối thiết bị"],
                 },
                 pilot: {
                     name: "Phi công (Pilot)",
@@ -137,7 +137,7 @@ export const viGuide: typeof enGuide = {
             },
             capabilities: {
                 organizations: "Quản trị Tổ chức khai thác",
-                hubs: "Vòng đời Trạm bay (Hub)",
+                hubs: "Vòng đời Trạm Hub",
                 drones: "Đăng ký & thông số Drone",
                 airspace: "Không phận & vùng cấm bay NFZ",
                 fleet: "Điều phối đội bay & cân bằng Hub",

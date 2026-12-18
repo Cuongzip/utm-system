@@ -41,11 +41,11 @@ export function BriefingWaypointInputs({
         };
 
     return (
-        <div className="p-3 bg-slate-50 rounded-md border border-slate-200 flex flex-col gap-2">
-            <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-600">
+        <div className="flex flex-col gap-2.5">
+            <span className="text-xs font-sans font-semibold text-[var(--color-text-primary)]">
                 {title}
             </span>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <FormInput
                     id={`${idPrefix}-lat`}
                     label={labels.lat}

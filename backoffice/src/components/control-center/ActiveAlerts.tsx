@@ -58,19 +58,6 @@ export const ActiveAlerts = memo(function ActiveAlerts({
             });
     }, [alerts]);
 
-    const unacknowledgedCount = useMemo(
-        () => sortedAlerts.filter((a) => a.status !== ALERT_STATUS.ACKNOWLEDGED).length,
-        [sortedAlerts]
-    );
-    const totalCount = sortedAlerts.length;
-
-    const headerBadge =
-        unacknowledgedCount > 0
-            ? { status: "alert" as const, label: t("unackCount", { count: unacknowledgedCount }) }
-            : totalCount > 0
-              ? { status: ALERT_STATUS.ACKNOWLEDGED, label: t("ackedCount", { count: totalCount }) }
-              : { status: "nominal" as const, label: undefined };
-
     return (
         <ChamferCard
             size={fixedHeight ? "lg" : "md"}
@@ -80,7 +67,6 @@ export const ActiveAlerts = memo(function ActiveAlerts({
                 <h2 className="text-xs font-sans font-bold text-[var(--color-text-primary)] tracking-wide uppercase truncate">
                     {t("activeAlerts")}
                 </h2>
-                <StatusBadge status={headerBadge.status} label={headerBadge.label} />
             </div>
 
             <div
@@ -130,13 +116,7 @@ export const ActiveAlerts = memo(function ActiveAlerts({
                             }) || t("anomalyDetected");
 
                         return (
-                            <div
-                                key={alert.id}
-                                className={cn(
-                                    "px-4 py-3 flex flex-col gap-1.5",
-                                    isAcknowledged && "bg-[var(--color-surface-subtle)]/65"
-                                )}
-                            >
+                            <div key={alert.id} className="px-4 py-3 flex flex-col gap-1.5">
                                 <div className="flex items-center justify-between gap-2 min-w-0">
                                     <div className="flex items-center gap-2 min-w-0">
                                         <h3 className="text-xs font-bold font-sans text-[var(--color-text-primary)] truncate">

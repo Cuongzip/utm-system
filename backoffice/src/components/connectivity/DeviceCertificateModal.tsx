@@ -9,7 +9,6 @@ import {
     Download,
     RefreshCw,
     ShieldOff,
-    AlertTriangle,
     Loader2,
 } from "lucide-react";
 import {
@@ -17,6 +16,7 @@ import {
     ChamferButton,
     StatusBadge,
     ConfirmDialog,
+    EmptyState,
     FormInput,
     Skeleton,
     TacticalCallout,
@@ -56,35 +56,38 @@ function PemBlock({ label, pem, filename }: { label: string; pem?: string; filen
     };
 
     return (
-        <div className="rounded border border-slate-200 bg-slate-50 p-3 flex flex-col gap-2">
+        <div className="py-2.5 flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-800">
+                <span className="text-xs font-sans font-semibold text-[var(--color-text-primary)]">
                     {label}
                 </span>
                 <div className="flex items-center gap-1.5">
                     <button
                         type="button"
                         onClick={handleCopy}
-                        className="inline-flex items-center gap-1 px-2 py-1 chamfer-border-xs [--chamfer-bg:#ffffff] hover:[--chamfer-bg:#f1f5f9] hover:[--chamfer-border:var(--color-border-dark)] text-[11px] font-mono text-slate-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]"
+                        className="inline-flex items-center gap-1 min-h-11 lg:min-h-0 px-2.5 lg:px-2 py-1 chamfer-border-xs [--chamfer-bg:#ffffff] hover:[--chamfer-bg:#f1f5f9] hover:[--chamfer-border:var(--color-border-dark)] text-[11px] font-mono text-slate-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]"
                     >
                         {copied ? (
-                            <Check className="w-3 h-3 text-emerald-600" />
+                            <Check
+                                className="w-3 h-3 text-[var(--color-status-online-text)]"
+                                aria-hidden="true"
+                            />
                         ) : (
-                            <Copy className="w-3 h-3" />
+                            <Copy className="w-3 h-3" aria-hidden="true" />
                         )}
                         <span>{copied ? t("copied") : t("copy")}</span>
                     </button>
                     <button
                         type="button"
                         onClick={() => downloadTextFile(filename, pem)}
-                        className="inline-flex items-center gap-1 px-2 py-1 chamfer-border-xs [--chamfer-bg:#ffffff] hover:[--chamfer-bg:#f1f5f9] hover:[--chamfer-border:var(--color-border-dark)] text-[11px] font-mono text-slate-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]"
+                        className="inline-flex items-center gap-1 min-h-11 lg:min-h-0 px-2.5 lg:px-2 py-1 chamfer-border-xs [--chamfer-bg:#ffffff] hover:[--chamfer-bg:#f1f5f9] hover:[--chamfer-border:var(--color-border-dark)] text-[11px] font-mono text-slate-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]"
                     >
-                        <Download className="w-3 h-3" />
+                        <Download className="w-3 h-3" aria-hidden="true" />
                         <span>.pem</span>
                     </button>
                 </div>
             </div>
-            <pre className="text-[10px] font-mono text-slate-700 bg-white border border-slate-200 rounded p-2.5 max-h-32 overflow-auto utm-scroll whitespace-pre-wrap break-all">
+            <pre className="text-[10px] font-mono text-slate-700 bg-[var(--color-surface-base)] border border-[var(--color-border-default)] rounded p-2.5 max-h-32 overflow-auto utm-scroll whitespace-pre-wrap break-all">
                 {pem}
             </pre>
         </div>
@@ -139,7 +142,7 @@ function DeviceCertificateModalBody({
     const revokeMutation = useMutation({
         mutationFn: () =>
             revokeDeviceCertificate(device.id, {
-                reason: revokeReason.trim() || "Revoked by operator",
+                reason: revokeReason.trim() || t("revokeReasonPlaceholder"),
             }),
         onSuccess: () => {
             setIssuedBundle(null);
@@ -165,18 +168,22 @@ function DeviceCertificateModalBody({
                 title={t("title", { id: device.deviceIdentifier || device.id.slice(0, 8) })}
                 maxWidth={640}
                 footer={
-                    <div className="flex items-center justify-between w-full gap-2">
-                        <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center justify-between w-full gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                             <ChamferButton
                                 variant="dark"
                                 size="sm"
+                                clip="sm"
                                 disabled={issueMutation.isPending || revokeMutation.isPending}
                                 onClick={() => issueMutation.mutate()}
                             >
                                 {issueMutation.isPending ? (
-                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                    <Loader2
+                                        className="w-3.5 h-3.5 animate-spin"
+                                        aria-hidden="true"
+                                    />
                                 ) : (
-                                    <RefreshCw className="w-3.5 h-3.5" />
+                                    <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
                                 )}
                                 <span>
                                     {activeCert || issuedBundle ? t("rotateBtn") : t("issueBtn")}
@@ -185,19 +192,19 @@ function DeviceCertificateModalBody({
 
                             {(activeCert || issuedBundle) && (
                                 <ChamferButton
-                                    variant="outline"
+                                    variant="danger"
                                     size="sm"
-                                    clip="xs"
+                                    clip="sm"
                                     disabled={revokeMutation.isPending || issueMutation.isPending}
                                     onClick={() => setConfirmRevokeOpen(true)}
                                 >
-                                    <ShieldOff className="w-3.5 h-3.5 text-red-600" />
-                                    <span className="text-red-700">{t("revokeBtn")}</span>
+                                    <ShieldOff className="w-3.5 h-3.5" aria-hidden="true" />
+                                    <span>{t("revokeBtn")}</span>
                                 </ChamferButton>
                             )}
                         </div>
 
-                        <ChamferButton variant="outline" size="sm" clip="xs" onClick={onClose}>
+                        <ChamferButton variant="outline" size="sm" clip="sm" onClick={onClose}>
                             {tCommon("close")}
                         </ChamferButton>
                     </div>
@@ -206,18 +213,21 @@ function DeviceCertificateModalBody({
                 <div className="flex flex-col gap-4">
                     {issuedBundle && (
                         <div className="flex flex-col gap-3">
-                            <TacticalCallout
-                                tone="warning"
-                                icon={AlertTriangle}
-                                title={t("saveKeyWarningTitle")}
-                                description={t("saveKeyWarningDesc")}
-                            />
+                            <div className="-mx-4 sm:-mx-6 px-4 sm:px-6 pb-3 border-b border-[var(--color-border-subtle)]">
+                                <TacticalCallout
+                                    variant="inline"
+                                    tone="warning"
+                                    title={t("saveKeyWarningTitle")}
+                                    description={t("saveKeyWarningDesc")}
+                                />
+                            </div>
 
                             <UnderlineTabs
                                 tabs={pemTabs}
                                 activeTab={pemTab}
                                 onTabChange={setPemTab}
                                 ariaLabel={t("pemTabsAria")}
+                                className="-mx-4 sm:-mx-6 px-4 sm:px-6 border-[var(--color-border-subtle)]"
                             />
 
                             {pemTab === "key" && (
@@ -249,7 +259,7 @@ function DeviceCertificateModalBody({
                             role="status"
                             aria-busy="true"
                             aria-label={t("loadingAria")}
-                            className="rounded border border-slate-200 bg-slate-50 p-4 flex flex-col gap-3"
+                            className="py-2 flex flex-col gap-3"
                         >
                             <div className="flex items-center justify-between">
                                 <Skeleton className="h-4 w-44" />
@@ -266,11 +276,14 @@ function DeviceCertificateModalBody({
                             <span className="sr-only">{t("loadingSr")}</span>
                         </div>
                     ) : activeCert ? (
-                        <div className="flex flex-col gap-3">
-                            <div className="rounded border border-slate-200 bg-slate-50 p-3.5 flex flex-col gap-2.5">
+                        <div className="flex flex-col divide-y divide-[var(--color-border-subtle)]">
+                            <div className="pb-3.5 flex flex-col gap-2.5">
                                 <div className="flex items-center justify-between gap-2">
-                                    <div className="flex items-center gap-2 text-xs font-mono font-bold text-slate-900 uppercase">
-                                        <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                                    <div className="flex items-center gap-2 text-xs font-sans font-semibold text-[var(--color-text-primary)]">
+                                        <ShieldCheck
+                                            className="w-4 h-4 text-[var(--color-status-online-text)]"
+                                            aria-hidden="true"
+                                        />
                                         <span>{t("activeCertHeading")}</span>
                                     </div>
                                     <StatusBadge status="active" label={t("validBadge")} />
@@ -337,13 +350,12 @@ function DeviceCertificateModalBody({
                         </div>
                     ) : (
                         !issuedBundle && (
-                            <div className="rounded border border-dashed border-slate-300 bg-slate-50/70 p-8 text-center flex flex-col items-center gap-2">
-                                <KeyRound className="w-7 h-7 text-[var(--color-text-muted)]" />
-                                <p className="text-sm font-semibold text-slate-800">
-                                    {t("noCertTitle")}
-                                </p>
-                                <p className="text-xs text-slate-500 max-w-md">{t("noCertDesc")}</p>
-                            </div>
+                            <EmptyState
+                                compact
+                                icon={KeyRound}
+                                title={t("noCertTitle")}
+                                description={t("noCertDesc")}
+                            />
                         )
                     )}
                 </div>
@@ -351,29 +363,29 @@ function DeviceCertificateModalBody({
 
             <ConfirmDialog
                 isOpen={confirmRevokeOpen}
+                tone="danger"
                 onClose={() => setConfirmRevokeOpen(false)}
                 onConfirm={() => revokeMutation.mutate()}
                 title={t("revokeModalTitle")}
                 confirmText={t("revokeModalConfirm")}
                 description={
-                    <div className="flex flex-col gap-3">
-                        <p>
-                            {t("revokeDescPrefix")}
-                            <strong className="font-mono text-slate-900">
-                                {device.deviceIdentifier || device.id}
-                            </strong>
-                            {t("revokeDescSuffix")}
-                        </p>
-                        <FormInput
-                            id="certRevokeReason"
-                            label={t("revokeReasonLabel")}
-                            value={revokeReason}
-                            onChange={(e) => setRevokeReason(e.target.value)}
-                            placeholder={t("revokeReasonPlaceholder")}
-                        />
-                    </div>
+                    <>
+                        {t("revokeDescPrefix")}
+                        <strong className="font-mono text-slate-900">
+                            {device.deviceIdentifier || device.id}
+                        </strong>
+                        {t("revokeDescSuffix")}
+                    </>
                 }
-            />
+            >
+                <FormInput
+                    id="certRevokeReason"
+                    label={t("revokeReasonLabel")}
+                    value={revokeReason}
+                    onChange={(e) => setRevokeReason(e.target.value)}
+                    placeholder={t("revokeReasonPlaceholder")}
+                />
+            </ConfirmDialog>
         </>
     );
 }

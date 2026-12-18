@@ -100,7 +100,7 @@ export function SessionControlsPanel({ session, onRefresh }: SessionControlsPane
                 <div
                     role="group"
                     aria-label={t("speedFactorAria")}
-                    className="inline-flex items-center bg-[var(--color-surface-panel)] p-0.5 rounded-md border border-[var(--color-border-default)]"
+                    className="inline-flex items-center h-8 chamfer-border-xs [--chamfer-bg:var(--color-surface-panel)] p-0.5 gap-0.5"
                 >
                     {TIME_SCALE_OPTIONS.map((scale) => {
                         const isSelected = Math.abs(currentTimeScale - scale) < 0.1;
@@ -114,7 +114,7 @@ export function SessionControlsPanel({ session, onRefresh }: SessionControlsPane
                                 type="button"
                                 disabled={!isRunning || updateTimeScaleMutation.isPending}
                                 onClick={() => updateTimeScaleMutation.mutate(scale)}
-                                className={`px-2.5 py-1 text-xs font-mono font-bold rounded transition-colors flex items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] ${
+                                className={`h-full px-2.5 text-xs font-mono font-bold chamfer-xs transition-colors flex items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)] ${
                                     isSelected
                                         ? "bg-[var(--color-accent)] text-white"
                                         : "text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card)] disabled:opacity-65 disabled:cursor-not-allowed"
@@ -197,6 +197,7 @@ export function SessionControlsPanel({ session, onRefresh }: SessionControlsPane
 
             <ConfirmDialog
                 isOpen={showDeleteConfirm}
+                tone="danger"
                 onClose={() => setShowDeleteConfirm(false)}
                 onConfirm={() => deleteMutation.mutate()}
                 title={tTable("deleteTitle")}

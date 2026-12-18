@@ -73,7 +73,8 @@ function InjectScenarioModalBody({
         >
             <div className="form-group">
                 <label className="form-label" htmlFor="scenarioSelect">
-                    {t("scenarioTypeLabel")} <span className="text-red-500">*</span>
+                    {t("scenarioTypeLabel")}{" "}
+                    <span className="text-[var(--color-status-alert-text)]">*</span>
                 </label>
                 <CustomSelect
                     id="scenarioSelect"

@@ -1,9 +1,9 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { AlertTriangle } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { Modal, StatusBadge, TacticalCallout } from "@/components/ui";
+import { ChamferButton, Modal, StatusBadge, TacticalCallout } from "@/components/ui";
 import { QUERY_KEYS, useCurrentUser, useFlightFeasibility } from "@/hooks";
 import { overrideFeasibility } from "@/generated/flight-ops/api/flight-feasibility-energy-evaluation/flight-feasibility-energy-evaluation";
 import { cn } from "@/lib";
@@ -27,6 +27,7 @@ export function FeasibilityOverrideModal({
 }: FeasibilityOverrideModalProps) {
     const t = useTranslations("flights");
     const tf = useTranslations("flights.feasibility");
+    const tCommon = useTranslations("common");
     const queryClient = useQueryClient();
     const { data: currentUser } = useCurrentUser();
 
@@ -141,76 +142,109 @@ export function FeasibilityOverrideModal({
             maxWidth={520}
             onSubmit={handleSubmit}
             loading={overrideMutation.isPending}
-            submitText={t("overrideModal.confirmBtn")}
-            loadingText={t("overrideModal.submittingBtn")}
+            footer={
+                <>
+                    <ChamferButton
+                        variant="outline"
+                        size="sm"
+                        clip="sm"
+                        type="button"
+                        onClick={handleClose}
+                        disabled={overrideMutation.isPending}
+                    >
+                        {tCommon("cancel")}
+                    </ChamferButton>
+                    <ChamferButton
+                        variant="danger"
+                        size="sm"
+                        clip="sm"
+                        type="submit"
+                        disabled={overrideMutation.isPending}
+                    >
+                        {overrideMutation.isPending ? (
+                            <>
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                                <span>{t("overrideModal.submittingBtn")}</span>
+                            </>
+                        ) : (
+                            <span>{t("overrideModal.confirmBtn")}</span>
+                        )}
+                    </ChamferButton>
+                </>
+            }
         >
-            <div className="pb-3 border-b border-[var(--color-border-subtle)] space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-xs font-semibold text-[var(--color-text-primary)]">
-                        {flightLabel}
-                    </span>
-                    <StatusBadge status={resolvedVerdict} label={verdictLabel} />
+            <div className="-mx-4 sm:-mx-6 px-4 sm:px-6 pb-4 border-b border-[var(--color-border-subtle)] space-y-3">
+                <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-xs font-semibold text-[var(--color-text-primary)]">
+                            {flightLabel}
+                        </span>
+                        <StatusBadge status={resolvedVerdict} label={verdictLabel} />
+                    </div>
+                    <p className="text-xs font-sans font-normal text-[var(--color-text-secondary)] leading-relaxed">
+                        {t("overrideModal.subtitle", { flight: safeFlightLabel })}
+                    </p>
                 </div>
-                <p className="text-[13px] font-sans font-normal text-[var(--color-text-secondary)] leading-relaxed">
-                    {t("overrideModal.subtitle", { flight: safeFlightLabel })}
-                </p>
+
+                {hasMetrics && formattedMargin && (
+                    <div className="space-y-2.5">
+                        <div className="grid grid-cols-2 gap-x-4 py-2.5 border-y border-[var(--color-border-subtle)]">
+                            <div className="pr-4 border-r border-[var(--color-border-subtle)]">
+                                <span className="text-xs font-sans text-[var(--color-text-muted)] block">
+                                    {tf("margin")}
+                                </span>
+                                <span
+                                    className={cn(
+                                        "text-sm font-mono font-bold tabular-nums mt-1 block",
+                                        resolvedVerdict === FEASIBILITY_VERDICT.NO_GO
+                                            ? "text-[var(--color-status-alert-text)]"
+                                            : "text-[var(--color-status-connecting-text)]"
+                                    )}
+                                >
+                                    {formattedMargin}
+                                </span>
+                            </div>
+                            <div>
+                                <span className="text-xs font-sans text-[var(--color-text-muted)] block">
+                                    {tf("energyLabel")}
+                                </span>
+                                <span className="text-sm font-mono font-bold text-[var(--color-text-primary)] tabular-nums mt-1 block">
+                                    {Math.round(liveFeasibility!.requiredWh!)} /{" "}
+                                    {Math.round(liveFeasibility!.usableWh!)} Wh
+                                </span>
+                            </div>
+                        </div>
+
+                        <div className="h-1.5 w-full bg-slate-200/80 rounded-full overflow-hidden">
+                            <div
+                                className={cn(
+                                    "h-full transition-[width] duration-300",
+                                    resolvedVerdict === FEASIBILITY_VERDICT.NO_GO
+                                        ? "bg-[var(--color-danger)]"
+                                        : "bg-amber-500"
+                                )}
+                                style={{ width: `${energyPct}%` }}
+                            />
+                        </div>
+                    </div>
+                )}
             </div>
 
-            {hasMetrics && formattedMargin && (
-                <div className="rounded-md border border-[var(--color-border-default)] bg-[var(--color-surface-panel)] overflow-hidden">
-                    <div className="grid grid-cols-2 divide-x divide-[var(--color-border-subtle)] px-3.5 py-2.5">
-                        <div>
-                            <span className="text-[11px] font-sans font-medium text-[var(--color-text-muted)] block">
-                                {tf("margin")}
-                            </span>
-                            <span
-                                className={cn(
-                                    "text-sm font-mono font-bold tabular-nums mt-0.5 block",
-                                    resolvedVerdict === FEASIBILITY_VERDICT.NO_GO
-                                        ? "text-red-600"
-                                        : "text-amber-700"
-                                )}
-                            >
-                                {formattedMargin}
-                            </span>
-                        </div>
-                        <div className="pl-3.5">
-                            <span className="text-[11px] font-sans font-medium text-[var(--color-text-muted)] block">
-                                {tf("energyLabel")}
-                            </span>
-                            <span className="text-sm font-mono font-semibold text-[var(--color-text-primary)] tabular-nums mt-0.5 block">
-                                {Math.round(liveFeasibility!.requiredWh!)} /{" "}
-                                {Math.round(liveFeasibility!.usableWh!)} Wh
-                            </span>
-                        </div>
-                    </div>
-
-                    <div className="h-[3px] w-full bg-slate-200/80">
-                        <div
-                            className={cn(
-                                "h-full transition-[width] duration-300",
-                                resolvedVerdict === FEASIBILITY_VERDICT.NO_GO
-                                    ? "bg-red-500"
-                                    : "bg-amber-500"
-                            )}
-                            style={{ width: `${energyPct}%` }}
-                        />
-                    </div>
-                </div>
-            )}
-
             {apiError && (
-                <TacticalCallout
-                    tone="critical"
-                    icon={AlertTriangle}
-                    title={apiError.message}
-                    description={apiError.description}
-                />
+                <div className="-mx-4 sm:-mx-6 px-4 sm:px-6 py-3 border-b border-[var(--color-border-subtle)]">
+                    <TacticalCallout
+                        variant="inline"
+                        tone="critical"
+                        title={apiError.message}
+                        description={apiError.description}
+                    />
+                </div>
             )}
 
             <div className="form-group">
                 <label className="form-label" htmlFor="atcOverrideReason">
-                    {t("overrideModal.reasonLabel")} <span className="text-red-600">*</span>
+                    {t("overrideModal.reasonLabel")}{" "}
+                    <span className="text-[var(--color-status-alert-text)]">*</span>
                 </label>
                 <textarea
                     id="atcOverrideReason"

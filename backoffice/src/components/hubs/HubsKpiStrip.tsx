@@ -1,5 +1,5 @@
 import { useTranslations } from "next-intl";
-import { Building2, CheckCircle2, Wrench, Gauge } from "lucide-react";
+import { Building2, CheckCircle2, Layers, Wrench } from "lucide-react";
 import { KpiStrip, type KpiItem } from "@/components/ui";
 import { HUB_STATUS } from "@/types";
 
@@ -61,6 +61,7 @@ export function HubsKpiStrip({
             value: offlineTotal,
             subValue: t("maintOffSub", { maint: maintenanceHubs, off: inactiveHubs }),
             icon: Wrench,
+            tone: maintenanceHubs > 0 ? "warning" : "neutral",
             active: statusFilter === HUB_STATUS.MAINTENANCE || statusFilter === HUB_STATUS.INACTIVE,
             onClick: () =>
                 onFilterByStatus(
@@ -74,7 +75,7 @@ export function HubsKpiStrip({
             label: t("padLoadCap"),
             value: `${activeFlightsTotal}/${totalCapacity}`,
             subValue: t("dronesBased", { count: stationedDronesTotal }),
-            icon: Gauge,
+            icon: Layers,
         },
     ];
 

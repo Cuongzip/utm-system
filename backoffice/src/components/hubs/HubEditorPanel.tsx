@@ -73,8 +73,9 @@ export function HubEditorPanel({
         control,
         setError,
         setValue,
-        formState: { errors },
+        formState: { errors, touchedFields, isSubmitted },
     } = useForm<HubFormPayload>({
+        mode: "onTouched",
         resolver: zodResolver(formSchema) as Resolver<HubFormPayload>,
         defaultValues: {
             code: undefined,
@@ -314,7 +315,7 @@ export function HubEditorPanel({
                 <button
                     type="button"
                     onClick={onClose}
-                    className="w-7 h-7 rounded-md flex items-center justify-center text-slate-500 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 transition-colors cursor-pointer"
+                    className="min-h-11 min-w-11 lg:min-h-0 lg:min-w-0 lg:w-7 lg:h-7 chamfer-xs flex items-center justify-center text-[var(--color-text-secondary)] hover:bg-slate-200/75 active:bg-slate-300/80 hover:text-[var(--color-text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)] transition-colors cursor-pointer"
                     aria-label={t("closeAria")}
                 >
                     <X className="w-4 h-4" aria-hidden="true" />
@@ -351,9 +352,13 @@ export function HubEditorPanel({
                     <HubGeometrySection
                         register={register}
                         control={control}
+                        setValue={setValue}
                         errors={errors}
-                        geometryCompliant={hubToEdit?.geometryCompliant}
-                        geometryViolations={hubToEdit?.geometryViolations}
+                        touchedFields={
+                            touchedFields as Partial<Record<keyof HubFormPayload, boolean>>
+                        }
+                        isSubmitted={isSubmitted}
+                        initialNonCompliant={hubToEdit?.geometryCompliant === false}
                     />
                 </div>
 
@@ -361,7 +366,7 @@ export function HubEditorPanel({
                     <ChamferButton
                         variant="outline"
                         size="sm"
-                        clip="xs"
+                        clip="sm"
                         type="button"
                         onClick={onClose}
                         disabled={submitting}

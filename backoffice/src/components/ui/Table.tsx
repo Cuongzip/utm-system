@@ -81,7 +81,7 @@ export const TableRow = forwardRef<HTMLTableRowElement, TableRowProps>(
                 tabIndex={isInteractive ? (tabIndex ?? 0) : tabIndex}
                 aria-selected={isInteractive ? selected : undefined}
                 className={cn(
-                    "transition-colors duration-150 hover:bg-[var(--color-surface-base)]",
+                    "transition-colors duration-150 hover:bg-[var(--color-surface-base)] [tbody>&:last-child>td]:border-b-0",
                     isInteractive &&
                         "cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)] focus-visible:bg-[var(--color-accent-tint)]/60",
                     selected && "!bg-[var(--color-accent-tint)]/75",
@@ -111,7 +111,7 @@ export const TableHead = forwardRef<HTMLTableCellElement, TableHeadProps>(
                 ref={ref}
                 style={{ width, ...style }}
                 className={cn(
-                    "text-[11px] font-sans font-semibold text-[var(--color-text-secondary)] uppercase tracking-wide px-[18px] py-3.5 border-b border-[var(--color-border-default)] bg-[var(--color-surface-panel)] whitespace-nowrap overflow-hidden text-ellipsis",
+                    "text-[11px] font-sans font-semibold text-[var(--color-text-secondary)] uppercase tracking-wide px-[18px] py-3.5 border-b border-[var(--color-border-subtle)] bg-[var(--color-surface-panel)] whitespace-nowrap overflow-hidden text-ellipsis",
                     alignClass,
                     className
                 )}

@@ -163,6 +163,9 @@ export function useLiveTelemetry(flights: Flight[]) {
             }
 
             if (!targetFlightId) return;
+            if (!airborneFlightsRef.current.some((f) => f.id === targetFlightId)) {
+                return;
+            }
 
             pendingUpdatesRef.current[targetFlightId] = record;
             if (typeof document !== "undefined" && document.hidden) return;
@@ -250,10 +253,21 @@ export function useLiveTelemetry(flights: Flight[]) {
         };
     }, [airborneFlightIdsKey, isSocketConnected]);
 
-    const activeTelemetryCount = Object.keys(telemetryMap).length;
+    const activeTelemetryMap = useMemo(() => {
+        const filtered: Record<string, TelemetryRecord> = {};
+        for (const id of airborneFlightIds) {
+            const rec = telemetryMap[id];
+            if (rec) {
+                filtered[id] = rec;
+            }
+        }
+        return filtered;
+    }, [airborneFlightIds, telemetryMap]);
+
+    const activeTelemetryCount = Object.keys(activeTelemetryMap).length;
 
     return {
-        telemetryMap,
+        telemetryMap: activeTelemetryMap,
         trailHistoryMap,
         isSocketConnected,
         activeTelemetryCount,

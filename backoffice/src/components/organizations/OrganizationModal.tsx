@@ -78,6 +78,7 @@ export function OrganizationModal({
         setError,
         formState: { errors },
     } = useForm<OrganizationFormPayload>({
+        mode: "onTouched",
         resolver: zodResolver(
             isEdit ? updateOrganizationBody : createOrganizationBody
         ) as Resolver<OrganizationFormPayload>,
@@ -154,7 +155,10 @@ export function OrganizationModal({
             <div className="form-row-2">
                 <div className="form-group">
                     <label className="form-label" htmlFor="orgType">
-                        {t("typeLabel")} {!isEdit && <span className="text-red-500">*</span>}
+                        {t("typeLabel")}{" "}
+                        {!isEdit && (
+                            <span className="text-[var(--color-status-alert-text)]">*</span>
+                        )}
                     </label>
                     <Controller
                         name="type"

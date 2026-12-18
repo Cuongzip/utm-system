@@ -1,5 +1,4 @@
 import { useLocale, useTranslations } from "next-intl";
-import { Compass, Gauge } from "lucide-react";
 import { getCardinalDirectionLabel } from "../routeProgressUtils";
 import { translateStatusLabel, type AppLocale } from "@/i18n";
 import { formatAltitude, formatTime } from "@/utils";
@@ -52,7 +51,7 @@ export function ReplayTelemetryTab({
         : (translateStatusLabel(flightStatus, locale) ?? flightStatus.toUpperCase());
 
     return (
-        <>
+        <div className="space-y-5">
             <ReplayDebriefSummaryCard
                 flight={flight}
                 departureHub={departureHub}
@@ -61,26 +60,26 @@ export function ReplayTelemetryTab({
                 debriefMetrics={debriefMetrics}
             />
 
-            <section className="space-y-2">
-                <div className="flex items-center justify-between text-[11px]">
-                    <span className="font-sans font-semibold tracking-wide text-slate-800">
+            <section className="-mx-5 px-5 pt-5 border-t border-[var(--color-border-subtle)] space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                    <h3 className="font-sans text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">
                         {td("frameSnapshotTitle")}
-                    </span>
-                    <span className="font-mono text-[var(--color-text-muted)] tabular-nums">
+                    </h3>
+                    <span className="font-mono text-xs text-[var(--color-text-muted)] tabular-nums">
                         {activeRecord?.timestamp ? formatTime(activeRecord.timestamp) : "--"}
                     </span>
                 </div>
 
-                <div className="grid grid-cols-2 gap-px bg-slate-200 border border-slate-200 rounded-md overflow-hidden">
-                    <div className="bg-white p-2.5 flex flex-col justify-between min-h-[76px]">
-                        <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[var(--color-text-muted)] whitespace-nowrap truncate">
-                            {td("altShortLabel")}
-                        </span>
-                        <div>
-                            <div className="font-mono text-lg font-bold text-slate-900 tabular-nums">
+                <div className="divide-y divide-[var(--color-border-subtle)] border-t border-[var(--color-border-subtle)]">
+                    <div className="grid grid-cols-2 divide-x divide-[var(--color-border-subtle)] py-3.5">
+                        <div className="pr-4">
+                            <span className="text-xs font-sans text-[var(--color-text-muted)] block">
+                                {td("altShortLabel")}
+                            </span>
+                            <div className="font-mono text-xl font-bold text-[var(--color-text-primary)] tabular-nums mt-1">
                                 {altMsl != null ? formatAltitude(Math.round(altMsl)) : "--"}
                             </div>
-                            <div className="text-[10px] font-mono text-[var(--color-text-muted)] tabular-nums truncate">
+                            <div className="text-[11px] font-mono text-[var(--color-text-muted)] tabular-nums mt-0.5 truncate">
                                 {altAgl != null
                                     ? `AGL ${Math.round(altAgl)}m`
                                     : td("planAlt", {
@@ -88,62 +87,45 @@ export function ReplayTelemetryTab({
                                       })}
                             </div>
                         </div>
-                    </div>
 
-                    <div className="bg-white p-2.5 flex flex-col justify-between min-h-[76px]">
-                        <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[var(--color-text-muted)] whitespace-nowrap truncate">
-                            {tCtrl("groundSpeed")}
-                        </span>
-                        <div>
-                            <div className="font-mono text-lg font-bold text-slate-900 tabular-nums">
+                        <div className="pl-4">
+                            <span className="text-xs font-sans text-[var(--color-text-muted)] block">
+                                {tCtrl("groundSpeed")}
+                            </span>
+                            <div className="font-mono text-xl font-bold text-[var(--color-text-primary)] tabular-nums mt-1">
                                 {speedKmh != null ? `${speedKmh} km/h` : "--"}
                             </div>
-                            <div className="text-[10px] font-mono text-[var(--color-text-muted)] tabular-nums">
+                            <div className="text-[11px] font-mono text-[var(--color-text-muted)] tabular-nums mt-0.5">
                                 {speedMs != null ? `${speedMs.toFixed(1)} m/s` : "--"}
                             </div>
                         </div>
                     </div>
 
-                    <div className="bg-white p-2.5 flex flex-col justify-between min-h-[76px]">
-                        <div className="flex items-center justify-between gap-1">
-                            <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[var(--color-text-muted)] whitespace-nowrap truncate">
+                    <div className="grid grid-cols-2 divide-x divide-[var(--color-border-subtle)] pt-3.5">
+                        <div className="pr-4">
+                            <span className="text-xs font-sans text-[var(--color-text-muted)] block">
                                 {td("verticalSpeed")}
                             </span>
-                            <Gauge className="w-3.5 h-3.5 text-[var(--color-text-muted)] shrink-0" />
-                        </div>
-                        <div>
-                            <div className="font-mono text-lg font-bold text-slate-900 tabular-nums">
+                            <div className="font-mono text-xl font-bold text-[var(--color-text-primary)] tabular-nums mt-1">
                                 {vertSpeed != null
                                     ? `${vertSpeed > 0 ? "+" : ""}${vertSpeed.toFixed(1)} m/s`
                                     : "--"}
                             </div>
-                            <div className="text-[10px] font-mono text-[var(--color-text-muted)] truncate">
+                            <div className="text-[11px] font-mono text-[var(--color-text-muted)] mt-0.5 truncate">
                                 {modeDisplay}
                             </div>
                         </div>
-                    </div>
 
-                    <div className="bg-white p-2.5 flex flex-col justify-between min-h-[76px]">
-                        <div className="flex items-center justify-between gap-1">
-                            <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[var(--color-text-muted)] whitespace-nowrap truncate">
+                        <div className="pl-4">
+                            <span className="text-xs font-sans text-[var(--color-text-muted)] block">
                                 {td("headingShortLabel")}
                             </span>
-                            <Compass
-                                className="w-3.5 h-3.5 text-[var(--color-text-muted)] shrink-0"
-                                style={
-                                    heading != null
-                                        ? { transform: `rotate(${heading}deg)` }
-                                        : undefined
-                                }
-                            />
-                        </div>
-                        <div>
-                            <div className="font-mono text-lg font-bold text-slate-900 tabular-nums">
+                            <div className="font-mono text-xl font-bold text-[var(--color-text-primary)] tabular-nums mt-1">
                                 {heading != null
                                     ? `${String(heading).padStart(3, "0")}° ${getCardinalDirectionLabel(heading)}`
                                     : "--"}
                             </div>
-                            <div className="text-[10px] font-mono text-[var(--color-text-muted)] tabular-nums truncate">
+                            <div className="text-[11px] font-mono text-[var(--color-text-muted)] tabular-nums mt-0.5 truncate">
                                 {pitch != null || roll != null
                                     ? `P ${pitch != null ? `${pitch.toFixed(1)}°` : "0°"} · R ${roll != null ? `${roll.toFixed(1)}°` : "0°"}`
                                     : "P -- · R --"}
@@ -153,7 +135,13 @@ export function ReplayTelemetryTab({
                 </div>
             </section>
 
-            <ReplayPowerGnssCards drone={drone} activeRecord={activeRecord} />
-        </>
+            <ReplayPowerGnssCards
+                flight={flight}
+                drone={drone}
+                conformance={conformance}
+                debriefMetrics={debriefMetrics}
+                activeRecord={activeRecord}
+            />
+        </div>
     );
 }

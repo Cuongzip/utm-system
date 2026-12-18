@@ -21,6 +21,7 @@ interface FlightsLayerProps {
     routeStyle?: FlightRouteStyle;
     hubs?: Hub[];
     activeOnly?: boolean;
+    autoFocusSelected?: boolean;
 }
 
 const EMPTY_FLIGHTS: Flight[] = [];
@@ -35,6 +36,7 @@ export const FlightsLayer = memo(function FlightsLayer({
     routeStyle = "primary",
     hubs,
     activeOnly = false,
+    autoFocusSelected = true,
 }: FlightsLayerProps) {
     const { viewer, isLoaded } = useCesium();
     const entityIdsRef = useRef<string[]>([]);
@@ -141,6 +143,7 @@ export const FlightsLayer = memo(function FlightsLayer({
             }
 
             if (
+                autoFocusSelected &&
                 selectedFlightId &&
                 lastFocusedFlightIdRef.current !== selectedFlightId &&
                 selectedCoords &&
@@ -176,6 +179,7 @@ export const FlightsLayer = memo(function FlightsLayer({
         showRouteLabels,
         routeStyle,
         hubs,
+        autoFocusSelected,
     ]);
 
     return null;

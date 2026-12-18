@@ -110,8 +110,8 @@ export function IncidentBlackboxReplayCard({
         <>
             <ChamferCard size="lg" flat={isMapFullscreen} className="w-full">
                 <div className="p-5 flex flex-col gap-4">
-                    <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-                        <span className="text-xs font-mono font-bold uppercase tracking-wider text-slate-900">
+                    <div className="-mx-5 px-5 pb-2.5 border-b border-[var(--color-border-subtle)] flex items-center justify-between">
+                        <span className="text-xs font-sans font-bold uppercase tracking-wider text-slate-900">
                             {t("detail.replayHeading")}
                         </span>
                         {frameCount > 0 && (
@@ -263,14 +263,20 @@ export function IncidentBlackboxReplayCard({
                             </div>
 
                             {isReplayDisabled && (
-                                <p
+                                <div
                                     role="status"
-                                    className="text-xs font-mono text-amber-700 bg-amber-50/80 border border-amber-200/80 rounded px-3 py-2"
+                                    className="-mx-5 px-5 pt-3 border-t border-[var(--color-border-subtle)] flex items-center gap-2 text-xs font-sans text-[var(--color-text-muted)]"
                                 >
-                                    {frameCount === 1
-                                        ? t("detail.singleFrameReplayNote")
-                                        : t("detail.noBlackboxDesc")}
-                                </p>
+                                    <span
+                                        className="w-1.5 h-1.5 rounded-full bg-[#94A3B8] shrink-0"
+                                        aria-hidden="true"
+                                    />
+                                    <span>
+                                        {frameCount === 1
+                                            ? t("detail.singleFrameReplayNote")
+                                            : t("detail.noBlackboxDesc")}
+                                    </span>
+                                </div>
                             )}
                         </div>
                     )}

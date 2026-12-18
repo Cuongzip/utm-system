@@ -1,7 +1,6 @@
-import type { Dispatch, SetStateAction } from "react";
+import { useState, type Dispatch, type SetStateAction } from "react";
 import { useTranslations } from "next-intl";
-import { toast } from "sonner";
-import { Modal, FormInput, Switch } from "@/components/ui";
+import { CollapsibleFormSection, Modal, FormInput, Switch } from "@/components/ui";
 import type { CreateFleetConfigPayload, FleetConfig } from "@/types";
 import {
     parseNum,
@@ -33,26 +32,42 @@ export function FleetConfigModal({
 }: FleetConfigModalProps) {
     const t = useTranslations("fleet.config");
     const tCommon = useTranslations("common");
+    const [nameError, setNameError] = useState<string | null>(null);
+    const [weightError, setWeightError] = useState<string | null>(null);
+    const [thresholdsOpen, setThresholdsOpen] = useState(false);
 
     const weightSum = Object.values(form.weights).reduce((acc, v) => acc + parseNum(v, 0), 0);
 
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
+        let hasError = false;
         if (!form.name.trim()) {
-            toast.error(t("nameRequiredToast"));
-            return;
+            setNameError(t("nameRequiredToast"));
+            hasError = true;
+        } else {
+            setNameError(null);
         }
         if (weightSum !== 100) {
-            toast.error(t("weightSumToast", { sum: weightSum }));
-            return;
+            setWeightError(t("weightSumToast", { sum: weightSum }));
+            hasError = true;
+        } else {
+            setWeightError(null);
         }
+        if (hasError) return;
         onSave(toCreateFleetConfigPayload(form));
+    };
+
+    const handleClose = () => {
+        setNameError(null);
+        setWeightError(null);
+        setThresholdsOpen(false);
+        onClose();
     };
 
     return (
         <Modal
             isOpen={isOpen}
-            onClose={onClose}
+            onClose={handleClose}
             title={editingConfig ? t("editModalTitle") : t("createModalTitle")}
             maxWidth={560}
             onSubmit={handleSubmit}
@@ -64,7 +79,11 @@ export function FleetConfigModal({
                 label={t("profileNameLabel")}
                 required
                 value={form.name}
-                onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
+                error={nameError ?? undefined}
+                onChange={(e) => {
+                    setForm((prev) => ({ ...prev, name: e.target.value }));
+                    if (nameError) setNameError(null);
+                }}
                 placeholder={t("profileNamePlaceholder")}
             />
             <FormInput
@@ -75,19 +94,26 @@ export function FleetConfigModal({
                 placeholder={t("descriptionPlaceholder")}
             />
 
-            <div className="pt-2 border-t border-slate-200 flex flex-col gap-2">
+            <div className="pt-3 border-t border-[var(--color-border-subtle)] flex flex-col gap-2">
                 <div className="flex items-center justify-between">
-                    <span className="text-xs font-mono font-bold uppercase text-slate-600">
+                    <h3 className="text-xs font-sans font-semibold text-[var(--color-text-primary)]">
                         {t("weightsPctHeading")}
-                    </span>
+                    </h3>
                     <span
                         className={`text-xs font-mono font-bold tabular-nums ${
-                            weightSum === 100 ? "text-emerald-700" : "text-red-600"
+                            weightSum === 100
+                                ? "text-[var(--color-status-online-text)]"
+                                : "text-[var(--color-status-alert-text)]"
                         }`}
                     >
                         {t("totalPct", { sum: weightSum })}
                     </span>
                 </div>
+                {weightError && (
+                    <span role="alert" className="form-error-msg">
+                        {weightError}
+                    </span>
+                )}
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                     {weightFields.map(({ key, label }) => (
                         <FormInput
@@ -98,24 +124,26 @@ export function FleetConfigModal({
                             min={0}
                             max={100}
                             value={form.weights[key]}
-                            onChange={(e) =>
+                            onChange={(e) => {
                                 setForm((prev) => ({
                                     ...prev,
                                     weights: {
                                         ...prev.weights,
                                         [key]: e.target.value,
                                     },
-                                }))
-                            }
+                                }));
+                                if (weightError) setWeightError(null);
+                            }}
                         />
                     ))}
                 </div>
             </div>
 
-            <div className="pt-2 border-t border-slate-200 flex flex-col gap-2">
-                <span className="text-xs font-mono font-bold uppercase text-slate-600">
-                    {t("thresholdsHeading")}
-                </span>
+            <CollapsibleFormSection
+                title={t("thresholdsHeading")}
+                open={thresholdsOpen}
+                onToggle={() => setThresholdsOpen((prev) => !prev)}
+            >
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                     <FormInput
                         id="fleet-threshold-min-drones"
@@ -185,8 +213,8 @@ export function FleetConfigModal({
                         }
                     />
                 </div>
-                <div className="flex items-center justify-between rounded border border-slate-200 bg-slate-50 px-3 py-2">
-                    <span className="text-xs font-medium text-slate-700">
+                <div className="flex items-center justify-between pt-3 mt-1 border-t border-[var(--color-border-subtle)]">
+                    <span className="text-xs font-medium text-[var(--color-text-secondary)]">
                         {t("quietHoursToggle")}
                     </span>
                     <Switch
@@ -197,7 +225,7 @@ export function FleetConfigModal({
                         }
                     />
                 </div>
-            </div>
+            </CollapsibleFormSection>
         </Modal>
     );
 }

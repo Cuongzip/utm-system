@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { QueryClient, QueryClientProvider, MutationCache } from "@tanstack/react-query";
+import { getCurrentLocale, getMessages } from "@/i18n";
 import { showApiError } from "@/utils/error/showApiError";
 
 declare module "@tanstack/react-query" {
@@ -30,7 +31,9 @@ export function QueryProvider({ children }: { children: React.ReactNode }) {
                             return;
                         }
 
-                        const defaultMsg = meta?.defaultErrorMessage || "Action failed";
+                        const defaultMsg =
+                            meta?.defaultErrorMessage ||
+                            getMessages(getCurrentLocale()).common.actionFailed;
                         showApiError(error, defaultMsg);
                     },
                 }),

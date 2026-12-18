@@ -26,3 +26,4 @@ export * from "./SplitMapLayout";
 export * from "./Pagination";
 export * from "./TableFilterBar";
 export * from "./Switch";
+export * from "./ReadoutGrid";

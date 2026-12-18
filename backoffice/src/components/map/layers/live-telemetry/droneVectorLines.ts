@@ -8,23 +8,31 @@ export function createTrailMaterial(
     Cesium: typeof CesiumType,
     colorHex: string,
     outlineColorHex: string,
-    selected: boolean
+    selected: boolean,
+    dimmed = false
 ): Material {
     const actual = ROUTE_STYLE_TOKENS.actual;
+    const fillAlpha = selected
+        ? actual.alpha.selected
+        : dimmed
+          ? actual.alpha.dimmed
+          : actual.alpha.default;
     return Cesium.Material.fromType(Cesium.Material.PolylineOutlineType, {
-        color: Cesium.Color.fromCssColorString(colorHex).withAlpha(
-            selected ? actual.alpha.selected : actual.alpha.default
-        ),
+        color: Cesium.Color.fromCssColorString(colorHex).withAlpha(fillAlpha),
         outlineColor: Cesium.Color.fromCssColorString(outlineColorHex).withAlpha(
-            actual.outlineAlpha
+            dimmed ? actual.dimmedOutlineAlpha : actual.outlineAlpha
         ),
-        outlineWidth: actual.outlineWidth,
+        outlineWidth: dimmed ? 1.0 : actual.outlineWidth,
     });
 }
 
-export function createTetherMaterial(Cesium: typeof CesiumType, colorHex: string): Material {
+export function createTetherMaterial(
+    Cesium: typeof CesiumType,
+    colorHex: string,
+    dimmed = false
+): Material {
     return Cesium.Material.fromType(Cesium.Material.PolylineDashType, {
-        color: Cesium.Color.fromCssColorString(colorHex).withAlpha(0.55),
+        color: Cesium.Color.fromCssColorString(colorHex).withAlpha(dimmed ? 0.22 : 0.55),
         dashLength: 10,
     });
 }
@@ -84,27 +92,30 @@ export function createTrailPolylines(
     stateRef: DroneTrackState,
     colorHex: string,
     outlineColorHex: string,
-    selected: boolean
+    selected: boolean,
+    dimmed = false
 ): { trailPolyline: Polyline; trailTipPolyline: Polyline } {
     const is3D = !viewer.isDestroyed() && viewer.scene.mode === Cesium.SceneMode.SCENE3D;
     stateRef.cachedTrailCartesians = buildTrailCartesians(Cesium, stateRef.trail, is3D);
     stateRef.cachedTrailIs3D = is3D;
     const width = selected
         ? ROUTE_STYLE_TOKENS.actual.width.selected
-        : ROUTE_STYLE_TOKENS.actual.width.default;
+        : dimmed
+          ? ROUTE_STYLE_TOKENS.actual.width.dimmed
+          : ROUTE_STYLE_TOKENS.actual.width.default;
     const hasStaticTrail = stateRef.cachedTrailCartesians.length >= 2;
     const trailPolyline = trailCollection.add({
         positions: hasStaticTrail
             ? stateRef.cachedTrailCartesians.slice()
             : makeInitialDistinctPair(Cesium, stateRef.cachedTrailTipPos),
         width,
-        material: createTrailMaterial(Cesium, colorHex, outlineColorHex, selected),
+        material: createTrailMaterial(Cesium, colorHex, outlineColorHex, selected, dimmed),
         show: hasStaticTrail,
     });
     const trailTipPolyline = dynamicLineCollection.add({
         positions: makeInitialDistinctPair(Cesium, stateRef.cachedTrailTipPos),
         width,
-        material: createTrailMaterial(Cesium, colorHex, outlineColorHex, selected),
+        material: createTrailMaterial(Cesium, colorHex, outlineColorHex, selected, dimmed),
         show: false,
     });
     return { trailPolyline, trailTipPolyline };
