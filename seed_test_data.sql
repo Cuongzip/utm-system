@@ -1641,7 +1641,7 @@ SET priority = 50,
     aircraft_serial_number = 'SN-DJI-M350-001',
     operational_intent_state = 'ACCEPTED',
     authorization_uuid = 'a0000001-0001-4001-8001-000000000001',
-    activation_deadline = NOW() + interval '25 minutes',
+    activation_deadline = NOW() + interval '7 days',
     population_density_class = 'SUBURBAN_UNDER_500',
     ground_mitigation_score = 3,
     airspace_encounter_category = 'AEC_10',
@@ -1659,7 +1659,7 @@ UPDATE flight
 SET priority = 30,
     operational_intent_state = 'ACCEPTED',
     authorization_uuid = 'a0000001-0001-4001-8001-000000000002',
-    activation_deadline = NOW() + interval '25 minutes',
+    activation_deadline = NOW() + interval '7 days',
     sora_assessment_json = '{"populationDensityClass":"suburban_under_500","groundMitigationScore":2,"airspaceEncounterCategory":"aec_10","arcStrategicMitigationRequested":0,"arcStrategicMitigationApplied":0,"uaWeightKg":7.2,"characteristicDimensionM":1.5,"maxSpeedMs":20.0,"cruisingAltitudeM":100.0,"vlosMode":"bvlos","initialGrc":5,"finalGrc":3,"controlledGroundAreaFloor":1,"initialArc":"arc_b","residualArc":"arc_b","sailLevel":"sail_ii","summaryRiskLevel":"low","certifiedCategoryRequired":false,"adjacentAreaRadiusKm":5.0,"groundRiskBufferM":100.0,"tmprLevel":"LOW","tmprMaxRiskRatio":0.66,"keyOsoLevels":{"OSO#06":"L","OSO#07":"L","OSO#08":"L","OSO#13":"L","OSO#23":"L"},"vietnamMtowClass":"LOAI_3","requiredPilotLicense":"CLASS_B","permitAuthority":"BO_TU_LENH_QUAN_KHU","supervisionAuthority":"BO_CHQS_TINH","permitExempt":false,"notes":[]}'::jsonb
 WHERE flight_number = 'FL-2026-002';
 
@@ -1677,7 +1677,7 @@ SET vlos_mode = 'EVLOS',
     priority = 40,
     operational_intent_state = 'ACCEPTED',
     authorization_uuid = 'a0000001-0001-4001-8001-000000000003',
-    activation_deadline = NOW() + interval '25 minutes',
+    activation_deadline = NOW() + interval '7 days',
     sora_assessment_json = '{"populationDensityClass":"suburban_under_500","groundMitigationScore":2,"airspaceEncounterCategory":"aec_10","arcStrategicMitigationRequested":0,"arcStrategicMitigationApplied":0,"uaWeightKg":4.8,"characteristicDimensionM":1.5,"maxSpeedMs":18.0,"cruisingAltitudeM":60.0,"vlosMode":"evlos","initialGrc":5,"finalGrc":3,"controlledGroundAreaFloor":1,"initialArc":"arc_b","residualArc":"arc_b","sailLevel":"sail_ii","summaryRiskLevel":"low","certifiedCategoryRequired":false,"adjacentAreaRadiusKm":5.0,"groundRiskBufferM":60.0,"tmprLevel":"LOW","tmprMaxRiskRatio":0.66,"keyOsoLevels":{"OSO#06":"L","OSO#07":"L","OSO#08":"L","OSO#13":"L","OSO#23":"L"},"vietnamMtowClass":"LOAI_3","requiredPilotLicense":"CLASS_B","permitAuthority":"BO_TU_LENH_QUAN_KHU","supervisionAuthority":"BO_CHQS_TINH","permitExempt":false,"notes":[]}'::jsonb
 WHERE flight_number = 'FL-2026-003';
 
@@ -1685,7 +1685,7 @@ UPDATE flight
 SET priority = 45,
     operational_intent_state = 'ACCEPTED',
     authorization_uuid = 'a0000001-0001-4001-8001-000000000004',
-    activation_deadline = NOW() + interval '25 minutes',
+    activation_deadline = NOW() + interval '7 days',
     sora_assessment_json = '{"populationDensityClass":"suburban_under_500","groundMitigationScore":2,"airspaceEncounterCategory":"aec_10","arcStrategicMitigationRequested":0,"arcStrategicMitigationApplied":0,"uaWeightKg":8.0,"characteristicDimensionM":1.5,"maxSpeedMs":22.0,"cruisingAltitudeM":110.0,"vlosMode":"bvlos","initialGrc":5,"finalGrc":3,"controlledGroundAreaFloor":1,"initialArc":"arc_b","residualArc":"arc_b","sailLevel":"sail_ii","summaryRiskLevel":"low","certifiedCategoryRequired":false,"adjacentAreaRadiusKm":5.0,"groundRiskBufferM":110.0,"tmprLevel":"LOW","tmprMaxRiskRatio":0.66,"keyOsoLevels":{"OSO#06":"L","OSO#07":"L","OSO#08":"L","OSO#13":"L","OSO#23":"L"},"vietnamMtowClass":"LOAI_3","requiredPilotLicense":"CLASS_B","permitAuthority":"BO_TU_LENH_QUAN_KHU","supervisionAuthority":"BO_CHQS_TINH","permitExempt":false,"notes":[]}'::jsonb
 WHERE flight_number = 'FL-2026-004';
 
@@ -1693,7 +1693,7 @@ UPDATE flight
 SET priority = 80,
     operational_intent_state = 'ACCEPTED',
     authorization_uuid = 'a0000001-0001-4001-8001-000000000006',
-    activation_deadline = NOW() + interval '25 minutes',
+    activation_deadline = NOW() + interval '7 days',
     population_density_class = 'URBAN_UNDER_5000',
     ground_mitigation_score = 2,
     initial_grc = 6,
