@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { STANDARD_ROLES } from "@/utils/auth/rbac";
+import { GUIDE_TOPICS, GUIDE_TOPIC_SLUGS, resolveLegacyGuideLocation } from "../guideCatalog";
 import {
-    GUIDE_SECTIONS,
     HELP_TOPICS,
-    parseGuideSectionFromLocation,
+    buildGuideTopicHref,
     resolveHelpTopic,
     type HelpTopicId,
 } from "../helpRouteResolver";
 
-describe("helpRouteResolver", () => {
+describe("helpRouteResolver & guideCatalog legacy resolver", () => {
     it("resolves all 27 dashboard routes to their expected help topic", () => {
         const expectedRoutes: ReadonlyArray<[string, HelpTopicId]> = [
             ["/dashboard", "dashboard"],
@@ -61,12 +61,19 @@ describe("helpRouteResolver", () => {
         expect(resolveHelpTopic("/dashboard/unknown-route").id).toBe("dashboard");
     });
 
-    it("associates every help topic strictly with canonical RBAC roles and guide sections", () => {
+    it("associates every help topic strictly with canonical RBAC roles, valid slugs, and valid TOC anchors", () => {
         const validRoles = new Set<string>(STANDARD_ROLES);
-        const validSections = new Set<string>(GUIDE_SECTIONS);
+        const validSlugs = new Set<string>(GUIDE_TOPIC_SLUGS);
 
         for (const topic of Object.values(HELP_TOPICS)) {
-            expect(validSections.has(topic.guideSection)).toBe(true);
+            expect(validSlugs.has(topic.guideSlug)).toBe(true);
+            const topicAnchors = new Set(
+                GUIDE_TOPICS[topic.guideSlug].tocItems.map((item) => item.id)
+            );
+            expect(topicAnchors.has(topic.guideAnchor)).toBe(true);
+            expect(buildGuideTopicHref(topic)).toBe(
+                `/guide/${topic.guideSlug}#${topic.guideAnchor}`
+            );
             expect(topic.roles.length).toBeGreaterThan(0);
             for (const role of topic.roles) {
                 expect(validRoles.has(role)).toBe(true);
@@ -74,12 +81,31 @@ describe("helpRouteResolver", () => {
         }
     });
 
-    it("parses guide sections from hash before query parameter", () => {
-        expect(parseGuideSectionFromLocation("#tacticalMap", "")).toBe("tacticalMap");
-        expect(parseGuideSectionFromLocation("", "?section=safetySimulation")).toBe(
-            "safetySimulation"
-        );
-        expect(parseGuideSectionFromLocation("#roles", "?section=quickstart")).toBe("roles");
-        expect(parseGuideSectionFromLocation("#unknown", "?section=invalid")).toBeNull();
+    it("resolves legacy ?section= and #anchor URLs cleanly to new /guide/[slug]#anchor targets", () => {
+        expect(resolveLegacyGuideLocation("?section=tacticalMap", "#map-airspace-steps")).toEqual({
+            slug: "airspace",
+            anchor: "map-airspace-steps",
+        });
+        expect(resolveLegacyGuideLocation("", "#reg-drones-statuses")).toEqual({
+            slug: "drones",
+            anchor: "reg-drones-statuses",
+        });
+        expect(resolveLegacyGuideLocation("", "#ops-flights-fields")).toEqual({
+            slug: "flights",
+            anchor: "ops-flights-fields",
+        });
+        expect(resolveLegacyGuideLocation("?section=safetySimulation", "")).toEqual({
+            slug: "control-center",
+            anchor: null,
+        });
+        expect(resolveLegacyGuideLocation("", "#roles")).toEqual({
+            slug: "roles",
+            anchor: null,
+        });
+        expect(resolveLegacyGuideLocation("", "#qs-pipeline")).toEqual({
+            slug: "quickstart",
+            anchor: "qs-workflow",
+        });
+        expect(resolveLegacyGuideLocation("?section=invalid", "#unknown")).toBeNull();
     });
 });

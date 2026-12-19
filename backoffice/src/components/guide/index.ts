@@ -1,13 +1,31 @@
-export { GuideWorkspace } from "./GuideWorkspace";
+export { GuideDocsShell } from "./GuideDocsShell";
+export { GuideDocPageClient } from "./GuideDocPageClient";
 export { GuidePageSkeleton } from "./GuidePageSkeleton";
 export { ContextualHelpTrigger } from "./ContextualHelpTrigger";
 export { ContextualHelpDrawer } from "./ContextualHelpDrawer";
 export {
+    GUIDE_GROUP_IDS,
+    GUIDE_TOPIC_SLUGS,
+    GUIDE_GROUPS,
+    GUIDE_TOPICS,
+    LEGACY_SECTION_TO_SLUG,
+    isGuideTopicSlug,
+    getGuideTopicHref,
+    getAdjacentGuideTopics,
+    resolveLegacyGuideLocation,
+    type GuideGroupId,
+    type GuideTopicSlug,
+    type GuideTocItemKey,
+    type GuideRelatedRouteKey,
+    type GuideGroupSpec,
+    type GuideTocSpec,
+    type GuideRelatedRouteSpec,
+    type GuideTopicSpec,
+} from "./guideCatalog";
+export {
     resolveHelpTopic,
-    parseGuideSectionFromLocation,
-    GUIDE_SECTIONS,
+    buildGuideTopicHref,
     HELP_TOPICS,
-    type GuideSectionId,
     type HelpTopicId,
     type HelpTopicSpec,
 } from "./helpRouteResolver";

@@ -244,10 +244,10 @@ export const MAP_CONTROL_KEYS: readonly MapControlKey[] = [
     "basemapReset",
 ];
 
-export const COMPACT_MAP_CONTROL_KEYS: readonly MapControlKey[] = [
+export const COMPACT_MAP_CONTROL_KEYS = [
     "pan",
     "zoom",
     "orbitTilt",
     "selectEntity",
     "modeSwitch",
-];
+] as const satisfies readonly MapControlKey[];

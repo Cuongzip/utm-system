@@ -53,19 +53,23 @@ describe("ContextualHelpDrawer", () => {
         expect(screen.getByRole("dialog")).toBeTruthy();
         expect(screen.getByText("Airspace 3D Editor")).toBeTruthy();
         expect(screen.getByText("/dashboard/airspace/new")).toBeTruthy();
-        expect(screen.getByText("Cesium 3D/2D shortcuts")).toBeTruthy();
+        expect(screen.getByText("Map controls")).toBeTruthy();
+        expect(screen.getByText("Orbit and tilt 3D")).toBeTruthy();
 
-        const guideLink = screen.getByRole("link", { name: "Open full guide" });
-        expect(guideLink.getAttribute("href")).toBe("/guide?section=tacticalMap#tacticalMap");
+        const guideLink = screen.getByRole("link", {
+            name: "Open Airspace & ED-269 geofencing guide",
+        });
+        expect(guideLink.getAttribute("href")).toBe("/guide/airspace#map-airspace-steps");
 
         const activeChips = document.querySelectorAll('[data-active-role="true"]');
         expect(activeChips.length).toBe(1);
+        expect(document.querySelector('[data-status-channel="online"]')).toBeNull();
 
         fireEvent.keyDown(document, { key: "Escape" });
         expect(screen.queryByRole("dialog")).toBeNull();
     });
 
-    it("omits Cesium shortcuts on non-map pages and deep-links to roles section for organizations", () => {
+    it("omits map controls on non-map pages, deep-links to organizations guide, and closes via button or link", () => {
         mockUsePathname.mockReturnValue("/dashboard/organizations");
         mockUsePermissions.mockReturnValue({
             roles: ["admin"],
@@ -75,10 +79,19 @@ describe("ContextualHelpDrawer", () => {
 
         fireEvent.click(screen.getByRole("button", { name: "Open page help" }));
 
-        expect(screen.getByText("Organizations")).toBeTruthy();
-        expect(screen.queryByText("Cesium 3D/2D shortcuts")).toBeNull();
+        expect(screen.getAllByText("Organizations").length).toBeGreaterThanOrEqual(1);
+        expect(screen.queryByText("Map controls")).toBeNull();
 
-        const guideLink = screen.getByRole("link", { name: "Open full guide" });
-        expect(guideLink.getAttribute("href")).toBe("/guide?section=roles#roles");
+        const guideLink = screen.getByRole("link", { name: "Open Organizations guide" });
+        expect(guideLink.getAttribute("href")).toBe("/guide/organizations#reg-organizations");
+
+        fireEvent.click(guideLink);
+        expect(screen.queryByRole("dialog")).toBeNull();
+
+        fireEvent.click(screen.getByRole("button", { name: "Open page help" }));
+        expect(screen.getByRole("dialog")).toBeTruthy();
+
+        fireEvent.click(screen.getByRole("button", { name: "Close help drawer" }));
+        expect(screen.queryByRole("dialog")).toBeNull();
     });
 });

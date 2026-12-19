@@ -1,8 +1,5 @@
 import type { StandardRole } from "@/utils/auth/rbac";
-
-export const GUIDE_SECTIONS = ["quickstart", "roles", "tacticalMap", "safetySimulation"] as const;
-
-export type GuideSectionId = (typeof GUIDE_SECTIONS)[number];
+import type { GuideTopicSlug } from "./guideCatalog";
 
 export type HelpTopicId =
     | "dashboard"
@@ -29,7 +26,8 @@ export type HelpTopicId =
 
 export interface HelpTopicSpec {
     readonly id: HelpTopicId;
-    readonly guideSection: GuideSectionId;
+    readonly guideSlug: GuideTopicSlug;
+    readonly guideAnchor: string;
     readonly roles: readonly StandardRole[];
     readonly hasMapShortcuts: boolean;
 }
@@ -37,127 +35,148 @@ export interface HelpTopicSpec {
 export const HELP_TOPICS: Record<HelpTopicId, HelpTopicSpec> = {
     dashboard: {
         id: "dashboard",
-        guideSection: "quickstart",
+        guideSlug: "quickstart",
+        guideAnchor: "qs-steps",
         roles: ["admin", "atc", "hub_operator", "pilot"],
         hasMapShortcuts: true,
     },
     controlCenter: {
         id: "controlCenter",
-        guideSection: "safetySimulation",
+        guideSlug: "control-center",
+        guideAnchor: "safe-c2",
         roles: ["admin", "atc", "hub_operator", "pilot"],
         hasMapShortcuts: true,
     },
     connectivity: {
         id: "connectivity",
-        guideSection: "safetySimulation",
+        guideSlug: "connectivity",
+        guideAnchor: "reg-connectivity",
         roles: ["admin", "hub_operator", "pilot"],
         hasMapShortcuts: false,
     },
     simulation: {
         id: "simulation",
-        guideSection: "safetySimulation",
+        guideSlug: "simulation",
+        guideAnchor: "safe-sim-oem",
         roles: ["admin", "hub_operator", "pilot"],
         hasMapShortcuts: false,
     },
     missions: {
         id: "missions",
-        guideSection: "tacticalMap",
+        guideSlug: "missions",
+        guideAnchor: "ops-missions",
         roles: ["admin", "hub_operator", "pilot"],
         hasMapShortcuts: false,
     },
     missionEditor: {
         id: "missionEditor",
-        guideSection: "tacticalMap",
+        guideSlug: "missions",
+        guideAnchor: "ops-missions-steps",
         roles: ["admin", "hub_operator", "pilot"],
         hasMapShortcuts: true,
     },
     flights: {
         id: "flights",
-        guideSection: "quickstart",
+        guideSlug: "flights",
+        guideAnchor: "ops-flights",
         roles: ["admin", "atc", "hub_operator", "pilot"],
         hasMapShortcuts: false,
     },
     flightEditor: {
         id: "flightEditor",
-        guideSection: "tacticalMap",
+        guideSlug: "flights",
+        guideAnchor: "ops-flights-steps",
         roles: ["admin", "hub_operator", "pilot"],
         hasMapShortcuts: true,
     },
     flightDetail: {
         id: "flightDetail",
-        guideSection: "quickstart",
+        guideSlug: "flights",
+        guideAnchor: "ops-flights-statuses",
         roles: ["admin", "atc", "hub_operator", "pilot"],
         hasMapShortcuts: true,
     },
     flightCockpit: {
         id: "flightCockpit",
-        guideSection: "safetySimulation",
+        guideSlug: "control-center",
+        guideAnchor: "safe-c2",
         roles: ["admin", "atc", "hub_operator", "pilot"],
         hasMapShortcuts: true,
     },
     fleet: {
         id: "fleet",
-        guideSection: "roles",
+        guideSlug: "fleet",
+        guideAnchor: "ops-fleet",
         roles: ["admin", "hub_operator"],
         hasMapShortcuts: false,
     },
     drones: {
         id: "drones",
-        guideSection: "quickstart",
+        guideSlug: "drones",
+        guideAnchor: "reg-drones",
         roles: ["admin", "hub_operator", "pilot"],
         hasMapShortcuts: false,
     },
     hubs: {
         id: "hubs",
-        guideSection: "quickstart",
+        guideSlug: "hubs",
+        guideAnchor: "reg-hubs",
         roles: ["admin", "hub_operator"],
         hasMapShortcuts: true,
     },
     organizations: {
         id: "organizations",
-        guideSection: "roles",
+        guideSlug: "organizations",
+        guideAnchor: "reg-organizations",
         roles: ["admin"],
         hasMapShortcuts: false,
     },
     airspace: {
         id: "airspace",
-        guideSection: "tacticalMap",
+        guideSlug: "airspace",
+        guideAnchor: "map-airspace",
         roles: ["admin", "atc", "hub_operator", "pilot"],
         hasMapShortcuts: false,
     },
     airspaceEditor: {
         id: "airspaceEditor",
-        guideSection: "tacticalMap",
+        guideSlug: "airspace",
+        guideAnchor: "map-airspace-steps",
         roles: ["admin", "atc"],
         hasMapShortcuts: true,
     },
     weather: {
         id: "weather",
-        guideSection: "safetySimulation",
+        guideSlug: "weather",
+        guideAnchor: "map-weather",
         roles: ["admin", "atc", "hub_operator", "pilot"],
         hasMapShortcuts: false,
     },
     conflicts: {
         id: "conflicts",
-        guideSection: "safetySimulation",
+        guideSlug: "conflicts",
+        guideAnchor: "safe-conflicts",
         roles: ["admin", "atc", "hub_operator"],
         hasMapShortcuts: true,
     },
     emergency: {
         id: "emergency",
-        guideSection: "safetySimulation",
+        guideSlug: "emergency",
+        guideAnchor: "safe-emergency",
         roles: ["admin", "atc", "pilot"],
         hasMapShortcuts: false,
     },
     developer: {
         id: "developer",
-        guideSection: "safetySimulation",
+        guideSlug: "simulation",
+        guideAnchor: "safe-px4-oem",
         roles: ["admin"],
         hasMapShortcuts: false,
     },
     settings: {
         id: "settings",
-        guideSection: "roles",
+        guideSlug: "roles",
+        guideAnchor: "roles-accounts",
         roles: ["admin", "atc", "hub_operator", "pilot"],
         hasMapShortcuts: false,
     },
@@ -206,18 +225,8 @@ export function resolveHelpTopic(pathname?: string | null): HelpTopicSpec {
     return HELP_TOPICS.dashboard;
 }
 
-function isGuideSectionId(value: string | null | undefined): value is GuideSectionId {
-    return Boolean(value && (GUIDE_SECTIONS as readonly string[]).includes(value));
-}
-
-export function parseGuideSectionFromLocation(hash: string, search: string): GuideSectionId | null {
-    const normalizedHash = hash.replace(/^#/, "").trim();
-    if (isGuideSectionId(normalizedHash)) {
-        return normalizedHash;
-    }
-    const searchParam = new URLSearchParams(search).get("section")?.trim();
-    if (isGuideSectionId(searchParam)) {
-        return searchParam;
-    }
-    return null;
+export function buildGuideTopicHref(
+    topic: Pick<HelpTopicSpec, "guideSlug" | "guideAnchor">
+): string {
+    return `/guide/${topic.guideSlug}#${topic.guideAnchor}`;
 }

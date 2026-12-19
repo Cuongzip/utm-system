@@ -38,6 +38,7 @@ export function GuideRouteButton({
 interface GuideInlineLinkProps {
     href: string;
     authenticated: boolean;
+    variant?: "prose" | "utility";
     className?: string;
     children: ReactNode;
 }
@@ -45,24 +46,27 @@ interface GuideInlineLinkProps {
 export function GuideInlineLink({
     href,
     authenticated,
+    variant = "prose",
     className,
     children,
 }: GuideInlineLinkProps) {
-    const sharedClass = cn(
-        "min-h-11 lg:min-h-0 lg:h-7 px-2.5 chamfer-border-xs [--chamfer-border:var(--color-border-control)] [--chamfer-bg:#ffffff] hover:[--chamfer-bg:var(--color-surface-card)] hover:[--chamfer-border:var(--color-border-dark)] text-xs font-sans font-semibold text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] inline-flex items-center justify-center no-underline transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent)]",
-        className
-    );
+    const variantClass =
+        variant === "utility"
+            ? "min-h-11 xl:min-h-0 py-1.5 px-1.5 -mx-1.5 inline-flex items-center gap-1.5 text-[13px] font-sans text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-card)]/70 active:bg-slate-200/75 no-underline transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] rounded-[3px]"
+            : "inline-flex items-center min-h-11 lg:min-h-0 text-sm font-sans font-semibold text-[var(--color-text-primary)] underline decoration-[var(--color-border-control)] underline-offset-4 hover:decoration-[var(--color-accent-active)] hover:text-[var(--color-accent-hover)] active:bg-[var(--color-surface-card)]/70 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] rounded-[3px]";
+
+    const combinedClass = cn(variantClass, className);
 
     if (!authenticated) {
         return (
-            <a href={href} className={sharedClass}>
+            <a href={href} className={combinedClass}>
                 {children}
             </a>
         );
     }
 
     return (
-        <Link href={href} prefetch={false} className={sharedClass}>
+        <Link href={href} prefetch={false} className={combinedClass}>
             {children}
         </Link>
     );
